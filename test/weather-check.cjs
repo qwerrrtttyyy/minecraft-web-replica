@@ -65,8 +65,15 @@ console.log('天气 / 寒冷回归');
   ok('两个半步 ≈ 一个整步', Math.abs(one.darkness - half2.darkness) < 1e-9, `${one.darkness} vs ${half2.darkness}`);
   ok('kind/form 原子切换', one.kind === to.kind && one.form === to.form);
 }
+ok('雨天惩罚', environmentPenalty('rain', 'spring', 0.8, false) === COLD.rainPenalty);
+ok('雪天惩罚更强', environmentPenalty('snow', 'spring', 0.8, false) === COLD.snowPenalty);
+ok('雷暴最强', environmentPenalty('thunder', 'spring', 0.8, false) === COLD.stormPenalty);
+ok('冬季叠加', environmentPenalty('rain', 'winter', 0.8, false) === COLD.rainPenalty + COLD.winterPenalty);
+ok('夜间叠加', environmentPenalty('rain', 'spring', 0.1, false) === COLD.rainPenalty + COLD.nightPenalty);
+ok('遮蔽缩放', environmentPenalty('snow', 'spring', 0.8, true) === COLD.snowPenalty * COLD.shelterMultiplier);
+ok('关闭天气与季节后无任何寒冷（含冬季夜晚）', environmentPenalty('thunder', 'winter', 0.1, false, false) === 0);
 
-// 4) 环境惩罚
+// 5) 冻伤节拍
 ok('低温暖 + 足够时间 + 有惩罚 → 冻伤', freezeDue(10, COLD.damageInterval, COLD.rainPenalty));
 ok('温暖达标不冻伤', !freezeDue(COLD.warmthThreshold + 1, COLD.damageInterval, COLD.rainPenalty));
 ok('间隔不足不冻伤', !freezeDue(10, COLD.damageInterval - 0.1, COLD.rainPenalty));

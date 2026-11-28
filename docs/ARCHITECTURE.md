@@ -444,7 +444,7 @@ Greedy 扫描每区块约 12 万次格子访问，热路径上的临时对象与
   （`SnapshotMeshSource.isKnown` 会读 `this.snapshot`），裸取函数会丢 `this`。
 - AO、角点光照、mask key、`emitFace` 的数学与分支一字未改。
 
-输出由 `npm run test:mesher-hotspot`（**不挂 `verify`**）的 SHA-256 护栏锁定：
+输出由 `npm run test:mesher-hotspot`（已挂入 `verify`）的 SHA-256 护栏锁定：
 seed 2026 的 24 区块生产路径（`SnapshotMeshSource` + Greedy 默认配置），
 quad 顺序或任一顶点属性变化即 FAIL。
 
