@@ -2,6 +2,7 @@ import type { CraftAPI } from '../api/CraftAPI';
 import type { BuiltinDeps } from '../plugins/builtin/deps';
 import type { WasmRuntime } from '../wasm/runtime';
 import { EventService } from './events';
+import { FrameScheduler, PerfService } from './perf';
 import { PluginService, type PluginServiceOptions } from './plugins';
 import type { WasmBytes } from './plugins/carriers/types';
 import { ExtensionRegistry } from './plugins/extensions';
@@ -22,6 +23,10 @@ export const TOKENS = {
   PluginSaveBag: token<PluginSaveBag>('plugin-save-bag'),
   /** A2-5：插件 UI 宿主（暂停菜单面板 / HUD 锚点 / 快捷栏装饰） */
   PanelHost: token<PanelHost>('panel-host'),
+  /** 性能监控服务（逐系统耗时采样） */
+  Perf: token<PerfService>('perf'),
+  /** 帧预算调度器（分阶段 / 优先级 / 软帧预算） */
+  Scheduler: token<FrameScheduler>('scheduler'),
 };
 
 export interface Services {
@@ -29,6 +34,8 @@ export interface Services {
   events: EventService;
   plugins: PluginService;
   extensions: ExtensionRegistry;
+  perf: PerfService;
+  scheduler: FrameScheduler;
 }
 
 /**
@@ -42,6 +49,9 @@ export function createServices(options?: PluginServiceOptions): Services {
   const container = new ServiceContainer();
   const events = container.provide(TOKENS.Events, new EventService());
   const extensions = container.provide(TOKENS.Extensions, new ExtensionRegistry());
+  // 性能监控服务先行创建，供调度器逐系统喂入耗时
+  const perf = container.provide(TOKENS.Perf, new PerfService());
+  const scheduler = container.provide(TOKENS.Scheduler, new FrameScheduler({ perf }));
   const wasmHost = {
     registerModule: (id: string, bytes: WasmBytes) => container.require(TOKENS.Wasm).registerModule(id, bytes),
     unregisterModule: (id: string) => container.require(TOKENS.Wasm).unregisterModule(id),
@@ -56,10 +66,21 @@ export function createServices(options?: PluginServiceOptions): Services {
       wasmHost,
     }),
   );
-  return { container, events, plugins, extensions };
+  return { container, events, plugins, extensions, perf, scheduler };
 }
 
 export { EventService, EventService as EventBus } from './events';
+export type {
+  PerfReport,
+  PerfStats,
+  SchedulerSlotStats,
+  SchedulerStats,
+  SystemPerf,
+  SystemPhase,
+  SystemSpec,
+  SystemTier,
+} from './perf';
+export { FrameScheduler, PerfService, SYSTEM_PHASES } from './perf';
 export type {
   EmitResult,
   ExtensionInfo,
