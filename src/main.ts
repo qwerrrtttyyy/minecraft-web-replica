@@ -1902,6 +1902,12 @@ async function boot() {
     player,
     survival,
     registry,
+    get panelHost() {
+      return panelHost;
+    },
+    get world() {
+      return world;
+    },
     hotbar,
     buzz,
     parseKey,

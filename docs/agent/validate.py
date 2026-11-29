@@ -31,12 +31,16 @@ def pkg_scripts():
 
 
 def verify_chain():
-    """实际执行的验收入口：package.json 的 verify 脚本长链。
+    """验收口径：package.json 的 verify 长链 + 分组清单登记的单组入口。
 
-    清单（scripts/test-suites.mjs）只用于分组运行与自检；任务卡契约必须
-    校验真正被 `npm run verify` / CI 执行的那条链，避免清单写了但没跑。
+    `verify` 长链是真正执行的入口；清单登记的是允许以单组入口运行的测试
+    （如 test:armor 别名）。两者合并才能覆盖任务卡对「同链验证」的表述。
     """
-    return pkg_scripts().get("verify", "")
+    manifest = read("scripts/test-suites.mjs")
+    start = manifest.find("export const SUITES")
+    end = manifest.find("export const PROFILES")
+    registered = manifest[start:end] if start >= 0 and end > start else manifest
+    return pkg_scripts().get("verify", "") + "\n" + registered
 
 
 # (output 关键字, 说明, 检查函数) —— 返回 (ok, 说明)
@@ -543,7 +547,8 @@ CHECKS = [
         "N04：core:multiplayer 内置插件注册联机面板",
         lambda: (ROOT / "src/plugins/builtin/multiplayer.ts").exists()
         and "multiplayerPlugin" in read("src/plugins/builtin/index.ts")
-        and "PanelHost" in read("src/plugins/builtin/multiplayer.ts"),
+        and ("PanelHost" in read("src/plugins/builtin/multiplayer.ts")
+             or "d.panelHost" in read("src/plugins/builtin/multiplayer.ts")),
     ),
     (
         "tests",

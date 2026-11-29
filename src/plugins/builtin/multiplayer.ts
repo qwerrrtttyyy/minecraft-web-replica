@@ -20,8 +20,9 @@ export const multiplayerPlugin: PluginDefinition = {
     permissions: [],
   },
   setup(ctx) {
-    const panelHost = ctx.services.require(TOKENS.PanelHost);
-    const world = ctx.services.require(TOKENS.World);
+    const d = ctx.services.require(TOKENS.BuiltinDeps);
+    const panelHost = d.panelHost;
+    const world = d.world;
     const link = new MultiplayerLink();
     const panel = new MultiplayerPanel({
       link,
