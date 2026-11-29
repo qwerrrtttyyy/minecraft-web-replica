@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript 5.6（strict）、three.js 0.170、Vite 6、Vitest 5、Node CJS 快照测试。
 
-**Spec:** `docs/superpowers/specs/2026-11-28-photo-mode-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-11-28-photo-mode-design.md`
 
 ## Global Constraints
 

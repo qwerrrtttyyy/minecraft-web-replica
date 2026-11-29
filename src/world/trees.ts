@@ -18,7 +18,8 @@ export interface TreeBlock {
 /** 树种对应的树干高度范围（含端点，单位：格） */
 export const TREE_TRUNK: Readonly<Record<TreeSpecies, readonly [number, number]>> = {
   oak: [4, 6],
-  birch: [5, 7],
+  // 白桦比橡树更高：树干 6~9，配合窄冠形成细高剪影
+  birch: [6, 9],
   spruce: [6, 9],
   acacia: [5, 7],
   cherry: [6, 8],
@@ -38,7 +39,8 @@ export function buildTree(species: TreeSpecies, rng: () => number, trunk = treeT
   for (let dy = 0; dy < trunk; dy++) out.push({ dx: 0, dy, dz: 0, kind: 'log' });
 
   if (species === 'spruce') {
-    // 云杉：自下而上逐层收窄的圆锥，顶部再补一片顶叶
+    // 云杉：典型针叶树圆锥。自下而上逐层收窄（半径 2→1），四角随机镂空避免方块感，
+    // 顶部补一片顶叶形成尖顶；整体细长挺拔，是五种树里最高的轮廓。
     for (let dy = 2; dy <= trunk; dy++) {
       const fromTop = trunk - dy;
       const rad = fromTop <= 1 ? 1 : 2;
@@ -57,7 +59,8 @@ export function buildTree(species: TreeSpecies, rng: () => number, trunk = treeT
   }
 
   if (species === 'acacia') {
-    // 金合欢：平顶伞盖，底层半径 3、上层半径 2，层缘随机镂空
+    // 金合欢：稀树草原的平顶伞盖。树冠集中在树干顶端两层，半径 3→2 且四角全空，
+    // 层缘再随机镂空，形成「一根干撑一片扁伞」的独特造型，不与任何圆冠混淆。
     for (const [dy, rad] of [
       [trunk, 3],
       [trunk + 1, 2],
@@ -75,7 +78,8 @@ export function buildTree(species: TreeSpecies, rng: () => number, trunk = treeT
   }
 
   if (species === 'cherry') {
-    // 樱花：比橡树更饱满的大圆冠，顶部再补一片顶叶
+    // 樱花：比橡树更高大的饱满圆冠。半径 3 连续三层、半径 2 两层，顶部再补一片顶叶；
+    // 整体比橡树冠更高更厚，配合粉色树叶在远景上也能一眼区分。
     for (let dy = trunk - 2; dy <= trunk + 2; dy++) {
       const rad = dy >= trunk + 1 ? 2 : 3;
       for (let dx = -rad; dx <= rad; dx++) {
@@ -89,13 +93,38 @@ export function buildTree(species: TreeSpecies, rng: () => number, trunk = treeT
     return out;
   }
 
-  // 橡树 / 白桦：分层圆冠，最外层四角随机镂空，顶部收成十字
-  const crown = 2;
-  for (let dy = trunk - 2; dy <= trunk + 1; dy++) {
-    const rad = dy >= trunk ? 1 : crown;
+  if (species === 'birch') {
+    // 白桦：细高主干 + 窄长渐尖冠。冠幅只有 1~2 格（橡树中段达 3 格），
+    // 从 trunk-3 起逐层收紧、顶端收成单点，形成竖直尖塔剪影，不再与橡树共用圆冠。
+    for (let dy = trunk - 3; dy <= trunk; dy++) {
+      const rad = dy <= trunk - 2 ? 2 : 1;
+      for (let dx = -rad; dx <= rad; dx++) {
+        for (let dz = -rad; dz <= rad; dz++) {
+          if (rad === 2 && Math.abs(dx) === 2 && Math.abs(dz) === 2 && rng() < 0.5) continue;
+          out.push({ dx, dy, dz, kind: 'leaves' });
+        }
+      }
+    }
+    out.push({ dx: 0, dy: trunk + 1, dz: 0, kind: 'leaves' });
+    return out;
+  }
+
+  // 橡树：粗短主干 + 宽圆阔冠。树冠从 trunk-3 就向外铺开，中段半径 3，
+  // 层缘仅轻微镂空，整体低矮宽厚；与白桦的窄尖冠形成明确反差。
+  const crownLayers = [
+    [-3, 2],
+    [-2, 3],
+    [-1, 3],
+    [0, 2],
+    [1, 2],
+    [2, 1],
+  ] as const;
+  for (const [dyOffset, rad] of crownLayers) {
+    const dy = trunk + dyOffset;
     for (let dx = -rad; dx <= rad; dx++) {
       for (let dz = -rad; dz <= rad; dz++) {
-        if (Math.abs(dx) === rad && Math.abs(dz) === rad && (dy >= trunk || rng() < 0.5)) continue;
+        const corner = Math.abs(dx) === rad && Math.abs(dz) === rad;
+        if (corner && (rad === 1 || rng() < 0.35)) continue;
         out.push({ dx, dy, dz, kind: 'leaves' });
       }
     }

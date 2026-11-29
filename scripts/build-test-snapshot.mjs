@@ -54,6 +54,8 @@ const entries = [
   'src/world/plantTraits.ts',
   'src/world/plantStrains.ts',
   'src/world/plantRules.ts',
+  // 凋落物循环：纯逻辑（沉积 / 分解 / 回田），test/litter-check.cjs 直接 require
+  'src/world/litter.ts',
   'src/plugins/builtin/botanyContent.ts',
   // 四季与天候：纯天气历法 / 天候状态机 / 寒冷惩罚（零 three/DOM，测试直接 require）
   'src/world/ecology.ts',

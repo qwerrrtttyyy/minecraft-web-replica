@@ -111,8 +111,17 @@ xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop npm run t
 
 ## 常见问题
 
+> 本节同时收录原 [PROJECT-EXPERIENCE.md](../PROJECT-EXPERIENCE.md) 的「常见排查」，
+> 排查口径以这里为准。
+
 - **测试快照过期**：重新 `npm run test:snapshot`；不要提交 `test/logic` / `test/terrain-logic`
-- **Worker 配置不生效**：确认 `invalidateConfig()` 已重建并下发，且 `chunks.configReady`
-  为 true；否则检查 `config-ack` 是否被 `drainResults` 消费
-- **CI 浏览器启动超时**：基础设施抖动时重跑；持续失败检查 Chromium / Xvfb / Mesa 安装
+- **Worker 配置不生效 / 没收到配置**：确认 `invalidateConfig()` 已重建并下发，且 `chunks.configReady`
+  为 true；否则检查 `config-ack` 是否被 `drainResults` 消费。也可用 `CraftAPI.diagnostics.run()`
+  或 F3 的「运行时诊断」确认 `configReady`
+- **区块有数据但没网格**：先看 `world.dirty` / `chunks.inFlightCount`；自愈只会处理
+  「无网格且无在途任务」的区块，诊断组会在队列静默时报告 `chunks.missingMesh`
+- **CI 浏览器启动超时 / 失败**：基础设施抖动时优先重跑；持续失败检查 Chromium / Xvfb / Mesa 安装。
+  本地复现用 `xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop npm run test:smoke`
+- **软件渲染帧率低**：引擎把 `dt` 钳制到 0.05，游戏时间约为真实的一半；测试必须用
+  `waitForFunction` 条件轮询，不要固定 sleep
 - **旧存档方块错位**：方块 id 必须保持 append-only，禁止在中间插入内置方块
