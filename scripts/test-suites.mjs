@@ -1,10 +1,10 @@
 /**
- * 测试清单 —— `npm run verify`、CI 阶段与 docs/TESTING.md 的唯一来源。
+ * 测试清单（辅助分组入口）—— `npm run verify` 长链仍是验收权威；此清单供分组运行与自检使用。
  *
  * 新增 / 删除 / 重排测试只改这里：
- * - package.json 的 `test:*` 只保留单组调试入口，不再复制聚合链；
- * - CI 用 `node scripts/run-verify.mjs --group <id>` 引用分组；
- * - 文档用 `npm run verify:list` 查看，不再维护第二份命令表。
+ * - package.json 的 `verify` / `verify:node` 保留完整聚合链（CI 与本地同链）；
+ * - `verify:list` / `verify:check` / `verify:<profile>` 提供分组运行与一致性自检；
+ * - 新增测试同时更新聚合链与本清单，`--check` 会报出未登记入口。
  * `node scripts/run-verify.mjs --check` 校验清单与 package.json / 测试文件的一致性。
  *
  * 依赖快照的用例统一排在 build 组之后；browser 组需要 Xvfb / 软件 WebGL。
@@ -47,6 +47,7 @@ export const SUITES = [
   { id: 'plugin-v2', group: 'kernel', cmd: 'npm run test:plugin-v2', label: '插件体系 v2' },
   { id: 'plugin-carrier', group: 'kernel', cmd: 'npm run test:plugin-carrier', label: '插件载体 / ABI' },
   { id: 'review-fixes', group: 'kernel', cmd: 'npm run test:review-fixes', label: '代码审查修复回归' },
+  { id: 'perf-services', group: 'kernel', cmd: 'npm run test:perf-services', label: '逐系统采样与帧预算调度' },
   { id: 'mesh-typed-arrays', group: 'kernel', cmd: 'npm run test:mesh-typed-arrays', label: '网格 TypedArray 快照' },
 
   // ---- 4. 网格 / 地形 / 服务 ----
@@ -77,6 +78,7 @@ export const SUITES = [
   { id: 'plant-energy', group: 'gameplay', cmd: 'npm run test:plant-energy', label: '植物内在能量 55 组' },
   { id: 'crossbreed', group: 'gameplay', cmd: 'npm run test:crossbreed', label: '杂交品系 18 项' },
   { id: 'botany-rules', group: 'gameplay', cmd: 'npm run test:botany-rules', label: '生态扩展点' },
+  { id: 'litter', group: 'gameplay', cmd: 'npm run test:litter', label: '凋落物沉积 / 分解 / 回田闭环' },
   { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
   { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
   { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归' },
@@ -107,6 +109,7 @@ export const MANUAL = {
   'test:experiment-gameplay': '手动玩法实验，非回归断言',
   'test:experiment-light': '手动光照实验（会重新构建），非回归断言',
   'test:experiments3d': '独立入口会额外重建快照；清单用 node 直调同一检查',
+  'test:experiment-perf': '同页 A/B/A′ 受控实验，非回归断言，不挂 verify',
   'test:smoke:xvfb': 'Xvfb 变体；CI 由 browser 组外层 xvfb-run 提供',
 };
 

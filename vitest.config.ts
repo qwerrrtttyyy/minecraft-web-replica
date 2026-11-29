@@ -9,11 +9,5 @@ export default defineConfig({
     // 「单跑通过、全量偶发失败」变成偶发故障。保持默认 isolate: true。
     isolate: true,
     pool: 'threads',
-    coverage: {
-      provider: 'v8',
-      include: ['src/player/**', 'src/world/**', 'src/services/**', 'src/save/**', 'src/entity/**'],
-      reporter: ['text', 'html'],
-      reportsDirectory: 'test/artifacts/coverage',
-    },
   },
 });

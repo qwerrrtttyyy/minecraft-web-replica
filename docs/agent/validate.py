@@ -31,15 +31,12 @@ def pkg_scripts():
 
 
 def verify_chain():
-    """验收链的唯一来源：scripts/test-suites.mjs 的 SUITES 段。
+    """实际执行的验收入口：package.json 的 verify 脚本长链。
 
-    package.json 的 verify 已收敛为 `node scripts/run-verify.mjs` 聚合入口，
-    命令顺序改由清单维护，任务卡契约随之指向清单而不是重复的命令长链。
+    清单（scripts/test-suites.mjs）只用于分组运行与自检；任务卡契约必须
+    校验真正被 `npm run verify` / CI 执行的那条链，避免清单写了但没跑。
     """
-    text = read("scripts/test-suites.mjs")
-    start = text.find("export const SUITES")
-    end = text.find("export const PROFILES")
-    return text[start:end] if start >= 0 and end > start else text
+    return pkg_scripts().get("verify", "")
 
 
 # (output 关键字, 说明, 检查函数) —— 返回 (ok, 说明)

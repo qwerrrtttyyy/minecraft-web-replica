@@ -1,6 +1,6 @@
 # 测试体系（持续更新）
 
-`scripts/test-suites.mjs` 是**唯一清单**：`npm run verify`、CI 的 7 个阶段、本文都以它为准。
+`scripts/test-suites.mjs` 是**分组运行与自检清单**：`npm run verify` / CI 的 7 阶段仍以 package.json 的完整聚合链为准，清单提供分组入口和一致性自检。
 不要在 `package.json`、workflow 或文档里再复制第二份命令链——`node scripts/run-verify.mjs --check`
 会校验清单引用的 script / 文件存在、所有 `test:*` 入口都有归属、没有孤儿测试脚本。
 
