@@ -168,13 +168,13 @@ const FLOWER_BLOCKS = [
 ];
 // 新植物的自然生成约束：地表 = 群系 + h+1；cave = 深层洞穴；floating / underwater = 水面 / 水下
 const FLORA_RULES = {
-  lavender: 'plains',
-  buttercup: 'plains',
-  forget_me_not: 'plains|forest',
-  marigold: 'plains',
-  foxglove: 'plains',
+  lavender: 'plains|flower_forest',
+  buttercup: 'plains|flower_forest',
+  forget_me_not: 'plains|forest|flower_forest',
+  marigold: 'plains|flower_forest',
+  foxglove: 'plains|flower_forest',
   hollyhock: 'plains',
-  violet: 'plains',
+  violet: 'plains|flower_forest',
   // 11 → 18 群系扩展：以下植物也进入新群系配置表，按实际配置放宽分布域
   wood_anemone: 'forest',
   wild_garlic: 'forest|taiga',
@@ -399,6 +399,8 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     'dark_forest',
     'birch_forest',
     'snowy_taiga',
+    // 19 群系扩展：花之森林末位追加，既有 18 项顺序不变
+    'flower_forest',
   ];
   const NEW_BIOMES = [
     'jungle',
@@ -408,14 +410,15 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     'dark_forest',
     'birch_forest',
     'snowy_taiga',
+    'flower_forest',
   ];
-  ok('群系配置表覆盖全部 18 个群系', biomes.length === 18 && biomes.every((b) => BIOME_PROFILES[b]));
+  ok('群系配置表覆盖全部 19 个群系', biomes.length === 19 && biomes.every((b) => BIOME_PROFILES[b]));
   ok(
-    '7 个新群系配置全部存在',
+    '8 个新群系配置全部存在',
     NEW_BIOMES.every((b) => !!BIOME_PROFILES[b]),
   );
   ok(
-    'DEFAULT_TERRAIN.treeDensity 覆盖 7 个新群系键',
+    'DEFAULT_TERRAIN.treeDensity 覆盖 8 个新群系键',
     NEW_BIOMES.every((b) => b in DEFAULT_TERRAIN.treeDensity),
   );
   ok(
@@ -424,6 +427,16 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
       (b) => DEFAULT_TERRAIN.treeDensity[b] > 0,
     ),
   );
+  {
+    const p = BIOME_PROFILES.flower_forest;
+    ok('花之森林地表为草、填充为泥土', p && p.surface === 'grass' && p.filler === 'dirt');
+    ok('花之森林有高密度花床', !!p && !!p.flowerBeds && p.flowerBeds.chance >= 0.25 && p.flowerBeds.radius >= 2);
+    ok('花之森林树密度为 0.16', DEFAULT_TERRAIN.treeDensity.flower_forest === 0.16);
+    ok(
+      '花之森林配置含簇花',
+      !!p && [...p.plants, ...(p.flowerBeds?.plants ?? [])].some((x) => x.name === 'bloom_cluster'),
+    );
+  }
   ok(
     '新群系地貌特征：雪原雪面 / 竹林竹子 / 白桦林纯白桦',
     BIOME_PROFILES.snowy_tundra.surface === 'snow' &&
@@ -524,7 +537,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
       BIOME_PROFILES.savanna.surface === 'dry_grass' &&
       BIOME_PROFILES.cherry.trees?.[0].species === 'cherry',
   );
-  // 级联契约（N01）：旧 11 条谓词逐字保留且相对顺序不变，7 条新规则只插在其间。
+  // 级联契约（N01）：旧 11 条谓词逐字保留且相对顺序不变，8 条新规则只插在其间。
   {
     const src = fs.readFileSync(path.join(__dirname, '../src/world/generator.ts'), 'utf8');
     const baseSrc = src.slice(
@@ -571,9 +584,13 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
         "t >= 0.3 && t <= 0.55 && m > 0.45 && m <= 0.56 && height <= SEA_LEVEL + 24) biome = 'birch_forest'",
         "m > 0.56) biome = 'forest'",
       ],
+      [
+        "t >= 0.35 && t <= 0.55 && m > 0.38 && m <= 0.45 && height <= SEA_LEVEL + 18) biome = 'flower_forest'",
+        "m > 0.56) biome = 'forest'",
+      ],
     ];
     ok(
-      '7 条新规则逐字存在且抢占位置正确',
+      '8 条新规则逐字存在且抢占位置正确',
       NEW_BEFORE_OLD.every(([rule, old]) => {
         // 同样做空白归一，避免格式化拆行/缩进导致文本定位失效
         const r = flat.indexOf(rule.replace(/\s+/g, ' '));
@@ -600,7 +617,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
   // seed 777 的 ±7 区块（±112）只覆盖 15 个群系，缺 ocean / snowy_tundra / snowy_taiga；
   // 按设计口径先把采样半径扩到 ±12 区块（±192），不调整任何气候阈值或级联条件。
   ok(
-    'seed 777 的 ±12 区块内 18 个群系都有地表实例（x/z=-192..192 step 4）',
+    'seed 777 的 ±12 区块内 19 个群系都有地表实例（x/z=-192..192 step 4）',
     (() => {
       const gen = new DefaultGenerator(777, reg);
       const seen = new Set();
@@ -736,7 +753,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
               // 白桦进入白桦林 / 暗林，云杉进入积雪针叶林
               const okBiome =
                 name === 'birch_log'
-                  ? ['forest', 'birch_forest', 'dark_forest'].includes(biome)
+                  ? ['forest', 'birch_forest', 'dark_forest', 'flower_forest'].includes(biome)
                   : ['taiga', 'alpine', 'snowy_taiga'].includes(biome);
               if (!okBiome || y <= h) fail(`${name} 不在正确群系 ${wx},${y},${wz} ${biome}`);
             } else if (
@@ -765,7 +782,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
               if (biome !== 'taiga' || y !== h + 1) fail(`甜浆果丛不在针叶林 ${wx},${y},${wz} ${biome}`);
             } else if (
               y !== h + 1 ||
-              !['plains', 'forest', 'taiga', 'jungle', 'snowy_taiga', 'birch_forest'].includes(biome)
+              !['plains', 'forest', 'taiga', 'jungle', 'snowy_taiga', 'birch_forest', 'flower_forest'].includes(biome)
             ) {
               fail(`${name} 不在草甸/森林/针叶林地表 ${wx},${y},${wz} ${biome}`);
             }
