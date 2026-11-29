@@ -99,11 +99,19 @@ const isStack = (v: unknown): boolean => {
   return false;
 };
 
-/** v1.6 生态存档校验：结构严格但字段可选，旧档缺省即跳过 */
+/**
+ * 生态存档校验（v1 / v2）：结构严格但字段可选，旧档缺省即跳过。
+ *
+ * v1 = plants + soil；v2 追加 strains（品系表）。运行时 `Botany.serializeEcology()`
+ * 产出的是 v2，若这里只认 v1，整份存档会被判坏档并隔离、按新世界开局。
+ * 口径与 `Botany.restoreEcology` 一致：strains 缺省视为无品系（v1 档可直接按 v2 读），
+ * 存在时只校验元组结构；下标越界等语义问题由 restoreEcology 静默丢弃，
+ * 不在此把整份存档判为坏档。
+ */
 const isBotanySave = (v: unknown): boolean => {
   if (!v || typeof v !== 'object') return false;
   const b = v as Record<string, unknown>;
-  if (b.v !== 1 || !Array.isArray(b.plants) || !Array.isArray(b.soil)) return false;
+  if ((b.v !== 1 && b.v !== 2) || !Array.isArray(b.plants) || !Array.isArray(b.soil)) return false;
   for (const p of b.plants) {
     if (!Array.isArray(p) || p.length !== 6) return false;
     // x / z 支持负数（世界允许负坐标），y 限定在有效高度内，id 1..255
@@ -118,6 +126,18 @@ const isBotanySave = (v: unknown): boolean => {
     if (!s.slice(0, 3).every((n) => Number.isInteger(n))) return false;
     if ((s[1] as number) < 0 || (s[1] as number) > 79) return false;
     if (!finite(s[3]) || (s[3] as number) < 0 || (s[3] as number) > 100) return false;
+  }
+  // 品系表：[锚点x, 锚点y, 锚点z, STRAIN_ORDER 下标]，坐标 / 下标必须是整数。
+  // 只在 v2 校验：restoreEcology 也只在 d.v === 2 时读 strains，v1 档携带无关字段
+  // 应继续向后兼容，不能让校验层比业务层更严而把旧档判坏档隔离。
+  if (b.v === 2 && b.strains !== undefined) {
+    if (!Array.isArray(b.strains)) return false;
+    for (const e of b.strains) {
+      if (!Array.isArray(e) || e.length !== 4) return false;
+      if (!e.every((n) => Number.isInteger(n))) return false;
+      if ((e[1] as number) < 1 || (e[1] as number) > 79) return false;
+      if ((e[3] as number) < 0) return false;
+    }
   }
   return true;
 };

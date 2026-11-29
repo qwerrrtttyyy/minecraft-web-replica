@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/qwerrrtttyyy/minecraft-web-replica/actions/workflows/verify.yml"><img alt="verify CI" src="https://github.com/qwerrrtttyyy/minecraft-web-replica/actions/workflows/verify.yml/badge.svg"></a>
   <a href="https://github.com/qwerrrtttyyy/minecraft-web-replica/tags"><img alt="version" src="https://img.shields.io/github/v/tag/qwerrrtttyyy/minecraft-web-replica?label=version"></a>
-  <img alt="TypeScript 5.6" src="https://img.shields.io/badge/TypeScript-5.6-3178c6?logo=typescript&logoColor=white">
+  <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white">
   <img alt="three.js 0.170" src="https://img.shields.io/badge/three.js-0.170-049ef4?logo=threedotjs&logoColor=white">
   <img alt="runtime deps: three.js only" src="https://img.shields.io/badge/runtime%20deps-three.js%20only-2ea44f">
   <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
@@ -544,7 +544,9 @@ CraftAPI.events.scope('demo:ns'); // 返回 EventChannel，dispose() 一键清�
 
 ## 测试
 
-一条命令完成全量核验（版本一致性 → 类型检查 → 构建 → 重建测试快照 → 纯逻辑回归 → 光照回归 → 浏览器实景）。
+全量核验由 `scripts/test-suites.mjs` 单一清单驱动，本地 `npm run verify` 与 CI 的 7 个阶段跑同一条链：
+`npm run verify:list` 查看当前顺序与命令，`npm run verify:check` 校验清单一致性，
+`npm run verify:node` 跳过浏览器实景，`npm run verify:browser` 只跑门禁 + 构建 + 实景。
 测试体系、固定种子与新增测试的规则见 [docs/TESTING.md](docs/TESTING.md)。
 
 ```bash
@@ -579,16 +581,17 @@ npm run verify
 | `npm run test:mobile`         | 移动端组合：mesher + 旋转引导 + 手感 + 裂纹覆盖层                                                                                                             |
 | `npm run test:visual`         | 像素级视觉回归：昼夜 / 火光 / 方块墙 / 天穹                                                                                                                   |
 
-Linux 无 GPU 环境用软件渲染跑实景（需要 `--disable-gpu-sandbox` 与 `--enable-unsafe-swiftshader` 两个 flag）：
+Linux 无 GPU 环境跑浏览器组（只需包住 `browser` 组，整组共用一个 Xvfb 会话）：
 
 ```bash
 CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
-  xvfb-run -a -s "-screen 0 1280x760x24" npm run verify
+  xvfb-run -a -s "-screen 0 1280x760x24" node scripts/run-verify.mjs --group browser
 ```
 
-`.github/workflows/verify.yml` 按此配置接入 CI，要求浏览器测试 **100% PASS**。
-断言总数与 benchmark 数字以 `test/artifacts/results.json` 实际输出为准；下文各版本记录里的
-具体数字只代表当时环境，不应作为当前验收口径。
+`.github/workflows/verify.yml` 用同一执行器分 7 个阶段调用 `--group`，与本地 `npm run verify`
+等价，浏览器组要求 **100% PASS**。每组结果写入 `test/artifacts/verify-results-group-<分组>.json`，
+全量运行结果写入 `verify-results.json`；断言总数与 benchmark 数字以脚本实际输出为准，
+下文各版本记录里的具体数字只代表当时环境，不应作为当前验收口径。
 
 覆盖：模式选择、血量/鸡腿/氧气 HUD、挖掘进度与掉落入包补位、放置与消耗、伤害与死亡重生、
 进食、夜间僵尸生成与攻击、模式切换、存档 v2 与继续游戏、移动端摇杆/长按挖掘/按钮语义/安全区布局；

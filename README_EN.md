@@ -11,7 +11,7 @@
 [![verify CI](https://github.com/qwerrrtttyyy/minecraft-web-replica/actions/workflows/verify.yml/badge.svg)](https://github.com/qwerrrtttyyy/minecraft-web-replica/actions/workflows/verify.yml)
 [![latest tag](https://img.shields.io/github/v/tag/qwerrrtttyyy/minecraft-web-replica?label=version)](https://github.com/qwerrrtttyyy/minecraft-web-replica/tags)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![TypeScript 5.6](https://img.shields.io/badge/TypeScript-5.6-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![three.js 0.170](https://img.shields.io/badge/three.js-0.170-049ef4?logo=threedotjs&logoColor=white)](https://threejs.org/)
 [![Play Demo](https://img.shields.io/badge/%E2%96%B6%20play-demo%20online-2ea44f)](https://qwerrrtttyyy.github.io/minecraft-web-replica/)
 
@@ -92,12 +92,19 @@ Requires Node.js 20+. The build output is fully self-contained — no network ne
 ## Testing & Quality
 
 ```bash
-npm run verify   # full gate: version + typecheck + build + 16 test suites, 100% PASS required
+npm run verify          # full gate, driven by scripts/test-suites.mjs (single source of truth)
+npm run verify:list     # print the current 7 groups and their commands
+npm run verify:check    # validate the manifest against package.json and test files
+npm run verify:node     # skip the browser group
 ```
 
-Test suites cover: logic, terrain, lighting (21), mesher (51), services, runtime diagnostics,
-worker pool, world edits, terrain system, botany, plant energy, survival smoke (100) and
-**pixel-level visual regression** (13 assertions, headless Chromium under Xvfb in CI). Runtime
+CI's 7 stages call `node scripts/run-verify.mjs --group <id>` against the same manifest, so
+local and CI always run the identical chain. Results and timings are written to
+`test/artifacts/verify-results.json`.
+
+Test suites cover: logic, terrain, lighting, mesher, services, runtime diagnostics,
+worker pool, world edits, terrain system, botany, plant energy, survival smoke and
+**pixel-level visual regression** (headless Chromium under Xvfb in CI). Runtime
 invariants are enforced by a diagnostics group (`CraftAPI.diagnostics.run()`), surfaced on the F3
 panel. Rendering changes that are hard to judge by eye are additionally measured as controlled
 experiments — see [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
@@ -128,7 +135,7 @@ Details in the Chinese README § 版本规范. Full history in [CHANGELOG.md](CH
 - Transparent blocks are not distance-sorted yet (fix in review)
 - Lighting is quantised per corner (1/15 steps remain between corners); true per-pixel
   interpolation would need a lighting texture instead of vertex attributes
-- No AABB unstuck yet (fix in review)
+- AABB unstuck has pure-logic regression coverage, but not all edge cases are covered
 - ~10 FPS under software rendering (llvmpipe); real GPUs run much faster
 
 ## Contributing

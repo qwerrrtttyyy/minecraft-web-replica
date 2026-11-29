@@ -1249,6 +1249,8 @@ try {
   ok('存档版本为 v2', save.version === 2);
   ok('存档包含模式与生存状态', save.mode === 'survival' && Array.isArray(save.survival.inventory));
   ok('存档快捷栏 9 格（允许空位）', save.hotbar.length === 9);
+  // P0 回归：运行时写入的是 v2 生态 + 品系表，读档校验必须接受，否则会被判坏档隔离
+  ok('存档生态字段为 v2 且含品系表', save.botany?.v === 2 && Array.isArray(save.botany?.strains));
 
   ok('桌面端无运行时错误', errors.length === 0, errors.slice(0, 3).join(' | '));
   await page.screenshot({ path: path.join(OUT, 'desktop-game.png') });
@@ -1261,7 +1263,17 @@ try {
   await r.page.reload({ waitUntil: 'load' });
   await r.page.waitForFunction('window.__mc !== undefined', { timeout: 25000 });
   await sleep(500);
-  ok('重载后识别到存档（继续游戏按钮）', await r.page.evaluate(() => !!localStorage.getItem('minecraft-ts-save-v1')));
+  // 真实读档判定：标题屏出现「继续游戏（生存/创造）」按钮，而不是只检查 localStorage key 存在。
+  // 必须限定 .title-buttons：暂停菜单里也有一个常驻 DOM 的「继续游戏」按钮（display:none），
+  // 用全局 .mc-btn-big 选择器会永远为真，形成假阳性。
+  const titleButtons = await r.page.$$eval('.title-buttons .mc-btn-big', (els) =>
+    els.map((e) => e.textContent?.trim() ?? ''),
+  );
+  ok(
+    '重载后识别到存档（标题屏出现继续游戏按钮）',
+    titleButtons.some((t) => t.startsWith('继续游戏（')),
+    JSON.stringify(titleButtons),
+  );
   await r.page.evaluate(() => window.__mc.startGame(true));
   await r.page.waitForFunction('window.__mc.mode === "playing"', { timeout: 40000 });
   await sleep(400);
