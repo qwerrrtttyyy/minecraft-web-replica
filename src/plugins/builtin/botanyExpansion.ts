@@ -14,7 +14,7 @@ import {
 /**
  * 内置插件：植物生态扩展包（v1.4.3）。
  *
- * 这是「插件驱动扩展」的示范：6 种植物、3 条生态规则、自然生成钩子
+ * 这是「插件驱动扩展」的示范：10 种植物、8 条生态规则、自然生成钩子
  * 全部通过公开 API 注册，核心代码只提供一个兜底分派点，没有为任何
  * 新植物加一条 if 分支。
  *
@@ -38,7 +38,7 @@ export const botanyExpansionPlugin: PluginDefinition = {
   manifest: {
     id: EXPANSION_PLUGIN_ID,
     version: '1.0.0',
-    description: '6 种植物 + 3 条生态规则 + 按群系自然生成，全部经 botany 扩展点注册',
+    description: '10 种植物 + 8 条生态规则 + 按群系自然生成，全部经 botany 扩展点注册',
     permissions: ['blocks:register', 'botany:register', 'world:write'],
   },
   setup(ctx) {
