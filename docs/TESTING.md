@@ -28,7 +28,7 @@ npm run verify
 | 14  | `npm run test:review-fixes`          | 代码审查修复回归（M/L 项，纯逻辑）                                                                                                                                        | ✓        |
 | 15  | `npm run test:logic`                 | 纯逻辑主干：生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                      | ✓        |
 | 16  | `npm run test:logic:vitest`          | 生存状态机 + 地形基础 Vitest                                                                                                                                              | —        |
-| 17  | `npm run test:vitest`                | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting（173 项）                                                                   | —        |
+| 17  | `npm run test:vitest`                | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting + 联机五组（multiplayer-editlog / session / rtc / linkup / net-codec，251 项）                                 | —        |
 | 18  | `npm run test:light`                 | 天空光 / 方块光 21 项                                                                                                                                                     | ✓        |
 | 19  | `npm run test:mesher`                | 网格快照保真、Greedy 等价与收益、slab / candle 盒几何、N4 未知来源液面                                                                                                    | ✓        |
 | 20  | `npm run test:services`              | 服务容器 / 事件 / 插件 / 存档校验 59 项（含可选生态 / 熔炉字段与坏档隔离）                                                                                                | ✓        |
@@ -56,7 +56,6 @@ npm run verify
 | 40  | `npm run test:photo`                 | 摄影模式纯逻辑：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 真实 Esc 与伪 pause 边沿区分 50 项                                                                                | ✓        |
 | 41  | `node test/3d-experiments-check.cjs` | 3D 实验：密度地形确定性 / 8 位光照打包往返 / 材质包路径·首帧·ZIP 过滤后条目上限 23 项（`verify` 内联；独立入口 `npm run test:experiments3d` 会先重建快照）                | ✓        |
 | —   | `npm run test:jei:vitest`            | JEI 只读索引（倒排表 / 材料组展开 / 搜索）10 项；独立入口，暂未挂 `verify`                                                                                                | —        |
-
 ## 当前内容口径
 
 以下数字以测试断言为准，新增方块 / 配方后必须同步更正本节与对应测试组的描述：

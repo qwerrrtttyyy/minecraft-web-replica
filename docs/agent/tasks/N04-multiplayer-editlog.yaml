@@ -1,0 +1,63 @@
+id: N04
+title: 联机基础协作（编辑同步底座：序号化日志 / 协议 / 会话 / 传输 / 面板入口）
+description: |
+  对应路线图 v1.6.0-beta.3「基础协作」。目标：两名玩家在同一存档上放/挖方块，
+  宿主为唯一权威，访客看到一致世界；不加载时不改变单机行为。
+
+  分层实现：
+  - World 侧最小钩子：setBlock 抽出 writeBlock(notify)，本机改动经 editHook 外发；
+    applyRemoteEdit 回放且不触发钩子（防回环）；persist/system 来源标注。
+  - 传输抽象 NetTransport + 完美协商 RtcTransport（手工 SDP/ICE 信令，无服务器）
+    + 16 KiB 应用层分片 + 未开通时链路层缓冲。
+  - 协议信封（'M''P' | version | type | len | body），控制面 JSON、数据面复用
+    netCodec 帧（varint/zigzag/seqDelta + CRC32）。PROTOCOL_VERSION=2。
+  - 会话：HELLO/WELCOME/EDIT/CLIENT_EDIT/PROGRESS/BYE；丢包由 PROGRESS 心跳 +
+    宿主补发缺口自愈；编辑史两层压缩（近窗 2000 + 逐格最新值，上限 20 万格）。
+  - 访客侧冻结确定性世界系统（policy.simulateWorldSystems）：火焰 / 作物 / 下落 /
+    TNT 只由宿主结算后同步，避免两端各跑一条时间线。
+  - 入口：内置插件 core:multiplayer 注册暂停菜单「联机」面板（创建房间 / 加入房间 /
+    复制 / 粘贴），可选模式。
+
+  已知边界（后续里程碑）：点对点仅 1 名访客；实体层（熔炉产物 / 掉落物 / 生物）不同步；
+  断线重连续传；快照分片（MESSAGE_TYPE.SNAPSHOT 保留未用）。
+touch:
+  allow:
+    - src/core/types.ts
+    - src/world/world.ts
+    - src/main.ts
+    - src/services/index.ts
+    - src/services/replay/editLog.ts
+    - src/services/replay/protocol.ts
+    - src/services/replay/session.ts
+    - src/services/replay/transport.ts
+    - src/services/replay/chunking.ts
+    - src/services/replay/rtcTransport.ts
+    - src/services/replay/policy.ts
+    - src/services/replay/linkup.ts
+    - src/ui/multiplayerPanel.ts
+    - src/plugins/builtin/multiplayer.ts
+    - src/plugins/builtin/index.ts
+    - src/wasm/netCodec.ts
+    - native/mc_net.c
+    - test/multiplayer-editlog.test.ts
+    - test/multiplayer-session.test.ts
+    - test/multiplayer-rtc.test.ts
+    - test/multiplayer-linkup.test.ts
+    - test/net-codec.test.ts
+    - docs/agent/tasks/N04-multiplayer-editlog.yaml
+    - docs/TESTING.md
+  deny:
+    - src/core/version.ts
+    - src/world/blocks.ts
+    - package.json
+    - src/services/plugins/extensions.ts
+outputs:
+  - world hook: setBlock 与批量写入在改动时调用 editHook(k,id,source)，回放/读档不调用
+  - remote apply: World.applyRemoteEdit(k,id,{persist}) 写库/标脏/光照与本地一致，坐标需整数且在 ±MAX_REMOTE_COORD 内
+  - transport: NetTransport 契约 + LoopbackBus（星型/丢包注入）+ RtcTransport（完美协商/分片/未开通缓冲）
+  - protocol: 信封版本 2，类型 HELLO/WELCOME/EDIT/CLIENT_EDIT/PROGRESS/BYE；控制面 JSON、数据面 netCodec 帧
+  - resync: 访客每 500ms 上报水位，宿主只补 seq>水位的缺口；追平后零额外流量
+  - compaction: 宿主编辑史 = 近窗 2000 条 + 逐格最新值（≤20 万格），重同步按「改过多少格」计代价
+  - policy: 访客侧 simulateWorldSystems=false，火焰/作物/下落/TNT 不本地推进
+  - ui: core:multiplayer 内置插件，暂停菜单「联机」面板，dispose 清空 editHook 与策略位
+  - tests: multiplayer-editlog / session / rtc / linkup / net-codec 五组 Vitest 全绿

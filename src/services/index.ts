@@ -8,6 +8,7 @@ import { ExtensionRegistry } from './plugins/extensions';
 import type { PluginSaveBag } from './plugins/saveBag';
 import { ServiceContainer, token } from './ServiceContainer';
 import type { PanelHost } from './ui/PanelHost';
+import type { World } from '../world/world';
 
 /** 全局服务令牌：组装根 provide，插件与门面 require */
 export const TOKENS = {
@@ -22,6 +23,8 @@ export const TOKENS = {
   PluginSaveBag: token<PluginSaveBag>('plugin-save-bag'),
   /** A2-5：插件 UI 宿主（暂停菜单面板 / HUD 锚点 / 快捷栏装饰） */
   PanelHost: token<PanelHost>('panel-host'),
+  /** v1.6.0-beta.3：世界实例。联机插件经此挂载编辑外发钩子（editHook），不碰引擎内部 */
+  World: token<World>('world'),
 };
 
 export interface Services {
@@ -59,6 +62,39 @@ export function createServices(options?: PluginServiceOptions): Services {
   return { container, events, plugins, extensions };
 }
 
+/** v1.6.0-beta.3 联机基础：序号化编辑日志、传输抽象、协议与会话状态机 */
+export { EditLog } from './replay/editLog';
+export type { NetEdit, RemoteWorld } from './replay/editLog';
+export type { EditSource } from '../core/types';
+export { LoopbackBus } from './replay/transport';
+export type { NetTransport, MessageHandler, TransportState } from './replay/transport';
+export {
+  MESSAGE_TYPE,
+  PROTOCOL_VERSION,
+  decodeControl,
+  decodeEditsMessage,
+  decodeMessage,
+  encodeControl,
+  PROGRESS_BODY,
+  encodeEditsMessage,
+  encodeMessage,
+} from './replay/protocol';
+export { GuestSession, HostSession } from './replay/session';
+export type { SessionWorld } from './replay/session';
+export {
+  ManualSignaling,
+  RtcTransport,
+  decodeSignals,
+  encodeSignals,
+} from './replay/rtcTransport';
+export type { RtcState, SignalMessage } from './replay/rtcTransport';
+export { CHUNK_SIZE, createReassembler, needsChunking, splitFrame } from './replay/chunking';
+export { acquireWorldSimulation, worldSimulationPolicy } from './replay/policy';
+export type { WorldSimulationPolicy } from './replay/policy';
+export { encodePendingEditsMessage } from './replay/protocol';
+export type { PendingEdit } from './replay/protocol';
+export { MultiplayerLink, trimSignalsWhenConnected } from './replay/linkup';
+export type { LinkWorld, LinkStatus, TransportFactory } from './replay/linkup';
 export { EventService, EventService as EventBus } from './events';
 export type {
   EmitResult,

@@ -1,0 +1,67 @@
+import { TOKENS } from '../../services';
+import type { PluginDefinition } from '../../services/plugins';
+import { MultiplayerLink } from '../../services/replay/linkup';
+import { MultiplayerPanel } from '../../ui/multiplayerPanel';
+
+/**
+ * 内置插件：联机（基础协作，v1.6.0-beta.3）。
+ *
+ * 定位是**可选模式**：不创建房间时，本插件不挂 editHook、不建连接，
+ * 单机行为与未安装时逐项一致（沿用「卸载后无残留」的内置插件纪律）。
+ *
+ * 之所以做成内置而非按需安装：联机是「入口显式开启」的模式开关——
+ * 暂停菜单里多一个按钮，比让用户先从插件市场装一遍更少摩擦。
+ */
+export const multiplayerPlugin: PluginDefinition = {
+  manifest: {
+    id: 'core:multiplayer',
+    version: '1.6.0-beta.3',
+    description: '基础协作：手工信令联机（剪贴板交换 SDP / ICE），可选模式',
+    permissions: [],
+  },
+  setup(ctx) {
+    const panelHost = ctx.services.require(TOKENS.PanelHost);
+    const world = ctx.services.require(TOKENS.World);
+    const link = new MultiplayerLink();
+    const panel = new MultiplayerPanel({
+      link,
+      onHost: () => link.hostRoom(world),
+      onJoin: (code) => link.joinRoom(world, code),
+      onCopy: copyText,
+      onPaste: pasteText,
+    });
+
+    const unregister = panelHost.register({
+      id: 'multiplayer',
+      label: '联机',
+      root: panel.root,
+      onShow: () => {
+        link.tick();
+        panel.show();
+      },
+      onHide: () => panel.hide(),
+    });
+
+    ctx.onDispose(() => {
+      unregister();
+      panel.dispose();
+      link.dispose();
+    });
+  },
+};
+
+/** 写剪贴板；权限或协议不支持时抛错，交给面板降级为手动全选 */
+async function copyText(text: string): Promise<void> {
+  if (!navigator.clipboard?.writeText) throw new Error('clipboard write unavailable');
+  await navigator.clipboard.writeText(text);
+}
+
+/** 读剪贴板；不可用时返回 null（面板提示手动粘贴） */
+async function pasteText(): Promise<string | null> {
+  if (!navigator.clipboard?.readText) return null;
+  try {
+    return await navigator.clipboard.readText();
+  } catch {
+    return null;
+  }
+}
