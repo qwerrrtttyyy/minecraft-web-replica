@@ -39,7 +39,7 @@ npm run verify           # 唯一验收入口：版本 + 类型 + 构建 + 全�
 | `test:perf-services`  | 高性能服务体系 32 项：逐系统耗时采样 + 分阶段 / 优先级 / 软帧预算调度（纯逻辑）                                                                    |
 | `test:worker-pool`    | Worker 池构造失败整体回退的注入式回归                                                                                                              |
 | `test:edits`          | 编辑差分数值分桶：负坐标 / 跨区块边界 / 覆盖 / 存档导出                                                                                            |
-| `test:terrain-system` | 方块扩充（id 45~147 + 火光地基 174~177 + 矿产扩充 178~180，总数 168）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 18 群系、新矿脉与紫水晶晶洞、108 组 |
+| `test:terrain-system` | 方块扩充（id 45~147 + 火光地基 174~177 + 矿产扩充 178~180，总数 168）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 18 群系、新矿脉与紫水晶晶洞、104 组 |
 | `test:photo`          | 摄影模式纯逻辑 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                           |
 | `test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包首帧与 ZIP 过滤上限                                                                                 |
 | `test:jei:vitest`     | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索），独立入口未挂 `verify`                                                                            |
@@ -50,6 +50,8 @@ npm run verify           # 唯一验收入口：版本 + 类型 + 构建 + 全�
 | `test:smoke`          | Chromium 实景（桌面 + 移动端）125 项，产物写 `test/artifacts/`                                                                                     |
 | `test:mobile`         | 移动端组合：mesher + 旋转引导 + 手感 + 裂纹覆盖层                                                                                                  |
 | `test:visual`         | 像素级视觉回归：昼夜 / 火光 / 方块墙 / 天穹                                                                                                        |
+
+花之森林内容更新后：`test:terrain-system` 扩为 128 组（19 群系 + 花丘），新增簇花 `bloom_cluster` 末位 id 189（181~188 为插件植物），内置方块总数 169。
 
 **执行顺序**：`test:snapshot` 必须先于全部 `require` 快照的纯逻辑测试
 （`test:logic` / `light` / `mesher` / `services` / `diagnostics` / `terrain-system` 等）。
