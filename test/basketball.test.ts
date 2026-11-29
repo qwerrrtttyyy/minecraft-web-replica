@@ -7,8 +7,9 @@
  *     撞墙反弹、球面滚动、拾取冷却，以及 walk 分支零回归。
  * 断言语义与原 cjs 版逐条对应；mock World 只实现 isSolidAt/getBlock/registry.get。
  */
-import { describe, expect, it } from 'vitest';
+
 import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
 import { BALL, bounceVy, canPickup, rollFriction } from '../src/entity/basketball';
 import { Entity } from '../src/entity/entity';
 

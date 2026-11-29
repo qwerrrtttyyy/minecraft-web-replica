@@ -2,13 +2,13 @@
  * v1.2.0 服务层纯逻辑回归（Vitest 迁移自 services-check.cjs，issue #53）。
  * 直接消费 src TS 源码，断言语义与原 cjs 版逐条对应；无浏览器 / 无 three。
  */
-import { expect, describe, it } from 'vitest';
-import { ServiceContainer, token } from '../src/services/ServiceContainer';
-import { EventService } from '../src/services/events/EventService';
-import { EventChannel } from '../src/services/events/EventChannel';
-import { PluginService, scopeAPI } from '../src/services/plugins/PluginService';
-import { validateSave, normalizeSave, LocalStorageProvider } from '../src/save/save';
+import { describe, expect, it } from 'vitest';
 import * as shim from '../src/core/events';
+import { LocalStorageProvider, normalizeSave, validateSave } from '../src/save/save';
+import { EventChannel } from '../src/services/events/EventChannel';
+import { EventService } from '../src/services/events/EventService';
+import { PluginService, scopeAPI } from '../src/services/plugins/PluginService';
+import { ServiceContainer, token } from '../src/services/ServiceContainer';
 
 const throws = (fn: () => unknown, re?: RegExp) => {
   let msg = '';
@@ -497,7 +497,10 @@ describe('插件服务', () => {
   it('register 校验 setup / 未知权限 / 自依赖', () => {
     const { ps } = makePluginService();
     throws(() => ps.register({ manifest: { id: 'demo:a' } } as any), /setup/);
-    throws(() => ps.register({ manifest: { id: 'demo:b', permissions: ['world:writ'] }, setup() {} } as any), /未知权限/);
+    throws(
+      () => ps.register({ manifest: { id: 'demo:b', permissions: ['world:writ'] }, setup() {} } as any),
+      /未知权限/,
+    );
     throws(() => ps.register({ manifest: { id: 'demo:c', dependencies: ['demo:c'] }, setup() {} } as any), /自己/);
   });
 
@@ -532,14 +535,7 @@ describe('插件服务', () => {
     expect(ps.get('demo:leaf')!.state).toBe('disabled');
     expect(ps.get('demo:mid')!.state).toBe('disabled');
     expect(ps.get('demo:base')!.state).toBe('disabled');
-    expect(order).toEqual([
-      'base-setup',
-      'mid-setup',
-      'leaf-setup',
-      'leaf-teardown',
-      'mid-teardown',
-      'base-teardown',
-    ]);
+    expect(order).toEqual(['base-setup', 'mid-setup', 'leaf-setup', 'leaf-teardown', 'mid-teardown', 'base-teardown']);
   });
 
   it('插件 dispose 停用全部插件', () => {
@@ -707,7 +703,8 @@ describe('权限裁剪', () => {
     );
     // id 超出 1~255 → 抛错
     throws(
-      () => scoped.registerBlock({ name: 'test:outrange', id: 300, tiles: { top: 'test', bottom: 'test', side: 'test' } }),
+      () =>
+        scoped.registerBlock({ name: 'test:outrange', id: 300, tiles: { top: 'test', bottom: 'test', side: 'test' } }),
       /方块 id 超出 1~255/,
     );
     throws(
@@ -872,37 +869,72 @@ describe('存档校验', () => {
         d.furnaces = { v: 1, cells: [{ input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }] };
       },
       (d) => {
-        d.furnaces = { v: 1, cells: [{ pos: [1, 2], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }] };
+        d.furnaces = {
+          v: 1,
+          cells: [{ pos: [1, 2], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }],
+        };
       },
       (d) => {
-        d.furnaces = { v: 1, cells: [{ pos: [1.5, 2, 3], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }] };
+        d.furnaces = {
+          v: 1,
+          cells: [{ pos: [1.5, 2, 3], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }],
+        };
       },
       (d) => {
-        d.furnaces = { v: 1, cells: [{ pos: [1, -1, 3], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }] };
+        d.furnaces = {
+          v: 1,
+          cells: [{ pos: [1, -1, 3], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }],
+        };
       },
       (d) => {
-        d.furnaces = { v: 1, cells: [{ pos: [1, 81, 3], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }] };
+        d.furnaces = {
+          v: 1,
+          cells: [{ pos: [1, 81, 3], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }],
+        };
       },
       (d) => {
-        d.furnaces = { v: 1, cells: [{ pos: [1, 2, 3], input: ['beef', 0], fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }] };
+        d.furnaces = {
+          v: 1,
+          cells: [{ pos: [1, 2, 3], input: ['beef', 0], fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }],
+        };
       },
       (d) => {
-        d.furnaces = { v: 1, cells: [{ pos: [1, 2, 3], input: ['beef', 1000], fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }] };
+        d.furnaces = {
+          v: 1,
+          cells: [
+            { pos: [1, 2, 3], input: ['beef', 1000], fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 },
+          ],
+        };
       },
       (d) => {
-        d.furnaces = { v: 1, cells: [{ pos: [1, 2, 3], input: ['rock', 1], fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }] };
+        d.furnaces = {
+          v: 1,
+          cells: [{ pos: [1, 2, 3], input: ['rock', 1], fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }],
+        };
       },
       (d) => {
-        d.furnaces = { v: 1, cells: [{ pos: [1, 2, 3], input: null, fuel: null, output: null, burn: -1, burnMax: 0, progress: 0 }] };
+        d.furnaces = {
+          v: 1,
+          cells: [{ pos: [1, 2, 3], input: null, fuel: null, output: null, burn: -1, burnMax: 0, progress: 0 }],
+        };
       },
       (d) => {
-        d.furnaces = { v: 1, cells: [{ pos: [1, 2, 3], input: null, fuel: null, output: null, burn: 0, burnMax: -1, progress: 0 }] };
+        d.furnaces = {
+          v: 1,
+          cells: [{ pos: [1, 2, 3], input: null, fuel: null, output: null, burn: 0, burnMax: -1, progress: 0 }],
+        };
       },
       (d) => {
-        d.furnaces = { v: 1, cells: [{ pos: [1, 2, 3], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: -0.5 }] };
+        d.furnaces = {
+          v: 1,
+          cells: [{ pos: [1, 2, 3], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: -0.5 }],
+        };
       },
       (d) => {
-        d.furnaces = { v: 1, cells: [{ pos: [1, 2, 3], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 61 }] };
+        d.furnaces = {
+          v: 1,
+          cells: [{ pos: [1, 2, 3], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 61 }],
+        };
       },
     ];
     for (const mutate of bad) {
