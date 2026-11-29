@@ -4,29 +4,37 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
-## [未发布]
+## [1.6.0-beta.4] - 2026-11-29
 
-### 修复
+### 文档重构
 
-- **存档 v2 生态数据不再被判坏档**：`Botany.serializeEcology()` 产出 `{ v: 2, plants, soil, strains }`，
-  但 `validateSave` 的 `isBotanySave` 只接受 `v: 1`，导致每次重开页面都把整份存档隔离、按新世界开局
-  （植物能量 / 土壤养分 / 杂交品系全丢）。现在 v1 / v2 均接受，v2 的 `strains` 元组做结构校验，
-  y 边界与 `restoreEcology`（`WORLD_HEIGHT = 80`）一致，下标越界等语义问题仍由业务层静默丢弃。
-  三层回归：`test:services`（v2 通过 / 缺省 strains / v1 携带无关字段兼容 / 坏档拒绝 / JSON 往返）、
-  `test:crossbreed`（真实序列化产物喂给 `validateSave`）、`test:smoke`（标题屏读档判定，限定
-  `.title-buttons` 以避开暂停菜单同名按钮的假阳性）。
+- 入口索引 `AGENTS.md` 瘦身为命令 / 地图 / 硬规则摘要，细则统一落 `docs/`；新增 `docs/README.md` 活文档索引。
+- `docs/ARCHITECTURE.md` / `docs/TESTING.md` / `docs/PROJECT-EXPERIENCE.md` / `docs/releases.md` / `docs/agent/RUNBOOK.md` 按现行口径重写，硬规则拆为 `docs/experience/` 6 个主题子页；历史 plan / spec 移入 `docs/archive/superpowers/`。
+- `docs/TESTING.md` 补 `test:litter` 入口与生态扩展职责说明；`verify` / `verify:node` 链均纳入新测试。
 
-### 测试体系
+### 树木形态差异化
 
-- **单一清单**：新增 `scripts/test-suites.mjs`（7 分组）与 `scripts/run-verify.mjs`（执行器），
-  `package.json` 的 45 步长链、CI 的 7 段复制链、`docs/TESTING.md` 的命令表三处合一；
-  `npm run verify:check` 校验清单 / script / 测试文件一致性并能捕获孤儿脚本与漏登记入口。
-- CI 按 `--group` 调用同一执行器，结果按分组写 `verify-results-*.json` 不再互相覆盖。
-- 补进漏挂的 WASM 后端决策、TypedArray 网格、AI / 合成 CJS 回归；Vitest 恢复 `isolate: true`
-  （注册表 / 配方表为可变单例，关隔离会偶发串味）。
-- 任务卡校验器 `docs/agent/validate.py` 改为读取清单的 `SUITES` 段，不再硬编码 verify 长链。
-- 文档收敛：README / AGENTS 删除第二份命令表，修正 Vite 5→6、ESLint→Biome、tsc→tsgo、
-  AABB 脱困等过时口径。
+- 白桦树干 5~7 → 6~9，改用窄长渐尖冠（冠幅 1~2、顶端收单点），不再与橡树共用圆冠。
+- 橡树改为低矮宽厚阔冠（中段半径 3、多一层冠幅），与白桦形成明确剪影反差；其余树种造型注释补齐，生成逻辑不变。
+
+### 四种功能花卉
+
+- 插件植物 id 185~188 末位追加：靛铃草 `indigo_bell`（靛蓝染料）、薄荷草 `mint_herb`（薄荷药草 + 秋落叶）、蜜星花 `nectar_star`（花蜜 ×2 + 半径 4 根系枢纽）、夜光兰 `lumen_orchid`（自发光 9 + 夜间开花）。
+- 各花有独立产物、纹理与群系权重，不挤占 `plains` / `beach` 既有选种；内置方块总数 168、最大 id 180 不变，旧档 id 不错位。
+
+### 生态模拟增强
+
+- 新增 `src/world/litter.ts`（纯函数）：沉积 / 同格合并与上限、按拍分解、`tickLitterAt` 定向推进、`cycleLitterAt` 回田；插件只订阅 `plant:grow`（`kind='decay'` 即凋零）沉积，不修改核心 botany。
+- 新增竞争规则（同类四邻 ≥3 时按土壤肥力扣能）与季节物候规则（冬季休眠失能、秋季低能触发 `kind='decay'` 落叶）。
+- 回归：新增 `test:litter`，扩充 `test:botany-rules` 至 14 种植物 / 11 条规则的 id、产物、群系权重与闭环断言；两者挂入 `verify`。
+
+## [未发布] 花之森林内容更新 - 2026-11-29
+
+### 内容更新
+
+- **第 19 个群系「花之森林」**：花丘地形（确定性抬升 1~3 格）与高密度多色花床，花丘签名花由 `stageDecorate` 显式种植。
+- **可采集签名方块**：末位追加 `bloom_cluster`（簇花，id **189**；181~188 已被插件植物占用），一 tile 绘多朵小花，破坏掉落自身。
+- **契约保持**：旧群系谓词与相对顺序、旧方块 id 与图集索引不变；0 新依赖、0 新生成阶段。
 
 ## [1.6.0-beta.3] - 2026-11-28
 

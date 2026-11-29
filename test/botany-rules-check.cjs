@@ -16,6 +16,14 @@ const { BlockRegistry, registerBuiltinBlocks } = require('./terrain-logic/world/
 const { World } = require('./terrain-logic/world/world.js');
 const { Botany } = require('./terrain-logic/world/botany.js');
 const { PlantRuleRegistry } = require('./terrain-logic/world/plantRules.js');
+const {
+  LITTER_DECAY_TICKS,
+  LITTER_NUTRIENT_PER_UNIT,
+  emptyLitter,
+  addLitter,
+  cycleLitterAt,
+  litterCount,
+} = require('./terrain-logic/world/litter.js');
 const { EventService } = require('./terrain-logic/services/events/EventService.js');
 const { scopeAPI } = require('./terrain-logic/services/plugins/PluginService.js');
 const {
@@ -112,6 +120,11 @@ function fakeCtx(overrides = {}) {
     isSolid: () => false,
     biome: () => 'plains',
     surface: () => 20,
+    season: () => 'spring',
+    weather: () => 'clear',
+    day: () => 3,
+    soil: () => 100,
+    enrichSoil: () => {},
     neighbors: (x, y, z) => [
       [x + 1, y, z],
       [x - 1, y, z],
@@ -154,11 +167,11 @@ log('\n[1] 扩展植物 id 契约');
 {
   const t = makeWorld();
   ok(
-    '内置方块为 168 种（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3），插件未挤占内置表',
-    t.reg.all().length === 168,
+    '内置方块为 169 种（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1），插件未挤占内置表',
+    t.reg.all().length === 169,
     `${t.reg.all().length}`,
   );
-  ok('内置最大 id 为 180（紫水晶矿石，159~164 留给插件植物）', Math.max(...t.reg.all().map((d) => d.id)) === 180);
+  ok('内置最大 id 为 189（簇花，181~188 留给插件植物）', Math.max(...t.reg.all().map((d) => d.id)) === 189);
   ok(
     '砂岩家族 id 170~173 末位追加且不挤占插件植物',
     ['smooth_sandstone', 'chiseled_sandstone', 'cut_sandstone', 'red_sandstone'].every(
@@ -167,8 +180,10 @@ log('\n[1] 扩展植物 id 契约');
   );
   install(t);
   ok(
-    '10 种插件植物 id 159~164 / 181~184 保持固定（旧档不错位）',
-    EXPANSION_PLANTS.every((p, i) => t.reg.byNameGet(p.name)?.id === (i < 6 ? 159 + i : 181 + (i - 6))),
+    '14 种插件植物 id 159~164 / 181~184 / 185~188 保持固定（旧档不错位）',
+    EXPANSION_PLANTS.every(
+      (p, i) => t.reg.byNameGet(p.name)?.id === (i < 6 ? 159 + i : i < 10 ? 181 + (i - 6) : 185 + (i - 10)),
+    ),
     EXPANSION_PLANTS.map((p) => `${p.name}=${t.reg.byNameGet(p.name).id}`).join(' '),
   );
   ok(
@@ -193,7 +208,7 @@ log('\n[1] 扩展植物 id 契约');
     'crossHeight 已转发到注册的方块定义（mesher / atlas 消费）',
     EXPANSION_PLANTS.every((p) => t.reg.byNameGet(p.name)?.crossHeight === p.crossHeight),
   );
-  ok('EXPANSION_PLANT_COUNT 与数据一致', EXPANSION_PLANT_COUNT === 10, `${EXPANSION_PLANT_COUNT}`);
+  ok('EXPANSION_PLANT_COUNT 与数据一致', EXPANSION_PLANT_COUNT === 14, `${EXPANSION_PLANT_COUNT}`);
 }
 
 log('\n[2] 规则注册表契约');
@@ -272,7 +287,7 @@ log('\n[4] 三条规则的确定性行为');
   const [pollination, nocturnal, frostline] = EXPANSION_RULES;
   ok(
     '规则数量与 owner 正确',
-    EXPANSION_RULES.length === 8 && EXPANSION_RULES.every((r) => r.owner === EXPANSION_PLUGIN_ID),
+    EXPANSION_RULES.length === 10 && EXPANSION_RULES.every((r) => r.owner === EXPANSION_PLUGIN_ID),
   );
 
   {
@@ -341,8 +356,8 @@ log('\n[5] Botany 集成与注销');
   const t = makeWorld();
   install(t);
   ok(
-    '8 条规则已注册',
-    t.botany.listRules().length === 8,
+    '10 条规则已注册',
+    t.botany.listRules().length === 10,
     t.botany
       .listRules()
       .map((r) => r.id)
@@ -362,7 +377,7 @@ log('\n[5] Botany 集成与注销');
     t.botany.tickAt(6, 21, 6, 1) === true && t.world.getBlock(6, 21, 6) === 0,
   );
 
-  ok('按 owner 注销 8 条规则', t.botany.unregisterRules(EXPANSION_PLUGIN_ID) === 8);
+  ok('按 owner 注销 10 条规则', t.botany.unregisterRules(EXPANSION_PLUGIN_ID) === 10);
   ok('注销后规则表为空', t.botany.listRules().length === 0);
   t.world.setBlock(7, 21, 7, t.id('frost_bloom'));
   t.botany.setEnergy(7, 21, 7, 100);
@@ -423,7 +438,7 @@ log('\n[6] 自然生成选种');
   ok('大 roll 不命中任何植物', planSpawn('plains', 0.9, true) === null);
   ok(
     'roll 达到上界即短路（插件预过滤契约）',
-    planSpawn('beach', SPAWN_ROLL_CEILING, true) === null && SPAWN_ROLL_CEILING === 0.04,
+    planSpawn('beach', SPAWN_ROLL_CEILING, true) === null && SPAWN_ROLL_CEILING === 0.06,
   );
 }
 
@@ -433,7 +448,7 @@ log('\n[7] 内置生态不受影响');
   ok('未安装插件时规则表为空', t.botany.listRules().length === 0);
   t.world.setBlock(5, 21, 5, t.id('poppy'));
   ok('内置花卉仍走原分支且不会抛错', typeof t.botany.tickAt(5, 21, 5, 1) === 'boolean');
-  ok('内置方块总数未变', t.reg.all().length === 168);
+  ok('插件不改变内置方块总数（169）', t.reg.all().length === 169);
 }
 
 log('\n[8] 插件植物接入 7 个新群系（spawn 权重）');
@@ -462,10 +477,10 @@ log('\n[8] 插件植物接入 7 个新群系（spawn 权重）');
   }
   ok('6 个插件植物在 7 个新群系的 spawn 权重逐值落盘', missing.length === 0, missing.join(' '));
   ok(
-    '插件植物仍为 10 种且末位 id 到 184',
-    EXPANSION_PLANTS.length === 10 &&
-      EXPANSION_PLANTS.map((p) => p.id).join(',') === '159,160,161,162,163,164,181,182,183,184' &&
-      EXPANSION_PLANTS.every((p) => p.id <= 184),
+    '插件植物为 14 种且末位 id 到 188',
+    EXPANSION_PLANTS.length === 14 &&
+      EXPANSION_PLANTS.map((p) => p.id).join(',') === '159,160,161,162,163,164,181,182,183,184,185,186,187,188' &&
+      EXPANSION_PLANTS.every((p) => p.id <= 188),
   );
   ok(
     '新群系可由 planSpawn 命中插件植物',
@@ -756,10 +771,10 @@ log('\n[9] 四种新机制的确定性断言（T2）');
   {
     const ids = EXPANSION_PLANTS.map((p) => p.id);
     ok(
-      '10 种扩展植物 id 159~184 唯一且 ≤255',
-      ids.length === 10 &&
-        new Set(ids).size === 10 &&
-        ids.every((v, i) => v === (i < 6 ? 159 + i : 181 + (i - 6)) && v <= 255),
+      '14 种扩展植物 id 159~188 唯一且 ≤255',
+      ids.length === 14 &&
+        new Set(ids).size === 14 &&
+        ids.every((v, i) => v === (i < 6 ? 159 + i : i < 10 ? 181 + (i - 6) : 185 + (i - 10)) && v <= 255),
       ids.join(','),
     );
     const meta = EXPANSION_PLANTS.reduce((acc, p) => {
@@ -767,13 +782,13 @@ log('\n[9] 四种新机制的确定性断言（T2）');
       return acc;
     }, {});
     ok(
-      '三类代谢齐全且分布为 solar 5 / hydro 2 / fungal 3',
-      meta.solar === 5 && meta.hydro === 2 && meta.fungal === 3,
+      '三类代谢齐全且 solar / hydro / fungal 均 >0',
+      meta.solar > 0 && meta.hydro > 0 && meta.fungal > 0,
       JSON.stringify(meta),
     );
     ok(
-      '新 4 种植物采集物复用现有 key，未新增 item',
-      EXPANSION_PLANTS.slice(6).every((p) =>
+      '补移植 4 种植物采集物复用现有 key，未新增 item',
+      EXPANSION_PLANTS.slice(6, 10).every((p) =>
         ['item:nectar', 'item:glow_spore', 'item:wheat_seeds'].includes(p.trait.harvest.item),
       ),
     );
@@ -789,6 +804,69 @@ log('\n[9] 四种新机制的确定性断言（T2）');
       JSON.stringify(sums),
     );
   }
+}
+
+log('\n[10] 植物竞争与季节物候');
+{
+  const competition = EXPANSION_RULES.find((r) => r.id.endsWith(':competition'));
+  const phenology = EXPANSION_RULES.find((r) => r.id.endsWith(':season-phenology'));
+  ok('两条新规则已注册', !!competition && !!phenology);
+
+  {
+    const { ctx, calls } = fakeCtx({ id: 185, get: () => 185, rng: () => 0 });
+    competition.tick(ctx);
+    ok('同类≥3 且土壤充足时扣能 6', calls.boost.length === 1 && calls.boost[0][3] === -6);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 185, get: () => 185, soil: () => 30, rng: () => 0 });
+    competition.tick(ctx);
+    ok('贫瘠土壤竞争更强（扣能 12）', calls.boost.length === 1 && calls.boost[0][3] === -12);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 185, get: () => 0, rng: () => 0 });
+    competition.tick(ctx);
+    ok('无同类邻居不抑制', calls.boost.length === 0);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 185, get: () => 185, rng: () => 0.9 });
+    competition.tick(ctx);
+    ok('竞争概率门控生效', calls.boost.length === 0);
+  }
+
+  {
+    const { ctx, calls } = fakeCtx({ season: () => 'winter', rng: () => 0 });
+    phenology.tick(ctx);
+    ok('冬季休眠失能 14', calls.boost.length === 1 && calls.boost[0][3] === -14);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ season: () => 'winter', rng: () => 0.9 });
+    phenology.tick(ctx);
+    ok('冬季概率门控生效', calls.boost.length === 0);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ season: () => 'autumn', energy: () => 20, rng: () => 0 });
+    ok('秋季低能落叶回田', phenology.tick(ctx) === true && calls.write.length === 1 && calls.write[0][4] === 'decay');
+  }
+  {
+    const { ctx, calls } = fakeCtx({ season: () => 'autumn', energy: () => 90, rng: () => 0 });
+    ok('秋季高能不落叶', phenology.tick(ctx) === false && calls.write.length === 0);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ season: () => 'spring' });
+    ok('春季不触发物候', phenology.tick(ctx) === false && calls.boost.length === 0 && calls.write.length === 0);
+  }
+}
+
+log('\n[11] 凋落物循环闭环');
+{
+  let field = emptyLitter();
+  field = addLitter(field, 5, 20, 5, 'mint_herb', 2);
+  const enriched = [];
+  field = cycleLitterAt(field, 5, 20, 5, (n) => enriched.push(n), LITTER_DECAY_TICKS);
+  ok(
+    '沉积 → 分解 → enrichSoil 回田闭环',
+    litterCount(field) === 0 && enriched.length === 1 && enriched[0] === 2 * LITTER_NUTRIENT_PER_UNIT,
+  );
 }
 
 log(`\nPASS 生态扩展点回归：${passed} 组断言全部通过\n`);

@@ -168,14 +168,14 @@ const FLOWER_BLOCKS = [
 ];
 // 新植物的自然生成约束：地表 = 群系 + h+1；cave = 深层洞穴；floating / underwater = 水面 / 水下
 const FLORA_RULES = {
-  lavender: 'plains',
-  buttercup: 'plains',
-  forget_me_not: 'plains|forest',
-  marigold: 'plains',
-  foxglove: 'plains',
+  lavender: 'plains|flower_forest',
+  buttercup: 'plains|flower_forest',
+  forget_me_not: 'plains|forest|flower_forest',
+  marigold: 'plains|flower_forest',
+  foxglove: 'plains|flower_forest',
   hollyhock: 'plains',
-  violet: 'plains',
-  // 11 → 18 群系扩展：以下植物也进入新群系配置表，按实际配置放宽分布域
+  violet: 'plains|flower_forest',
+  // 11 → 19 群系扩展：以下植物也进入新群系配置表，按实际配置放宽分布域
   wood_anemone: 'forest',
   wild_garlic: 'forest|taiga',
   hyacinth: 'forest',
@@ -206,9 +206,25 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
 {
   const { reg } = make(1);
   const all = reg.all();
+  // 花之森林签名方块：簇花末位追加 id 189（181~188 为插件植物），纹理追加在图集末尾不漂移旧索引
+  {
+    const bloom = reg.byNameGet('bloom_cluster');
+    ok('簇花末位追加为 id 189', !!bloom && bloom.id === 189, bloom ? `${bloom.id}` : 'missing');
+    ok('簇花掉落自身', !!bloom && bloom.drops.length === 1 && bloom.drops[0].name === 'self');
+    ok('方块总数由 168 增至 169', reg.all().length === 169, `${reg.all().length}`);
+    const atlasSrc = fs.readFileSync(path.join(__dirname, '../src/gfx/atlas.ts'), 'utf8');
+    const ameAt = atlasSrc.indexOf("set('amethyst'");
+    const bloomAt = atlasSrc.indexOf("set('bloom_cluster'");
+    const indexAt = atlasSrc.indexOf('for (const name of this.painters.keys())');
+    ok(
+      '簇花纹理追加在图集末尾，旧索引不漂移',
+      ameAt > 0 && bloomAt > ameAt && bloomAt < indexAt,
+      `${ameAt} < ${bloomAt} < ${indexAt}`,
+    );
+  }
   ok(
-    '内置方块总数 168 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3）',
-    all.length === 168,
+    '内置方块总数 169 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1）',
+    all.length === 169,
     `${all.length}`,
   );
   ok(
@@ -375,7 +391,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     'swamp',
     'savanna',
     'cherry',
-    // 11 → 18 群系扩展：仅在末尾追加 7 项，既有 11 项顺序不变
+    // 11 → 19 群系扩展：含花之森林共在末尾追加 8 项，既有 11 项顺序不变
     'jungle',
     'snowy_tundra',
     'mushroom_grove',
@@ -383,6 +399,8 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     'dark_forest',
     'birch_forest',
     'snowy_taiga',
+    // 19 群系扩展：花之森林末位追加，既有 18 项顺序不变
+    'flower_forest',
   ];
   const NEW_BIOMES = [
     'jungle',
@@ -392,14 +410,15 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     'dark_forest',
     'birch_forest',
     'snowy_taiga',
+    'flower_forest',
   ];
-  ok('群系配置表覆盖全部 18 个群系', biomes.length === 18 && biomes.every((b) => BIOME_PROFILES[b]));
+  ok('群系配置表覆盖全部 19 个群系', biomes.length === 19 && biomes.every((b) => BIOME_PROFILES[b]));
   ok(
-    '7 个新群系配置全部存在',
+    '8 个新群系配置全部存在',
     NEW_BIOMES.every((b) => !!BIOME_PROFILES[b]),
   );
   ok(
-    'DEFAULT_TERRAIN.treeDensity 覆盖 7 个新群系键',
+    'DEFAULT_TERRAIN.treeDensity 覆盖 8 个新群系键',
     NEW_BIOMES.every((b) => b in DEFAULT_TERRAIN.treeDensity),
   );
   ok(
@@ -408,6 +427,17 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
       (b) => DEFAULT_TERRAIN.treeDensity[b] > 0,
     ),
   );
+  {
+    const p = BIOME_PROFILES.flower_forest;
+    ok('花之森林地表为草、填充为泥土', p && p.surface === 'grass' && p.filler === 'dirt');
+    ok('花之森林有高密度花床', !!p && !!p.flowerBeds && p.flowerBeds.chance >= 0.25 && p.flowerBeds.radius >= 2);
+    ok('花之森林树密度为 0.16', DEFAULT_TERRAIN.treeDensity.flower_forest === 0.16);
+    ok('花之森林 plants 含簇花（低权重野化散布）', !!p && p.plants.some((x) => x.name === 'bloom_cluster'));
+    ok(
+      '花之森林 flowerBeds.plants 含簇花（参与花床混色）',
+      !!p && (p.flowerBeds?.plants ?? []).some((x) => x.name === 'bloom_cluster'),
+    );
+  }
   ok(
     '新群系地貌特征：雪原雪面 / 竹林竹子 / 白桦林纯白桦',
     BIOME_PROFILES.snowy_tundra.surface === 'snow' &&
@@ -508,7 +538,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
       BIOME_PROFILES.savanna.surface === 'dry_grass' &&
       BIOME_PROFILES.cherry.trees?.[0].species === 'cherry',
   );
-  // 级联契约（N01）：旧 11 条谓词逐字保留且相对顺序不变，7 条新规则只插在其间。
+  // 级联契约（N01）：旧 11 条谓词逐字保留且相对顺序不变，8 条新规则只插在其间。
   {
     const src = fs.readFileSync(path.join(__dirname, '../src/world/generator.ts'), 'utf8');
     const baseSrc = src.slice(
@@ -555,9 +585,13 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
         "t >= 0.3 && t <= 0.55 && m > 0.45 && m <= 0.56 && height <= SEA_LEVEL + 24) biome = 'birch_forest'",
         "m > 0.56) biome = 'forest'",
       ],
+      [
+        "t >= 0.35 && t <= 0.55 && m > 0.38 && m <= 0.45 && height <= SEA_LEVEL + 18) biome = 'flower_forest'",
+        "m > 0.56) biome = 'forest'",
+      ],
     ];
     ok(
-      '7 条新规则逐字存在且抢占位置正确',
+      '8 条新规则逐字存在且抢占位置正确',
       NEW_BEFORE_OLD.every(([rule, old]) => {
         // 同样做空白归一，避免格式化拆行/缩进导致文本定位失效
         const r = flat.indexOf(rule.replace(/\s+/g, ' '));
@@ -584,7 +618,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
   // seed 777 的 ±7 区块（±112）只覆盖 15 个群系，缺 ocean / snowy_tundra / snowy_taiga；
   // 按设计口径先把采样半径扩到 ±12 区块（±192），不调整任何气候阈值或级联条件。
   ok(
-    'seed 777 的 ±12 区块内 18 个群系都有地表实例（x/z=-192..192 step 4）',
+    'seed 777 的 ±12 区块内 19 个群系都有地表实例（x/z=-192..192 step 4）',
     (() => {
       const gen = new DefaultGenerator(777, reg);
       const seen = new Set();
@@ -690,7 +724,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
 }
 
 // 3b) v1.4.1 自然植物：固定种子 ±12 区块内全部出现，且位置符合规则
-// 11 → 18 群系扩展后 forest / taiga 域被新群系大幅细分，稀有植物需更大样本才能覆盖；
+// 11 → 19 群系扩展后 forest / taiga 域被新群系大幅细分，稀有植物需更大样本才能覆盖；
 // 与 Task 3 的可达性采样半径保持一致（seed 777，±12 区块）。
 {
   const { reg, gen } = make(777);
@@ -720,7 +754,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
               // 白桦进入白桦林 / 暗林，云杉进入积雪针叶林
               const okBiome =
                 name === 'birch_log'
-                  ? ['forest', 'birch_forest', 'dark_forest'].includes(biome)
+                  ? ['forest', 'birch_forest', 'dark_forest', 'flower_forest'].includes(biome)
                   : ['taiga', 'alpine', 'snowy_taiga'].includes(biome);
               if (!okBiome || y <= h) fail(`${name} 不在正确群系 ${wx},${y},${wz} ${biome}`);
             } else if (
@@ -749,7 +783,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
               if (biome !== 'taiga' || y !== h + 1) fail(`甜浆果丛不在针叶林 ${wx},${y},${wz} ${biome}`);
             } else if (
               y !== h + 1 ||
-              !['plains', 'forest', 'taiga', 'jungle', 'snowy_taiga', 'birch_forest'].includes(biome)
+              !['plains', 'forest', 'taiga', 'jungle', 'snowy_taiga', 'birch_forest', 'flower_forest'].includes(biome)
             ) {
               fail(`${name} 不在草甸/森林/针叶林地表 ${wx},${y},${wz} ${biome}`);
             }
@@ -844,7 +878,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
 }
 
 // 3c-2) v1.6.0 新植物：±12 区块内全部出现，位置符合花圃 / 洞穴 / 水面规则
-// 11 → 18 群系扩展后新群系（含 snowy_tundra）需 ±12 区块才全部可达，采样半径同步扩大
+// 11 → 19 群系扩展后新群系（含 snowy_tundra）需 ±12 区块才全部可达，采样半径同步扩大
 {
   const { reg, gen } = make(777);
   const ids = Object.fromEntries(NEW_NATURAL_PLANTS.map((n) => [n, reg.byNameGet(n).id]));
@@ -936,8 +970,8 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
   const { reg } = make(1);
   const all = reg.all();
   ok(
-    '方块总数增至 168（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3）',
-    all.length === 168,
+    '方块总数增至 169（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1）',
+    all.length === 169,
     `${all.length}`,
   );
   ok(
@@ -1122,7 +1156,10 @@ ok(
     reg.byNameGet('coal_ore').drops[0].min === 1 &&
     reg.byNameGet('coal_ore').drops[0].max === 2,
 );
-ok('方块总数 168（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3）', reg.all().length === 168);
+ok(
+  '方块总数 169（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1）',
+  reg.all().length === 169,
+);
 // 矿产扩充掉落闭环：银 / 锡粗矿、紫水晶宝石
 ok(
   '银 / 锡矿石掉粗矿、紫水晶掉宝石',
@@ -1408,6 +1445,83 @@ ok(
     cellCounts.length > 0 && cellCounts.every((n) => n >= 6),
     `晶洞区块=${cellCounts.length} 最小=${cellCounts.length ? Math.min(...cellCounts) : 0}`,
   );
+}
+
+// 15) 花丘地形：抬升只在花之森林、公开高度与列信息一致、签名花保证
+{
+  const { reg, gen } = make(777);
+  const I = reg.byNameGet('bloom_cluster').id;
+  let hill = null;
+  const seen = new Set();
+  for (let x = -192; x < 192 && !hill; x += 2) {
+    for (let z = -192; z < 192; z += 2) {
+      const b = gen.biomeAt(x, z);
+      const lift = gen.surfaceHeight(x, z) - gen.height(x, z);
+      seen.add(b);
+      if (b === 'flower_forest' && lift > 0) {
+        hill = { x, z, lift };
+        break;
+      }
+    }
+  }
+  ok('找到带花丘的花之森林列', !!hill, hill ? JSON.stringify(hill) : 'none');
+
+  if (hill) {
+    ok('花丘抬升限制在 1..3', hill.lift >= 1 && hill.lift <= 3, `${hill.lift}`);
+    ok('抬升后不超过 WORLD_HEIGHT-2', gen.surfaceHeight(hill.x, hill.z) <= H - 2);
+    ok('公开高度与 columnInfo 一致', gen.columnInfo(hill.x, hill.z).height === gen.surfaceHeight(hill.x, hill.z));
+    ok('气候群系不受花丘影响', gen.biomeAt(hill.x, hill.z) === 'flower_forest');
+    const gen2 = make(777).gen;
+    ok('花丘按世界坐标确定性', gen2.surfaceHeight(hill.x, hill.z) === gen.surfaceHeight(hill.x, hill.z));
+
+    const cx = Math.floor(hill.x / CS);
+    const cz = Math.floor(hill.z / CS);
+    const data = chunk(gen, cx, cz);
+    let bloomCount = 0;
+    for (let i = 0; i < data.length; i++) if (data[i] === I) bloomCount++;
+    ok('花丘所在的区块必有簇花', bloomCount > 0, `${bloomCount}`);
+  }
+
+  // 显式签名花分支的回归：lift==3 必种，必须检查花丘顶格本身。
+  // 上面的区块级计数可能来自群系花圃 / 低权重植物，不能证明显式分支生效。
+  let peak = null;
+  for (let x = -192; x < 192 && !peak; x += 2) {
+    for (let z = -192; z < 192; z += 2) {
+      if (gen.biomeAt(x, z) !== 'flower_forest') continue;
+      const h = gen.surfaceHeight(x, z);
+      if (h - gen.height(x, z) >= 3) {
+        peak = { x, z, h };
+        break;
+      }
+    }
+  }
+  ok('找到抬升 3 格的花丘列', !!peak, peak ? JSON.stringify(peak) : 'none');
+  if (peak) {
+    const cx = Math.floor(peak.x / CS);
+    const cz = Math.floor(peak.z / CS);
+    const data = chunk(gen, cx, cz);
+    const lx = peak.x - cx * CS;
+    const lz = peak.z - cz * CS;
+    const top = data[idx(lx, peak.h + 1, lz)];
+    ok('抬升 3 格的花丘顶格显式种下簇花', top === I, `(${peak.x},${peak.h + 1},${peak.z}) id=${top}`);
+  }
+
+  const other = [...seen].find((b) => b !== 'flower_forest' && b !== 'ocean' && b !== 'beach');
+  if (other) {
+    // 任取一个非花之森林列：公开高度必须等于原始高度
+    let found = false;
+    for (let x = -192; x < 192 && !found; x += 4) {
+      for (let z = -192; z < 192; z += 4) {
+        if (gen.biomeAt(x, z) === other) {
+          ok('非花之森林群系不抬升', gen.surfaceHeight(x, z) === gen.height(x, z));
+          found = true;
+          break;
+        }
+      }
+    }
+  }
+  const genSrc = fs.readFileSync(path.join(__dirname, '../src/world/generator.ts'), 'utf8');
+  ok('树干落点使用 groundAt', genSrc.includes('const baseY = groundAt(wx, wz) + 1'));
 }
 
 log(`\nPASS 地形体系回归：${passed} 组断言全部通过`);

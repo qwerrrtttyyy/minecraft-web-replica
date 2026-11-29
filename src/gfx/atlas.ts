@@ -3190,6 +3190,38 @@ export class TextureAtlas {
       p.set(7, 5, 0xe6c4ff);
       p.set(8, 5, 0xe6c4ff);
     });
+    // 花之森林签名纹理（末位追加，既有 tile 索引不变）：一簇多色小花
+    this.painters.set('bloom_cluster', (p, rng) => {
+      p.clear();
+      // 绿色茎叶：几根从底部散开的细茎 + 散落叶片
+      for (const x0 of [5, 7, 9, 11]) {
+        const top = 6 + ((rng() * 4) | 0);
+        for (let y = top; y < TILE; y++) {
+          const x = x0 + Math.round(Math.sin((15 - y) * 0.4 + x0) * 0.8);
+          p.set(x, y, jitter(y === top ? 0x66a84d : 0x4c8a3f, rng, 10));
+        }
+      }
+      blob(p, rng, 0x66a84d, 6, 3);
+      // 3~5 朵半径 2~3 的小花：粉 / 黄 / 白，花心用橙黄点缀
+      const palette = [0xf48fb8, 0xffd65c, 0xf7f4ea];
+      const count = 3 + ((rng() * 3) | 0);
+      for (let i = 0; i < count; i++) {
+        const cx = 3 + ((rng() * 10) | 0);
+        const cy = 3 + ((rng() * 8) | 0);
+        const color = palette[(rng() * palette.length) | 0];
+        const r = 2 + ((rng() * 2) | 0);
+        for (let y = cy - r; y <= cy + r; y++) {
+          for (let x = cx - r; x <= cx + r; x++) {
+            const dx = x - cx;
+            const dy = y - cy;
+            if (dx * dx + dy * dy > r * r + 0.5) continue;
+            p.set(x, y, jitter(color, rng, 10));
+          }
+        }
+        p.set(cx, cy, jitter(0xffb03a, rng, 10));
+      }
+      shadeEdges(p, 0.86);
+    });
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

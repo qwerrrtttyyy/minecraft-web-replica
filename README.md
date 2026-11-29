@@ -32,13 +32,18 @@
 物理碰撞、实体 AI、触控适配、存档与扩展 API。构建产物是**单个自包含 HTML**，
 离线、无外部资源、`file://` 双击即可运行；所有纹理均为代码逐像素绘制，不含任何原版资源。
 
-> 当前正式版：v1 ｜ 当前非正式版：1.6.0-beta.3（双轨版本号，规则见下方「版本规范」）
+> 当前正式版：v1 ｜ 当前非正式版：1.6.0-beta.4（双轨版本号，规则见下方「版本规范」）
 
-**v1.6.0-beta.3 摄影模式（预发布）**：按 P 进入自由相机取景——世界继续模拟，玩家 / 昼夜时刻 / 天气预览被冻结，退出一律还原；覆盖层提供时段、天气、FOV 与水印开关，截图在渲染后同帧导出 PNG，不写存档、不标脏、不改区块加载中心。引擎新增同帧渲染后钩子与 `cameraOwner` 相机归属标识；组装根为存档固定 `dayTime` / `dayCount`，运行时诊断新增 `photo-camera-owner` 注入回归。摄影模式 0 新方块 / 0 地形改动 / 0 新依赖。详见 [CHANGELOG.md](CHANGELOG.md)。
+**v1.6.0-beta.4 文档与生态差异化（预发布）**：文档索引重构（`docs/README.md` + 6 份硬规则子页，历史 plan/spec 归档）；
+树木形态分化（白桦细高收尖冠、橡树低矮宽厚阔冠）；新增 4 种功能花卉——靛铃草（染料）、
+薄荷草（药草 + 秋落叶）、蜜星花（蜜源枢纽）、夜光兰（夜间开花 + 自发光）；
+生态模拟增强：凋落物沉积 → 分解 → 养分回田闭环、同类竞争按土壤肥力扣能、季节物候
+（冬季休眠 / 秋季落叶）。核心方块 id 上限仍为 180，新花卉作为插件植物占用 185~188，
+不改动旧存档 id；本轮 0 新依赖。详见 [CHANGELOG.md](CHANGELOG.md)。
 
 > **更新历史**：本 README 只描述项目**当前状态**，不收录版本沿革；完整更新历史见 [CHANGELOG.md](CHANGELOG.md)。
 
-> **当前进行中**：静态结构（村庄小屋 / 废弃矿井 / 地牢，第 5 生成阶段）已合入待发布；v2 路线图的护甲插件与联机协作草案继续推进。
+> **当前进行中**：花之森林（第 19 群系：花丘地形 / 密集花海 / 可采集簇花 id 189）与静态结构（村庄小屋 / 废弃矿井 / 地牢，第 5 生成阶段）已合入待发布；v2 路线图的护甲插件与联机协作草案继续推进。
 
 ## 实验性内容
 
@@ -165,7 +170,7 @@ npm run lint     # Biome 代码质量门禁（构建 / CI 前置）
 
 ## 方块与美术
 
-在原有 26 种基础方块之后追加的建材 / 光源 / 植物一批（id 27 起，全部末位追加，旧存档 `edits` 差分保持有效；当前内置方块共 **168** 种，最大 id 180）：
+在原有 26 种基础方块之后追加的建材 / 光源 / 植物一批（id 27 起，全部末位追加，旧存档 `edits` 差分保持有效；当前内置方块共 **169** 种，最大 id 189）：
 
 | 类别 | 方块                                                                                                                                      |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -415,7 +420,7 @@ CraftAPI.botany.unregisterRules('me:my-pack'); // 停用插件时整体注销
 
 `Botany` 只在内置规则全部未命中时按方块 id 兜底分派插件规则，因此扩展不会
 改变任何既有生态行为。内置插件 `core:botany-expansion` 就是用这套接口注册了
-10 种植物（id 159~164 / 181~184）与 8 条规则（含雨天补能演示），并订阅 `chunk:generated` 按群系补种。
+14 种植物（id 159~164 / 181~184 / 185~188）与 10 条规则（含雨天补能演示），并订阅 `chunk:generated` 按群系补种。
 控制台可用 `CraftAPI.plugins.disable('core:botany-expansion')` 验证停用后规则立即失效。
 
 ## 扩展 API（为未来预留的接口）
@@ -548,8 +553,33 @@ CraftAPI.events.scope('demo:ns'); // 返回 EventChannel，dispose() 一键清�
 npm run verify
 ```
 
-当前清单的用例、分组与手动入口一律以 `npm run verify:list` 输出为准；
-新增测试只改 `scripts/test-suites.mjs`，本文件不再维护第二份命令表（避免数字 / 顺序漂移）。
+| 命令                          | 内容                                                                                                                                                          |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check:version`       | `package.json` / `version.ts` 一致 + README 含当前版本 + 源码唯一版本源扫描                                                                                   |
+| `npm run typecheck` / `build` | TypeScript strict + 单文件 `dist/index.html`                                                                                                                  |
+| `npm run lint`                | Biome 静态检查（recommended 规则集，91 文件 ≈100ms）；`lint:fix` 自动修复                                                                                     |
+| `npm run check` / `check:fix` | lint + format + import 排序一站式；`format` 仅格式化（可选）                                                                                                  |
+| `npm run test:snapshot`       | **从当前 TS 源码现场编译** `test/logic` / `test/terrain-logic`，杜绝手工同步漂移                                                                              |
+| `npm run test:logic`          | 生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                      |
+| `npm run test:vitest`         | Vitest 全量（直接消费 `src` TS）：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / jei                                      |
+| `npm run test:light`          | 天空光 / 方块光 21 项                                                                                                                                         |
+| `npm run test:mesher`         | 网格快照保真、Greedy 面覆盖与光照逐格等价、quad 下降比例、slab / candle 盒几何、N4 未知来源液面                                                               |
+| `npm run test:perf`           | 火焰系统每拍成本守卫（`fireSpread` 开 / 关对照，超 5 ms/拍即失败）                                                                                            |
+| `npm run test:services`       | 服务容器 / 事件 / 插件 / 存档 59 项                                                                                                                           |
+| `npm run test:diagnostics`    | 运行时诊断 40 组（健康快照 + 异常注入，含摄影相机归属）                                                                                                       |
+| `npm run test:worker-pool`    | Worker 池构造失败整体回退的注入式回归                                                                                                                         |
+| `npm run test:edits`          | 编辑差分数值分桶：负坐标 / 跨区块边界 / 覆盖 / 存档导出                                                                                                       |
+| `npm run test:terrain-system` | 方块扩充（id 45~147 + 火光地基 174~177 + 矿产扩充 178~180 + 簇花 189，总数 169）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 19 群系、新矿脉与紫水晶晶洞、128 组 |
+| `npm run test:botany`         | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 / 攀爬 / 发光植物 34 组                                                                                             |
+| `npm run test:plant-energy`   | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 54 组                                                                                                      |
+| `npm run test:crafting`       | 合成系统 99 项：配方表 / 有序与无序匹配 / 偏移摆放 / 材料组 / 背包取放闭环                                                                                    |
+| `npm run test:smelting`       | 远端熔炉烧炼纯逻辑 35 项（配方 / 燃料 / `putFuelFrom` / tick / 序列化）                                                                                       |
+| `npm run test:smoke`          | Chromium 实景（桌面 + 移动端），产物写 `test/artifacts/`                                                                                                      |
+| `npm run test:photo`          | 摄影模式纯逻辑与源码契约 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                            |
+| `npm run test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包路径·首帧·ZIP 过滤上限（独立入口，先重建快照）                                                                 |
+| `npm run test:jei:vitest`     | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索）；独立入口，暂未挂 `verify`                                                                                   |
+| `npm run test:mobile`         | 移动端组合：mesher + 旋转引导 + 手感 + 裂纹覆盖层                                                                                                             |
+| `npm run test:visual`         | 像素级视觉回归：昼夜 / 火光 / 方块墙 / 天穹                                                                                                                   |
 
 Linux 无 GPU 环境跑浏览器组（只需包住 `browser` 组，整组共用一个 Xvfb 会话）：
 
