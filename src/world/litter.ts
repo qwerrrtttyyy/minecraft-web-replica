@@ -8,6 +8,8 @@
  * 全部操作返回新对象，不修改入参：插件与测试都能安全地保留上一拍快照做对照。
  */
 
+import { LITTER } from '../core/tuning';
+
 export interface LitterDeposit {
   /** 凋落物所在土壤格（植物脚下的 y-1） */
   readonly x: number;
@@ -39,11 +41,11 @@ export interface LitterTickResult {
 }
 
 /** 分解所需拍数（插件每拍推进一次） */
-export const LITTER_DECAY_TICKS = 8;
+export const LITTER_DECAY_TICKS = LITTER.decayTicks;
 /** 每单位凋落物归还的养分 */
-export const LITTER_NUTRIENT_PER_UNIT = 4;
+export const LITTER_NUTRIENT_PER_UNIT = LITTER.nutrientPerUnit;
 /** 同一格 + 同一来源的堆积上限，防止长期不分解时无限增长 */
-export const LITTER_MAX_AMOUNT = 8;
+export const LITTER_MAX_AMOUNT = LITTER.maxAmount;
 
 export function emptyLitter(): LitterField {
   return { deposits: [] };

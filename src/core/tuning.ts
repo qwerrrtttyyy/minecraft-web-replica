@@ -419,6 +419,18 @@ export const WEATHER = {
 } as const;
 
 /**
+ * 凋落物循环数值中心（从 src/world/litter.ts 原样提取）：
+ * - decayTicks：分解所需拍数（插件每拍推进一次）；
+ * - nutrientPerUnit：每单位凋落物归还的养分；
+ * - maxAmount：同一格 + 同一来源的堆积上限，防止长期不分解时无限增长。
+ */
+export const LITTER = {
+  decayTicks: 8,
+  nutrientPerUnit: 4,
+  maxAmount: 8,
+} as const;
+
+/**
  * 寒冷数值中心（四季与天候内容更新）：
  * - rainPenalty / snowPenalty / stormPenalty：各天气每秒温暖惩罚；
  * - winterPenalty / nightPenalty / nightDaylight：冬季与夜晚附加惩罚及夜晚判定；
