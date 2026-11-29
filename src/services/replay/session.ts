@@ -15,21 +15,20 @@
  *
  * 明确不做（留待后续里程碑）：断线重连续传、玩家位置与实体同步、冲突解决。
  */
-import type { BlockId } from '../../core/types';
+import type { BlockId, EditSource } from '../../core/types';
 import { EditLog, type NetEdit } from './editLog';
-import type { EditSource } from '../../core/types';
 import {
-  HELLO_BODY,
-  MESSAGE_TYPE,
-  PROGRESS_BODY,
-  WELCOME_BODY,
-  encodePendingEditsMessage,
   decodeControl,
   decodeEditsMessage,
   decodeMessage,
   encodeControl,
   encodeEditsMessage,
   encodeMessage,
+  encodePendingEditsMessage,
+  HELLO_BODY,
+  MESSAGE_TYPE,
+  PROGRESS_BODY,
+  WELCOME_BODY,
 } from './protocol';
 import type { NetTransport } from './transport';
 

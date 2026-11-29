@@ -4,6 +4,38 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [1.6.0-beta.4] - 2026-11-29
+
+### 文档重构
+
+- 入口索引 `AGENTS.md` 瘦身为命令 / 地图 / 硬规则摘要，细则统一落 `docs/`；新增 `docs/README.md` 活文档索引。
+- `docs/ARCHITECTURE.md` / `docs/TESTING.md` / `docs/PROJECT-EXPERIENCE.md` / `docs/releases.md` / `docs/agent/RUNBOOK.md` 按现行口径重写，硬规则拆为 `docs/experience/` 6 个主题子页；历史 plan / spec 移入 `docs/archive/superpowers/`。
+- `docs/TESTING.md` 补 `test:litter` 入口与生态扩展职责说明；`verify` / `verify:node` 链均纳入新测试。
+
+### 树木形态差异化
+
+- 白桦树干 5~7 → 6~9，改用窄长渐尖冠（冠幅 1~2、顶端收单点），不再与橡树共用圆冠。
+- 橡树改为低矮宽厚阔冠（中段半径 3、多一层冠幅），与白桦形成明确剪影反差；其余树种造型注释补齐，生成逻辑不变。
+
+### 四种功能花卉
+
+- 插件植物 id 185~188 末位追加：靛铃草 `indigo_bell`（靛蓝染料）、薄荷草 `mint_herb`（薄荷药草 + 秋落叶）、蜜星花 `nectar_star`（花蜜 ×2 + 半径 4 根系枢纽）、夜光兰 `lumen_orchid`（自发光 9 + 夜间开花）。
+- 各花有独立产物、纹理与群系权重，不挤占 `plains` / `beach` 既有选种；内置方块总数 168、最大 id 180 不变，旧档 id 不错位。
+
+### 生态模拟增强
+
+- 新增 `src/world/litter.ts`（纯函数）：沉积 / 同格合并与上限、按拍分解、`tickLitterAt` 定向推进、`cycleLitterAt` 回田；插件只订阅 `plant:grow`（`kind='decay'` 即凋零）沉积，不修改核心 botany。
+- 新增竞争规则（同类四邻 ≥3 时按土壤肥力扣能）与季节物候规则（冬季休眠失能、秋季低能触发 `kind='decay'` 落叶）。
+- 回归：新增 `test:litter`，扩充 `test:botany-rules` 至 14 种植物 / 11 条规则的 id、产物、群系权重与闭环断言；两者挂入 `verify`。
+
+## [未发布] 花之森林内容更新 - 2026-11-29
+
+### 内容更新
+
+- **第 19 个群系「花之森林」**：花丘地形（确定性抬升 1~3 格）与高密度多色花床，花丘签名花由 `stageDecorate` 显式种植。
+- **可采集签名方块**：末位追加 `bloom_cluster`（簇花，id **189**；181~188 已被插件植物占用），一 tile 绘多朵小花，破坏掉落自身。
+- **契约保持**：旧群系谓词与相对顺序、旧方块 id 与图集索引不变；0 新依赖、0 新生成阶段。
+
 ## [1.6.0-beta.3] - 2026-11-28
 
 ### 摄影模式

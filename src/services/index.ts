@@ -1,14 +1,15 @@
 import type { CraftAPI } from '../api/CraftAPI';
 import type { BuiltinDeps } from '../plugins/builtin/deps';
 import type { WasmRuntime } from '../wasm/runtime';
+import type { World } from '../world/world';
 import { EventService } from './events';
+import { FrameScheduler, PerfService } from './perf';
 import { PluginService, type PluginServiceOptions } from './plugins';
 import type { WasmBytes } from './plugins/carriers/types';
 import { ExtensionRegistry } from './plugins/extensions';
 import type { PluginSaveBag } from './plugins/saveBag';
 import { ServiceContainer, token } from './ServiceContainer';
 import type { PanelHost } from './ui/PanelHost';
-import type { World } from '../world/world';
 
 /** 全局服务令牌：组装根 provide，插件与门面 require */
 export const TOKENS = {
@@ -25,6 +26,10 @@ export const TOKENS = {
   PanelHost: token<PanelHost>('panel-host'),
   /** v1.6.0-beta.3：世界实例。联机插件经此挂载编辑外发钩子（editHook），不碰引擎内部 */
   World: token<World>('world'),
+  /** 性能监控服务（逐系统耗时采样） */
+  Perf: token<PerfService>('perf'),
+  /** 帧预算调度器（分阶段 / 优先级 / 软帧预算） */
+  Scheduler: token<FrameScheduler>('scheduler'),
 };
 
 export interface Services {
@@ -32,6 +37,8 @@ export interface Services {
   events: EventService;
   plugins: PluginService;
   extensions: ExtensionRegistry;
+  perf: PerfService;
+  scheduler: FrameScheduler;
 }
 
 /**
@@ -45,6 +52,9 @@ export function createServices(options?: PluginServiceOptions): Services {
   const container = new ServiceContainer();
   const events = container.provide(TOKENS.Events, new EventService());
   const extensions = container.provide(TOKENS.Extensions, new ExtensionRegistry());
+  // 性能监控服务先行创建，供调度器逐系统喂入耗时
+  const perf = container.provide(TOKENS.Perf, new PerfService());
+  const scheduler = container.provide(TOKENS.Scheduler, new FrameScheduler({ perf }));
   const wasmHost = {
     registerModule: (id: string, bytes: WasmBytes) => container.require(TOKENS.Wasm).registerModule(id, bytes),
     unregisterModule: (id: string) => container.require(TOKENS.Wasm).unregisterModule(id),
@@ -59,43 +69,22 @@ export function createServices(options?: PluginServiceOptions): Services {
       wasmHost,
     }),
   );
-  return { container, events, plugins, extensions };
+  return { container, events, plugins, extensions, perf, scheduler };
 }
 
-/** v1.6.0-beta.3 联机基础：序号化编辑日志、传输抽象、协议与会话状态机 */
-export { EditLog } from './replay/editLog';
-export type { NetEdit, RemoteWorld } from './replay/editLog';
 export type { EditSource } from '../core/types';
-export { LoopbackBus } from './replay/transport';
-export type { NetTransport, MessageHandler, TransportState } from './replay/transport';
-export {
-  MESSAGE_TYPE,
-  PROTOCOL_VERSION,
-  decodeControl,
-  decodeEditsMessage,
-  decodeMessage,
-  encodeControl,
-  PROGRESS_BODY,
-  encodeEditsMessage,
-  encodeMessage,
-} from './replay/protocol';
-export { GuestSession, HostSession } from './replay/session';
-export type { SessionWorld } from './replay/session';
-export {
-  ManualSignaling,
-  RtcTransport,
-  decodeSignals,
-  encodeSignals,
-} from './replay/rtcTransport';
-export type { RtcState, SignalMessage } from './replay/rtcTransport';
-export { CHUNK_SIZE, createReassembler, needsChunking, splitFrame } from './replay/chunking';
-export { acquireWorldSimulation, worldSimulationPolicy } from './replay/policy';
-export type { WorldSimulationPolicy } from './replay/policy';
-export { encodePendingEditsMessage } from './replay/protocol';
-export type { PendingEdit } from './replay/protocol';
-export { MultiplayerLink, trimSignalsWhenConnected } from './replay/linkup';
-export type { LinkWorld, LinkStatus, TransportFactory } from './replay/linkup';
 export { EventService, EventService as EventBus } from './events';
+export type {
+  PerfReport,
+  PerfStats,
+  SchedulerSlotStats,
+  SchedulerStats,
+  SystemPerf,
+  SystemPhase,
+  SystemSpec,
+  SystemTier,
+} from './perf';
+export { FrameScheduler, PerfService, SYSTEM_PHASES } from './perf';
 export type {
   EmitResult,
   ExtensionInfo,
@@ -115,5 +104,37 @@ export type {
   WorldgenColumnPayload,
 } from './plugins';
 export { EXTENSION_POINTS, ExtensionRegistry, PluginService, scopeAPI } from './plugins';
+export { CHUNK_SIZE, createReassembler, needsChunking, splitFrame } from './replay/chunking';
+export type { NetEdit, RemoteWorld } from './replay/editLog';
+/** v1.6.0-beta.3 联机基础：序号化编辑日志、传输抽象、协议与会话状态机 */
+export { EditLog } from './replay/editLog';
+export type { LinkStatus, LinkWorld, TransportFactory } from './replay/linkup';
+export { MultiplayerLink, trimSignalsWhenConnected } from './replay/linkup';
+export type { WorldSimulationPolicy } from './replay/policy';
+export { acquireWorldSimulation, worldSimulationPolicy } from './replay/policy';
+export type { PendingEdit } from './replay/protocol';
+export {
+  decodeControl,
+  decodeEditsMessage,
+  decodeMessage,
+  encodeControl,
+  encodeEditsMessage,
+  encodeMessage,
+  encodePendingEditsMessage,
+  MESSAGE_TYPE,
+  PROGRESS_BODY,
+  PROTOCOL_VERSION,
+} from './replay/protocol';
+export type { RtcState, SignalMessage } from './replay/rtcTransport';
+export {
+  decodeSignals,
+  encodeSignals,
+  ManualSignaling,
+  RtcTransport,
+} from './replay/rtcTransport';
+export type { SessionWorld } from './replay/session';
+export { GuestSession, HostSession } from './replay/session';
+export type { MessageHandler, NetTransport, TransportState } from './replay/transport';
+export { LoopbackBus } from './replay/transport';
 export type { Disposable, ServiceToken } from './ServiceContainer';
 export { ServiceContainer, token } from './ServiceContainer';

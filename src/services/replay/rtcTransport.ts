@@ -11,8 +11,9 @@
  *
  * 注意：WebRTC 需要安全上下文（localhost 或 https），`file://` 直开不支持。
  */
-import type { MessageHandler, NetTransport } from './transport';
+
 import { createReassembler, needsChunking, splitFrame } from './chunking';
+import type { MessageHandler, NetTransport } from './transport';
 
 export interface SignalMessage {
   readonly description?: RTCSessionDescriptionInit;

@@ -6,19 +6,18 @@
  * 多访客隔离、丢包后增量仍可应用、重复投递幂等、坏帧拒绝。
  */
 import { describe, expect, it } from 'vitest';
-
-import { GuestSession, HostSession } from '../src/services/replay/session';
 import {
-  MESSAGE_TYPE,
-  encodePendingEditsMessage,
   decodeEditsMessage,
   decodeMessage,
   encodeControl,
   encodeEditsMessage,
+  encodePendingEditsMessage,
+  MESSAGE_TYPE,
   persistEdits,
 } from '../src/services/replay/protocol';
-import { LoopbackBus, type MessageHandler, type NetTransport } from '../src/services/replay/transport';
 import type { SessionWorld } from '../src/services/replay/session';
+import { GuestSession, HostSession } from '../src/services/replay/session';
+import { LoopbackBus, type MessageHandler, type NetTransport } from '../src/services/replay/transport';
 
 const STONE = 1;
 const DIRT = 2;

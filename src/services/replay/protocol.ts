@@ -10,11 +10,11 @@
  * 控制面 body 用 JSON（UTF-8）：这类消息一条会话只有个位数条，可读性与可调试性优先，
  * 不值得为它再设计一套二进制布局。等 M2b 接真实传输后若发现控制面成为热点再换。
  */
-import { decodeFrame, encodeFrame, frameMaxBytes } from '../../wasm/netCodec';
+
+import type { BlockId, EditSource } from '../../core/types';
 import { parseBlockKey } from '../../core/types';
-import type { BlockId } from '../../core/types';
+import { decodeFrame, encodeFrame, frameMaxBytes } from '../../wasm/netCodec';
 import type { NetEdit } from './editLog';
-import type { EditSource } from '../../core/types';
 
 export const PROTOCOL_VERSION = 2;
 export const MESSAGE_TYPE = {

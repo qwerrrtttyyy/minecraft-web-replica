@@ -5,6 +5,7 @@ import {
   CHUNK_SIZE,
   chunkKey,
   clamp,
+  type EditSource,
   MAX_REMOTE_COORD,
   parseBlockKey,
   SECTION_HEIGHT,
@@ -12,11 +13,11 @@ import {
   sectionKey,
   sectionOfY,
   WORLD_HEIGHT,
-  type EditSource,
 } from '../core/types';
 
 // 联机（v1.6.0-beta.3）：编辑来源词表，re-export 保持 world 侧 API 不变
 export type { EditSource };
+
 import type { EventService } from '../services/events';
 import { EXTENSION_POINTS, type ExtensionRegistry, type WorldgenColumnPayload } from '../services/plugins/extensions';
 import { AIR, type BlockRegistry } from './blocks';
@@ -359,9 +360,7 @@ export class World {
    * 单格写入的唯一实现。`notify=false` 专供远端回放：写库 / 标脏 / 光照完全一致，
    * 只是不触发 `editHook`，以此切断「本机回放 → 再次广播」的回环。
    */
-  private writeBlock(
-    x: number, y: number, z: number, id: BlockId, record: boolean, notify: boolean,
-  ): boolean {
+  private writeBlock(x: number, y: number, z: number, id: BlockId, record: boolean, notify: boolean): boolean {
     if (y < 1 || y >= H) return false;
     const cx = Math.floor(x / CS);
     const cz = Math.floor(z / CS);

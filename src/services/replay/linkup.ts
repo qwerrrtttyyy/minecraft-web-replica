@@ -11,11 +11,12 @@
  * 操作员反复互相粘贴即可。重复投递由传输层的完美协商与候选去重自然吸收；
  * 代价是文本会越用越长——等 M3 后续接入真实剪贴板 / 信令中继时再优化。
  */
-import { ManualSignaling, RtcTransport, decodeSignals, encodeSignals, type SignalMessage } from './rtcTransport';
+
 import type { BlockId, EditSource } from '../../core/types';
 import { acquireWorldSimulation } from './policy';
-import type { NetTransport } from './transport';
+import { decodeSignals, encodeSignals, ManualSignaling, RtcTransport, type SignalMessage } from './rtcTransport';
 import { GuestSession, HostSession } from './session';
+import type { NetTransport } from './transport';
 
 export type LinkRole = 'none' | 'host' | 'guest';
 

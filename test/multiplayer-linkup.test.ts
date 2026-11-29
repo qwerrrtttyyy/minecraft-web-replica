@@ -9,10 +9,10 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { MultiplayerLink, trimSignalsWhenConnected, type LinkWorld } from '../src/services/replay/linkup';
-import type { MessageHandler, NetTransport } from '../src/services/replay/transport';
-import { MESSAGE_TYPE, decodeEditsMessage, decodeMessage } from '../src/services/replay/protocol';
+import { type LinkWorld, MultiplayerLink, trimSignalsWhenConnected } from '../src/services/replay/linkup';
 import { acquireWorldSimulation, worldSimulationPolicy } from '../src/services/replay/policy';
+import { decodeEditsMessage, decodeMessage, MESSAGE_TYPE } from '../src/services/replay/protocol';
+import type { MessageHandler, NetTransport } from '../src/services/replay/transport';
 
 /** 记录出站帧、可由测试主动注入入站帧的最小传输 */
 class FakeTransport implements NetTransport {

@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createReassembler, splitFrame, needsChunking, CHUNK_SIZE } from '../src/services/replay/chunking';
+import { CHUNK_SIZE, createReassembler, needsChunking, splitFrame } from '../src/services/replay/chunking';
 import { decodeSignals, encodeSignals } from '../src/services/replay/rtcTransport';
 
 const concat = (parts: Uint8Array[]): Uint8Array => {

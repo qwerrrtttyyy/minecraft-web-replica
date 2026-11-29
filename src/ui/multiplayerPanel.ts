@@ -7,7 +7,7 @@
  * 面板本身不含协议逻辑，全部委托给 `MultiplayerLink`（可单测）与两个剪贴板动作。
  * 视觉沿用既有 `.plugin-panel` / `.mc-textarea` / `.opt-row` 规范，不新增样式。
  */
-import type { MultiplayerLink, LinkStatus } from '../services/replay/linkup';
+import type { LinkStatus, MultiplayerLink } from '../services/replay/linkup';
 
 const h = (tag: string, cls?: string, text?: string): HTMLElement => {
   const el = document.createElement(tag);

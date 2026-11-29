@@ -8,10 +8,9 @@
  *  - EditLog 的序号定序、跨批次去重、非法条目丢弃、同值幂等
  */
 import { describe, expect, it } from 'vitest';
-
-import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
-import { World, type EditSource } from '../src/world/world';
 import { EditLog, type NetEdit, type RemoteWorld } from '../src/services/replay/editLog';
+import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
+import { type EditSource, World } from '../src/world/world';
 
 const AIR = 0;
 const STONE = 1;

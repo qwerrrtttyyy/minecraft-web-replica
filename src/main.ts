@@ -2,8 +2,6 @@ import './ui/styles.css';
 import './ui/vanilla-ui.css';
 import * as THREE from 'three';
 import { AIService } from './ai/AIService';
-// 联机（v1.6.0-beta.3）：火焰 / 作物 / 下落 / TNT 只在宿主侧推进，访客只接收权威变化
-import { worldSimulationPolicy } from './services/replay/policy';
 import {
   creeperBehavior,
   pigBehavior,
@@ -68,6 +66,8 @@ import {
 } from './save/save';
 import { createServices, TOKENS } from './services';
 import { PluginSaveBag } from './services/plugins/saveBag';
+// 联机（v1.6.0-beta.3）：火焰 / 作物 / 下落 / TNT 只在宿主侧推进，访客只接收权威变化
+import { worldSimulationPolicy } from './services/replay/policy';
 import { PanelHost } from './services/ui/PanelHost';
 import type { CraftingHost, CraftingMaterial } from './ui/crafting';
 import { FurnacePanel } from './ui/furnace';
@@ -117,7 +117,10 @@ async function boot() {
     return;
   }
 
-  const { container, events, plugins, extensions } = createServices();
+  const { container, events, plugins, extensions, perf, scheduler } = createServices();
+  // ---- 高性能服务体系：软帧预算调度（?sched=ms 覆盖，0 = 关闭裁剪，回到逐帧等价）----
+  const schedParam = qs.get('sched');
+  scheduler.setBudget(schedParam === null ? 12 : Math.max(0, Math.min(60, Number(schedParam) || 0)));
   const registry = new BlockRegistry();
   registerBuiltinBlocks(registry);
   const atlas = new TextureAtlas();
@@ -135,6 +138,7 @@ async function boot() {
   let rawFrameMs = 16.7;
   engine.onRawFrame = (dtSeconds) => {
     rawFrameMs = dtSeconds * 1000;
+    perf.endFrame(rawFrameMs);
   };
   const particles = new Particles(engine.scene, isMobile ? 380 : 800);
   const weatherParticles = new WeatherParticles(engine.scene, engine.camera, isMobile);
@@ -1864,6 +1868,22 @@ async function boot() {
         fov: engine.camera.fov,
       },
       save: { dirty: dirtySave, lastOkAt: lastSaveOkAt },
+      perf: (() => {
+        const stats = perf.stats();
+        const sched = scheduler.stats();
+        let errors = 0;
+        for (const slot of sched.slots) errors += slot.errors;
+        return {
+          frames: stats.frames,
+          systems: stats.systems,
+          frameAvgMs: stats.frameAvg,
+          frameP95Ms: stats.frameP95,
+          budgetMs: sched.budgetMs,
+          schedulerFrames: sched.frame,
+          skippedBudget: sched.skippedBudget,
+          errors,
+        };
+      })(),
     };
   };
   const diagnostics = new DiagnosticsRunner(collectDiagnostics);
@@ -2202,6 +2222,7 @@ async function boot() {
       `植物能量: ${plants.tracked} 株 / 开花 ${plants.charged} / 均值 ${plants.avgEnergy} / 土壤 ${plants.soilAvg}`,
       `季节: ${seasonAt(sky.dayCount)} / 天气: ${weather.current.kind} / 形态: ${weather.current.form} / 亮度: ${weather.current.darkness.toFixed(2)} / 第 ${sky.dayCount} 天`,
       `运行时诊断: ${diagStr}`,
+      `性能: ${perf.format(3)}${scheduler.budget > 0 ? ` · 软预算 ${scheduler.budget}ms` : ' · 软预算关'}`,
       `时间: ${sky.timeString()}  种子: ${seed}`,
       survival.isSurvival
         ? `模式: 生存  生命 ${Math.ceil(survival.health)}/${MAX_HEALTH}  饥饿 ${Math.ceil(survival.hunger)}/${MAX_HUNGER}  饱和度 ${Math.ceil(survival.saturation)}/${MAX_HUNGER}  温暖 ${Math.round(survival.warmth)}/100  背包 ${survival.inventory.size} 种`
@@ -2213,17 +2234,24 @@ async function boot() {
   }
 
   // ---- 系统注册 ----
-  engine.addSystem({ name: 'edges', update: () => processEdges() });
-  if (photo) engine.addSystem(photo);
-  engine.addSystem({
+  scheduler.add({ name: 'edges', phase: 'input', priority: 0, update: () => processEdges() });
+  if (photo) {
+    const pm = photo;
+    scheduler.add({ name: 'photo', phase: 'input', priority: 10, update: (dt) => pm.update(dt) });
+  }
+  scheduler.add({
     name: 'sky',
+    phase: 'simulate',
+    priority: 0,
     update: (dt, t) => {
       // 暂停 / 死亡 / 加载时不推进昼夜，避免回到游戏后时间跳变
       if (mode === 'playing' || mode === 'title') sky.update(dt, t);
     },
   });
-  engine.addSystem({
+  scheduler.add({
     name: 'weather',
+    phase: 'simulate',
+    priority: 1,
     update: (dt, t) => {
       if (mode !== 'playing') return;
       weather.update(dt, t);
@@ -2235,15 +2263,19 @@ async function boot() {
       fire.rainTick(weather.current.form === 'rain' ? weather.current.intensity : 0);
     },
   });
-  engine.addSystem({
+  scheduler.add({
     name: 'chunks',
+    phase: 'simulate',
+    priority: 2,
     update: (dt) => {
       chunks.setCenter(player.pos.x, player.pos.z);
       chunks.update(dt);
     },
   });
-  engine.addSystem({
+  scheduler.add({
     name: 'gameplay',
+    phase: 'simulate',
+    priority: 3,
     update: (dt, t) => {
       // 手柄每帧轮询：暂停时也要读 Start 键（processEdges 处理恢复）
       input.pollGamepad(dt);
@@ -2308,8 +2340,10 @@ async function boot() {
       }
     },
   });
-  engine.addSystem({
+  scheduler.add({
     name: 'botany',
+    phase: 'simulate',
+    priority: 4,
     update: (dt) => {
       // 暂停 / 死亡 / 加载时不推进生态，避免回到游戏时世界突然变化
       if (mode !== 'playing') return;
@@ -2323,34 +2357,56 @@ async function boot() {
       }
     },
   });
-  engine.addSystem(particles);
-  engine.addSystem(weatherParticles);
-  engine.addSystem({
+  scheduler.add({
+    name: 'particles',
+    phase: 'simulate',
+    priority: 5,
+    tier: 'background',
+    maxDeferFrames: 2,
+    update: (dt) => particles.update(dt),
+  });
+  scheduler.add({
+    name: 'weatherParticles',
+    phase: 'simulate',
+    priority: 6,
+    tier: 'background',
+    maxDeferFrames: 2,
+    update: (dt) => weatherParticles.update(dt),
+  });
+  scheduler.add({
     name: 'fire',
+    phase: 'simulate',
+    priority: 7,
     update: (dt) => {
       // 暂停 / 死亡 / 加载时不推进火焰；联机访客由宿主同步火焰结果
       if (mode !== 'playing') return;
       if (worldSimulationPolicy.simulateWorldSystems) fire.update(dt, player.pos);
     },
   });
-  engine.addSystem({
+  scheduler.add({
     name: 'warmth',
+    phase: 'simulate',
+    priority: 8,
     update: (dt) => {
       // 暂停 / 死亡 / 加载时不推进温暖
       if (mode !== 'playing') return;
       warmth.update(dt, player.pos);
     },
   });
-  engine.addSystem({
+  scheduler.add({
     name: 'cold',
+    phase: 'simulate',
+    priority: 9,
     update: (dt) => {
       // 暂停 / 死亡 / 加载时不推进寒冷
       if (mode !== 'playing') return;
       cold.update(dt);
     },
   });
-  engine.addSystem({
+  scheduler.add({
     name: 'ui',
+    phase: 'post',
+    priority: 0,
     update: (dt) => {
       // 昼夜强度写进区块 shader；天气变暗因子与 sky.ts 的实体光共用同一函数
       const daylight = (0.16 + 0.84 * sky.daylight) * weather.darknessFactor();
@@ -2411,8 +2467,10 @@ async function boot() {
   });
 
   // ---- 相机远平面随渲染距离收敛，减少无效深度范围与 z-fighting ----
-  engine.addSystem({
+  scheduler.add({
     name: 'farplane',
+    phase: 'post',
+    priority: 1,
     update: () => {
       // 天穹半径 460 / 星空 430 / 日月 400 必须留在视锥内，下限不能小于 520
       const far = Math.max(520, chunks.renderDistance * 16 * 1.3);
@@ -2424,14 +2482,22 @@ async function boot() {
   });
 
   // ---- 动态分辨率：帧预算 governor（桌面 / 移动端同一套；固定画质档不参与）----
-  engine.addSystem({
+  scheduler.add({
     name: 'quality',
+    phase: 'post',
+    priority: 2,
     update: () => {
       if (mode !== 'playing') return;
       if (settings.quality !== 'auto' || !settings.dynamicResolution) return;
       const scale = qualityGovernor.update(rawFrameMs);
       if (Math.abs(scale - engine.qualityScale) > 1e-6) engine.setQualityScale(scale);
     },
+  });
+
+  // ---- 调度器驱动：唯一引擎系统，按阶段 / 优先级 / 软帧预算跑全部业务系统 ----
+  engine.addSystem({
+    name: 'frame',
+    update: (dt, t) => scheduler.update(dt, t),
   });
 
   // ---- 启动：预载出生点 → 标题全景 ----
@@ -2520,6 +2586,10 @@ async function boot() {
     plugins,
     api,
     wasm,
+    perf,
+    scheduler,
+    perfReport: () => perf.report(),
+    schedulerStats: () => scheduler.stats(),
     diagnostics,
     diagnosticsReport: () => diagnostics.run(),
     dispose: teardown,

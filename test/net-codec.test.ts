@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { decodeFrame, encodeFrame, crc32Of, frameMaxBytes, NET_RECORD_STRIDE } from '../src/wasm/netCodec';
+import { crc32Of, decodeFrame, encodeFrame, frameMaxBytes, NET_RECORD_STRIDE } from '../src/wasm/netCodec';
 
 const hex = (s: string): Uint8Array => {
   const out = new Uint8Array(s.length / 2);

@@ -56,14 +56,15 @@ export type BiomeId =
   | 'swamp'
   | 'savanna'
   | 'cherry'
-  // 11 → 18 群系扩展：仅在末尾追加，既有 11 项顺序不动（存档 / 诊断按字符串记录 biome 名）
+  // 11 → 19 群系扩展：仅在末尾追加，既有 11 项顺序不动（存档 / 诊断按字符串记录 biome 名）
   | 'jungle'
   | 'snowy_tundra'
   | 'mushroom_grove'
   | 'bamboo_grove'
   | 'dark_forest'
   | 'birch_forest'
-  | 'snowy_taiga';
+  | 'snowy_taiga'
+  | 'flower_forest';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -120,7 +121,7 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     swamp: 0.1,
     savanna: 0.06,
     cherry: 0.3,
-    // 11 → 18 群系扩展：雪原 / 竹林无乔木，其余按设计表逐群系给值
+    // 11 → 19 群系扩展：雪原 / 竹林无乔木，其余按设计表逐群系给值
     jungle: 0.38,
     snowy_tundra: 0,
     mushroom_grove: 0.18,
@@ -128,6 +129,7 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     dark_forest: 0.45,
     birch_forest: 0.4,
     snowy_taiga: 0.3,
+    flower_forest: 0.16,
   },
   oreRichness: 1,
   densityTerrain: false,
@@ -497,8 +499,9 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     trees: [{ species: 'cherry', weight: 1 }],
   },
 
-  // ---------- 11 → 18 群系扩展（零新方块 id / 零新 tile） ----------
-  // 以下 7 项全部复用已注册方块，仅靠表层 / 填充 / 植物 / 树种组合做区分。
+  // ---------- 11 → 19 群系扩展 ----------
+  // 前 7 项（jungle ~ snowy_taiga）全部复用已注册方块，仅靠表层 / 填充 / 植物 / 树种组合做区分；
+  // 第 19 项 flower_forest 额外引入签名方块 bloom_cluster（id 189）与其专属 tile。
   jungle: {
     surface: 'grass',
     filler: 'dirt',
@@ -641,6 +644,55 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
       { name: 'glow_cordyceps', weight: 0.26 },
     ],
     caveChance: 0.06,
+  },
+  // 第 19 个群系：温和中湿低地的密集花海，signature 方块 bloom_cluster 低权重点缀
+  flower_forest: {
+    surface: 'grass',
+    filler: 'dirt',
+    plants: [
+      { name: 'tall_grass', weight: 0.045 },
+      { name: 'poppy', weight: 0.012 },
+      { name: 'cornflower', weight: 0.01 },
+      { name: 'lavender', weight: 0.016 },
+      { name: 'buttercup', weight: 0.016 },
+      { name: 'forget_me_not', weight: 0.014 },
+      { name: 'oxeye_daisy', weight: 0.012 },
+      { name: 'azure_bluet', weight: 0.012 },
+      { name: 'tulip_red', weight: 0.006 },
+      { name: 'tulip_orange', weight: 0.005 },
+      { name: 'tulip_white', weight: 0.005 },
+      { name: 'tulip_pink', weight: 0.005 },
+      { name: 'marigold', weight: 0.006 },
+      { name: 'foxglove', weight: 0.003 },
+      { name: 'violet', weight: 0.008 },
+      // 花之森林签名方块：簇花低权重野化作随机散布；每片花丘必有由 stageDecorate 的花丘逻辑显式种植保证，flowerBeds 负责花床混色
+      { name: 'bloom_cluster', weight: 0.004 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    pumpkinChance: 0,
+    trees: [
+      { species: 'oak', weight: 0.7 },
+      { species: 'birch', weight: 0.3 },
+    ],
+    flowerBeds: {
+      chance: 0.3,
+      radius: 3,
+      plants: [
+        { name: 'lavender', weight: 3 },
+        { name: 'buttercup', weight: 3 },
+        { name: 'forget_me_not', weight: 2 },
+        { name: 'violet', weight: 2 },
+        { name: 'marigold', weight: 2 },
+        { name: 'oxeye_daisy', weight: 2 },
+        { name: 'cornflower', weight: 1 },
+        { name: 'poppy', weight: 1 },
+        { name: 'foxglove', weight: 1 },
+        // 签名簇花同时参与花床混色（与 plants 里的低权重野化散布互补）
+        { name: 'bloom_cluster', weight: 1 },
+      ],
+    },
   },
 };
 
@@ -832,6 +884,7 @@ export class DefaultGenerator implements IWorldGenerator {
       acaciaLeaves: id('acacia_leaves'),
       cherryLog: id('cherry_log'),
       cherryLeaves: id('cherry_leaves'),
+      bloom_cluster: id('bloom_cluster'),
     };
     // 结构模板按方块名解析；Worker 用同一份全量 id 表复刻，缺方块时该方块静默跳过
     for (const name of STRUCTURE_BLOCK_NAMES) this.ids[name] = id(name);
@@ -951,9 +1004,20 @@ export class DefaultGenerator implements IWorldGenerator {
     return h;
   }
 
-  /** 公开的地形高度（供水面/出生点/实体生成使用，不受树冠影响） */
+  /**
+   * 花丘抬升：花之森林按世界坐标确定性抬高 1..3 格，其余群系为 0。
+   * 只影响地形网格与公开高度，气候（base / height / biomeAt）仍按原始高度计算。
+   */
+  private flowerLift(wx: number, wz: number, biome: BiomeId): number {
+    if (biome !== 'flower_forest') return 0;
+    const n = this.biomeJitter.fbm2(wx / 11 + 333, wz / 11 - 77, 2);
+    if (n <= 0.18) return 0;
+    return Math.min(3, 1 + Math.floor((n - 0.18) * 6));
+  }
+
+  /** 公开的地形高度（供水面/出生点/实体生成使用，含花丘抬升，不受树冠影响） */
   surfaceHeight(x: number, z: number): number {
-    return this.height(x, z);
+    return Math.min(H - 2, this.height(x, z) + this.flowerLift(x, z, this.biomeAt(x, z)));
   }
 
   private base(x: number, z: number): ColumnBase {
@@ -970,7 +1034,7 @@ export class DefaultGenerator implements IWorldGenerator {
     const m = clamp(humidity + jitter, 0, 1);
     const alt = smoothstep(46, 60, height);
 
-    // 11 → 18 群系扩展「抢占台账」：既有 11 条谓词与相对顺序一字不改，新规则只插在其间。
+    // 11 → 19 群系扩展「抢占台账」：既有 11 条谓词与相对顺序一字不改，新规则只插在其间。
     // 级联穷举，新群系必然从旧群系取走格子；优先从宽泛兜底域（forest / plains）细分。
     // | 新规则          | 原本落到 | 理由                                                       |
     // | snowy_tundra    | taiga    | 寒冷干燥低地本应是苔原；taiga 保留中湿低温格                  |
@@ -980,6 +1044,7 @@ export class DefaultGenerator implements IWorldGenerator {
     // | mushroom_grove  | forest   | m>0.70 的温和高地；低海拔高湿仍归 swamp（ swamp 规则在前）    |
     // | dark_forest     | forest   | cherry 带之外的中温高湿林；cherry 谓词不变且优先              |
     // | birch_forest    | plains   | m∈(0.45,0.56] 的温和格从 plains 细化                           |
+    // | flower_forest   | plains   | 温和中湿低地细分，旧谓词不动                                  |
 
     let biome: BiomeId;
     if (height < SEA_LEVEL) biome = 'ocean';
@@ -1005,6 +1070,8 @@ export class DefaultGenerator implements IWorldGenerator {
     else if (t >= 0.3 && t <= 0.6 && m > 0.7 && height <= SEA_LEVEL + 20) biome = 'mushroom_grove';
     // 新：cherry 带之外的中温高湿暗林
     else if (t >= 0.3 && t <= 0.55 && m > 0.56 && m <= 0.7 && height <= SEA_LEVEL + 24) biome = 'dark_forest';
+    // 新：温和中湿的低地花海（从 plains 兜底域细分；m ≤ 0.45 不与 birch_forest 重叠）
+    else if (t >= 0.35 && t <= 0.55 && m > 0.38 && m <= 0.45 && height <= SEA_LEVEL + 18) biome = 'flower_forest';
     // 新：m∈(0.45,0.56] 的温和格从 plains 细化
     else if (t >= 0.3 && t <= 0.55 && m > 0.45 && m <= 0.56 && height <= SEA_LEVEL + 24) biome = 'birch_forest';
     // 热带草原：暖且湿度中等（0.45~0.62）
@@ -1029,10 +1096,10 @@ export class DefaultGenerator implements IWorldGenerator {
     return clamp(Math.hypot(hx, hz) / (2 * d * 1.4), 0, 1);
   }
 
-  /** 供 CraftAPI / 调试使用的完整列信息 */
+  /** 供 CraftAPI / 调试使用的完整列信息（height 取抬升后的地面，其余字段来自气候 base） */
   columnInfo(x: number, z: number): ColumnInfo {
     const b = this.base(x, z);
-    return { x, z, ...b, slope: this.slopeAt(x, z) };
+    return { x, z, ...b, height: this.surfaceHeight(x, z), slope: this.slopeAt(x, z) };
   }
 
   // ---------- 区块生成 ----------
@@ -1075,8 +1142,10 @@ export class DefaultGenerator implements IWorldGenerator {
         const wz = z0 + gz - PAD;
         const b = this.base(wx, wz);
         const k = gz * GRID + gx;
-        heights[k] = b.height;
-        cols[k] = { x: wx, z: wz, ...b, slope: 0 };
+        // 花丘抬升先写回 heights（供坡度差分），再写回 cols（供各生成阶段取地面）
+        const lift = this.flowerLift(wx, wz, b.biome);
+        heights[k] = Math.min(H - 2, b.height + lift);
+        cols[k] = { x: wx, z: wz, ...b, height: heights[k], slope: 0 };
       }
     }
     for (let gz = 0; gz < GRID; gz++) {
@@ -1099,7 +1168,7 @@ export class DefaultGenerator implements IWorldGenerator {
         const gx = wx - x0 + PAD;
         const gz = wz - z0 + PAD;
         if (gx >= 0 && gx < GRID && gz >= 0 && gz < GRID) return heights[gz * GRID + gx];
-        return this.height(wx, wz);
+        return Math.min(H - 2, this.height(wx, wz) + this.flowerLift(wx, wz, this.biomeAt(wx, wz)));
       },
     };
   }
@@ -1368,7 +1437,7 @@ export class DefaultGenerator implements IWorldGenerator {
         // 同一棵树在任何区块里都用同一随机序列，保证跨区块裁剪结果一致
         const rng = mulberry32((Math.imul(wx, 73856093) ^ Math.imul(wz, 19349663) ^ this.seed) | 0);
         const shape = buildTree(species, rng);
-        const baseY = b.height + 1;
+        const baseY = groundAt(wx, wz) + 1;
         let maxDy = 0;
         for (const blk of shape) if (blk.dy > maxDy) maxDy = blk.dy;
         if (baseY + maxDy >= H) continue;
@@ -1492,6 +1561,16 @@ export class DefaultGenerator implements IWorldGenerator {
         // 顶面必须是本群系配置的地表方块：陡坡露石 / 雪线不会被花草覆盖
         if (data[idx(lx, h, lz)] !== profile.surface) continue;
         if (data[idx(lx, h + 1, lz)] !== 0) continue;
+
+        // 花之森林签名花：花丘顶部显式种下簇花，抬升 3 必种、抬升 2 按哈希概率种。
+        // 同一花丘至少一朵；上述空气检查保证不会覆盖树干或树叶。
+        if (c.biome === 'flower_forest') {
+          const lift = this.flowerLift(wx, wz, c.biome);
+          if (lift >= 2 && h + 1 < H && (lift >= 3 || this.hash2i(wx, wz, 0xb100) < 0.6)) {
+            data[idx(lx, h + 1, lz)] = I.bloom_cluster;
+            continue;
+          }
+        }
 
         // 甘蔗：紧邻水面的浅岸（含与水面同高的沙滩），1~2 格高
         if (
