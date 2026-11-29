@@ -1,5 +1,6 @@
 import { CHUNK_SIZE } from '../../core/types';
 import type { PluginDefinition } from '../../services/plugins';
+import { addLitter, cycleLitterAt, emptyLitter, type LitterField } from '../../world/litter';
 import {
   EXPANSION_PLANT_COUNT,
   EXPANSION_PLANTS,
@@ -14,7 +15,7 @@ import {
 /**
  * 内置插件：植物生态扩展包（v1.4.3）。
  *
- * 这是「插件驱动扩展」的示范：6 种植物、3 条生态规则、自然生成钩子
+ * 这是「插件驱动扩展」的示范：14 种植物、10 条生态规则 + 凋落物循环规则、自然生成钩子
  * 全部通过公开 API 注册，核心代码只提供一个兜底分派点，没有为任何
  * 新植物加一条 if 分支。
  *
@@ -38,11 +39,14 @@ export const botanyExpansionPlugin: PluginDefinition = {
   manifest: {
     id: EXPANSION_PLUGIN_ID,
     version: '1.0.0',
-    description: '6 种植物 + 3 条生态规则 + 按群系自然生成，全部经 botany 扩展点注册',
+    description: '14 种植物 + 11 条生态规则（含凋落物循环）+ 按群系自然生成，全部经 botany 扩展点注册',
     permissions: ['blocks:register', 'botany:register', 'world:write'],
   },
   setup(ctx) {
     const api = ctx.api;
+
+    // 凋落物田：本插件私有状态，disable→enable 幂等重建，不写存档、不依赖 World
+    let litter: LitterField = emptyLitter();
 
     // 1) 纹理与方块：registerTile 同名覆盖、方块按名字判重，保证 disable→enable 幂等
     for (const p of EXPANSION_PLANTS) {
@@ -54,6 +58,30 @@ export const botanyExpansionPlugin: PluginDefinition = {
     api.botany.unregisterRules(EXPANSION_PLUGIN_ID);
     for (const p of EXPANSION_PLANTS) api.botany.registerPlant(p.name, p.trait);
     for (const rule of EXPANSION_RULES) api.botany.registerRule(rule);
+
+    // 2b) 凋落物循环：植物随机刻推进自己脚下那格，成熟批次经 ctx.enrichSoil 回田。
+    //     规则同样挂在 owner 下，disable / enable 时随其它规则一起注销重建。
+    api.botany.registerRule({
+      id: 'core:botany-expansion:litter-cycle',
+      owner: EXPANSION_PLUGIN_ID,
+      plants: EXPANSION_PLANTS.map((p) => p.name),
+      tick(ruleCtx) {
+        const sy = ruleCtx.y - 1;
+        litter = cycleLitterAt(litter, ruleCtx.x, sy, ruleCtx.z, (nutrient) =>
+          ruleCtx.enrichSoil(ruleCtx.x, sy, ruleCtx.z, nutrient),
+        );
+        return false;
+      },
+    });
+
+    // 2c) 沉积：只认本插件植物；生长 / 蔓延少量落叶，凋零 / 采集翻倍回田。
+    const ownIds = new Set(EXPANSION_PLANTS.map((p) => p.id));
+    const deposit = (x: number, y: number, z: number, block: number, kind: string) => {
+      if (!ownIds.has(block)) return;
+      const amount = kind === 'decay' || kind === 'harvest' || kind === 'ripen' ? 2 : 1;
+      litter = addLitter(litter, x, y - 1, z, `id:${block}`, amount);
+    };
+    ctx.events.on('plant:grow', (e) => deposit(e.x, e.y, e.z, e.block, e.kind));
 
     // 3) 自然生成：DefaultGenerator 在构造时就把 BIOME_PROFILES 编译成了 id 表，
     //    运行时新方块进不去那张表，因此改由插件订阅 chunk:generated 按群系补种。
@@ -101,7 +129,8 @@ export const botanyExpansionPlugin: PluginDefinition = {
     ctx.onDispose(() => {
       api.botany.unregisterRules(EXPANSION_PLUGIN_ID);
       for (const p of EXPANSION_PLANTS) api.botany.unregisterPlant(p.name);
-      ctx.log('植物扩展包已停用：规则与特性已注销，方块保留为静态装饰');
+      litter = emptyLitter();
+      ctx.log('植物扩展包已停用：规则与特性已注销，凋落物田已清空，方块保留为静态装饰');
     });
 
     ctx.log('植物扩展包已启用', {

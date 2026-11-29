@@ -960,6 +960,6 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   cube('silver_ore', '银矿石', {}, { hardness: 3, drops: [{ name: 'item:raw_silver' }] });
   cube('tin_ore', '锡矿石', {}, { hardness: 2.2, drops: [{ name: 'item:raw_tin' }] });
   cube('amethyst_ore', '紫水晶矿石', {}, { hardness: 3.2, drops: [{ name: 'item:amethyst', min: 1, max: 2 }] });
-  // 花之森林（id 181 末位追加）：一簇多色小花，破坏掉落自身，下游染料链路后续再做
-  plant('bloom_cluster', '簇花');
+  // 花之森林（id 189 末位追加）：181~188 已被插件植物占用，簇花顺延到 189
+  plant('bloom_cluster', '簇花', undefined, { id: 189 });
 }

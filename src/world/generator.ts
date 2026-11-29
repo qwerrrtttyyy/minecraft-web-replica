@@ -501,7 +501,7 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
 
   // ---------- 11 → 19 群系扩展 ----------
   // 前 7 项（jungle ~ snowy_taiga）全部复用已注册方块，仅靠表层 / 填充 / 植物 / 树种组合做区分；
-  // 第 19 项 flower_forest 额外引入签名方块 bloom_cluster（id 181）与其专属 tile。
+  // 第 19 项 flower_forest 额外引入签名方块 bloom_cluster（id 189）与其专属 tile。
   jungle: {
     surface: 'grass',
     filler: 'dirt',

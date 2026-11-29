@@ -16,6 +16,14 @@ const { BlockRegistry, registerBuiltinBlocks } = require('./terrain-logic/world/
 const { World } = require('./terrain-logic/world/world.js');
 const { Botany } = require('./terrain-logic/world/botany.js');
 const { PlantRuleRegistry } = require('./terrain-logic/world/plantRules.js');
+const {
+  LITTER_DECAY_TICKS,
+  LITTER_NUTRIENT_PER_UNIT,
+  emptyLitter,
+  addLitter,
+  cycleLitterAt,
+  litterCount,
+} = require('./terrain-logic/world/litter.js');
 const { EventService } = require('./terrain-logic/services/events/EventService.js');
 const { scopeAPI } = require('./terrain-logic/services/plugins/PluginService.js');
 const {
@@ -27,6 +35,7 @@ const {
   expansionBlockInput,
   planSpawn,
   spawnHash,
+  windDirection,
 } = require('./terrain-logic/plugins/builtin/botanyContent.js');
 const { CHUNK_SIZE: CS } = require('./terrain-logic/core/types.js');
 
@@ -111,6 +120,11 @@ function fakeCtx(overrides = {}) {
     isSolid: () => false,
     biome: () => 'plains',
     surface: () => 20,
+    season: () => 'spring',
+    weather: () => 'clear',
+    day: () => 3,
+    soil: () => 100,
+    enrichSoil: () => {},
     neighbors: (x, y, z) => [
       [x + 1, y, z],
       [x - 1, y, z],
@@ -157,7 +171,7 @@ log('\n[1] 扩展植物 id 契约');
     t.reg.all().length === 169,
     `${t.reg.all().length}`,
   );
-  ok('内置最大 id 为 181（簇花，159~164 留给插件植物）', Math.max(...t.reg.all().map((d) => d.id)) === 181);
+  ok('内置最大 id 为 189（簇花，181~188 留给插件植物）', Math.max(...t.reg.all().map((d) => d.id)) === 189);
   ok(
     '砂岩家族 id 170~173 末位追加且不挤占插件植物',
     ['smooth_sandstone', 'chiseled_sandstone', 'cut_sandstone', 'red_sandstone'].every(
@@ -166,8 +180,10 @@ log('\n[1] 扩展植物 id 契约');
   );
   install(t);
   ok(
-    '6 种插件植物 id 159~164 保持固定（旧档不错位）',
-    EXPANSION_PLANTS.every((p, i) => t.reg.byNameGet(p.name)?.id === 159 + i),
+    '14 种插件植物 id 159~164 / 181~184 / 185~188 保持固定（旧档不错位）',
+    EXPANSION_PLANTS.every(
+      (p, i) => t.reg.byNameGet(p.name)?.id === (i < 6 ? 159 + i : i < 10 ? 181 + (i - 6) : 185 + (i - 10)),
+    ),
     EXPANSION_PLANTS.map((p) => `${p.name}=${t.reg.byNameGet(p.name).id}`).join(' '),
   );
   ok(
@@ -188,7 +204,11 @@ log('\n[1] 扩展植物 id 契约');
       return d.shape === 'cross' && !d.solid;
     }),
   );
-  ok('EXPANSION_PLANT_COUNT 与数据一致', EXPANSION_PLANT_COUNT === 6, `${EXPANSION_PLANT_COUNT}`);
+  ok(
+    'crossHeight 已转发到注册的方块定义（mesher / atlas 消费）',
+    EXPANSION_PLANTS.every((p) => t.reg.byNameGet(p.name)?.crossHeight === p.crossHeight),
+  );
+  ok('EXPANSION_PLANT_COUNT 与数据一致', EXPANSION_PLANT_COUNT === 14, `${EXPANSION_PLANT_COUNT}`);
 }
 
 log('\n[2] 规则注册表契约');
@@ -267,7 +287,7 @@ log('\n[4] 三条规则的确定性行为');
   const [pollination, nocturnal, frostline] = EXPANSION_RULES;
   ok(
     '规则数量与 owner 正确',
-    EXPANSION_RULES.length === 4 && EXPANSION_RULES.every((r) => r.owner === EXPANSION_PLUGIN_ID),
+    EXPANSION_RULES.length === 10 && EXPANSION_RULES.every((r) => r.owner === EXPANSION_PLUGIN_ID),
   );
 
   {
@@ -336,8 +356,8 @@ log('\n[5] Botany 集成与注销');
   const t = makeWorld();
   install(t);
   ok(
-    '4 条规则已注册',
-    t.botany.listRules().length === 4,
+    '10 条规则已注册',
+    t.botany.listRules().length === 10,
     t.botany
       .listRules()
       .map((r) => r.id)
@@ -357,7 +377,7 @@ log('\n[5] Botany 集成与注销');
     t.botany.tickAt(6, 21, 6, 1) === true && t.world.getBlock(6, 21, 6) === 0,
   );
 
-  ok('按 owner 注销 4 条规则', t.botany.unregisterRules(EXPANSION_PLUGIN_ID) === 4);
+  ok('按 owner 注销 10 条规则', t.botany.unregisterRules(EXPANSION_PLUGIN_ID) === 10);
   ok('注销后规则表为空', t.botany.listRules().length === 0);
   t.world.setBlock(7, 21, 7, t.id('frost_bloom'));
   t.botany.setEnergy(7, 21, 7, 100);
@@ -413,12 +433,12 @@ log('\n[6] 自然生成选种');
   ok('alpine 命中霜花', planSpawn('alpine', 0.001, false) === 'frost_bloom');
   ok('plains 命中蓟', planSpawn('plains', 0.001, false) === 'thistle');
   ok('未知群系不生成', planSpawn('unknown', 0.001, false) === null);
-  ok('临水约束：无水时跳过香蒲', planSpawn('plains', 0.009, false) === null);
+  ok('临水约束：无水时跳过香蒲且 roll 越过全部旱生权重后落空', planSpawn('plains', 0.025, false) === null);
   ok('临水约束：有水时命中香蒲', planSpawn('plains', 0.009, true) === 'cattail');
   ok('大 roll 不命中任何植物', planSpawn('plains', 0.9, true) === null);
   ok(
     'roll 达到上界即短路（插件预过滤契约）',
-    planSpawn('beach', SPAWN_ROLL_CEILING, true) === null && SPAWN_ROLL_CEILING === 0.04,
+    planSpawn('beach', SPAWN_ROLL_CEILING, true) === null && SPAWN_ROLL_CEILING === 0.06,
   );
 }
 
@@ -457,14 +477,395 @@ log('\n[8] 插件植物接入 7 个新群系（spawn 权重）');
   }
   ok('6 个插件植物在 7 个新群系的 spawn 权重逐值落盘', missing.length === 0, missing.join(' '));
   ok(
-    '插件植物仍为 6 种且 id 上限仍为 164',
-    EXPANSION_PLANTS.length === 6 &&
-      EXPANSION_PLANTS.map((p) => p.id).join(',') === '159,160,161,162,163,164' &&
-      EXPANSION_PLANTS.every((p) => p.id <= 164),
+    '插件植物为 14 种且末位 id 到 188',
+    EXPANSION_PLANTS.length === 14 &&
+      EXPANSION_PLANTS.map((p) => p.id).join(',') === '159,160,161,162,163,164,181,182,183,184,185,186,187,188' &&
+      EXPANSION_PLANTS.every((p) => p.id <= 188),
   );
   ok(
     '新群系可由 planSpawn 命中插件植物',
     planSpawn('snowy_tundra', 0.001, false) === 'frost_bloom' && planSpawn('jungle', 0.001, false) === 'thistle',
+  );
+}
+
+log('\n[9] 四种新机制的确定性断言（T2）');
+{
+  const ruleOf = (suffix) => EXPANSION_RULES.find((r) => r.id === `core:botany-expansion:${suffix}`);
+  const climbing = ruleOf('climbing');
+  const parasitism = ruleOf('parasitism');
+  const wind = ruleOf('wind_dispersal');
+  const circadian = ruleOf('circadian_phase');
+  /** 固定 seed 的线性同余序列：同 seed 必然同序列，用来断言「十次一致」 */
+  const seededRng = (seed) => () => {
+    seed = (seed * 1824525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  ok(
+    '新增 4 条规则均已注入且 owner 一致',
+    [climbing, parasitism, wind, circadian].every(Boolean) &&
+      [climbing, parasitism, wind, circadian].every((r) => r.owner === EXPANSION_PLUGIN_ID),
+  );
+  ok(
+    '缢丝花 priority = -1（框架越小越先，先于默认 0 的传粉规则）',
+    parasitism.priority === -1,
+    `priority=${parasitism.priority}`,
+  );
+
+  // ---- 攀墙藤：有墙才长 / 向上长 / 高度上限 / 随机门槛 / 确定性 ----
+  {
+    const { ctx, calls } = fakeCtx({ id: 181, isSolid: (x) => x === 4 });
+    const changed = climbing.tick(ctx);
+    ok(
+      '攀墙藤：有实心墙 + 能量足 → 向上 grow 一次',
+      changed === true && calls.grow.length === 1 && calls.grow[0].slice(0, 5).join(',') === '5,22,5,181,grow',
+      JSON.stringify(calls.grow),
+    );
+    ok(
+      '攀墙藤：攀援成功后才给向光增益 +2',
+      calls.boost.length === 1 && calls.boost[0][3] === 2,
+      JSON.stringify(calls.boost),
+    );
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 181 });
+    ok(
+      '攀墙藤：无墙时不生长（退化为矮丛，不横向蔓延）',
+      climbing.tick(ctx) === false && calls.grow.length === 0 && calls.boost.length === 0,
+    );
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 181, y: 26, surface: () => 20, isSolid: () => true });
+    ok('攀墙藤：到达 surface+6 高度上限后不再生长', climbing.tick(ctx) === false && calls.grow.length === 0);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 181, rng: () => 0.9, isSolid: () => true });
+    ok('攀墙藤：随机门槛 >0.08 时不生长', climbing.tick(ctx) === false && calls.grow.length === 0);
+  }
+  {
+    const run = () => {
+      const { ctx, calls } = fakeCtx({
+        id: 181,
+        rng: seededRng(2026),
+        isSolid: () => true,
+      });
+      climbing.tick(ctx);
+      return JSON.stringify(calls.grow);
+    };
+    const outcomes = Array.from({ length: 10 }, run);
+    ok('攀墙藤：同 seed 十次结果完全一致', new Set(outcomes).size === 1, outcomes[0]);
+  }
+
+  // ---- 缢丝花：定点转移 / 宿主停吸 / 85 自限 / 无宿主 ----
+  {
+    const { ctx, calls } = fakeCtx({
+      id: 182,
+      get: (x) => (x === 6 ? 159 : 0),
+      energy: (x) => (x === 6 ? 30 : 40),
+    });
+    parasitism.tick(ctx);
+    ok(
+      '缢丝花：宿主 -4 / 自身 +6',
+      calls.boost.length === 2 && calls.boost[0][0] === 6 && calls.boost[0][3] === -4 && calls.boost[1][3] === 6,
+      JSON.stringify(calls.boost),
+    );
+  }
+  {
+    const { ctx, calls } = fakeCtx({
+      id: 182,
+      get: (x) => (x === 6 ? 159 : 0),
+      energy: (x) => (x === 6 ? 15 : 40),
+    });
+    const changed = parasitism.tick(ctx);
+    ok(
+      '缢丝花：宿主能量 ≤15 时停吸并 write decay',
+      changed === true && calls.boost.length === 0 && calls.write.length === 1 && calls.write[0][4] === 'decay',
+      JSON.stringify(calls.write),
+    );
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 182, energy: () => 90 });
+    ok(
+      '缢丝花：无宿主且能量越过 bloom 时退回不开花营养体',
+      parasitism.tick(ctx) === true && calls.write.length === 1 && calls.write[0][4] === 'decay',
+    );
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 182, energy: () => 60 });
+    ok(
+      '缢丝花：无宿主但未蓄满时零写入',
+      parasitism.tick(ctx) === false && calls.write.length === 0 && calls.boost.length === 0,
+    );
+  }
+  {
+    const { ctx, calls } = fakeCtx({
+      id: 182,
+      get: (x) => (x === 6 ? 159 : 0),
+      energy: (x) => (x === 6 ? 30 : 85),
+    });
+    ok(
+      '缢丝花：自身已到 85 上限时完全停止补能',
+      parasitism.tick(ctx) === false && calls.boost.length === 0,
+      JSON.stringify(calls.boost),
+    );
+  }
+  {
+    const { ctx, calls } = fakeCtx({
+      id: 182,
+      get: (x) => (x === 6 ? 159 : 0),
+      energy: (x) => (x === 6 ? 30 : 80),
+    });
+    parasitism.tick(ctx);
+    ok(
+      '缢丝花：自身 80 时只补 5（85 上限钳制生效）',
+      calls.boost.length === 2 && calls.boost[1][3] === 5,
+      JSON.stringify(calls.boost),
+    );
+  }
+
+  // ---- 风信草：方向纯函数 / 只写下风 / 概率门控 / 确定性 ----
+  {
+    const a = windDirection('spring', 4);
+    const b = windDirection('spring', 4);
+    ok('风信草：同 season + day 风向恒定', a.dx === b.dx && a.dz === b.dz, `${a.dx},${a.dz}`);
+    ok(
+      '风信草：day%3!==0 时顺时针偏一格（春东 → 春南）',
+      windDirection('spring', 3).dx === 1 &&
+        windDirection('spring', 3).dz === 0 &&
+        windDirection('spring', 4).dx === 0 &&
+        windDirection('spring', 4).dz === 1,
+    );
+    const year = ['spring', 'summer', 'autumn', 'winter']
+      .map((s) => {
+        const d = windDirection(s, 3);
+        return `${d.dx},${d.dz}`;
+      })
+      .join('|');
+    ok('风信草：四季基准方位为 春东/夏南/秋西/冬北', year === '1,0|0,1|-1,0|0,-1', year);
+  }
+  {
+    const { ctx, calls } = fakeCtx({
+      id: 183,
+      day: () => 3,
+      season: () => 'spring',
+      isSolid: () => true,
+      // 让 grow 返回 false，规则才会继续尝试 2 格，从而验证「1~2 格」的完整路径
+      grow: (...a) => {
+        calls.grow.push(a);
+        return false;
+      },
+    });
+    wind.tick(ctx);
+    ok(
+      '风信草：只在下风 1~2 格写入（春分日向东）',
+      calls.grow.length === 2 &&
+        calls.grow[0][0] === 6 &&
+        calls.grow[1][0] === 7 &&
+        calls.grow.every((g) => g[2] === 5 && g[4] === 'spread'),
+      JSON.stringify(calls.grow),
+    );
+  }
+  {
+    const { ctx, calls } = fakeCtx({
+      id: 183,
+      day: () => 3,
+      season: () => 'spring',
+      isSolid: () => true,
+      get: (x) => (x > 5 ? 159 : 0),
+    });
+    ok('风信草：下风格被占时不向上风回退', wind.tick(ctx) === false && calls.grow.length === 0);
+  }
+  {
+    const { ctx, calls } = fakeCtx({
+      id: 183,
+      day: () => 3,
+      season: () => 'spring',
+      isSolid: () => true,
+      rng: () => 0.9,
+    });
+    ok('风信草：概率 >0.05 时不传播', wind.tick(ctx) === false && calls.grow.length === 0);
+  }
+  {
+    const run = () => {
+      const { ctx, calls } = fakeCtx({
+        id: 183,
+        day: () => 4,
+        season: () => 'spring',
+        isSolid: () => true,
+        rng: seededRng(2026),
+      });
+      wind.tick(ctx);
+      return JSON.stringify(calls.grow);
+    };
+    const outcomes = Array.from({ length: 10 }, run);
+    ok('风信草：同 seed 十次结果完全一致', new Set(outcomes).size === 1, outcomes[0]);
+  }
+
+  // ---- 日晷花：四个相位互斥 / 阈值边界 / 夜间零写入 ----
+  {
+    const { ctx, calls } = fakeCtx({ id: 184, daylight: 0.2 });
+    ok(
+      '日晷花：黎明 [0.15,0.4) 只蓄能 +8，不写世界',
+      circadian.tick(ctx) === false &&
+        calls.boost.length === 1 &&
+        calls.boost[0][3] === 8 &&
+        calls.grow.length === 0 &&
+        calls.write.length === 0,
+    );
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 184, daylight: 0.8, energy: () => 90 });
+    ok(
+      '日晷花：正午 ≥0.7 且蓄满才 ripen',
+      circadian.tick(ctx) === true &&
+        calls.write.length === 1 &&
+        calls.write[0][4] === 'ripen' &&
+        calls.boost.length === 0,
+    );
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 184, daylight: 0.8, energy: () => 60 });
+    ok('日晷花：正午未蓄满时不成熟', circadian.tick(ctx) === false && calls.write.length === 0);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 184, daylight: 0.45, isSolid: () => true });
+    ok(
+      '日晷花：黄昏 [0.4,0.5) 低概率向邻格 spread',
+      circadian.tick(ctx) === true &&
+        calls.grow.length === 1 &&
+        calls.grow[0][4] === 'spread' &&
+        calls.boost.length === 0 &&
+        calls.write.length === 0,
+    );
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 184, daylight: 0.1 });
+    ok(
+      '日晷花：夜间 <0.15 休眠且零写入',
+      circadian.tick(ctx) === false && calls.boost.length === 0 && calls.grow.length === 0 && calls.write.length === 0,
+    );
+  }
+  {
+    /** 把一个 daylight 映射为实际触发的动作，便于逐点校验阈值 */
+    const action = (light) => {
+      const { ctx, calls } = fakeCtx({
+        id: 184,
+        daylight: light,
+        energy: () => 100,
+        isSolid: () => true,
+      });
+      circadian.tick(ctx);
+      if (calls.boost.length) return 'boost';
+      if (calls.write.length) return 'ripen';
+      if (calls.grow.length) return 'spread';
+      return 'none';
+    };
+    ok(
+      '日晷花阈值边界：.15 黎明 / .4 黄昏 / .5 空档 / .7 正午',
+      action(0.15) === 'boost' && action(0.4) === 'spread' && action(0.5) === 'none' && action(0.7) === 'ripen',
+      [0.15, 0.4, 0.5, 0.7].map(action).join(','),
+    );
+  }
+
+  // ---- 数据契约：id / 代谢 / 采集 key / 生成权重 ----
+  {
+    const ids = EXPANSION_PLANTS.map((p) => p.id);
+    ok(
+      '14 种扩展植物 id 159~188 唯一且 ≤255',
+      ids.length === 14 &&
+        new Set(ids).size === 14 &&
+        ids.every((v, i) => v === (i < 6 ? 159 + i : i < 10 ? 181 + (i - 6) : 185 + (i - 10)) && v <= 255),
+      ids.join(','),
+    );
+    const meta = EXPANSION_PLANTS.reduce((acc, p) => {
+      acc[p.trait.metabolism] = (acc[p.trait.metabolism] ?? 0) + 1;
+      return acc;
+    }, {});
+    ok(
+      '三类代谢齐全且 solar / hydro / fungal 均 >0',
+      meta.solar > 0 && meta.hydro > 0 && meta.fungal > 0,
+      JSON.stringify(meta),
+    );
+    ok(
+      '补移植 4 种植物采集物复用现有 key，未新增 item',
+      EXPANSION_PLANTS.slice(6, 10).every((p) =>
+        ['item:nectar', 'item:glow_spore', 'item:wheat_seeds'].includes(p.trait.harvest.item),
+      ),
+    );
+    const sums = {};
+    for (const p of EXPANSION_PLANTS) {
+      for (const [biome, weight] of Object.entries(p.spawn)) {
+        sums[biome] = (sums[biome] ?? 0) + weight;
+      }
+    }
+    ok(
+      '追加后各群系累计权重仍 ≤ SPAWN_ROLL_CEILING',
+      Object.values(sums).every((v) => v <= SPAWN_ROLL_CEILING + 1e-9),
+      JSON.stringify(sums),
+    );
+  }
+}
+
+log('\n[10] 植物竞争与季节物候');
+{
+  const competition = EXPANSION_RULES.find((r) => r.id.endsWith(':competition'));
+  const phenology = EXPANSION_RULES.find((r) => r.id.endsWith(':season-phenology'));
+  ok('两条新规则已注册', !!competition && !!phenology);
+
+  {
+    const { ctx, calls } = fakeCtx({ id: 185, get: () => 185, rng: () => 0 });
+    competition.tick(ctx);
+    ok('同类≥3 且土壤充足时扣能 6', calls.boost.length === 1 && calls.boost[0][3] === -6);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 185, get: () => 185, soil: () => 30, rng: () => 0 });
+    competition.tick(ctx);
+    ok('贫瘠土壤竞争更强（扣能 12）', calls.boost.length === 1 && calls.boost[0][3] === -12);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 185, get: () => 0, rng: () => 0 });
+    competition.tick(ctx);
+    ok('无同类邻居不抑制', calls.boost.length === 0);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ id: 185, get: () => 185, rng: () => 0.9 });
+    competition.tick(ctx);
+    ok('竞争概率门控生效', calls.boost.length === 0);
+  }
+
+  {
+    const { ctx, calls } = fakeCtx({ season: () => 'winter', rng: () => 0 });
+    phenology.tick(ctx);
+    ok('冬季休眠失能 14', calls.boost.length === 1 && calls.boost[0][3] === -14);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ season: () => 'winter', rng: () => 0.9 });
+    phenology.tick(ctx);
+    ok('冬季概率门控生效', calls.boost.length === 0);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ season: () => 'autumn', energy: () => 20, rng: () => 0 });
+    ok('秋季低能落叶回田', phenology.tick(ctx) === true && calls.write.length === 1 && calls.write[0][4] === 'decay');
+  }
+  {
+    const { ctx, calls } = fakeCtx({ season: () => 'autumn', energy: () => 90, rng: () => 0 });
+    ok('秋季高能不落叶', phenology.tick(ctx) === false && calls.write.length === 0);
+  }
+  {
+    const { ctx, calls } = fakeCtx({ season: () => 'spring' });
+    ok('春季不触发物候', phenology.tick(ctx) === false && calls.boost.length === 0 && calls.write.length === 0);
+  }
+}
+
+log('\n[11] 凋落物循环闭环');
+{
+  let field = emptyLitter();
+  field = addLitter(field, 5, 20, 5, 'mint_herb', 2);
+  const enriched = [];
+  field = cycleLitterAt(field, 5, 20, 5, (n) => enriched.push(n), LITTER_DECAY_TICKS);
+  ok(
+    '沉积 → 分解 → enrichSoil 回田闭环',
+    litterCount(field) === 0 && enriched.length === 1 && enriched[0] === 2 * LITTER_NUTRIENT_PER_UNIT,
   );
 }
 

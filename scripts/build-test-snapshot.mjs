@@ -41,6 +41,9 @@ const entries = [
   'src/world/noiseMath.ts',
   'src/core/events.ts',
   'src/services/ServiceContainer.ts',
+  // 高性能服务体系：逐系统耗时采样 + 分阶段 / 优先级 / 软帧预算调度（纯逻辑）
+  'src/services/perf/PerfService.ts',
+  'src/services/perf/FrameScheduler.ts',
   'src/services/plugins/PluginService.ts',
   'src/save/save.ts',
   'src/input/keybindings.ts',
@@ -51,6 +54,8 @@ const entries = [
   'src/world/plantTraits.ts',
   'src/world/plantStrains.ts',
   'src/world/plantRules.ts',
+  // 凋落物循环：纯逻辑（沉积 / 分解 / 回田），test/litter-check.cjs 直接 require
+  'src/world/litter.ts',
   'src/plugins/builtin/botanyContent.ts',
   // 四季与天候：纯天气历法 / 天候状态机 / 寒冷惩罚（零 three/DOM，测试直接 require）
   'src/world/ecology.ts',

@@ -206,10 +206,10 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
 {
   const { reg } = make(1);
   const all = reg.all();
-  // 花之森林签名方块：簇花末位追加 id 181，纹理追加在图集末尾不漂移旧索引
+  // 花之森林签名方块：簇花末位追加 id 189（181~188 为插件植物），纹理追加在图集末尾不漂移旧索引
   {
     const bloom = reg.byNameGet('bloom_cluster');
-    ok('簇花末位追加为 id 181', !!bloom && bloom.id === 181, bloom ? `${bloom.id}` : 'missing');
+    ok('簇花末位追加为 id 189', !!bloom && bloom.id === 189, bloom ? `${bloom.id}` : 'missing');
     ok('簇花掉落自身', !!bloom && bloom.drops.length === 1 && bloom.drops[0].name === 'self');
     ok('方块总数由 168 增至 169', reg.all().length === 169, `${reg.all().length}`);
     const atlasSrc = fs.readFileSync(path.join(__dirname, '../src/gfx/atlas.ts'), 'utf8');

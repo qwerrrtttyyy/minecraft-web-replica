@@ -429,6 +429,64 @@ async function main() {
     assert.match(ps.get('p:scoped').error, /缺少权限 plugins:manage/);
   });
 
+  await ok('worldgen:column 扩展点要求 world:write', async () => {
+    const { ps } = make();
+    let ctx;
+    ps.register({
+      manifest: { id: 'p:ext' },
+      setup(c) {
+        ctx = c;
+      },
+    });
+    await ps.enable('p:ext');
+    assert.throws(() => ctx.extensions.register('worldgen:column', 'p:ext', () => {}), /world:write/);
+    assert.doesNotThrow(() => ctx.extensions.register('gameplay:tick', 'p:ext', () => {}));
+  });
+
+  await ok('ctx.extensions 不能派发宿主扩展点或撤销他人注册', async () => {
+    const { ps } = make();
+    let ctx;
+    ps.register({
+      manifest: { id: 'p:ext2', permissions: ['world:write'] },
+      setup(c) {
+        ctx = c;
+      },
+    });
+    await ps.enable('p:ext2');
+    assert.throws(() => ctx.extensions.emit('worldgen:column', {}), /宿主扩展点/);
+    assert.throws(() => ctx.extensions.emit('event:player:move', {}), /宿主扩展点/);
+    assert.strictEqual(ctx.extensions.unregisterOwner('other:plugin'), 0);
+    assert.throws(() => ctx.extensions.register('gameplay:tick', 'other:plugin', () => {}), /owner/);
+    assert.doesNotThrow(() => ctx.extensions.emit('p:custom', { value: 1 }));
+    // Proxy 不得泄漏宿主注册表私有字段，否则可直接 points.get(...).push 绕过门禁
+    assert.strictEqual(ctx.extensions.points, undefined);
+    assert.deepStrictEqual(Object.keys(ctx.extensions), []);
+    ctx.extensions.register('p:own', 'p:ext2', () => {});
+    ctx.extensions.dispose();
+    assert.strictEqual(ps.getExtensions().has('p:own'), true);
+    // ctx.services 同样只能拿到 scoped 视图
+    const fromServices = ctx.services.require({ key: 'extensions' });
+    assert.strictEqual(fromServices, ctx.extensions);
+    assert.strictEqual(fromServices.points, undefined);
+    assert.strictEqual(ctx.services.provide, undefined);
+  });
+
+  await ok('wasm:module 载体需要 wasm:use 权限', async () => {
+    const wasmHost = {
+      registerModule: () => ({}),
+      unregisterModule: () => true,
+      callKernel: () => 0,
+    };
+    const { ps } = make({ wasmHost });
+    ps.register({
+      manifest: { id: 'p:wasm-mod' },
+      carrier: { kind: 'wasm:module', bytes: new Uint8Array() },
+    });
+    await ps.enable('p:wasm-mod');
+    assert.strictEqual(ps.get('p:wasm-mod').state, 'failed');
+    assert.match(ps.get('p:wasm-mod').error, /wasm:use/);
+  });
+
   console.log(`\n${failures === 0 ? 'PASS' : 'FAIL'} 插件体系 v2 回归：${passed} 项断言，失败 ${failures} 项`);
   process.exit(failures > 0 ? 1 : 0);
 }

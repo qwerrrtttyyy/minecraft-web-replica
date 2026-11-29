@@ -6,7 +6,7 @@ import type { GameEvents } from '../events/GameEvents';
 import type { Disposable, ServiceContainer } from '../ServiceContainer';
 import { activateHostCarrier, activateModuleCarrier } from './carriers';
 import type { CarrierHost, CarrierInfo, WasmBytes } from './carriers/types';
-import { ExtensionRegistry } from './extensions';
+import { EXTENSION_POINTS, type ExtensionHandler, ExtensionRegistry } from './extensions';
 import { loadPluginDefinition } from './loader';
 import type {
   PluginContext,
@@ -41,6 +41,17 @@ interface InternalRecord {
 const deny = (p: PluginPermission): never => {
   throw new Error(`[plugins] 缺少权限 ${p}（在 manifest.permissions 中声明后重试）`);
 };
+
+/** 会写世界的扩展点：JS 侧注册时要求对应权限（WASM 侧由 mc_world_set 门控） */
+const EXTENSION_WRITE_PERMISSIONS: Partial<Record<string, PluginPermission>> = {
+  [EXTENSION_POINTS.WORLDGEN_COLUMN]: 'world:write',
+};
+
+/** 宿主保留的扩展点：插件只能注册处理器，不能自行派发（防止伪造载荷触发他人写世界） */
+const HOST_EXTENSION_POINTS: ReadonlySet<string> = new Set([
+  EXTENSION_POINTS.WORLDGEN_COLUMN,
+  EXTENSION_POINTS.GAMEPLAY_TICK,
+]);
 
 /** 按权限裁剪公开 API：未授权的写能力换成抛错桩，读能力全部保留。
  *
@@ -492,6 +503,85 @@ export class PluginService implements Disposable {
     return this.extensions;
   }
 
+  /**
+   * 给插件一个受权限约束的扩展点视图：worldgen:column 这类会写世界的点要求 world:write。
+   * 其余方法 bind 回宿主注册表，保证内部状态一致；插件不得 dispose 全局注册表。
+   */
+  private scopeExtensions(id: string, permissions: readonly PluginPermission[]): ExtensionRegistry {
+    const perms = new Set(permissions);
+    const base = this.extensions;
+    const guardedRegister = <P>(point: string, owner: string, handler: ExtensionHandler<P>, priority = 0) => {
+      // owner 必须是本插件 id：否则停用时 unregisterOwner(id) 清不掉这条注册。
+      if (owner !== id) {
+        throw new Error(`[plugins] ${id} 注册扩展点时 owner 必须是插件 id（实际 ${owner}）`);
+      }
+      const required = EXTENSION_WRITE_PERMISSIONS[point];
+      if (required && !perms.has(required)) {
+        throw new Error(`[plugins] ${id} 注册 ${point} 需要 ${required} 权限`);
+      }
+      return base.register(point, id, handler, priority);
+    };
+    return new Proxy(base, {
+      get(target, prop) {
+        if (prop === 'register') return guardedRegister;
+        if (prop === 'unregisterOwner') {
+          // 只能撤销自己的注册，避免插件互相拆台。
+          return (owner: string) => (owner === id ? target.unregisterOwner(owner) : 0);
+        }
+        if (prop === 'emit') {
+          // 宿主保留点（worldgen / tick / event:*）只能由引擎派发；插件自定义点仍可 emit。
+          return <P>(point: string, payload: P) => {
+            if (HOST_EXTENSION_POINTS.has(point) || point.startsWith('event:')) {
+              throw new Error(`[plugins] ${id} 不得派发宿主扩展点 ${point}`);
+            }
+            return target.emit(point, payload);
+          };
+        }
+        if (prop === 'dispose')
+          return () => {
+            /* 插件不得销毁宿主注册表 */
+          };
+        if (typeof prop === 'string' && ['list', 'has', 'stats'].includes(prop)) {
+          const fn = (target as unknown as Record<string, (...args: unknown[]) => unknown>)[prop];
+          return (...args: unknown[]) => fn.apply(target, args);
+        }
+        // 只暴露公开方法；私有字段（points / disposed / seq）一律不可见，
+        // 否则插件可直接 points.get(...).push(...) 绕过全部门禁。
+        return undefined;
+      },
+      has(_target, prop) {
+        return (
+          typeof prop === 'string' &&
+          ['register', 'unregisterOwner', 'emit', 'reduce', 'list', 'has', 'stats'].includes(prop)
+        );
+      },
+      ownKeys() {
+        return [];
+      },
+      getOwnPropertyDescriptor() {
+        return undefined;
+      },
+    }) as unknown as ExtensionRegistry;
+  }
+
+  /** 插件可见的服务容器：只暴露只读查询，且 extensions 令牌返回受权限裁剪的视图 */
+  private scopeServices(extensions: ExtensionRegistry): ServiceContainer {
+    const base = this.services;
+    return {
+      require: <T>(t: { readonly key: string }): T => {
+        if (t.key === 'extensions') return extensions as T;
+        return base.require(t as Parameters<ServiceContainer['require']>[0]) as T;
+      },
+      optional: <T>(t: { readonly key: string }): T | undefined => {
+        if (t.key === 'extensions') return extensions as T;
+        return base.optional(t as Parameters<ServiceContainer['optional']>[0]) as T | undefined;
+      },
+      has: (t: { readonly key: string }): boolean =>
+        t.key === 'extensions' || base.has(t as Parameters<ServiceContainer['has']>[0]),
+      keys: () => base.keys(),
+    } as unknown as ServiceContainer;
+  }
+
   /** 实验性内容开关：关闭后新启用的 WASM 载体插件会被隔离为 failed；已启用的不受影响 */
   setExperimental(v: boolean): void {
     this.experimental = v;
@@ -676,10 +766,11 @@ export class PluginService implements Disposable {
         ...(rec.def.manifest.config ?? {}),
         ...(isPlainObject(saved) ? saved : {}),
       });
+      const scopedExtensions = this.scopeExtensions(id, rec.def.manifest.permissions ?? []);
+      const scopedServices = this.scopeServices(scopedExtensions);
       const ctx: PluginContext = {
         id,
         events: channel,
-        services: this.services,
         api: scoped,
         manifest: Object.freeze({ ...rec.def.manifest }),
         apiVersion: this.apiVersion,
@@ -696,7 +787,8 @@ export class PluginService implements Disposable {
           return rec.registry.get(name) as T;
         },
         tryRequire: <T>(name: string): T | undefined => rec.registry.get(name) as T | undefined,
-        extensions: this.extensions,
+        extensions: scopedExtensions,
+        services: scopedServices,
       };
       const timeoutMs = rec.def.manifest.timeoutMs ?? this.defaultTimeoutMs;
 
@@ -713,6 +805,11 @@ export class PluginService implements Disposable {
         };
         if (def.carrier.kind.startsWith('wasm:') && !this.experimental) {
           throw new Error(`[plugins] ${id} 使用实验性 WASM 载体，请在设置页开启「实验性内容」`);
+        }
+        // 自带 WASM 模块等价于「注册自定义模块」，必须声明 wasm:use；
+        // 否则零权限插件可以绕过 scopeAPI 的 wasm 裁剪直接注册并实例化模块。
+        if (def.carrier.kind === 'wasm:module' && !(rec.def.manifest.permissions ?? []).includes('wasm:use')) {
+          throw new Error(`[plugins] ${id} 使用 wasm:module 载体需声明 wasm:use 权限`);
         }
         const activation =
           def.carrier.kind === 'wasm:module'
