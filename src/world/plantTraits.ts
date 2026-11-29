@@ -33,6 +33,16 @@ export interface PlantTrait {
   growthNutrient?: number;
   /** 能量枢纽：共享范围更大，是花园的「中心」 */
   hub?: boolean;
+  /**
+   * 花卉标记：蜜蜂寻花、花朵粒子与「花海」统计只认这个标记，
+   * 避免把小麦 / 树苗 / 蘑菇误当成花。继承 flower 基类的条目自动为 true。
+   */
+  flower?: boolean;
+  /**
+   * 蜜蜂引力（0~8，单位≈格）：寻花评分时按 `距离² − 引力²` 扣减，
+   * 让蜜蜂宁可多飞几格也优先落在蜜源花上。0 表示无偏好。
+   */
+  beeAttract?: number;
   /** 蓄能后右键 / 破坏时额外掉落的物品 */
   harvest?: PlantHarvest;
 }
@@ -51,6 +61,7 @@ const flower: PlantTrait = {
   growthCost: 18,
   shareRadius: 2,
   sharePower: 12,
+  flower: true,
   harvest: { item: 'item:nectar', count: 1 },
 };
 
@@ -105,11 +116,12 @@ export const PLANT_TRAITS: Readonly<Record<string, PlantTrait>> = {
     shareRadius: 4,
     sharePower: 24,
     hub: true,
+    beeAttract: 4,
     harvest: { item: 'item:nectar', count: 2 },
   },
   // v1.6.0 花海扩充：温带 / 林下 / 雪线 / 沙岸花卉统一走太阳能开花体系
   // 薰衣草是温带花园的第二枢纽：半径 3、供能 14，撑起香草园的能量网络
-  lavender: { ...flower, bloom: 84, growthCost: 19, shareRadius: 3, sharePower: 14, hub: true },
+  lavender: { ...flower, bloom: 84, growthCost: 19, shareRadius: 3, sharePower: 14, hub: true, beeAttract: 2 },
   buttercup: { ...flower, bloom: 70, growthCost: 12, shareRadius: 1, sharePower: 8 },
   forget_me_not: { ...flower, bloom: 68, growthCost: 12, shareRadius: 1, sharePower: 7 },
   marigold: { ...flower, bloom: 74, growthCost: 15, shareRadius: 2, sharePower: 9 },

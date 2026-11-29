@@ -1,3 +1,4 @@
+import { BEES } from '../core/tuning';
 import type { NodeConfig } from './BehaviorTree';
 import type { TickContext } from './Node';
 import { cfg, Node, NodeStatus } from './Node';
@@ -8,6 +9,14 @@ type ApiView = Partial<{
   breakBlock(x: number, y: number, z: number): void;
   placeBlock(x: number, y: number, z: number, blockId: number): void;
   playSound(sound: string, volume: number): void;
+  findFlower(
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+  ): { x: number; y: number; z: number; block: number } | null;
+  isFlower(x: number, y: number, z: number): boolean;
+  pollinate(x: number, y: number, z: number, amount: number): boolean;
 }>;
 interface Vec3 {
   x: number;
@@ -167,6 +176,135 @@ export class Wander extends Node {
   reset(): void {
     this.state = 'idle';
     this.timer = 0;
+  }
+}
+
+/**
+ * 蜜蜂访花（愿春风永续）：找最优花 → 飞过去 → 悬停授粉 → 换下一朵。
+ *
+ * 与普通 Wander 的区别：
+ * - 移动是三维的，`flyTargetY` 交给 Entity 的飞行物理分支；
+ * - 没有花时退化为低空漫游，并带着「花田记忆」偏向上一朵花的方向漂回花海；
+ * - 目标花可能被玩家挖掉：每帧用 `api.isFlower` 复核，失效立即重寻；
+ * - 飞行途中前下方被实心方块挡住时绕行并抬高（地面生物的「跳一格」对飞行无效）；
+ * - 授粉经 CraftAPI.botany.pollinate（需 botany:register 权限），
+ *   蜜蜂自身不直接改世界，插件停用 / 权限收回时行为自动失效。
+ */
+export class BeeForage extends Node {
+  readonly radius: number;
+  readonly speed: number;
+  readonly pollinateTime: number;
+  readonly pollinateAmount: number;
+  private target: { x: number; y: number; z: number; block: number } | null = null;
+  /** 花田记忆：最近一次到访/锁定过的花。目标失效或授粉完成后保留，供漫游时归巢 */
+  private lastFlower: { x: number; y: number; z: number; block: number } | null = null;
+  private timer = 0;
+  /** 无目标时的寻花扫描节流：避免每帧 19×19×3 次方块读取 */
+  private scanTimer = 0;
+
+  constructor(config: NodeConfig = {}) {
+    super();
+    this.radius = cfg(config, 'radius', BEES.forageRadius);
+    this.speed = cfg(config, 'speed', BEES.speed);
+    this.pollinateTime = cfg(config, 'pollinateTime', BEES.pollinateTime);
+    this.pollinateAmount = cfg(config, 'pollinateAmount', BEES.pollinateAmount);
+  }
+
+  /** 无花可寻时的低空漫游；有花田记忆时按概率朝上一朵花的方向漂回去 */
+  private wander(ctx: TickContext, towardMemory: boolean): void {
+    ctx.blackboard.set('moving', true);
+    ctx.blackboard.set('moveSpeed', this.speed * 0.5);
+    const mem = this.lastFlower;
+    if (towardMemory && mem) {
+      const dx = mem.x + 0.5 - ctx.entity.pos.x;
+      const dz = mem.z + 0.5 - ctx.entity.pos.z;
+      ctx.blackboard.set('moveYaw', Math.atan2(-dx, -dz) + (ctx.rng('beeDrift') - 0.5) * 1.6);
+      ctx.blackboard.set('flyTargetY', mem.y + 1.4);
+      return;
+    }
+    ctx.blackboard.set('moveYaw', ctx.rng('beeYaw') * Math.PI * 2);
+    ctx.blackboard.set('flyTargetY', ctx.entity.pos.y + 1.0 + ctx.rng('beeY') * 2.4);
+  }
+
+  tick(ctx: TickContext): NodeStatus {
+    const api = apiOf(ctx);
+    const e = ctx.entity;
+
+    // 目标复核：花可能被玩家 / 爆炸挖掉，失效立即放弃并重寻（防「对空气授粉」）
+    if (this.target && api.isFlower && !api.isFlower(this.target.x, this.target.y, this.target.z)) {
+      this.target = null;
+    }
+
+    if (!this.target) {
+      this.scanTimer -= ctx.dt;
+      if (this.scanTimer > 0) {
+        this.wander(ctx, ctx.rng('beeHome') < 0.6);
+        return NodeStatus.Running;
+      }
+      this.scanTimer = 0.35;
+      const found = api.findFlower?.(e.pos.x, e.pos.y, e.pos.z, this.radius) ?? null;
+      if (!found) {
+        // 没花：低空慢速漫游，六成概率朝上一朵花的方向漂回花田
+        this.wander(ctx, ctx.rng('beeHome') < 0.6);
+        return NodeStatus.Running;
+      }
+      this.target = found;
+      this.lastFlower = found;
+      this.timer = 0;
+    }
+
+    const target = this.target;
+    const dx = target.x + 0.5 - e.pos.x;
+    const dz = target.z + 0.5 - e.pos.z;
+    const dy = target.y + 0.7 - e.pos.y;
+    const dist = Math.hypot(dx, dz);
+
+    if (dist < 0.9 && Math.abs(dy) < 1.2) {
+      // 到达花前：悬停并计时，授粉完成后清空目标去下一朵
+      ctx.blackboard.set('moving', false);
+      ctx.blackboard.set('moveSpeed', 0);
+      ctx.blackboard.set('flyTargetY', target.y + 0.7);
+      this.timer += ctx.dt;
+      if (this.timer >= this.pollinateTime) {
+        api.pollinate?.(target.x, target.y, target.z, this.pollinateAmount);
+        ctx.events.emit('bee:pollinate', {
+          x: target.x,
+          y: target.y,
+          z: target.z,
+          block: target.block,
+          beeId: ctx.entity.id,
+        });
+        this.timer = 0;
+        this.target = null;
+      }
+      return NodeStatus.Running;
+    }
+
+    // 绕障：前下方两格都被实心方块挡住时，侧向偏航 + 抬高目标（地面生物的「跳一格」对飞行无效）
+    const yawToTarget = Math.atan2(-dx, -dz);
+    const aheadX = Math.floor(e.pos.x - Math.sin(yawToTarget) * 0.8);
+    const aheadZ = Math.floor(e.pos.z - Math.cos(yawToTarget) * 0.8);
+    const footY = Math.floor(e.pos.y);
+    const blocked = ctx.world.isSolidAt(aheadX, footY, aheadZ) && ctx.world.isSolidAt(aheadX, footY + 1, aheadZ);
+    let yaw = yawToTarget;
+    let flyY = target.y + 0.7;
+    if (blocked) {
+      const side = ctx.rng(`beeSteer:${target.x},${target.z}`) < 0.5 ? 1 : -1;
+      yaw = yawToTarget + side * Math.PI * 0.5;
+      flyY = Math.max(flyY, footY + 1.6);
+    }
+
+    ctx.blackboard.set('moving', true);
+    ctx.blackboard.set('moveSpeed', this.speed);
+    ctx.blackboard.set('moveYaw', yaw);
+    ctx.blackboard.set('flyTargetY', flyY);
+    return NodeStatus.Running;
+  }
+
+  reset(): void {
+    this.target = null;
+    this.timer = 0;
+    this.scanTimer = 0;
   }
 }
 

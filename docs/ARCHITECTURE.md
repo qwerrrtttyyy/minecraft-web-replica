@@ -383,7 +383,7 @@ ChunkManager.update()
 把网格展开成「通道 × 面方向 × 平面坐标 × 格坐标」的集合逐格比对，实测亮度差 `0.0e+0`。
 
 合并面的局部 UV 为 `0..w / 0..h`，由 `tiledAtlas.ts` 的 `onBeforeCompile` 注入
-`fract(vMapUv)` 平铺 —— 图集只有 16×16 格，不做平铺会采样到相邻贴图。
+`fract(vMapUv)` 平铺 —— 图集为 32×32 格，不做平铺会采样到相邻贴图。
 
 ### 8.3.1 平滑光照（v1.5.1）
 
@@ -587,7 +587,7 @@ Worker 都确认当前 `revision` 后才为 true。运行时注册方块 / 纹�
 [PROJECT-EXPERIENCE.md](PROJECT-EXPERIENCE.md)）只约束**掉落判定**；既有实体 AI
 的游荡 / 生成坐标 `Math.random()` 属既有技术债，本轮不动、不承诺跨会话复现。
 
-**图集 append-only 纪律**：图集为 16×16=256 槽，新 painter 必须在全部既有
+**图集 append-only 纪律**：图集为 32×32=1024 槽，新 painter 必须在全部既有
 painter **之后**追加注册，既有 tile 索引（0..63 及其后各段）保持不变，否则旧存档
 `edits` 指向的方块几何会错位。新物品纹理与方块纹理一样末位追加；方块 id 同样只追加
 （内容体系本轮不新增方块；合并 v1.7.0 内容植物扩充后总数为 152——原 141 基线 + 11 种新方块，内置 id 到 177）。
@@ -690,9 +690,11 @@ painter **之后**追加注册，既有 tile 索引（0..63 及其后各段）�
 `botanyExpansion.ts`。依赖方向仍是 `main.ts → services → api → 业务模块`，
 插件不 import 引擎内部实现。
 
-**v1.6 增强**：`PlantRuleContext` 新增 `day()/season()/weather()/soil(x,y,z)/enrichSoil(x,y,z,delta)`；
+**v1.6 增强**：`PlantRuleContext` 新增 `day()/season()/weather()/wind()/soil(x,y,z)/enrichSoil(x,y,z,delta)`；
 `PlantRule.priority?: number` 让 `ruleFor()` 按 `(priority, id)` 双键稳定排序（同优先级按
-id 字典序），`list()` 暴露 priority。内置扩展包现含 10 条生态规则 + 1 条凋落物循环规则（含雨天水生补能演示）。
+id 字典序），`list()` 暴露 priority。内置扩展包现含 16 条生态规则 + 1 条凋落物循环规则
+（含雨天水生补能、风传粉、蜜蜂花园演示）。`wind()` 由 `src/world/wind.ts` 的 WindSystem
+注入，未注入时退回「当日风向 + 中性微风」的旧行为。
 
 ### 玩家行为扩展点与插件宿主（A2-5）
 

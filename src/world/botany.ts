@@ -22,6 +22,7 @@ import {
   nutrientAt as soilNutrientAt,
 } from './soil';
 import { buildTree, type TreeSpecies } from './trees';
+import { type WindSample, windDirectionAt, ZERO_WIND } from './wind';
 import type { World } from './world';
 
 /** 一次随机刻里最多处理的采样次数（移动端减半，避免持续占用帧预算） */
@@ -203,6 +204,8 @@ export class Botany {
   private meadowTotal = 0;
   /** 插件生态规则表：内置规则未命中时才分派，停用插件可整体注销 */
   private readonly rules: PlantRuleRegistry;
+  /** 风场采样提供者：运行中由 WindSystem 注入，纯逻辑测试缺省为中性微风 */
+  private windProvider: (() => WindSample) | null = null;
 
   constructor(
     private readonly world: World,
@@ -381,6 +384,94 @@ export class Botany {
   setTickSpeed(tier: 0 | 1 | 2 | 3): void {
     const scale = [0, 0.35, 1, 2.2][tier];
     this.attempts = Math.round(this.baseAttempts * scale);
+  }
+
+  // ---------- 风场 / 花卉 / 授粉（愿春风永续） ----------
+
+  /** 注入风场采样：由组装根把 WindSystem.current 接到生态规则与授粉判定 */
+  setWindProvider(provider: (() => WindSample) | null): void {
+    this.windProvider = provider;
+  }
+
+  /** 当前风场采样；未注入时退回「当日风向 + 中性微风」的旧行为 */
+  currentWind(): WindSample {
+    if (this.windProvider) return this.windProvider();
+    const dir = windDirectionAt(this.env.season, this.env.day);
+    return { dx: dir.dx, dz: dir.dz, strength: ZERO_WIND.strength, gust: 0 };
+  }
+
+  /** 该方块 id 是否被标记为花卉（Trait.flower） */
+  isFlowerBlock(id: BlockId): boolean {
+    return this.traits.get(id)?.flower === true;
+  }
+
+  /** 坐标处是否是花卉：蜜蜂寻花 / 花粉粒子 / 花瓣爆裂共用 */
+  isFlowerAt(x: number, y: number, z: number): boolean {
+    return this.isFlowerBlock(this.world.getBlock(x, y, z));
+  }
+
+  /**
+   * 附近最适合蜜蜂的一朵花（水平半径 radius，只扫地表上 0~2 格）。
+   *
+   * 评分 = 距离² − beeAttract²：蜜源花（蜜蜂花 / 油菜花 / 向日葵…）可以
+   * 「远一点也值得」，普通花按最近取。审查修复：
+   * - 未生成区块的列先廉价跳过（surfaceHeight 对未生成列会退化为 0）；
+   * - 跳过水生花卉（月莲等）：蜜蜂不下水；
+   * - y 只扫 h..h+2（花必站在地表上方，原 −1..2 多扫一层实心格）。
+   *
+   * 蜜蜂侧自带 0.35s 扫描节流，单次成本约 radius² × 3 次方块读取。
+   */
+  nearestFlower(
+    x: number,
+    y: number,
+    z: number,
+    radius = 9,
+  ): { x: number; y: number; z: number; block: BlockId } | null {
+    const r = Math.max(1, Math.floor(radius));
+    const cx = Math.floor(x);
+    const cz = Math.floor(z);
+    let best: { x: number; y: number; z: number; block: BlockId } | null = null;
+    let bestScore = Infinity;
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dz = -r; dz <= r; dz++) {
+        const nx = cx + dx;
+        const nz = cz + dz;
+        const chunk = this.world.getChunk(Math.floor(nx / CS), Math.floor(nz / CS));
+        if (!chunk || !chunk.generated) continue;
+        const h = this.world.surfaceHeight(nx, nz);
+        for (let dy = 0; dy <= 2; dy++) {
+          const ny = h + dy;
+          if (ny < 1 || ny >= H - 1) continue;
+          const id = this.world.getBlock(nx, ny, nz);
+          if (!this.isFlowerBlock(id)) continue;
+          // 蜜蜂不造访水生花卉（月莲 / 睡莲类）：悬停水面上没有授粉意义
+          if (this.registry.get(id).waterPlant) continue;
+          const attract = this.traits.get(id)?.beeAttract ?? 0;
+          const score = dx * dx + dz * dz + (ny - y) * (ny - y) * 0.5 - attract * attract;
+          if (score < bestScore) {
+            bestScore = score;
+            best = { x: nx, y: ny, z: nz, block: id };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * 授粉：给一朵花补能量（默认 +10，钳到 0~100），并发出 plant:pollinated。
+   * 返回是否真的增加了能量；非花卉 / 未跟踪植物直接 false，不产生副作用。
+   */
+  pollinate(x: number, y: number, z: number, amount = 10): boolean {
+    const id = this.world.getBlock(x, y, z);
+    const trait = this.traits.get(id);
+    if (!trait || !trait.flower) return false;
+    const st = this.stateAt(x, y, z, id);
+    const before = st.energy;
+    st.energy = clamp(st.energy + amount, 0, MAX_PLANT_ENERGY);
+    if (st.energy <= before) return false;
+    this.events?.emit('plant:pollinated', { x, y, z, block: id, energy: Math.round(st.energy) });
+    return true;
   }
 
   /** 主循环入口：只在玩家附近推进随机刻 */
@@ -1464,6 +1555,7 @@ export class Botany {
       day: () => this.env.day,
       season: () => this.env.season,
       weather: () => this.env.weather,
+      wind: () => this.currentWind(),
       soil: (qx, qy, qz) => this.nutrientAt(qx, qy, qz),
       enrichSoil: (qx, qy, qz, delta) => this.enrichSoil(qx, qy, qz, delta),
     };

@@ -583,6 +583,80 @@ export function buildSquid(): MobModel {
   };
 }
 
+/** 蜜蜂：黄黑条纹身体 + 半透明双翼，翅膀高频扇动（愿春风永续） */
+export function buildBee(): MobModel {
+  const group = new THREE.Group();
+  const fur = lambert(0xe8b830);
+  const furLight = lambert(0xf6d25a);
+  const stripe = lambert(0x2a2418);
+  const eyeM = lambert(0x141414);
+  const wingMat = new THREE.MeshBasicMaterial({
+    color: 0xdff4ff,
+    transparent: true,
+    opacity: 0.55,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  // 身体：略呈椭圆的盒装，长度沿 z 轴
+  const body = box(0.46, 0.36, 0.6, fur);
+  body.position.y = 0.58;
+  const belly = box(0.34, 0.2, 0.5, furLight);
+  belly.position.set(0, 0.42, 0.02);
+  // 三道黑条纹（沿 z 方向环绕）
+  const stripes: THREE.Mesh[] = [];
+  for (const z of [-0.18, 0.02, 0.22]) {
+    const s = box(0.48, 0.38, 0.07, stripe);
+    s.position.set(0, 0.58, z);
+    stripes.push(s);
+    group.add(s);
+  }
+  // 头
+  const head = box(0.3, 0.3, 0.24, stripe);
+  head.position.set(0, 0.62, 0.42);
+  const eyeL = box(0.07, 0.08, 0.02, eyeM);
+  eyeL.position.set(-0.12, 0.67, 0.55);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.12;
+  // 螫针
+  const sting = box(0.08, 0.08, 0.14, stripe);
+  sting.position.set(0, 0.55, -0.37);
+  // 双翼：薄盒模拟半透明翅面，根部位於身体上方
+  const wingL = box(0.46, 0.02, 0.24, wingMat);
+  wingL.position.set(-0.3, 0.8, 0.02);
+  wingL.rotation.z = 0.38;
+  const wingR = box(0.46, 0.02, 0.24, wingMat);
+  wingR.position.set(0.3, 0.8, 0.02);
+  wingR.rotation.z = -0.38;
+  // 足：四条细短腿，收拢在身体下方
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.2, 0.16],
+    [0.2, 0.16],
+    [-0.2, -0.12],
+    [0.2, -0.12],
+  ] as const) {
+    const leg = limb(0.05, 0.22, 0.05, stripe);
+    leg.position.set(x, 0.42, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, belly, head, eyeL, eyeR, sting, wingL, wingR);
+  return {
+    group,
+    animate(phase, moving) {
+      // 翅膀扇动频率远高于步行动画；悬停时也保持扇动
+      const flap = Math.sin(phase * 8.5) * 0.75;
+      wingL.rotation.z = 0.38 + flap;
+      wingR.rotation.z = -0.38 - flap;
+      wingL.rotation.x = Math.cos(phase * 8.5) * 0.12;
+      wingR.rotation.x = -Math.cos(phase * 8.5) * 0.12;
+      legs.forEach((leg, i) => {
+        leg.rotation.x = moving ? Math.sin(phase * 2.2 + i) * 0.25 : 0;
+      });
+    },
+  };
+}
+
 /** 篮球：橙色低多边形球体 + 程序化像素分格线，零外部资源 */
 export function buildBasketball(): MobModel {
   const group = new THREE.Group();
