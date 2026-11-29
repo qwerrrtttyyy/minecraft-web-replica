@@ -3,6 +3,7 @@ import { armorPlugin } from './armor';
 import { autosavePlugin } from './autosave';
 import { botanyExpansionPlugin } from './botanyExpansion';
 import { hudFeedbackPlugin } from './hudFeedback';
+import { multiplayerPlugin } from './multiplayer';
 import { wasmMonitorPlugin } from './wasmMonitor';
 
 /** 组装根默认启用的一等公民插件；实际启用顺序由 manifest.priority 决定 */
@@ -12,4 +13,5 @@ export const builtinPlugins: PluginDefinition[] = [
   armorPlugin,
   botanyExpansionPlugin,
   wasmMonitorPlugin,
+  multiplayerPlugin,
 ];

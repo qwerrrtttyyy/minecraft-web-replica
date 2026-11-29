@@ -1,8 +1,10 @@
 import type { SoundEngine } from '../../audio/sound';
 import type { HotbarState, Player } from '../../player/player';
 import type { Stack, SurvivalState } from '../../player/survival';
+import type { PanelHost } from '../../services/ui/PanelHost';
 import type { HUD } from '../../ui/hud';
 import type { BlockRegistry } from '../../world/blocks';
+import type { World } from '../../world/world';
 
 /**
  * 内置插件的运行期依赖集合。
@@ -16,6 +18,9 @@ export interface BuiltinDeps {
   player: Player;
   survival: SurvivalState;
   registry: BlockRegistry;
+  /** 面板宿主与联机世界实例（core:multiplayer 经 BuiltinDeps 取用，不直取受限令牌） */
+  panelHost: PanelHost;
+  world: World;
   hotbar: HotbarState;
   buzz(ms: number): void;
   parseKey(key: string): Stack;

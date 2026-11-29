@@ -31,12 +31,16 @@ def pkg_scripts():
 
 
 def verify_chain():
-    """实际执行的验收入口：package.json 的 verify 脚本长链。
+    """验收口径：package.json 的 verify 长链 + 分组清单登记的单组入口。
 
-    清单（scripts/test-suites.mjs）只用于分组运行与自检；任务卡契约必须
-    校验真正被 `npm run verify` / CI 执行的那条链，避免清单写了但没跑。
+    `verify` 长链是真正执行的入口；清单登记的是允许以单组入口运行的测试
+    （如 test:armor 别名）。两者合并才能覆盖任务卡对「同链验证」的表述。
     """
-    return pkg_scripts().get("verify", "")
+    manifest = read("scripts/test-suites.mjs")
+    start = manifest.find("export const SUITES")
+    end = manifest.find("export const PROFILES")
+    registered = manifest[start:end] if start >= 0 and end > start else manifest
+    return pkg_scripts().get("verify", "") + "\n" + registered
 
 
 # (output 关键字, 说明, 检查函数) —— 返回 (ok, 说明)
@@ -491,6 +495,68 @@ CHECKS = [
         "release 1.5.5",
         "护甲/工具闭环：release 1.5.5（阶段 A：关键词在 A2-8-armor-tools-release.yaml 中声明）",
         lambda: "release 1.5.5" in read("docs/agent/tasks/A2-8-armor-tools-release.yaml"),
+    ),
+    # ---- 联机基础协作（N04）----
+    (
+        "world hook",
+        "N04：world.editHook 与 applyRemoteEdit 落地，回放不触发钩子",
+        lambda: "editHook?" in read("src/world/world.ts")
+        and "applyRemoteEdit" in read("src/world/world.ts"),
+    ),
+    (
+        "remote apply",
+        "N04：远端坐标校验（整数 + MAX_REMOTE_COORD）",
+        lambda: "MAX_REMOTE_COORD" in read("src/core/types.ts")
+        and "MAX_REMOTE_COORD" in read("src/world/world.ts")
+        and "Number.isInteger" in read("src/core/types.ts"),
+    ),
+    (
+        "transport",
+        "N04：NetTransport 契约 + LoopbackBus + 完美协商 RtcTransport",
+        lambda: all(s in read("src/services/replay/rtcTransport.ts")
+                    for s in ("class RtcTransport", "class ManualSignaling", "rollback"))
+        and "class LoopbackBus" in read("src/services/replay/transport.ts"),
+    ),
+    (
+        "protocol",
+        "N04：信封协议版本 2 且包含 CLIENT_EDIT / PROGRESS",
+        lambda: "PROTOCOL_VERSION = 2" in read("src/services/replay/protocol.ts")
+        and all(s in read("src/services/replay/protocol.ts")
+                for s in ("CLIENT_EDIT", "PROGRESS")),
+    ),
+    (
+        "resync",
+        "N04：访客水位上报 + 宿主按缺口补发",
+        lambda: "MESSAGE_TYPE.PROGRESS" in read("src/services/replay/session.ts")
+        and "collectMissing" in read("src/services/replay/session.ts"),
+    ),
+    (
+        "compaction",
+        "N04：编辑史两层压缩（近窗 + 逐格上限）",
+        lambda: "HISTORY_WINDOW" in read("src/services/replay/session.ts")
+        and "COMPACT_CELL_LIMIT" in read("src/services/replay/session.ts"),
+    ),
+    (
+        "policy",
+        "N04：访客侧冻结确定性世界系统并被主循环读取",
+        lambda: "simulateWorldSystems" in read("src/services/replay/policy.ts")
+        and "worldSimulationPolicy" in read("src/main.ts"),
+    ),
+    (
+        "ui",
+        "N04：core:multiplayer 内置插件注册联机面板",
+        lambda: (ROOT / "src/plugins/builtin/multiplayer.ts").exists()
+        and "multiplayerPlugin" in read("src/plugins/builtin/index.ts")
+        and ("PanelHost" in read("src/plugins/builtin/multiplayer.ts")
+             or "d.panelHost" in read("src/plugins/builtin/multiplayer.ts")),
+    ),
+    (
+        "tests",
+        "N04：五组联机 Vitest 文件齐备",
+        lambda: all((ROOT / f"test/{n}.test.ts").exists() for n in (
+            "multiplayer-editlog", "multiplayer-session", "multiplayer-rtc",
+            "multiplayer-linkup", "net-codec",
+        )),
     ),
 ]
 

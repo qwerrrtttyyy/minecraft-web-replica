@@ -5,12 +5,19 @@ import {
   CHUNK_SIZE,
   chunkKey,
   clamp,
+  type EditSource,
+  MAX_REMOTE_COORD,
+  parseBlockKey,
   SECTION_HEIGHT,
   SECTIONS,
   sectionKey,
   sectionOfY,
   WORLD_HEIGHT,
 } from '../core/types';
+
+// 联机（v1.6.0-beta.3）：编辑来源词表，re-export 保持 world 侧 API 不变
+export type { EditSource };
+
 import type { EventService } from '../services/events';
 import { EXTENSION_POINTS, type ExtensionRegistry, type WorldgenColumnPayload } from '../services/plugins/extensions';
 import { AIR, type BlockRegistry } from './blocks';
@@ -83,6 +90,12 @@ export class World {
   private static readonly EVER_GENERATED_CAP = 4096;
   /** 编辑差分按 chunkKey 分桶，值为已解析的数值坐标：ensureChunk 不再逐条 split 字符串 */
   private editsByChunk = new Map<string, Map<string, BlockEdit>>();
+  /**
+   * 编辑外发钩子（组装根注入；未接入联机时为 undefined，仅一次属性读取开销）。
+   * 只有本机主动改动才调用——`applyRemoteEdit()` 与 `loadEdits()` 都不触发，
+   * 因此远端回放在本机不会被二次广播（防回环）。
+   */
+  editHook?: ((k: string, id: BlockId, source: EditSource) => void) | undefined;
   private bedrockId: BlockId;
 
   constructor(
@@ -340,6 +353,14 @@ export class World {
   }
 
   setBlock(x: number, y: number, z: number, id: BlockId, record = true): boolean {
+    return this.writeBlock(x, y, z, id, record, true);
+  }
+
+  /**
+   * 单格写入的唯一实现。`notify=false` 专供远端回放：写库 / 标脏 / 光照完全一致，
+   * 只是不触发 `editHook`，以此切断「本机回放 → 再次广播」的回环。
+   */
+  private writeBlock(x: number, y: number, z: number, id: BlockId, record: boolean, notify: boolean): boolean {
     if (y < 1 || y >= H) return false;
     const cx = Math.floor(x / CS);
     const cz = Math.floor(z / CS);
@@ -350,11 +371,33 @@ export class World {
     const old = chunk.data[chunk.idx(lx, y, lz)];
     if (old === id) return false;
     chunk.data[chunk.idx(lx, y, lz)] = id;
-    if (record) this.recordEdit(blockKey(x, y, z), id);
+    const k = blockKey(x, y, z);
+    if (record) this.recordEdit(k, id);
+    if (notify) this.editHook?.(k, id, record ? 'persist' : 'system');
     // 光照增量更新（会把受影响的区块标脏）
     this.light.updateBlock(x, y, z, old, id);
     this.markBlockChange(cx, cz, lx, lz, y);
     return true;
+  }
+
+  /**
+   * 回放远端编辑（联机基础）：按 blockKey 形态的坐标写方块，语义与 `setBlock` 完全一致，
+   * 但**不触发 `editHook`**——回放的编辑已在发送端播出，避免无限回环。
+   *
+   * `persist` 决定该编辑是否进入本机存档差分：宿主侧的持久编辑（默认 true）会入库，
+   * 系统瞬时写入（如火焰）传 false，与宿主口径一致。
+   *
+   * @param k `blockKey(x, y, z)` 形态的坐标串（与存档差分同构）
+   * @returns 是否真的改变了方块（坐标非法 / 越界 / 同值都返回 false）
+   */
+  applyRemoteEdit(k: string, id: BlockId, opts?: { persist?: boolean }): boolean {
+    const xyz = parseBlockKey(k);
+    if (!xyz) return false;
+    const [x, y, z] = xyz;
+    // 坐标串来自对端，先做范围校验：y 交给 writeBlock 拒，x/z 限制在
+    // ±MAX_REMOTE_COORD 内，避免畸形键刷出超远区块或污染存档差分。
+    if (Math.abs(x) > MAX_REMOTE_COORD || Math.abs(z) > MAX_REMOTE_COORD) return false;
+    return this.writeBlock(x, y, z, id, opts?.persist ?? true, false);
   }
 
   /**
@@ -376,7 +419,9 @@ export class World {
       const old = chunk.data[idx];
       if (old === id) continue;
       chunk.data[idx] = id;
-      this.recordEdit(blockKey(x, y, z), id);
+      const k = blockKey(x, y, z);
+      this.recordEdit(k, id);
+      this.editHook?.(k, id, 'persist');
       this.markBlockChange(cx, cz, lx, lz, y);
       // 光照延迟到末尾统一刷新（M04 deferred flush，配合 M03 预算帧）
       this.light.queueBlockUpdate(x, y, z, old, id);

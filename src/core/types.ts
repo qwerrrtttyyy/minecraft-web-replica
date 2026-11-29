@@ -51,7 +51,37 @@ export const parseChunkKey = (key: string): [number, number] => {
   const i = key.indexOf(',');
   return [+key.slice(0, i), +key.slice(i + 1)];
 };
+/**
+ * 编辑来源（联机基础）：
+ *  - `persist`：入存档差分（玩家放/挖、植物生长等）
+ *  - `system`：不入存档的系统写入（火焰点燃/熄灭等，setBlock(record=false)）
+ * 远端回放按同一语义应用，避免客户端把系统写入误记进自己的存档。
+ */
+export type EditSource = 'persist' | 'system';
+
+/**
+ * 远端编辑的坐标上限（联机回放）。对端可以发任意坐标串，超出即丢弃——
+ * 否则一个 `1e300` 就能让世界在超远处建区块、并把畸形键写进存档差分。
+ */
+export const MAX_REMOTE_COORD = 1_000_000;
+
 export const blockKey = (x: number, y: number, z: number) => `${x},${y},${z}`;
+/**
+ * blockKey 的逆向解析：热路径用 slice。
+ * 联机回放会收到对端坐标串，所以这里按「必须是整数」收紧——`'1x,2y,3z'`、小数、
+ * 科学计数法一概返回 null，避免把畸形键写进存档差分或刷出超远区块。
+ */
+export const parseBlockKey = (key: string): [number, number, number] | null => {
+  const i = key.indexOf(',');
+  if (i < 0) return null;
+  const j = key.indexOf(',', i + 1);
+  if (j < 0) return null;
+  const x = +key.slice(0, i);
+  const y = +key.slice(i + 1, j);
+  const z = +key.slice(j + 1);
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z)) return null;
+  return [x, y, z];
+};
 
 /** 渲染网格的最小单位：区块列 + 竖向 section 索引（0..SECTIONS-1） */
 export const sectionKey = (cx: number, sy: number, cz: number) => `${cx},${sy},${cz}`;

@@ -1,6 +1,7 @@
 import type { CraftAPI } from '../api/CraftAPI';
 import type { BuiltinDeps } from '../plugins/builtin/deps';
 import type { WasmRuntime } from '../wasm/runtime';
+import type { World } from '../world/world';
 import { EventService } from './events';
 import { FrameScheduler, PerfService } from './perf';
 import { PluginService, type PluginServiceOptions } from './plugins';
@@ -23,6 +24,8 @@ export const TOKENS = {
   PluginSaveBag: token<PluginSaveBag>('plugin-save-bag'),
   /** A2-5：插件 UI 宿主（暂停菜单面板 / HUD 锚点 / 快捷栏装饰） */
   PanelHost: token<PanelHost>('panel-host'),
+  /** v1.6.0-beta.3：世界实例。联机插件经此挂载编辑外发钩子（editHook），不碰引擎内部 */
+  World: token<World>('world'),
   /** 性能监控服务（逐系统耗时采样） */
   Perf: token<PerfService>('perf'),
   /** 帧预算调度器（分阶段 / 优先级 / 软帧预算） */
@@ -69,6 +72,7 @@ export function createServices(options?: PluginServiceOptions): Services {
   return { container, events, plugins, extensions, perf, scheduler };
 }
 
+export type { EditSource } from '../core/types';
 export { EventService, EventService as EventBus } from './events';
 export type {
   PerfReport,
@@ -100,5 +104,37 @@ export type {
   WorldgenColumnPayload,
 } from './plugins';
 export { EXTENSION_POINTS, ExtensionRegistry, PluginService, scopeAPI } from './plugins';
+export { CHUNK_SIZE, createReassembler, needsChunking, splitFrame } from './replay/chunking';
+export type { NetEdit, RemoteWorld } from './replay/editLog';
+/** v1.6.0-beta.3 联机基础：序号化编辑日志、传输抽象、协议与会话状态机 */
+export { EditLog } from './replay/editLog';
+export type { LinkStatus, LinkWorld, TransportFactory } from './replay/linkup';
+export { MultiplayerLink, trimSignalsWhenConnected } from './replay/linkup';
+export type { WorldSimulationPolicy } from './replay/policy';
+export { acquireWorldSimulation, worldSimulationPolicy } from './replay/policy';
+export type { PendingEdit } from './replay/protocol';
+export {
+  decodeControl,
+  decodeEditsMessage,
+  decodeMessage,
+  encodeControl,
+  encodeEditsMessage,
+  encodeMessage,
+  encodePendingEditsMessage,
+  MESSAGE_TYPE,
+  PROGRESS_BODY,
+  PROTOCOL_VERSION,
+} from './replay/protocol';
+export type { RtcState, SignalMessage } from './replay/rtcTransport';
+export {
+  decodeSignals,
+  encodeSignals,
+  ManualSignaling,
+  RtcTransport,
+} from './replay/rtcTransport';
+export type { SessionWorld } from './replay/session';
+export { GuestSession, HostSession } from './replay/session';
+export type { MessageHandler, NetTransport, TransportState } from './replay/transport';
+export { LoopbackBus } from './replay/transport';
 export type { Disposable, ServiceToken } from './ServiceContainer';
 export { ServiceContainer, token } from './ServiceContainer';

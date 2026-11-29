@@ -66,6 +66,8 @@ import {
 } from './save/save';
 import { createServices, TOKENS } from './services';
 import { PluginSaveBag } from './services/plugins/saveBag';
+// 联机（v1.6.0-beta.3）：火焰 / 作物 / 下落 / TNT 只在宿主侧推进，访客只接收权威变化
+import { worldSimulationPolicy } from './services/replay/policy';
 import { PanelHost } from './services/ui/PanelHost';
 import type { CraftingHost, CraftingMaterial } from './ui/crafting';
 import { FurnacePanel } from './ui/furnace';
@@ -275,6 +277,9 @@ async function boot() {
   // ---- 世界 ----
   const generator = new DefaultGenerator(seed, registry, { densityTerrain: settings.densityTerrain });
   const world = new World(registry, generator, events, extensions);
+  // 联机（v1.6.0-beta.3）经 TOKENS.World 取用世界实例：宿主侧挂 editHook 广播本机编辑，
+  // 访客侧用 applyRemoteEdit 回放。核心本身不感知联机是否存在。
+  container.provide(TOKENS.World, world);
   if (saved) world.loadEdits(saved.edits);
   // 熔炉方块实体：载入存档时恢复各炉的槽位与燃烧 / 进度状态；
   // 跳过坐标上已不是熔炉的条目（edits 可能已把该方块改掉），避免幽灵炉继续 tick
@@ -1897,6 +1902,12 @@ async function boot() {
     player,
     survival,
     registry,
+    get panelHost() {
+      return panelHost;
+    },
+    get world() {
+      return world;
+    },
     hotbar,
     buzz,
     parseKey,
@@ -2323,12 +2334,15 @@ async function boot() {
           events.emit('basketball:pickup', { x, y, z });
         }
         entities.maintainPopulation(dt, player.pos, { survival: survival.isSurvival, daylight: sky.daylight });
-        for (let ti = tntList.length - 1; ti >= 0; ti--) {
-          const tnt = tntList[ti];
-          tnt.update(dt);
-          if (tnt.done) tntList.splice(ti, 1);
+        // 以下系统会改世界：联机访客跳过本地推进，避免两端各跑一条时间线而分歧
+        if (worldSimulationPolicy.simulateWorldSystems) {
+          for (let ti = tntList.length - 1; ti >= 0; ti--) {
+            const tnt = tntList[ti];
+            tnt.update(dt);
+            if (tnt.done) tntList.splice(ti, 1);
+          }
+          falling.update(dt);
         }
-        falling.update(dt);
         // 熔炉随游戏推进：燃烧 / 进度 / 产出（暂停时不推进，与昼夜同规则）
         smelting.tick(dt);
         furnacePanel.refresh();
@@ -2353,11 +2367,13 @@ async function boot() {
       // 暂停 / 死亡 / 加载时不推进生态，避免回到游戏时世界突然变化
       if (mode !== 'playing') return;
       player.daylight = sky.daylight;
-      botany.update(dt, player.pos.x, player.pos.z, sky.daylight, {
-        day: sky.dayCount,
-        season: seasonAt(sky.dayCount),
-        weather: weatherAt(seed, sky.dayCount),
-      });
+      if (worldSimulationPolicy.simulateWorldSystems) {
+        botany.update(dt, player.pos.x, player.pos.z, sky.daylight, {
+          day: sky.dayCount,
+          season: seasonAt(sky.dayCount),
+          weather: weatherAt(seed, sky.dayCount),
+        });
+      }
     },
   });
   scheduler.add({
@@ -2381,9 +2397,9 @@ async function boot() {
     phase: 'simulate',
     priority: 7,
     update: (dt) => {
-      // 暂停 / 死亡 / 加载时不推进火焰
+      // 暂停 / 死亡 / 加载时不推进火焰；联机访客由宿主同步火焰结果
       if (mode !== 'playing') return;
-      fire.update(dt, player.pos);
+      if (worldSimulationPolicy.simulateWorldSystems) fire.update(dt, player.pos);
     },
   });
   scheduler.add({
