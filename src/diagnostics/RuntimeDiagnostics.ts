@@ -163,6 +163,14 @@ export function runRuntimeDiagnostics(s: DiagnosticSnapshot, now = Date.now()): 
   // ---- 区块 / Worker ----
   const c = s.chunks;
   check('chunks.config', c.configReady && c.configRevision >= 0, '网格配置未就绪（Worker 可能仍在使用旧方块元数据）');
+  // invalidateConfig 漏调检测：已有生成区块却配置未对齐，说明注册方块/纹理后漏调
+  // invalidateConfig()，或部分 Worker 未确认当前 revision —— 这些区块在用旧元数据。
+  // 空世界（generated === 0）时 configReady=false 可能只是启动竞态，由 chunks.config 兜底。
+  check(
+    'chunks.configDrift',
+    c.generated === 0 || c.configReady,
+    `已生成 ${c.generated} 个区块但配置未对齐（invalidateConfig 漏调或 Worker 未确认 revision=${c.configRevision}）`,
+  );
   if (c.mesherMode === 'worker') {
     check('chunks.worker', c.workerCount >= 1 && c.workerCount <= 8, `Worker 池数量异常：${c.workerCount}`);
   }

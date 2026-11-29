@@ -138,6 +138,25 @@ console.log('运行时诊断组回归');
 }
 
 {
+  // invalidateConfig 漏调检测：有生成区块但配置未对齐必须报出来
+  const r = runRuntimeDiagnostics(
+    clone((s) => {
+      s.chunks.configReady = false;
+      s.chunks.configRevision = 2;
+    }),
+  );
+  ok('区块存在但配置未对齐被捕获', has(r, 'chunks.configDrift'), ids(r).join(','));
+  const empty = runRuntimeDiagnostics(
+    clone((s) => {
+      s.chunks.configReady = false;
+      s.chunks.generated = 0;
+      s.chunks.meshed = 0;
+    }),
+  );
+  ok('空世界配置未就绪不算配置漂移', !has(empty, 'chunks.configDrift'));
+}
+
+{
   const r = runRuntimeDiagnostics(
     clone((s) => {
       s.chunks.workerCount = 0;
