@@ -1478,6 +1478,30 @@ ok(
     ok('花丘所在的区块必有簇花', bloomCount > 0, `${bloomCount}`);
   }
 
+  // 显式签名花分支的回归：lift==3 必种，必须检查花丘顶格本身。
+  // 上面的区块级计数可能来自群系花圃 / 低权重植物，不能证明显式分支生效。
+  let peak = null;
+  for (let x = -192; x < 192 && !peak; x += 2) {
+    for (let z = -192; z < 192; z += 2) {
+      if (gen.biomeAt(x, z) !== 'flower_forest') continue;
+      const h = gen.surfaceHeight(x, z);
+      if (h - gen.height(x, z) >= 3) {
+        peak = { x, z, h };
+        break;
+      }
+    }
+  }
+  ok('找到抬升 3 格的花丘列', !!peak, peak ? JSON.stringify(peak) : 'none');
+  if (peak) {
+    const cx = Math.floor(peak.x / CS);
+    const cz = Math.floor(peak.z / CS);
+    const data = chunk(gen, cx, cz);
+    const lx = peak.x - cx * CS;
+    const lz = peak.z - cz * CS;
+    const top = data[idx(lx, peak.h + 1, lz)];
+    ok('抬升 3 格的花丘顶格显式种下簇花', top === I, `(${peak.x},${peak.h + 1},${peak.z}) id=${top}`);
+  }
+
   const other = [...seen].find((b) => b !== 'flower_forest' && b !== 'ocean' && b !== 'beach');
   if (other) {
     // 任取一个非花之森林列：公开高度必须等于原始高度
