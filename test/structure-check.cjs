@@ -1,7 +1,7 @@
 /**
  * 静态结构纯数据模板回归（需先 npm run test:snapshot）。
  *
- * 当前覆盖：模板表结构 / 18 群系配色覆盖与回退 / 模板边界与确定性 /
+ * 当前覆盖：模板表结构 / 17 陆地群系配色覆盖与回退 / 模板边界与确定性 /
  * 禁止矿石与 glowstone。生成级断言由后续任务补入。
  */
 const assert = require('node:assert');
@@ -46,6 +46,7 @@ const LAND_BIOMES = [
   'birch_forest',
   'snowy_taiga',
   'desert',
+  'glacier',
 ];
 const BANNED = [
   'coal_ore',
@@ -99,8 +100,8 @@ ok(
 
 // 2) 群系配色覆盖与回退
 ok(
-  '配色表覆盖 16 个陆地群系且排除 ocean / beach',
-  Object.keys(STRUCTURE_PALETTES).length === 16 &&
+  '配色表覆盖 17 个陆地群系且排除 ocean / beach',
+  Object.keys(STRUCTURE_PALETTES).length === 17 &&
     LAND_BIOMES.every((b) => !!STRUCTURE_PALETTES[b]) &&
     !STRUCTURE_PALETTES.ocean &&
     !STRUCTURE_PALETTES.beach,

@@ -75,6 +75,8 @@ export interface HUDOptions {
   onFireSpread: (v: boolean) => void;
   /** 实验性玩法：天气与季节 */
   onWeather: (v: boolean) => void;
+  /** 实验性玩法：极寒寒潮 */
+  onColdWave: (v: boolean) => void;
   /** 实验性玩法：透明通道距离排序 */
   onSortTransparent: (v: boolean) => void;
   /** 实验性玩法：JEI 物品管理器 */
@@ -217,6 +219,7 @@ export class HUD {
   private warmthMeter!: HTMLElement;
   private warmthFill!: HTMLElement;
   private warmthGlow!: HTMLElement;
+  private coldWaveBanner!: HTMLElement;
   private miningBar!: HTMLElement;
   private miningFill!: HTMLElement;
   private menuOverlay!: HTMLElement;
@@ -271,6 +274,7 @@ export class HUD {
   private gravityRow?: HTMLButtonElement;
   private fireSpreadRow?: HTMLButtonElement;
   private weatherRow?: HTMLButtonElement;
+  private coldWaveRow?: HTMLButtonElement;
   private sortRow?: HTMLButtonElement;
   private jeiRow?: HTMLButtonElement;
   private vanillaUIRow?: HTMLButtonElement;
@@ -300,6 +304,8 @@ export class HUD {
     warmth: -1,
     mode: '' as string,
     weather: '' as string,
+    wavePhase: '' as string,
+    waveIntensity: -1,
   };
   private selectedMode: GameMode = 'survival';
 
@@ -504,6 +510,9 @@ export class HUD {
     this.warmthGlow = h('div');
     this.warmthGlow.id = 'warmth-glow';
     this.gameHud.appendChild(this.warmthGlow);
+    // 极寒预警横幅：预警 / 极寒 / 消退阶段显示，平静时隐藏
+    this.coldWaveBanner = h('div', 'cold-wave-banner');
+    this.gameHud.appendChild(this.coldWaveBanner);
 
     // 顶部按钮
     const topBar = h('div', 'top-buttons');
@@ -800,16 +809,22 @@ export class HUD {
       dead: boolean;
       /** 当前天气形态，用于低温暖时叠加冷色调（可选，旧调用方零改动） */
       weather?: 'clear' | 'rain' | 'snow' | 'thunder';
+      /** 寒潮快照（可选，旧调用方零改动） */
+      wave?: { phase: string; intensity: number };
     } | null,
   ) {
     const survival = !!s && s.mode === 'survival';
     this.statsWrap.style.display = survival && !this.hudHidden ? '' : 'none';
     if (!s || !survival) {
-      // 创造 / 无状态：暖光熄灭，温暖指示隐藏
+      // 创造 / 无状态：暖光熄灭，温暖指示与寒潮横幅隐藏
       this.warmthGlow.style.opacity = '0';
       this.warmthMeter.classList.remove('show');
+      this.coldWaveBanner.classList.remove('show');
       return;
     }
+    const wavePhase = s.wave?.phase ?? 'calm';
+    const waveIntensity = s.wave?.intensity ?? 0;
+    const waveStep = Math.round(waveIntensity * 20);
     if (
       s.health === this.lastStats.health &&
       s.hunger === this.lastStats.hunger &&
@@ -817,7 +832,9 @@ export class HUD {
       s.breath === this.lastStats.breath &&
       s.warmth === this.lastStats.warmth &&
       s.mode === this.lastStats.mode &&
-      (s.weather ?? '') === this.lastStats.weather
+      (s.weather ?? '') === this.lastStats.weather &&
+      wavePhase === this.lastStats.wavePhase &&
+      waveStep === this.lastStats.waveIntensity
     )
       return;
     this.lastStats = {
@@ -828,19 +845,31 @@ export class HUD {
       warmth: s.warmth,
       mode: s.mode,
       weather: s.weather ?? '',
+      wavePhase,
+      waveIntensity: waveStep,
     };
 
     // 温暖表现：屏幕暖光强度 + 火焰细条 + 达标高亮（阈值来自 tuning）
     const warmth = clamp(s.warmth ?? 0, 0, 100);
-    // 恶劣天气 + 低温暖：屏幕叠一层冷色，提示该靠近热源了
-    const cold = warmth < COLD.warmthThreshold && !!s.weather && s.weather !== 'clear';
+    // 恶劣天气 + 低温暖，或寒潮期间：屏幕叠一层冷色，提示该靠近热源了
+    const cold = (warmth < COLD.warmthThreshold && !!s.weather && s.weather !== 'clear') || waveIntensity > 0.15;
     // 冷色提示必须可见： warmth 越低原暖光透明度越接近 0，直接复用会恰好在最该提示时看不见
     const glowOpacity = (warmth / 100) * 0.35;
-    this.warmthGlow.style.opacity = (cold ? Math.max(glowOpacity, 0.3) : glowOpacity).toFixed(3);
+    this.warmthGlow.style.opacity = (cold ? Math.max(glowOpacity, 0.3 + waveIntensity * 0.15) : glowOpacity).toFixed(3);
     this.warmthMeter.classList.toggle('show', warmth > 0.5);
     this.warmthFill.style.width = `${warmth}%`;
     this.warmthMeter.classList.toggle('warm', warmth >= WARMTH.regenThreshold);
     this.warmthGlow.classList.toggle('cold', cold);
+
+    // 极寒寒潮横幅：预警提前提示，极寒 / 消退期显示强度
+    const waveActive = wavePhase === 'warning' || wavePhase === 'active' || wavePhase === 'fading';
+    this.coldWaveBanner.classList.toggle('show', waveActive);
+    this.coldWaveBanner.classList.toggle('warning', wavePhase === 'warning');
+    this.coldWaveBanner.textContent = waveActive
+      ? wavePhase === 'warning'
+        ? '极寒预警 · 寒潮即将来袭：囤积燃料、寻找遮蔽'
+        : `极寒来袭 · 温暖流失加剧 ${Math.round(waveIntensity * 100)}%`
+      : '';
 
     // 饱和度视觉：有缓冲时暖色微光，耗尽时鸡腿变暗（互斥）
     this.hungerRow.classList.toggle('satiated', s.saturation > 0);
@@ -1257,6 +1286,11 @@ export class HUD {
       this.syncOptions(this.opts.getOptions());
     });
     gamerules.appendChild(this.weatherRow);
+    this.coldWaveRow = this.optionRow('极寒寒潮', () => {
+      this.opts.onColdWave(!this.opts.getOptions().coldWave);
+      this.syncOptions(this.opts.getOptions());
+    });
+    gamerules.appendChild(this.coldWaveRow);
     this.sortRow = this.optionRow('透明排序', () => {
       this.opts.onSortTransparent(!this.opts.getOptions().sortTransparent);
       this.syncOptions(this.opts.getOptions());
@@ -1415,6 +1449,7 @@ export class HUD {
     if (this.gravityRow) this.setRowVal(this.gravityRow, o.blockGravity ? '开' : '关', !o.blockGravity);
     if (this.fireSpreadRow) this.setRowVal(this.fireSpreadRow, o.fireSpread ? '开' : '关', !o.fireSpread);
     if (this.weatherRow) this.setRowVal(this.weatherRow, o.weather ? '开' : '关', !o.weather);
+    if (this.coldWaveRow) this.setRowVal(this.coldWaveRow, o.coldWave ? '开' : '关', !o.coldWave);
     if (this.sortRow) this.setRowVal(this.sortRow, o.sortTransparent ? '开' : '关', !o.sortTransparent);
     if (this.jeiRow) this.setRowVal(this.jeiRow, o.jei ? '开' : '关', !o.jei);
     if (this.vanillaUIRow) this.setRowVal(this.vanillaUIRow, o.vanillaUI ? '开' : '关', !o.vanillaUI);

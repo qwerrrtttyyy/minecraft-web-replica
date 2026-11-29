@@ -457,6 +457,38 @@ console.log('运行时诊断组回归');
 }
 
 {
+  // v1.6.1-alpha.1：极寒寒潮快照护栏（旧快照缺字段时跳过）
+  const healthy = runRuntimeDiagnostics(
+    clone((s) => {
+      s.coldWave = { phase: 'calm', intensity: 0, cycle: 1 };
+    }),
+  );
+  ok(
+    '健康寒潮快照不产生 coldWave.* 检查项',
+    !has(healthy, 'coldWave.intensity') && !has(healthy, 'coldWave.phase'),
+    ids(healthy).join(','),
+  );
+  const bad = runRuntimeDiagnostics(
+    clone((s) => {
+      s.coldWave = { phase: 'calm', intensity: 2, cycle: 1 };
+    }),
+  );
+  ok('寒潮强度越界被捕获', has(bad, 'coldWave.intensity'), ids(bad).join(','));
+  const mismatch = runRuntimeDiagnostics(
+    clone((s) => {
+      s.coldWave = { phase: 'calm', intensity: 0.5, cycle: -1 };
+    }),
+  );
+  ok('寒潮阶段 / 周期与强度不一致被捕获', has(mismatch, 'coldWave.phase'), ids(mismatch).join(','));
+  const absent = runRuntimeDiagnostics(base());
+  ok(
+    '旧快照缺 coldWave 字段时跳过该检查',
+    !has(absent, 'coldWave.phase') && !has(absent, 'coldWave.intensity'),
+    ids(absent).join(','),
+  );
+}
+
+{
   // v1.6.0-beta.3：摄影模式相机归属护栏（旧快照缺 photo 字段时跳过）
   const healthy = runRuntimeDiagnostics(
     clone((s) => {

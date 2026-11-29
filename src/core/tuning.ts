@@ -438,3 +438,26 @@ export const COLD = {
   damageInterval: 4,
   damage: 1,
 } as const;
+
+/**
+ * 极寒寒潮数值中心（1.6.1-alpha.1 极寒来袭内容更新）：
+ * - periodDays：一轮寒潮的游戏日周期；startOffsetDays：周期内的寒潮起点（给开局留喘息）；
+ * - warningDays / activeDays / fadingDays：预警 / 极寒 / 消退时长；
+ * - minIntensity：基础强度下限（配合 seed 哈希在 minIntensity~1 之间浮动）；
+ * - penalty：极寒期每秒额外温暖惩罚；
+ * - damageRateBoost / damageBonus：冻伤节拍加速倍率与每次额外伤害；
+ * - minDarkness：暴风雪变暗下限；blend：强度指数逼近系数。
+ */
+export const COLD_WAVE = {
+  periodDays: 4,
+  startOffsetDays: 1,
+  warningDays: 0.25,
+  activeDays: 0.5,
+  fadingDays: 0.25,
+  minIntensity: 0.6,
+  penalty: 6,
+  damageRateBoost: 1.5,
+  damageBonus: 1,
+  minDarkness: 0.55,
+  blend: 2,
+} as const;

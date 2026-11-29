@@ -53,6 +53,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 | `test:visual`         | 像素级视觉回归：昼夜 / 火光 / 方块墙 / 天穹                                                                                                        |
 
 花之森林内容更新后：`test:terrain-system` 扩为 128 组（19 群系 + 花丘），新增簇花 `bloom_cluster` 末位 id 189（181~188 为插件植物），内置方块总数 169。
+1.6.1-alpha.1 极寒寒潮更新后：`test:terrain-system` 扩为 130 组（20 群系，新增冰川），末位追加极寒冰 `frost_ice` / `packed_ice` / `blue_ice`（id **190~192**），内置方块总数 **172**、最大 id **192**。
 
 **执行顺序**：`test:snapshot` 必须先于全部 `require` 快照的纯逻辑测试
 （`test:logic` / `light` / `mesher` / `services` / `diagnostics` / `terrain-system` 等）。
@@ -117,15 +118,15 @@ src/
 1. **版本双轨单一来源**：`src/core/version.ts` 是唯一来源 —— `VERSION`（`X.Y.Z`）与
    `RELEASE`（`vN`）分开维护。日常迭代只动 `VERSION`；`RELEASE` 仅在发布正式版时推进。
    Git 标签统一带 `v`：正式版 `vN`，历史迭代 `vX.Y.Z`。
-2. **方块 id 只追加**：内置方块 id `1..180` 不能调整或重排，否则旧存档 `edits` 差分指向错方块。
+2. **方块 id 只追加**：内置方块 id `1..192` 不能调整或重排，否则旧存档 `edits` 差分指向错方块。
    新方块只能末位追加，且必须在 `1..255`（`Uint8Array` 存储，超出会被静默截断）。当前内置最大 id 为
-   **189**（簇花 `bloom_cluster`；181~188 为插件植物占用），新内置方块从 **190** 起；
-   新增后同步 `test/terrain-system-check.cjs` 的 id 断言与 `docs/TESTING.md`。
+   **192**（极寒冰 `blue_ice`；189 为簇花、181~188 为插件植物、190~192 为极寒冰末位追加），
+   新内置方块从 **193** 起；新增后同步 `test/terrain-system-check.cjs` 的 id 断言与 `docs/TESTING.md`。
 3. **合成规则进配置表**：配方表在 `src/player/crafting.ts` 的 `CRAFTING_RECIPES`，
    不要散进 UI 或 main.ts。材料标识用方块名 / `item:xxx`；背包键与材料标识的转换
    只放在组装根的 `craftingHost`。合成匹配必须严格：多一个不相干材料就不该匹配。
 4. **地形规则进配置表**：地表 / 填充 / 花草 / 浅滩黏土 / 仙人掌 / 甘蔗一律写进
-   `BIOME_PROFILES`（18 个群系），不要在阶段里散落 `if (biome === ...)`。
+   `BIOME_PROFILES`（20 个群系，含花之森林与冰川），不要在阶段里散落 `if (biome === ...)`。
 5. **生成阶段顺序是契约**：`TERRAIN_STAGES = ['columns', 'ores', 'trees', 'decorate', 'structures']`，
    插入新阶段要同步更新阶段顺序断言。
 6. **数据 / 渲染解耦**：Worker 侧只允许依赖 `MeshSource` / `MeshSnapshot` 纯数据，

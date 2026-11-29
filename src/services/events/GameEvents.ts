@@ -104,6 +104,13 @@ export interface GameEvents {
   'weather:change': WeatherSnapshot;
   /** 雷暴闪光触发（用于雷声 / 粒子反馈） */
   'weather:lightning': { x: number; y: number; z: number };
+  // ---- 极寒寒潮 ----
+  /** 寒潮预警：即将来袭（可用来提前提示玩家囤积热源） */
+  'cold:wave:warning': { day: number; intensity: number };
+  /** 极寒来袭：进入极寒阶段 */
+  'cold:wave:start': { day: number; intensity: number };
+  /** 寒潮结束：回到平静 */
+  'cold:wave:end': { day: number; intensity: number };
   // ---- 内容更新：弓箭 ----
   /** 玩家射出箭矢（发射点，非落点） */
   'bow:shoot': { x: number; y: number; z: number };

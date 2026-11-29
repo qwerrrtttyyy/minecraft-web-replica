@@ -61,6 +61,8 @@ const entries = [
   'src/world/ecology.ts',
   'src/world/weather.ts',
   'src/world/cold.ts',
+  // 极寒寒潮：确定性寒潮派生 + 运行时系统（零 three/DOM，测试直接 require）
+  'src/world/coldWave.ts',
   'src/world/trees.ts',
   'src/world/structures.ts',
   'src/world/light.ts',

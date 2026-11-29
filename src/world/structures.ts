@@ -75,6 +75,13 @@ const SANDSTONE: StructurePalette = {
   accent: 'glass',
   light: 'lantern',
 };
+const GLACIER: StructurePalette = {
+  wall: 'packed_ice',
+  floor: 'blue_ice',
+  roof: 'packed_ice',
+  accent: 'ice',
+  light: 'lantern',
+};
 
 /** 16 个陆地群系的村庄配色；ocean / beach 不生成村庄 */
 export const STRUCTURE_PALETTES: Readonly<Record<string, StructurePalette>> = {
@@ -90,6 +97,7 @@ export const STRUCTURE_PALETTES: Readonly<Record<string, StructurePalette>> = {
   snowy_taiga: SPRUCE,
   alpine: SPRUCE,
   snowy_tundra: SPRUCE,
+  glacier: GLACIER,
   savanna: ACACIA,
   cherry: CHERRY,
   desert: SANDSTONE,

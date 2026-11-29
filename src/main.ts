@@ -79,6 +79,7 @@ import { AIR, BlockRegistry, registerBuiltinBlocks } from './world/blocks';
 import { Botany } from './world/botany';
 import { ChunkManager } from './world/chunkManager';
 import { ColdSystem, environmentPenalty } from './world/cold';
+import { type ColdWavePhase, ColdWaveSystem } from './world/coldWave';
 import { seasonAt, weatherAt } from './world/ecology';
 import { FireSystem, isHeatBlock } from './world/fire';
 import { DefaultGenerator } from './world/generator';
@@ -427,6 +428,17 @@ async function boot() {
     const by = Math.floor(p.y + 2);
     return by < 80 && registry.get(world.getBlock(Math.floor(p.x), by, Math.floor(p.z))).solid;
   };
+  // 极寒寒潮（1.6.1-alpha.1）：seed + 游戏日确定性派生，预警 → 极寒 → 消退 → 平静。
+  // 不新增存档字段：回档后由已入档的 seed + dayCount 自然复现。
+  const coldWave = new ColdWaveSystem({
+    seed,
+    getTime: () => ({ dayCount: sky.dayCount }),
+    events,
+  });
+  coldWave.enabled = settings.weather && settings.coldWave;
+  /** 寒潮强度真源：总闸关闭时一律为 0，三处消费（温暖 / 冻伤 / 天候）共用 */
+  const coldWaveIntensity = () => (coldWave.enabled ? coldWave.current.intensity : 0);
+
   // 温暖系统（PR5）：靠近热源积累温暖，提供轻量回血增益与视觉表现。
   // 热源判定在此集中：火 / 营火 / 灯笼 / 蜡烛，或燃烧中的熔炉（不写回 warmth.ts）。
   const warmth = new WarmthSystem({
@@ -436,7 +448,14 @@ async function boot() {
       return isHeatBlock(name) || name === 'lantern' || name === 'candle' || smelting.cell(x, y, z).burn > 0;
     },
     environmentPenalty: () =>
-      environmentPenalty(weather.current.kind, seasonAt(sky.dayCount), sky.daylight, isSheltered()),
+      environmentPenalty(
+        weather.current.kind,
+        seasonAt(sky.dayCount),
+        sky.daylight,
+        isSheltered(),
+        settings.weather,
+        coldWaveIntensity(),
+      ),
   });
   // 天候系统（四季与天候内容更新）：确定性天气 + 统一变暗真源。
   // 当前快照写在 weather.current 上，方块光 / 实体光 / 寒冷 / 粒子共用同一份。
@@ -445,6 +464,7 @@ async function boot() {
     getTime: () => ({ dayCount: sky.dayCount, daylight: sky.daylight }),
     getFocus: () => player.pos,
     temperatureAt: (x, z) => generator.columnInfo?.(x, z)?.temperature ?? 0.5,
+    blizzard: coldWaveIntensity,
     events,
   });
   // 寒冷系统：恶劣天气降低温暖；低温暖触发冻伤。护甲按 kind 过滤（见 armor.ts）。
@@ -456,6 +476,7 @@ async function boot() {
       daylight: sky.daylight,
       sheltered: isSheltered(),
       enabled: settings.weather,
+      wave: coldWaveIntensity(),
     }),
     hurt: (amount, cause, kind) => {
       survival.damage(amount, cause, false, kind);
@@ -525,6 +546,7 @@ async function boot() {
   falling.enabled = settings.blockGravity;
   fire.enabled = settings.fireSpread;
   weather.enabled = settings.weather;
+  coldWave.enabled = settings.weather && settings.coldWave;
   chunks.transparentSortEnabled = settings.sortTransparent;
 
   const tntList: PrimedTnt[] = [];
@@ -1028,7 +1050,15 @@ async function boot() {
     onWeather: (v) => {
       settings.weather = v;
       weather.enabled = v;
-      hud.toast(v ? '天气与季节：开启' : '天气与季节：关闭（天气将转晴）');
+      coldWave.enabled = settings.weather && settings.coldWave;
+      hud.toast(v ? '天气与季节：开启' : '天气与季节：关闭（天气将转晴，寒潮一并停止）');
+      persistOptions(settings);
+      markDirty();
+    },
+    onColdWave: (v) => {
+      settings.coldWave = v;
+      coldWave.enabled = settings.weather && settings.coldWave;
+      hud.toast(v ? '极寒寒潮：开启' : '极寒寒潮：关闭（寒潮将平息）');
       persistOptions(settings);
       markDirty();
     },
@@ -1107,6 +1137,11 @@ async function boot() {
     isSurvival: () => survival.isSurvival,
     getCount: (s) => survival.countStack(s),
   });
+
+  // 极寒寒潮：预警 / 来袭 / 消退给明确文字反馈；插件也能通过 ctx.events 订阅这三个事件
+  events.on('cold:wave:warning', () => hud.toast('极寒预警：寒潮即将来袭，备好燃料与遮蔽'));
+  events.on('cold:wave:start', () => hud.toast('极寒来袭：温暖流失加剧，靠近热源或进入室内！'));
+  events.on('cold:wave:end', () => hud.toast('寒潮消退，气温回升'));
 
   // ---- 摄影模式：接管相机 / 覆盖层 / 同帧导出；世界系统继续跑，玩家单独冻结 ----
   photo = new PhotoMode({
@@ -1285,6 +1320,8 @@ async function boot() {
     sky.setCloudsEnabled(settings.showClouds);
     falling.enabled = settings.blockGravity;
     fire.enabled = settings.fireSpread;
+    weather.enabled = settings.weather;
+    coldWave.enabled = settings.weather && settings.coldWave;
     chunks.transparentSortEnabled = settings.sortTransparent;
     applyVanillaUI(settings.vanillaUI);
   };
@@ -1854,6 +1891,11 @@ async function boot() {
         flash: weather.current.flash,
         rainLevel: weather.current.form === 'rain' ? weather.current.intensity : 0,
       },
+      coldWave: {
+        phase: coldWave.current.phase,
+        intensity: coldWaveIntensity(),
+        cycle: coldWave.current.cycle,
+      },
       plant: (() => {
         const stats = botany.stats(player.pos.x, player.pos.z);
         let invalidEnergy = 0;
@@ -2229,6 +2271,7 @@ async function boot() {
       `已网格化区块: ${chunks.meshCount}  实体: ${entities.entities.length}  火焰: ${fire.trackedCount}`,
       `植物能量: ${plants.tracked} 株 / 开花 ${plants.charged} / 均值 ${plants.avgEnergy} / 土壤 ${plants.soilAvg}`,
       `季节: ${seasonAt(sky.dayCount)} / 天气: ${weather.current.kind} / 形态: ${weather.current.form} / 亮度: ${weather.current.darkness.toFixed(2)} / 第 ${sky.dayCount} 天`,
+      `极寒: ${coldWave.current.phase} / 强度 ${Math.round(coldWaveIntensity() * 100)}% / 第 ${coldWave.current.cycle + 1} 轮`,
       `运行时诊断: ${diagStr}`,
       `性能: ${perf.format(3)}${scheduler.budget > 0 ? ` · 软预算 ${scheduler.budget}ms` : ' · 软预算关'}`,
       `时间: ${sky.timeString()}  种子: ${seed}`,
@@ -2280,6 +2323,16 @@ async function boot() {
       // 每帧 flush 把本轮实际改动的 section 并入 world.dirty，ChunkManager 随后重网格。
       world.light.step(2);
       world.light.flush();
+    },
+  });
+  scheduler.add({
+    name: 'coldWave',
+    phase: 'simulate',
+    priority: 6,
+    update: (dt) => {
+      // 暂停 / 死亡 / 加载时不推进寒潮，避免回到游戏后时间跳变
+      if (mode !== 'playing') return;
+      coldWave.update(dt);
     },
   });
   scheduler.add({
@@ -2456,7 +2509,11 @@ async function boot() {
       // 天空的水下大气：暂停时保持入水状态（sky.update 暂停期间不推进），回档后不闪烁
       sky.setUnderwater(player.eyeInWater && (mode === 'playing' || mode === 'paused'));
       if (mode === 'playing' || mode === 'paused' || mode === 'dead') {
-        hud.setSurvival({ ...survival, weather: weather.current.kind });
+        hud.setSurvival({
+          ...survival,
+          weather: weather.current.kind,
+          wave: { phase: coldWave.current.phase, intensity: coldWaveIntensity() },
+        });
         const mining =
           mode === 'playing' && player.miningProgress !== null && player.miningBlock
             ? {
@@ -2594,11 +2651,16 @@ async function boot() {
     smelting,
     weather,
     cold,
+    coldWave,
     weatherParticles,
     photo,
     /** 测试钩子：强制天气（null 恢复历法推导） */
     weatherSetForced: (kind: WeatherKind | null) => {
       weather.forced = kind;
+    },
+    /** 测试钩子：强制寒潮阶段（null 恢复按 seed + 天数推导） */
+    coldWaveSetForced: (phase: ColdWavePhase | null) => {
+      coldWave.forced = phase;
     },
     services: container,
     events,

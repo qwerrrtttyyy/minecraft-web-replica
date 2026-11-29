@@ -4,6 +4,29 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [1.6.1-alpha.1] - 2026-11-29
+
+### 内容更新（极寒寒潮）
+
+- **周期性寒潮**：新增 `src/world/coldWave.ts`（纯函数 + `ColdWaveSystem`），按 `seed + 游戏日` 确定性派生四阶段——平静 / 预警 / 极寒 / 消退（4 日一轮，预警 0.25 日、极寒 0.5 日、消退 0.25 日），强度按 seed 哈希在 60%~100% 浮动。数值全部进 `src/core/tuning.ts` 的 `COLD_WAVE`，无 `Math.random`、无新存档字段，回档后自然复现。
+- **生存压力升级**：极寒期在既有天气 / 冬季 / 夜晚惩罚之上叠加每秒温暖惩罚，遮蔽仍按比例衰减；冻伤间隔按强度缩短、单次伤害增加；天候被强制为暴风雪并压暗天光。四阶段经 `cold:wave:warning` / `start` / `end` 广播，插件可用 `ctx.events` 订阅。
+- **设置与表现**：设置页新增「极寒寒潮」开关（与「天气与季节」双闸同时开启才生效）；HUD 新增顶部预警横幅、冷色光晕增强与事件 toast；F3 与运行时诊断新增寒潮阶段 / 强度行，并补 2 项注入式回归。
+- **兼容修复**：组装根原来漏传 `enabled` 给温暖路径的 `environmentPenalty()`，导致关闭天气后冬 / 夜惩罚仍在；本次接线一并修正，与 `ColdSystem` 口径对齐。
+
+### 新群系与方块
+
+- **冰川群系**：`BiomeId` / `BIOME_PROFILES` / `DEFAULT_TERRAIN.treeDensity` 末尾追加 `glacier`（冰面、分层冰体、无树无花草），`base()` 级联在最冷域（`t<0.08` 且高于海平面 +6）插入窄条件并留抢占台账；未新增生成阶段，`TERRAIN_STAGES` 仍为 5 段。村庄配色表补冰川板，总数 17 陆地群系。
+- **三种新方块**：`frost_ice`(190) / `packed_ice`(191) / `blue_ice`(192) 末位追加（181~188 为插件植物、189 为簇花），纹理 painter 追加在图集末尾、既有 tile 索引不变；内置方块总数 169 → 172。既有 `ice` 未改动。
+
+### 回归与验证
+
+- 新增 `test:cold-wave`（31 组：确定性 / 阶段边界 / 强度曲线 / 事件边沿 / 总闸 / 单调性）并挂入 `verify`、`verify:node`；`test:weather` 补 wave 参数组，`test:diagnostics` 补 4 组寒潮快照注入回归。
+- `test:terrain-system` 同步方块总数 / id / 群系数与冰川配置断言；`test:structure` 同步配色覆盖数；`docs/TESTING.md` 与 `AGENTS.md` 口径已更新。
+
+### 口径
+
+- 0 新物品 / 0 新合成配方 / 0 新生成阶段 / 0 新依赖；`RELEASE` 保持 `v1`，唯一版本源仍为 `src/core/version.ts`。Git 标签与预发布 Release 未在本次自动创建。
+
 ## [1.6.0-beta.4] - 2026-11-29
 
 ### 文档重构
