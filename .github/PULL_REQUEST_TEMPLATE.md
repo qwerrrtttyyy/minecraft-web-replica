@@ -9,7 +9,7 @@
 ## 改动范围自检（硬规则）
 
 - [ ] 未修改 `src/core/version.ts` 与 `package.json` 的版本号（版本推进由维护者在里程碑提交完成）
-- [ ] 如新增方块：仅末位追加 id，未调整或重排既有 id 1..91
+- [ ] 如新增方块：仅末位追加 id，未调整或重排既有 id 1..180
 - [ ] 如触碰 Worker 侧：仅依赖 `MeshSource` / `MeshSnapshot` 纯数据，未引入 `three / World / TextureAtlas`
 - [ ] 未手改 `test/logic`、`test/terrain-logic` 等生成目录
 - [ ] 未夹带范围外的重构 / 重排格式 / 重命名

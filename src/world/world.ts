@@ -382,8 +382,9 @@ export class World {
       this.light.queueBlockUpdate(x, y, z, old, id);
       written++;
     }
-    // 统一排空光照队列（受 M03 预算限制，可跨帧），并把 touched 并入 dirty
-    while (!this.light.step(2)) {}
+    // 只跑一个时间预算：剩余 BFS 由组装根的逐帧 pump 续接，避免爆炸等批量改动
+    // 在这里同步排空、重新退化成无界阻塞。
+    this.light.step(2);
     this.light.flush();
     return written;
   }

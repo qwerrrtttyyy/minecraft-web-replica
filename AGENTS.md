@@ -31,7 +31,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 | `test:snapshot`       | 由 `scripts/build-test-snapshot.mjs` 用项目自己的 `tsc` 编译 `test/logic/`、`test/terrain-logic/`                                                  |
 | `test:logic`          | 生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                           |
 | `test:vitest`         | Vitest 全量（直接消费 `src` TS）：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / jei                           |
-| `test:light`          | 天空光 / 方块光 21 项                                                                                                                              |
+| `test:light`          | 天空光 / 方块光 23 项                                                                                                                              |
 | `test:mesher`         | 网格快照保真、Greedy 面覆盖与光照逐格等价、quad 下降比例、slab / candle 盒几何、N4 未知来源液面                                                    |
 | `test:section`        | 16³ section 调度：脏粒度与边界、整列 vs 分段等价、顶点 y 范围、快照池复用                                                                          |
 | `test:perf`           | 火焰系统每拍成本守卫（`fireSpread` 开 / 关对照，超 5 ms/拍即失败）                                                                                 |
@@ -118,15 +118,15 @@ src/
    `RELEASE`（`vN`）分开维护。日常迭代只动 `VERSION`；`RELEASE` 仅在发布正式版时推进。
    Git 标签统一带 `v`：正式版 `vN`，历史迭代 `vX.Y.Z`。
 2. **方块 id 只追加**：内置方块 id `1..180` 不能调整或重排，否则旧存档 `edits` 差分指向错方块。
-   新方块只能末位追加，且必须在 `1..255`（`Uint8Array` 存储，超出会被静默截断）。当前最大 id 为
-   **180**（以 `src/world/blocks.ts` 为准，`test/terrain-system-check.cjs` 断言 178~180 末位追加），
-   新方块从 **181** 起；新增后同步该断言与 `docs/TESTING.md`。
+   新方块只能末位追加，且必须在 `1..255`（`Uint8Array` 存储，超出会被静默截断）。当前内置最大 id 为
+   **189**（簇花 `bloom_cluster`；181~188 为插件植物占用），新内置方块从 **190** 起；
+   新增后同步 `test/terrain-system-check.cjs` 的 id 断言与 `docs/TESTING.md`。
 3. **合成规则进配置表**：配方表在 `src/player/crafting.ts` 的 `CRAFTING_RECIPES`，
    不要散进 UI 或 main.ts。材料标识用方块名 / `item:xxx`；背包键与材料标识的转换
    只放在组装根的 `craftingHost`。合成匹配必须严格：多一个不相干材料就不该匹配。
 4. **地形规则进配置表**：地表 / 填充 / 花草 / 浅滩黏土 / 仙人掌 / 甘蔗一律写进
-   `BIOME_PROFILES`（11 个群系），不要在阶段里散落 `if (biome === ...)`。
-5. **生成阶段顺序是契约**：`TERRAIN_STAGES = ['columns', 'ores', 'trees', 'decorate']`，
+   `BIOME_PROFILES`（18 个群系），不要在阶段里散落 `if (biome === ...)`。
+5. **生成阶段顺序是契约**：`TERRAIN_STAGES = ['columns', 'ores', 'trees', 'decorate', 'structures']`，
    插入新阶段要同步更新阶段顺序断言。
 6. **数据 / 渲染解耦**：Worker 侧只允许依赖 `MeshSource` / `MeshSnapshot` 纯数据，
    **禁止 import three / World / TextureAtlas**；主线程与 Worker 共用同一份 `mesher.ts`。
