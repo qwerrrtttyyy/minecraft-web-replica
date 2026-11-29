@@ -332,6 +332,31 @@ describe('宿主 / 访客会话', () => {
     expect(counting.sentCount).toBe(before); // 回声没有引发新一轮提交
   });
 
+  it('访客不能注入系统事件或非法坐标（宿主权威）', async () => {
+    const bus = new LoopbackBus();
+    const { host: hostT, peers } = bus.star('host', ['g1']);
+    const hw = makeStubWorld();
+    const host = new HostSession({
+      transport: hostT,
+      applyLocal: (k, id) => hw.world.applyRemoteEdit(k, id),
+    });
+    const guest = new GuestSession({ transport: peers[0], world: makeStubWorld().world });
+    guest.start();
+    await tick();
+
+    // 直接对传输层注入伪造的 CLIENT_EDIT：system 来源 / 越界坐标都必须被拒绝
+    const forge = (k: string, id: number, source: string) =>
+      peers[0].send(encodePendingEditsMessage(MESSAGE_TYPE.CLIENT_EDIT, [{ seq: 0, k, id, source } as never]));
+    forge('3,40,3', STONE, 'system');
+    forge('9999999,40,3', STONE, 'persist');
+    forge('bad-key', STONE, 'persist');
+    await tick();
+    await tick();
+
+    expect(hw.cells.size).toBe(0);
+    expect(host.head).toBe(0);
+  });
+
   it('编辑史压缩后仍能完整重建世界（大量同格改写）', async () => {
     const bus = new LoopbackBus();
     const { host: hostT, peers } = bus.star('host', ['g']);

@@ -42,10 +42,22 @@ export class EditLog {
   /** 回放侧已应用到的最大 seq：小于等于它的都是过期条目 */
   private appliedThrough = 0;
   private readonly seen = new Set<number>();
+  /** 已知但尚未收到的 seq 缺口；PROGRESS 上报最低缺口，让宿主补发 */
+  private readonly gaps = new Set<number>();
 
   /** 回放侧已应用到的水位：小于等于它的 seq 都被视为过期条目 */
   get watermark(): number {
     return this.appliedThrough;
+  }
+
+  /**
+   * 上报给宿主的「已连续应用水位」：存在缺口时报缺口前一条，而不是报最大 seq。
+   * 这样即使 N+1 先到，宿主仍会从 N 开始补发，避免 N 永久缺失。
+   */
+  get have(): number {
+    let lowest = Infinity;
+    for (const seq of this.gaps) if (seq < lowest) lowest = seq;
+    return Number.isFinite(lowest) ? lowest - 1 : this.appliedThrough;
   }
 
   /** 为本机主动改动分配序号（宿主侧调用；远端回放不走这里）。 */
@@ -75,19 +87,32 @@ export class EditLog {
     for (const e of edits) {
       if (!e || !Number.isInteger(e.seq) || e.seq <= 0) continue;
       if (!isBlockId(e.id) || typeof e.k !== 'string' || e.k.length === 0) continue;
-      // 水位过滤：过期条目既不重复应用，也不进 seen，避免 prune 之后死而复生
-      if (e.seq <= this.appliedThrough) continue;
+      // 水位过滤：过期条目既不重复应用，也不进 seen，避免 prune 之后死而复生；
+      // 但它可能正是先前上报的缺口，必须清掉让 have 追平。
+      if (e.seq <= this.appliedThrough) {
+        this.gaps.delete(e.seq);
+        continue;
+      }
       if (this.seen.has(e.seq)) continue;
       batch.push(e);
     }
     batch.sort((a, b) => a.seq - b.seq);
 
     for (const e of batch) {
+      // 迟到的缺口条目即使被水位过滤，也要把缺口清掉，让 have 追平
+      this.gaps.delete(e.seq);
       if (e.seq <= this.appliedThrough) continue;
       if (this.seen.has(e.seq)) continue;
       this.seen.add(e.seq);
+      this.gaps.delete(e.seq);
       const ok = world.applyRemoteEdit(e.k, e.id, { persist: e.source === 'persist' });
       if (ok) applied++;
+      if (e.seq > this.appliedThrough + 1) {
+        // 跳跃式 seq 说明前面丢包；最多登记 4096 个缺口，避免畸形帧撑爆内存
+        for (let missing = this.appliedThrough + 1; missing < e.seq && this.gaps.size < 4096; missing++) {
+          this.gaps.add(missing);
+        }
+      }
       this.appliedThrough = e.seq;
     }
     this.prune();

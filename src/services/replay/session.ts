@@ -15,7 +15,7 @@
  *
  * 明确不做（留待后续里程碑）：断线重连续传、玩家位置与实体同步、冲突解决。
  */
-import type { BlockId, EditSource } from '../../core/types';
+import { type BlockId, type EditSource, parseBlockKey } from '../../core/types';
 import { EditLog, type NetEdit } from './editLog';
 import {
   decodeControl,
@@ -46,6 +46,8 @@ const GUEST_NAME = 'guest';
 const HISTORY_WINDOW = 2000;
 /** 逐格压缩表上限：防住“超大地图 + 超长时间”下的内存长尾 */
 const COMPACT_CELL_LIMIT = 200_000;
+/** 补发帧可能丢失：连续多少个心跳未收到进度推进就重发同一批 */
+const RESYNC_RETRY_HEARTBEATS = 2;
 
 export interface HostSessionOptions {
   readonly transport: NetTransport;
@@ -68,6 +70,8 @@ export class HostSession {
   private warnedAboutRejection = false;
   private readonly transport: NetTransport;
   private readonly applyLocal: HostSessionOptions['applyLocal'];
+  /** 补发冷却：防止每个心跳都重发同一批，又保证丢帧后能重试 */
+  private resyncCooldown = 0;
   private closed = false;
 
   constructor(opts: HostSessionOptions) {
@@ -132,6 +136,7 @@ export class HostSession {
       const body = decodeControl<{ have: number }>(msg);
       const have = body && Number.isInteger(body.have) ? body.have : 0;
       if (have > this.reported) this.reported = have;
+      if (this.resyncCooldown > 0) this.resyncCooldown -= 1;
       this.resync();
     } else if (msg.type === MESSAGE_TYPE.CLIENT_EDIT) {
       let edits: ReturnType<typeof decodeEditsMessage> = null;
@@ -146,6 +151,14 @@ export class HostSession {
 
   /** 访客提交一条编辑：分配 seq → 写进宿主世界 → 广播给所有人（含提交者） */
   private commitRemote(k: string, id: BlockId, source: EditSource): void {
+    // 宿主权威：访客只能提交「玩家持久编辑」，且坐标 / 方块 id 必须合法。
+    // 系统事件（火焰 / 生长 / TNT）只能由宿主侧模拟产生，不接受远端注入。
+    if (source !== 'persist') return;
+    if (typeof id !== 'number' || !Number.isInteger(id) || id < 0 || id > 255) return;
+    const xyz = typeof k === 'string' ? parseBlockKey(k) : null;
+    if (!xyz || Math.abs(xyz[0]) > 1_000_000 || Math.abs(xyz[2]) > 1_000_000) return;
+    // y=0 是基岩层：协议把非法坐标串编码成 (0,0,0)，这里一并拒绝
+    if (xyz[1] < 1 || xyz[1] > 79) return;
     const edit = this.remember(this.log.pushLocal(k, id, source));
     // 写入失败不抛给对端：本地存档照常处理，广播仍要发出去让访客拿到同一份序号
     try {
@@ -158,14 +171,16 @@ export class HostSession {
 
   /**
    * 丢包修复：把访客还没拿到的编辑补发过去。
-   * 乐观推进 `reported`——这批若再丢，访客下次心跳会报更低的 `have`，自然会再补。
+   * 不乐观推进 `reported`——只有访客 PROGRESS 真正前移才更新水位；
+   * 补发帧若丢失，几个心跳后冷却归零会重发同一批。
    */
   private resync(): void {
     if (this.reported >= this.log.head) return;
+    if (this.resyncCooldown > 0) return;
     const missing = this.collectMissing(this.reported);
     if (missing.length === 0) return;
-    this.reported = this.log.head;
     this.transport.send(encodeEditsMessage(MESSAGE_TYPE.EDIT, missing));
+    this.resyncCooldown = RESYNC_RETRY_HEARTBEATS;
   }
 
   /**
@@ -256,7 +271,7 @@ export class GuestSession {
   /** 心跳：告诉宿主「我应用到第几条了」，宿主据此补发丢掉的帧 */
   tick(): void {
     if (this.closed) return;
-    this.transport.send(encodeControl(MESSAGE_TYPE.PROGRESS, PROGRESS_BODY(this.log.watermark)));
+    this.transport.send(encodeControl(MESSAGE_TYPE.PROGRESS, PROGRESS_BODY(this.log.have)));
   }
 
   get appliedCount(): number {

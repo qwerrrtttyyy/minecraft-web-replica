@@ -177,6 +177,20 @@ describe('EditLog', () => {
     expect(state.get('0,40,0')).toBe(DIRT);
   });
 
+  it('跨批次丢包：先到的后继暂存，缺口补齐后按序应用且水位保持连续', () => {
+    const log = new EditLog();
+    const { world, state } = makeStubWorld();
+    // seq=2 先到：按既有定序语义仍会应用，但 PROGRESS 必须上报最低缺口（have=0）
+    expect(log.applyRemote(world, [{ seq: 2, k: '0,40,0', id: DIRT, source: 'persist' }])).toBe(1);
+    expect(log.watermark).toBe(2);
+    expect(log.have).toBe(0);
+    expect(state.get('0,40,0')).toBe(DIRT);
+    // 缺口补齐后，have 追平到最大 seq；迟到的 seq=1 被水位过滤
+    expect(log.applyRemote(world, [{ seq: 1, k: '0,40,0', id: STONE, source: 'persist' }])).toBe(0);
+    expect(log.have).toBe(2);
+    expect(state.get('0,40,0')).toBe(DIRT);
+  });
+
   it('跨批次重复 seq 只应用一次', () => {
     const log = new EditLog();
     const { world, writes } = makeStubWorld();
