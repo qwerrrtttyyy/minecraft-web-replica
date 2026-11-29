@@ -20,7 +20,7 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "test:snapshot": "node scripts/build-test-snapshot.mjs",
-    "test:logic": "node test/logic-check.cjs && node test/terrain-check.cjs && node test/basketball-check.cjs",
+    "test:logic": "node test/logic-check.cjs && node test/terrain-check.cjs && vitest run test/basketball.test.ts",
     "test:logic:vitest": "vitest run test/logic.test.ts test/terrain.test.ts",
     "test:vitest": "vitest run",
     "test:drop": "node test/drop-check.cjs",
