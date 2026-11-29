@@ -8,6 +8,7 @@
  * scripts/build-test-snapshot.mjs 编译成 CommonJS 快照供 Node 回归直接实例化。
  */
 import type { BlockId } from '../core/types';
+import type { WindSample } from './wind';
 
 export type GrowKind = 'grow' | 'spread' | 'decay' | 'ripen' | 'harvest';
 
@@ -47,6 +48,11 @@ export interface PlantRuleContext {
   season(): string;
   /** 当前天气 */
   weather(): string;
+  /**
+   * 当前风场采样（方向 / 强度 / 阵风）。运行中由 WindSystem 提供；
+   * 纯逻辑测试未注入时返回中性微风，保证旧行为不变。
+   */
+  wind(): WindSample;
   /** 读取土壤养分（未跟踪返回 100） */
   soil(x: number, y: number, z: number): number;
   /** 给土壤补充养分，自动钳制到 0~100 */

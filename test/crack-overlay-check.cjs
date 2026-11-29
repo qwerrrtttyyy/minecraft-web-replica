@@ -8,24 +8,10 @@
  * 阶段变化才换 UV（不逐帧重绘）、切目标当帧移动、目标丢失/stage=0 立即清除。
  */
 const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const Module = require('node:module');
-const ts = require('typescript');
 const { JSDOM } = require('jsdom');
 
-const SRC = path.resolve(__dirname, '..', 'src', 'gfx', 'crackOverlay.ts');
-const TYPES = require.resolve('./terrain-logic/core/types.js');
-let compiled = ts.transpileModule(fs.readFileSync(SRC, 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-}).outputText;
-// core/types 的运行时实现取测试快照（纯逻辑）；three 仍从项目 node_modules 解析
-compiled = compiled.replace(/require\(["']\.\.\/core\/types["']\)/g, `require(${JSON.stringify(TYPES)})`);
-const mod = new Module(SRC, module);
-mod.filename = SRC;
-mod.paths = Module._nodeModulePaths(path.dirname(SRC));
-mod._compile(compiled, SRC);
-const { CrackOverlay } = mod.exports;
+// 与其它纯逻辑测试同源：直接 require tsgo 现场编译的 CJS 快照。
+const { CrackOverlay } = require('./logic/gfx/crackOverlay.js');
 const THREE = require('three');
 
 const dom = new JSDOM('<body></body>', { url: 'https://example.com/' });

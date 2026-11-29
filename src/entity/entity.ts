@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AIService } from '../ai/AIService';
-import { ANIMALS, BREED, NEW_MOBS, POPULATION } from '../core/tuning';
+import { ANIMALS, BEES, BREED, NEW_MOBS, POPULATION } from '../core/tuning';
 import type { Particles } from '../gfx/particles';
 import { moveBody, type PhysicsBody } from '../player/physics';
 import type { EventService } from '../services/events';
@@ -11,6 +11,7 @@ import type { World } from '../world/world';
 import { airDragFactor, BALL, bounceSpin, bounceVy, magnusAcceleration, rollFriction, spinDecay } from './basketball';
 import { canBreed, isBreedFood, pickMate } from './breeding';
 import {
+  buildBee,
   buildChicken,
   buildCow,
   buildCreeper,
@@ -54,6 +55,10 @@ export interface EntityType {
   weight?: number;
   /** 水中悬浮生物（鱿鱼）：入水时悬停而非上浮，且不被“水域阻挡”逻辑调头 */
   aquatic?: boolean;
+  /** 飞行生物（蜜蜂）：不受重力，朝 AI 给出的目标高度趋近 */
+  flying?: boolean;
+  /** 只在白天活动（蜜蜂）：夜晚 / 雨天由种群维护逻辑清退 */
+  dayOnly?: boolean;
   /** 攻击时自爆（苦力怕）：数值为破坏 / 伤害半径 */
   explodeRadius?: number;
 }
@@ -105,6 +110,8 @@ export class Entity implements PhysicsBody {
   private phase = 0;
   /** AI 运行时组件（行为树 + 黑板），由 AIService.attach 设置 */
   aiComponent?: import('../ai/AIComponent').AIComponent;
+  /** 飞行目标高度（仅 flying 实体使用，由 AI 黑板每帧写入） */
+  flyTargetY: number | null = null;
   readonly model: MobModel;
 
   constructor(
@@ -217,6 +224,8 @@ export class Entity implements PhysicsBody {
       speed = ai.blackboard.get<number>('moveSpeed') ?? 0;
       const yaw = ai.blackboard.get<number>('moveYaw');
       if (typeof yaw === 'number') this.yaw = yaw;
+      const flyY = ai.blackboard.get<number>('flyTargetY');
+      if (typeof flyY === 'number') this.flyTargetY = flyY;
       if (ai.blackboard.get<boolean>('wantAttack') === true && ctx && !ctx.playerDead) {
         const dy = Math.abs(ctx.playerPos.y - this.pos.y);
         const dist = Math.hypot(ctx.playerPos.x - this.pos.x, ctx.playerPos.z - this.pos.z);
@@ -269,8 +278,8 @@ export class Entity implements PhysicsBody {
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
 
-    // 前方障碍 / 悬崖 / 水域检测（追击时不绕路，直接贴住）
-    if (moving && !this.hostile && !this.type.aquatic) {
+    // 前方障碍 / 悬崖 / 水域检测（追击时不绕路，直接贴住；飞行生物不受地面约束）
+    if (moving && !this.hostile && !this.type.aquatic && !this.type.flying) {
       const ax = Math.floor(this.pos.x + fx * 0.8);
       const az = Math.floor(this.pos.z + fz * 0.8);
       const ay = Math.floor(this.pos.y);
@@ -292,7 +301,14 @@ export class Entity implements PhysicsBody {
     const inWater = world.registry.get(
       world.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y + 0.2), Math.floor(this.pos.z)),
     ).liquid;
-    if (inWater) {
+    if (this.type.flying) {
+      // 飞行生物：无重力，垂直速度朝 AI 给出的目标高度做一阶趋近；
+      // 没有目标高度时在当前高度悬停（蜜蜂访花 / 漫游都由此驱动）。
+      const targetY = this.flyTargetY ?? this.pos.y;
+      const dy = targetY - this.pos.y;
+      const desired = Math.max(-1.6, Math.min(1.6, dy * 2.2));
+      this.vel.y += (desired - this.vel.y) * (1 - Math.exp(-7 * dt));
+    } else if (inWater) {
       // 水生生物悬浮在水中，而不是像误入水的陆生生物一样上浮
       this.vel.y = this.type.aquatic ? 0 : 2.2;
     } else {
@@ -301,7 +317,7 @@ export class Entity implements PhysicsBody {
     }
 
     const res = moveBody(world, this, dt);
-    if ((res.hitX || res.hitZ) && this.onGround && moving) {
+    if ((res.hitX || res.hitZ) && this.onGround && moving && !this.type.flying) {
       // 尝试跳上一格
       const ax = Math.floor(this.pos.x + fx * 0.7);
       const az = Math.floor(this.pos.z + fz * 0.7);
@@ -311,13 +327,15 @@ export class Entity implements PhysicsBody {
       }
     }
 
-    if (moving) this.phase += dt * 7;
+    if (moving || this.type.flying) this.phase += dt * (this.type.flying ? 10 : 7);
     this.model.group.position.copy(this.pos);
     this.model.group.rotation.y = this.yaw + Math.PI;
-    const animating = moving && Math.abs(this.vel.x) + Math.abs(this.vel.z) > 0.2;
+    const animating = (moving && Math.abs(this.vel.x) + Math.abs(this.vel.z) > 0.2) || !!this.type.flying;
     this.model.animate(this.phase, animating);
     // 上下浮动必须叠加在实体位置上，不能由 animate() 直接写绝对坐标
-    if (animating) this.model.group.position.y += Math.abs(Math.sin(this.phase)) * 0.02;
+    if (animating) {
+      this.model.group.position.y += Math.abs(Math.sin(this.phase)) * (this.type.flying ? 0.06 : 0.02);
+    }
   }
 
   /**
@@ -588,6 +606,19 @@ export class EntityManager {
       aquatic: squid.aquatic,
       drops: squid.drops.map((d) => ({ ...d })),
     });
+    // 愿春风永续：蜜蜂——飞行、白天活动、访花授粉，掉落蜂巢
+    this.registerType({
+      id: 'bee',
+      label: '蜜蜂',
+      width: BEES.width,
+      height: BEES.height,
+      speed: BEES.speed,
+      build: buildBee,
+      health: BEES.health,
+      flying: true,
+      dayOnly: true,
+      drops: [{ name: 'item:honeycomb', min: 1, max: 2 }],
+    });
   }
 
   registerType(type: EntityType) {
@@ -760,8 +791,42 @@ export class EntityManager {
     return false;
   }
 
+  /**
+   * 在玩家附近的花朵旁刷新蜜蜂（愿春风永续）。
+   * 只在白天 / 非雨天调用；同屏上限 BEES.cap，落点必须是花且下方有支撑。
+   */
+  trySpawnBee(playerPos: THREE.Vector3, flowerAt: (x: number, y: number, z: number) => boolean): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.length >= POPULATION.cap) return false;
+    if (this.entities.filter((e) => e.type.id === 'bee').length >= BEES.cap) return false;
+    for (let attempt = 0; attempt < 14; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 8 + Math.random() * 18;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= 1) continue;
+      for (let dy = 0; dy <= 2; dy++) {
+        if (!flowerAt(x, h + dy, z)) continue;
+        if (!this.world.isSolidAt(x, h - 1, z)) continue;
+        this.spawn('bee', x + 0.5, h + dy + 0.9, z + 0.5);
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** 维持种群：夜晚在生存模式额外生成敌对生物，白天清退 */
-  maintainPopulation(dt: number, playerPos: THREE.Vector3, opts: { survival: boolean; daylight: number }) {
+  maintainPopulation(
+    dt: number,
+    playerPos: THREE.Vector3,
+    opts: {
+      survival: boolean;
+      daylight: number;
+      flowerAt?: (x: number, y: number, z: number) => boolean;
+      wet?: boolean;
+    },
+  ) {
     this.daylight = opts.daylight;
     this.popTimer -= dt;
     if (this.popTimer > 0) return;
@@ -773,10 +838,18 @@ export class EntityManager {
       const d = e.pos.distanceTo(playerPos);
       if (d > 88) this.despawn(e);
       else if (e.type.hostile && opts.daylight > 0.7 && d > 24) this.despawn(e);
+      // 日行性飞行生物：夜晚 / 雨天回巢（直接清退，下次白天再刷新）
+      else if (e.type.dayOnly && (opts.daylight < 0.45 || opts.wet === true)) this.despawn(e);
     }
 
+    // 白天在花朵附近补蜜蜂；蜜蜂不计入被动动物目标数，避免挤占猪羊配额
+    if (opts.daylight > 0.6 && !opts.wet && opts.flowerAt) {
+      this.trySpawnBee(playerPos, opts.flowerAt);
+    }
+
+    const ground = this.entities.filter((e) => !e.type.flying).length;
     const target = opts.survival && night ? 9 : 6;
-    if (this.entities.length < target) {
+    if (ground < target) {
       const wantHostile = opts.survival && night && zombies < 4 && Math.random() < 0.6;
       // 敌对池扩充为四种：僵尸 / 骷髅 / 苦力怕 / 蜘蛛
       const hostilePool = ['zombie', 'skeleton', 'creeper', 'spider'];

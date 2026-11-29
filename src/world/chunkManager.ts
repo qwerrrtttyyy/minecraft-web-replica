@@ -240,17 +240,24 @@ function injectLight(
     ? 'float lp = floor(aLight + 0.5);\n\tvLight = vec2(floor(lp / 16.0), mod(lp, 16.0)) / 15.0;'
     : 'vLight = aLight;';
   shader.vertexShader =
-    `${decl}\nattribute float aTint;\nattribute float aShade;\nvarying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying vec3 vFolPos;\n` +
+    `${decl}\nattribute float aTint;\nattribute float aShade;\nvarying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\n` +
     shader.vertexShader.replace(
       '#include <begin_vertex>',
-      `#include <begin_vertex>\n\t${assign}\n\tvTint = aTint;\n\tvShade = aShade;\n\tvFolPos = (modelMatrix * vec4(position, 1.0)).xyz;`,
+      `#include <begin_vertex>\n\t${assign}\n\tvTint = aTint;\n\tvShade = aShade;\n\tvSway = 0.0;\n\tvFolPos = (modelMatrix * vec4(position, 1.0)).xyz;`,
     );
   shader.fragmentShader =
-    'varying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\n' +
+    'varying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\n' +
     FOLIAGE_GLSL +
     shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
+    // 花朵逐株色相抖动：同一片花海里每株的蓝紫 / 粉橙略有差异，
+    // 只对非染色的十字面植物生效（vTint=0），草丛 / 树叶仍走群系染色。
+    float flowerMask = step(0.01, vSway) * (1.0 - step(0.5, vTint));
+    if (flowerMask > 0.5) {
+      float fh = fract(sin(dot(floor(vFolPos.xz * 3.0), vec2(41.7, 289.3))) * 43758.5453);
+      diffuseColor.rgb *= vec3(0.94 + 0.12 * fh, 0.96 + 0.06 * fh, 1.02 - 0.06 * fh);
+    }
     // 顶点开关：1 = 群系染色，2 = 自发光（等价于旧的独立 emissive 材质）
     float unlit = step(1.5, vTint);
     // 植被掩膜：必须在光照染色之前采样饱和度，否则天空/太阳色会把灰度误判成彩色
@@ -272,21 +279,51 @@ function injectLight(
 
 /**
  * 植物风摆：aSway 为每顶点权重（底部 0 → 顶部 = 植物高度）。
+ *
+ * 「愿春风永续」把原来单一的各向 sin 升级为「风向 + 持续强度 + 阵风」三轴模型：
+ * - 位移沿风向弯曲（uWindDir），风越大弯得越低；
+ * - 阵风包络（uWindGust）让整片花海一阵一阵低头，而不是机械匀速摆动；
+ * - 世界坐标哈希给每株不同的相位 / 幅度，花海不会像一块布同步抖动；
+ * - 保留少量原各向摆动，无风时仍有极轻的呼吸感。
+ *
  * 位移完全由世界坐标 + 时间驱动，因此相邻区块的接缝处相位连续；
  * 普通方块 aSway=0，水面与地形不受影响。
  */
-function injectSway(shader: ChunkShader, time: { value: number }) {
+function injectSway(
+  shader: ChunkShader,
+  time: { value: number },
+  dir: { value: THREE.Vector2 },
+  strength: { value: number },
+  gust: { value: number },
+) {
   shader.uniforms.uSwayTime = time;
+  shader.uniforms.uWindDir = dir;
+  shader.uniforms.uWindStrength = strength;
+  shader.uniforms.uWindGust = gust;
   shader.vertexShader =
-    'attribute float aSway;\nuniform float uSwayTime;\n' +
+    'attribute float aSway;\nuniform float uSwayTime;\nuniform vec2 uWindDir;\nuniform float uWindStrength;\nuniform float uWindGust;\n' +
     shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
+    vSway = aSway;
     if (aSway > 0.0) {
       vec3 swayPos = (modelMatrix * vec4(position, 1.0)).xyz;
       float phase = swayPos.x * 0.63 + swayPos.z * 0.71;
-      transformed.x += sin(uSwayTime * 1.35 + phase) * aSway * 0.055;
-      transformed.z += cos(uSwayTime * 1.12 + phase * 1.27) * aSway * 0.038;
+      // 每株相位 / 幅度差异：世界坐标整数哈希，花海不会整片同步
+      float plantHash = fract(sin(dot(floor(swayPos.xz), vec2(127.1, 311.7))) * 43758.5453);
+      float amp = aSway * (0.58 + 0.42 * plantHash);
+      // 阵风沿世界坐标缓慢扫过，形成可见的「风浪」
+      float gustWave = uWindGust * (0.62 + 0.38 * sin(uSwayTime * 0.37 - phase * 0.08));
+      float wind = uWindStrength * (0.55 + 0.45 * gustWave);
+      // 沿风向的持续弯曲
+      float bend = (0.030 + 0.050 * wind) * amp;
+      // 花穗高频抖动（阵风越强越明显）
+      float flutter = sin(uSwayTime * (3.1 + plantHash * 1.9) + phase * 3.3) * 0.011 * amp * (0.35 + wind);
+      transformed.x += uWindDir.x * bend + flutter * 0.85;
+      transformed.z += uWindDir.y * bend + flutter * 0.65;
+      // 无风时的极轻呼吸，避免完全僵死
+      transformed.x += sin(uSwayTime * 1.35 + phase) * amp * 0.018 * (1.0 - wind * 0.55);
+      transformed.z += cos(uSwayTime * 1.12 + phase * 1.27) * amp * 0.014 * (1.0 - wind * 0.55);
     }`,
     );
 }
@@ -324,6 +361,10 @@ export class ChunkManager implements System {
   /** 太阳颜色，日出/日落时给天空光染色 */
   readonly sunTint = { value: new THREE.Color(1, 1, 1) };
   private waterTime = { value: 0 };
+  /** 风场 uniforms：由组装根每帧用 WindSystem.current 写入，区块间共享同一份方向 */
+  private windDir = { value: new THREE.Vector2(1, 0) };
+  private windStrength = { value: 0.3 };
+  private windGust = { value: 0 };
   private meshes = new Map<string, ChunkMeshes>();
   private centerX = 0;
   private centerZ = 0;
@@ -467,7 +508,7 @@ export class ChunkManager implements System {
       const prev = this.materials[ch].onBeforeCompile;
       this.materials[ch].onBeforeCompile = (shader, renderer) => {
         prev?.call(this.materials[ch], shader, renderer);
-        injectSway(shader, this.waterTime);
+        injectSway(shader, this.waterTime, this.windDir, this.windStrength, this.windGust);
       };
     }
     // 各通道统一安装图集平铺（会串联 water 已有的 onBeforeCompile）
@@ -880,7 +921,7 @@ export class ChunkManager implements System {
       try {
         this.applySync(cx, sy, cz);
       } catch (e) {
-        console.error(`[mesher] 主线程网格化失败 (${cx},${sy},${cz})，跳过该分段：`, e);
+        console.error(`[m[m[mesher] 主线程网格化失败 (${cx},${sy},${cz})，跳过该分段：`, e);
       }
       this.inFlight.delete(key);
       resolve();
@@ -1051,7 +1092,7 @@ export class ChunkManager implements System {
         try {
           this.applySync(msg.cx, msg.sy ?? 0, msg.cz);
         } catch (e) {
-          console.error(`[mesher] 主线程补算失败 (${msg.cx}, ${msg.cz})，跳过该区块：`, e);
+          console.error(`[m[m[mesher] 主线程补算失败 (${msg.cx}, ${msg.cz})，跳过该区块：`, e);
         }
       }
       rec.resolve();
@@ -1147,6 +1188,14 @@ export class ChunkManager implements System {
       it.mesh.renderOrder = order;
       return { key: it.key, pass: it.pass, dist: it.dist, order };
     });
+  }
+
+  /** 写入当前风场采样：方向归一化后交给所有区块共享的 sway uniforms */
+  setWind(sample: { dx: number; dz: number; strength: number; gust: number }): void {
+    const len = Math.hypot(sample.dx, sample.dz) || 1;
+    this.windDir.value.set(sample.dx / len, sample.dz / len);
+    this.windStrength.value = Math.max(0, Math.min(1, sample.strength));
+    this.windGust.value = Math.max(0, Math.min(1, sample.gust));
   }
 
   update(dt: number) {

@@ -135,6 +135,17 @@ export interface CraftAPI {
     unregisterRules(owner: string): number;
     listRules(): PlantRuleInfo[];
     stats(): BotanyStats;
+    /** 愿春风永续：附近最近的一朵花（只读，供蜜蜂 AI / 插件寻花） */
+    nearestFlower(
+      x: number,
+      y: number,
+      z: number,
+      radius?: number,
+    ): { x: number; y: number; z: number; block: number } | null;
+    /** 愿春风永续：给花授粉（写能量，不写方块；需 botany:register 权限） */
+    pollinate(x: number, y: number, z: number, amount?: number): boolean;
+    /** 坐标处是否是花卉（只读） */
+    isFlower(x: number, y: number, z: number): boolean;
   };
 
   /** v1.3.2：运行时诊断组（Worker 配置 / 区块收敛 / 输入 / 插件 / 存档） */
@@ -372,6 +383,9 @@ export function createCraftAPI(d: APIDeps): CraftAPI {
       unregisterRules: (owner) => d.botany.unregisterRules(owner),
       listRules: () => d.botany.listRules(),
       stats: () => d.botany.stats(),
+      nearestFlower: (x, y, z, radius) => d.botany.nearestFlower(x, y, z, radius),
+      pollinate: (x, y, z, amount) => d.botany.pollinate(x, y, z, amount),
+      isFlower: (x, y, z) => d.botany.isFlowerAt(x, y, z),
     },
     diagnostics: {
       run: () => d.diagnostics.run(),

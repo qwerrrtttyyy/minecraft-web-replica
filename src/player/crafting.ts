@@ -292,6 +292,13 @@ export const CRAFTING_RECIPES: Recipe[] = [
     shapeless: ['item:rose_hips', 'item:nectar'],
     result: { material: 'item:rose_tea', count: 2 },
   },
+  // 愿春风永续：4 蜂巢 → 1 蜂蜜（无序，2×2 个人格可做）
+  {
+    id: 'honey',
+    label: '蜂蜜',
+    shapeless: ['item:honeycomb', 'item:honeycomb', 'item:honeycomb', 'item:honeycomb'],
+    result: { material: 'item:honey', count: 1 },
+  },
   {
     // PR4 熔炉：8 个圆石围一圈（3×3 工作台）
     id: 'furnace',

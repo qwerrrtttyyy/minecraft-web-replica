@@ -24,6 +24,19 @@ export const sheepBehavior = {
   },
 } as const;
 
+/** 蜜蜂：单一访花动作。没有花时 BeeForage 自己会退化为低空漫游。 */
+export const beeBehavior = {
+  root: {
+    type: 'action',
+    name: 'forage',
+    nodeType: 'BeeForage',
+    radius: 9,
+    speed: 2.1,
+    pollinateTime: 1.6,
+    pollinateAmount: 10,
+  },
+} as const;
+
 export const zombieBehavior = {
   root: {
     type: 'selector',

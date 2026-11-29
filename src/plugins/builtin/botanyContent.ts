@@ -11,6 +11,7 @@ import type { BlockInput } from '../../world/blocks';
 import type { BiomeId } from '../../world/generator';
 import type { PlantRule } from '../../world/plantRules';
 import type { PlantTrait } from '../../world/plantTraits';
+import { windDirectionAt } from '../../world/wind';
 
 export const EXPANSION_PLUGIN_ID = 'core:botany-expansion';
 /** 历史遗留常量：插件植物现用显式 id 159~164 / 181~188，均 ≤255 且不与内置 1~180 冲突 */
@@ -79,6 +80,27 @@ const WIND_SPREAD_CHANCE = 0.05;
 /** 风信草：沿下风最多传播的格数 */
 const WIND_SPREAD_DISTANCE = 2;
 
+/** 报春花：黎明窗口 [0.18, 0.45) 的蓄能加成 */
+const PRIMROSE_DAWN_GAIN = 7;
+/** 鸢尾：雨天蓄能加成 */
+const IRIS_RAIN_GAIN = 6;
+/** 风铃草 / 波斯菊：借风传粉的最低持续风强度 */
+const WIND_POLLINATION_MIN_STRENGTH = 0.55;
+/** 风铃草 / 波斯菊：借风传粉概率上界 */
+const WIND_POLLINATION_CHANCE = 0.08;
+/** 风铃草 / 波斯菊：阵风超过该值时额外沿下风播种一格 */
+const WIND_GUST_SOW_THRESHOLD = 0.65;
+/** 油菜花 / 蜜蜂花：蜜蜂花园的日间蓄能加成 */
+const BEE_GARDEN_GAIN = 4;
+/** 蜜蜂花园：蓄能达到该值（接近开花阈值）才允许经授粉扩散 */
+const BEE_SPREAD_ENERGY = 90;
+/** 蜜蜂花园：授粉扩散概率上界（乘以日间门控，实际恒 ≤ 该值） */
+const BEE_SPREAD_CHANCE = 0.06;
+/** 翠菊：秋季蓄能加成 */
+const ASTER_AUTUMN_GAIN = 8;
+/** 三色堇：邻格存在另一种非实心植物时的异花传粉加成 */
+const PANSY_CROSS_GAIN = 7;
+
 /** 日晷花：黎明窗口 [0.15, 0.4) 的蓄能加成 */
 const PHASE_NIGHT_END = 0.15;
 const PHASE_DAWN_END = 0.4;
@@ -91,7 +113,7 @@ const SUNDIAL_SPREAD_CHANCE = 0.04;
 const PHASE_NOON_START = 0.7;
 
 /**
- * 14 种新植物（159~164 首批、181~184 补移植四轴、185~188 花卉差异化；165~180 为内置方块）。
+ * 22 种新植物（159~164 首批、181~184 补移植四轴、185~188 花卉差异化、190~197 愿春风永续；165~180 为内置方块）。
  * 代谢类型沿用 plantTraits.ts 的 solar / hydro / fungal 三分类，
  * 因此自动接入蓄能、开花、根系共享与采集结算，无需改 Botany 的能量模型。
  */
@@ -100,7 +122,15 @@ export const EXPANSION_PLANTS: readonly ExpansionPlant[] = [
     name: 'thistle',
     label: '蓟',
     id: 159,
-    trait: { metabolism: 'solar', bloom: 80, growthCost: 18, shareRadius: 2, sharePower: 12, harvest: nectar },
+    trait: {
+      metabolism: 'solar',
+      bloom: 80,
+      growthCost: 18,
+      shareRadius: 2,
+      sharePower: 12,
+      flower: true,
+      harvest: nectar,
+    },
     // 11 → 18 群系扩展：仅追加新群系权重，既有 plains / forest 键不动
     spawn: {
       plains: 0.008,
@@ -183,7 +213,15 @@ export const EXPANSION_PLANTS: readonly ExpansionPlant[] = [
     name: 'frost_bloom',
     label: '霜花',
     id: 162,
-    trait: { metabolism: 'solar', bloom: 75, growthCost: 20, shareRadius: 2, sharePower: 10, harvest: nectar },
+    trait: {
+      metabolism: 'solar',
+      bloom: 75,
+      growthCost: 20,
+      shareRadius: 2,
+      sharePower: 10,
+      flower: true,
+      harvest: nectar,
+    },
     spawn: { alpine: 0.012, snowy_tundra: 0.014, snowy_taiga: 0.008 },
     paint: (set) => {
       for (let y = 9; y < 16; y++) set(8, y, 0x5f8f6a);
@@ -232,7 +270,15 @@ export const EXPANSION_PLANTS: readonly ExpansionPlant[] = [
     name: 'moonlotus',
     label: '月莲',
     id: 164,
-    trait: { metabolism: 'hydro', bloom: 80, growthCost: 18, shareRadius: 2, sharePower: 12, harvest: nectar },
+    trait: {
+      metabolism: 'hydro',
+      bloom: 80,
+      growthCost: 18,
+      shareRadius: 2,
+      sharePower: 12,
+      flower: true,
+      harvest: nectar,
+    },
     spawn: {
       ocean: 0.006,
       beach: 0.01,
@@ -303,6 +349,7 @@ export const EXPANSION_PLANTS: readonly ExpansionPlant[] = [
       growthCost: 12,
       shareRadius: 1,
       sharePower: 6,
+      flower: true,
       harvest: glowSpore,
     },
     spawn: { forest: 0.005, taiga: 0.003 },
@@ -372,6 +419,7 @@ export const EXPANSION_PLANTS: readonly ExpansionPlant[] = [
       growthCost: 20,
       shareRadius: 2,
       sharePower: 12,
+      flower: true,
       harvest: nectarDouble,
     },
     spawn: { plains: 0.004, forest: 0.003, alpine: 0.003 },
@@ -420,6 +468,7 @@ export const EXPANSION_PLANTS: readonly ExpansionPlant[] = [
       growthCost: 18,
       shareRadius: 2,
       sharePower: 12,
+      flower: true,
       harvest: { item: 'item:dye_indigo', count: 2 },
     },
     // 染料花：林下与针叶林的蓝紫色钟形花，不与既有花卉抢 plains 权重
@@ -474,6 +523,8 @@ export const EXPANSION_PLANTS: readonly ExpansionPlant[] = [
       shareRadius: 4,
       sharePower: 22,
       hub: true,
+      flower: true,
+      beeAttract: 4,
       harvest: { item: 'item:nectar', count: 2 },
     },
     // 蜜源花：半径 4 的强供能枢纽，产蜜翻倍，撑起整片花田的能量网络
@@ -507,6 +558,7 @@ export const EXPANSION_PLANTS: readonly ExpansionPlant[] = [
       growthCost: 17,
       shareRadius: 3,
       sharePower: 15,
+      flower: true,
       harvest: { item: 'item:nectar', count: 1 },
     },
     // 夜光花：暗处蓄能、自发光 9，加入夜间开花蔓延规则
@@ -524,6 +576,343 @@ export const EXPANSION_PLANTS: readonly ExpansionPlant[] = [
         }
       }
       set(8, 3, 0xe6fff8);
+    },
+  },
+  // ---- 「愿春风永续」内容更新：8 种新花卉（插件 id 190~197 末位追加） ----
+  // 设计分工：报春花早春早开 / 鸢尾喜湿 / 三色堇异花传粉 / 风铃草借风 /
+  // 波斯菊高秆大花 / 油菜花蜜源 / 翠菊秋开 / 蜜蜂花招蜂，共同撑起花海的层次。
+  {
+    name: 'primrose',
+    label: '报春花',
+    id: 190,
+    trait: {
+      metabolism: 'solar',
+      bloom: 64,
+      growthCost: 10,
+      shareRadius: 1,
+      sharePower: 8,
+      flower: true,
+      harvest: nectar,
+    },
+    // 早春花：低阈值早开，平原 / 桦木林 / 花之森林的林缘地被
+    spawn: { plains: 0.0035, forest: 0.001, birch_forest: 0.006, flower_forest: 0.009 },
+    crossHeight: 0.46,
+    paint: (set) => {
+      const stem = 0x4a7c3f;
+      for (let y = 10; y < 16; y++) set(8, y, stem);
+      for (const [x, y] of [
+        [5, 13],
+        [6, 13],
+        [9, 14],
+        [10, 14],
+        [4, 12],
+        [11, 12],
+      ] as const)
+        set(x, y, 0x5a9a3a);
+      for (const [cx, cy] of [
+        [6, 7],
+        [9, 6],
+        [7, 10],
+      ] as const) {
+        for (const [dx, dy] of [
+          [0, -1],
+          [0, 1],
+          [-1, 0],
+          [1, 0],
+        ] as const)
+          set(cx + dx, cy + dy, 0xf7e27a);
+        set(cx, cy, 0xf0b429);
+        set(cx - 1, cy - 1, 0xfff4b0);
+      }
+    },
+  },
+  {
+    name: 'iris',
+    label: '鸢尾',
+    id: 191,
+    trait: {
+      metabolism: 'hydro',
+      bloom: 76,
+      growthCost: 16,
+      shareRadius: 2,
+      sharePower: 10,
+      flower: true,
+      harvest: nectar,
+    },
+    // 喜湿：只在紧邻水体时生成，花之森林湿地与平原河岸的紫色竖线
+    nearWater: true,
+    spawn: { plains: 0.0021, forest: 0.0006, flower_forest: 0.0057, beach: 0.003 },
+    crossHeight: 0.86,
+    paint: (set) => {
+      for (let y = 3; y < 16; y++) {
+        set(6, y, y % 3 === 0 ? 0x4f8f3a : 0x5aa845);
+        set(10, y, y % 3 === 1 ? 0x3f7a2f : 0x4f8f3a);
+      }
+      for (let y = 6; y < 16; y++) set(8, y, 0x4a7c3f);
+      for (const [x, y] of [
+        [6, 6],
+        [7, 7],
+        [8, 7],
+        [9, 7],
+        [10, 6],
+      ] as const)
+        set(x, y, 0x7a4ac8);
+      for (const [x, y] of [
+        [7, 4],
+        [8, 3],
+        [9, 4],
+      ] as const)
+        set(x, y, 0xb08ae8);
+      set(8, 6, 0xf0d24a);
+      set(7, 6, 0xe8c030);
+      set(10, 7, 0x9a6ae0);
+    },
+  },
+  {
+    name: 'pansy',
+    label: '三色堇',
+    id: 192,
+    trait: {
+      metabolism: 'solar',
+      bloom: 70,
+      growthCost: 12,
+      shareRadius: 1,
+      sharePower: 9,
+      flower: true,
+      harvest: nectar,
+    },
+    // 异花传粉：邻格有另一种非实心植物时额外蓄能，花境里的混色担当
+    spawn: { plains: 0.0035, forest: 0.0008, flower_forest: 0.0074 },
+    crossHeight: 0.5,
+    paint: (set) => {
+      for (let y = 10; y < 16; y++) set(8, y, 0x4a7c3f);
+      for (const [x, y] of [
+        [6, 13],
+        [10, 13],
+        [5, 12],
+        [11, 12],
+      ] as const)
+        set(x, y, 0x5a9a3a);
+      // 上瓣紫
+      for (let x = 5; x <= 10; x++)
+        for (let y = 3; y <= 5; y++) if (!((x === 5 || x === 10) && y === 3)) set(x, y, 0x7a4ac8);
+      // 侧瓣白
+      for (let y = 6; y <= 8; y++) {
+        set(4, y, 0xf0f0e8);
+        set(5, y, 0xd8d8c8);
+        set(10, y, 0xd8d8c8);
+        set(11, y, 0xf0f0e8);
+      }
+      // 中央黄脸
+      for (let x = 6; x <= 9; x++) for (let y = 6; y <= 8; y++) set(x, y, 0xe8c030);
+      set(7, 7, 0x5a3a1a);
+      set(8, 7, 0x5a3a1a);
+      set(6, 6, 0xf0d860);
+    },
+  },
+  {
+    name: 'campanula',
+    label: '风铃草',
+    id: 193,
+    trait: {
+      metabolism: 'solar',
+      bloom: 78,
+      growthCost: 15,
+      shareRadius: 2,
+      sharePower: 11,
+      flower: true,
+      harvest: nectar,
+    },
+    // 借风：强风时沿下风方向播种，风铃草因此总在花田的迎风侧先出现
+    spawn: { plains: 0.0028, forest: 0.0008, birch_forest: 0.006, flower_forest: 0.0057 },
+    crossHeight: 0.78,
+    paint: (set) => {
+      for (const [x, y] of [
+        [8, 15],
+        [8, 14],
+        [8, 13],
+        [8, 12],
+        [9, 11],
+        [9, 10],
+        [10, 9],
+        [10, 8],
+      ] as const)
+        set(x, y, 0x4a7c3f);
+      set(7, 14, 0x5a9a3a);
+      set(11, 12, 0x5a9a3a);
+      set(6, 13, 0x4f8f3a);
+      // 铃铛一
+      for (let x = 4; x <= 6; x++) set(x, 5, 0x4a6ad8);
+      set(4, 6, 0x7a9af0);
+      set(5, 6, 0x4a6ad8);
+      set(6, 6, 0x7a9af0);
+      set(5, 7, 0x2a3f9a);
+      // 铃铛二
+      for (let x = 8; x <= 10; x++) set(x, 4, 0x6a8ae8);
+      set(8, 5, 0x9ab4ff);
+      set(9, 5, 0x4a6ad8);
+      set(10, 5, 0x9ab4ff);
+      set(9, 6, 0x2a3f9a);
+      set(11, 7, 0x8fb0ff);
+    },
+  },
+  {
+    name: 'cosmos',
+    label: '波斯菊',
+    id: 194,
+    trait: {
+      metabolism: 'solar',
+      bloom: 80,
+      growthCost: 16,
+      shareRadius: 2,
+      sharePower: 12,
+      flower: true,
+      beeAttract: 2,
+      harvest: nectar,
+    },
+    // 高秆大花：顶部风摆最明显，花海的「高层」
+    spawn: { plains: 0.0031, forest: 0.0006, flower_forest: 0.0066 },
+    crossHeight: 1,
+    paint: (set) => {
+      for (let y = 8; y < 16; y++) set(8, y, 0x4a7c3f);
+      for (let y = 10; y < 15; y++) {
+        if (y % 2 !== 0) continue;
+        set(5, y, 0x5a9a3a);
+        set(6, y, 0x6ab04a);
+        set(10, y, 0x6ab04a);
+        set(11, y, 0x5a9a3a);
+      }
+      for (const [x, y] of [
+        [8, 2],
+        [5, 3],
+        [11, 3],
+        [4, 5],
+        [12, 5],
+        [5, 7],
+        [11, 7],
+        [8, 8],
+      ] as const) {
+        set(x, y, 0xe878a8);
+        set(x + (x < 8 ? -1 : 1), y + 1, 0xf8b0d0);
+      }
+      set(7, 5, 0xf8d0e4);
+      set(9, 5, 0xf8d0e4);
+      set(8, 5, 0xf0c030);
+      set(8, 1, 0xf8e8f0);
+    },
+  },
+  {
+    name: 'rapeseed',
+    label: '油菜花',
+    id: 195,
+    trait: {
+      metabolism: 'solar',
+      bloom: 74,
+      growthCost: 14,
+      shareRadius: 2,
+      sharePower: 10,
+      flower: true,
+      beeAttract: 4,
+      harvest: nectarDouble,
+    },
+    // 蜜源：产蜜翻倍、蜜蜂引力 4，成片时形成明黄色带
+    spawn: { plains: 0.0042, forest: 0.0006, flower_forest: 0.009 },
+    crossHeight: 0.88,
+    paint: (set) => {
+      for (let y = 7; y < 16; y++) set(6, y, 0x4f8f2a);
+      for (let y = 5; y < 16; y++) set(9, y, 0x5aa832);
+      set(7, 10, 0x4f8f2a);
+      set(8, 9, 0x5aa832);
+      for (const [cx, cy] of [
+        [5, 5],
+        [7, 6],
+        [10, 4],
+        [11, 6],
+        [4, 8],
+        [8, 12],
+      ] as const) {
+        set(cx, cy - 1, 0xf6d020);
+        set(cx, cy + 1, 0xf6d020);
+        set(cx - 1, cy, 0xf6d020);
+        set(cx + 1, cy, 0xf6d020);
+        set(cx, cy, 0xe8a010);
+        set(cx - 1, cy - 1, 0xfff080);
+      }
+    },
+  },
+  {
+    name: 'aster',
+    label: '翠菊',
+    id: 196,
+    trait: {
+      metabolism: 'solar',
+      bloom: 82,
+      growthCost: 17,
+      shareRadius: 2,
+      sharePower: 12,
+      flower: true,
+      harvest: nectar,
+    },
+    // 秋花：秋季蓄能加成，给萧瑟季相补一块紫色
+    spawn: { forest: 0.0008, birch_forest: 0.009, flower_forest: 0.0049 },
+    crossHeight: 0.84,
+    paint: (set) => {
+      for (let y = 8; y < 16; y++) set(8, y, 0x4a7c3f);
+      for (const [x, y] of [
+        [6, 13],
+        [10, 13],
+        [5, 12],
+        [11, 12],
+      ] as const)
+        set(x, y, 0x5a9a3a);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        set(Math.round(8 + Math.cos(a) * 3.2), Math.round(5 + Math.sin(a) * 3.0), 0x8a5ad0);
+        set(Math.round(8 + Math.cos(a) * 2.1), Math.round(5 + Math.sin(a) * 2.0), 0xb08ae8);
+      }
+      set(7, 5, 0xf0c030);
+      set(8, 5, 0xf0c030);
+      set(9, 5, 0xf0c030);
+    },
+  },
+  {
+    name: 'bee_balm',
+    label: '蜜蜂花',
+    id: 197,
+    trait: {
+      metabolism: 'solar',
+      bloom: 72,
+      growthCost: 13,
+      shareRadius: 3,
+      sharePower: 16,
+      flower: true,
+      hub: true,
+      beeAttract: 7,
+      harvest: nectarDouble,
+    },
+    // 招蜂枢纽：半径 3 供能 + 产蜜翻倍 + 引力 7，蜜蜂宁可多飞几格也先落这里
+    spawn: { plains: 0.0028, forest: 0.0008, flower_forest: 0.0066 },
+    crossHeight: 0.9,
+    paint: (set) => {
+      for (let y = 9; y < 16; y++) set(8, y, 0x3f7a2f);
+      for (const [x, y] of [
+        [6, 13],
+        [10, 13],
+        [5, 12],
+        [11, 12],
+      ] as const)
+        set(x, y, 0x5a9a3a);
+      for (let y = 2; y <= 7; y++) {
+        const half = y < 4 ? 1 : y < 6 ? 2 : 3;
+        for (let x = 8 - half; x <= 7 + half; x++) set(x, y, (x + y) % 3 === 0 ? 0xf06a5a : 0xd03a3a);
+      }
+      set(8, 3, 0xffb0a0);
+      set(7, 4, 0xffb0a0);
+      set(9, 4, 0xffb0a0);
+      set(6, 7, 0x3f7a2f);
+      set(10, 7, 0x3f7a2f);
+      set(5, 8, 0x4f8f3a);
+      set(11, 8, 0x4f8f3a);
     },
   },
 ];
@@ -575,49 +964,54 @@ export function spawnHash(x: number, z: number, seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+/**
+ * 花田条带（「愿春风永续」深化）：以 5 格网格为聚类单元，
+ * 同一聚类单元内必为同一种新花卉，单元内按次级哈希铺填，
+ * 视觉上形成「一片报春花 → 一片风铃草」的色块，而不是逐列均匀散布。
+ *
+ * 刻意只在 flower_forest 启用：其它群系仍走 planSpawn 的预算散布；
+ * 聚类是显式装饰（与生成器 stageDecorate 的签名簇花同级），不占 planSpawn 预算。
+ */
+export const FLOWER_CLUSTER = {
+  /** 聚类单元边长（格） */
+  cell: 5,
+  /** 每个单元成为花田的概率上界 */
+  chance: 0.5,
+  /** 花田内每列被铺填的概率 */
+  fill: 0.5,
+  /** 参与聚类的 8 种新花卉（id 190~197，顺序即选种顺序） */
+  flowers: ['primrose', 'iris', 'pansy', 'campanula', 'cosmos', 'rapeseed', 'aster', 'bee_balm'] as readonly string[],
+} as const;
+
+/**
+ * 花田条带选种（纯函数）：只依赖 biome + 世界坐标 + seed，区块生成顺序无关。
+ * 返回 null 表示该列不属于任何聚类（回退到 planSpawn 散布路径）。
+ */
+export function planFlowerCluster(biome: string, x: number, z: number, seed: number): string | null {
+  if (biome !== 'flower_forest') return null;
+  const cellX = Math.floor(x / FLOWER_CLUSTER.cell);
+  const cellZ = Math.floor(z / FLOWER_CLUSTER.cell);
+  // 单元级哈希：决定「是否有花田 + 是哪种花」
+  const pick = spawnHash(cellX, cellZ, seed ^ 0x51ab);
+  if (pick >= FLOWER_CLUSTER.chance) return null;
+  const index = Math.floor((pick / FLOWER_CLUSTER.chance) * FLOWER_CLUSTER.flowers.length);
+  const flower = FLOWER_CLUSTER.flowers[Math.min(index, FLOWER_CLUSTER.flowers.length - 1)] ?? null;
+  // 列级哈希：决定单元内这一列是否被铺填
+  const fill = spawnHash(x, z, seed ^ 0x7e3d);
+  return fill < FLOWER_CLUSTER.fill ? flower : null;
+}
+
 /** 水平四邻的绝对坐标（规则里统一取 y 与自身相同的邻居） */
 function horizontal(ctx: Parameters<PlantRule['tick']>[0]): [number, number, number][] {
   return ctx.neighbors(ctx.x, ctx.y, ctx.z).filter(([, ny]) => ny === ctx.y) as [number, number, number][];
 }
 
-/** 水平方位向量：+x 为东、+z 为南（与世界坐标约定一致） */
-export interface WindVector {
-  readonly dx: number;
-  readonly dz: number;
-}
-
-/** 顺时针轮转的四个基准方位，供「偏一格」做确定性索引运算 */
-const CLOCKWISE_DIRECTIONS = ['east', 'south', 'west', 'north'] as const;
-type CardinalDirection = (typeof CLOCKWISE_DIRECTIONS)[number];
-
-const DIRECTION_VECTOR: Readonly<Record<CardinalDirection, WindVector>> = {
-  east: { dx: 1, dz: 0 },
-  south: { dx: 0, dz: 1 },
-  west: { dx: -1, dz: 0 },
-  north: { dx: 0, dz: -1 },
-};
-
-/** 季节基准方位：春东 / 夏南 / 秋西 / 冬北；未知季节按春处理 */
-const SEASON_BASE_DIRECTION: Readonly<Record<string, CardinalDirection>> = {
-  spring: 'east',
-  summer: 'south',
-  autumn: 'west',
-  winter: 'north',
-};
-
 /**
- * 当日风向（纯函数）：季节定基准方位，`day % 3 !== 0` 时顺时针偏一格。
- *
- * 刻意不接收 rng —— 同一 season + day 必然得到同一向量，玩家可据此推断条带方向；
- * 概率只控制「是否传播」，绝不参与「往哪传播」。
+ * 当日风向：唯一真源已提升到 `src/world/wind.ts`（区块 shader / 花粉粒子 /
+ * 生态规则共用）。这里保留同名 re-export，旧测试与外部调用点零改动。
  */
-export function windDirection(season: string, day: number): WindVector {
-  const base = SEASON_BASE_DIRECTION[season] ?? 'east';
-  const index = Math.max(0, CLOCKWISE_DIRECTIONS.indexOf(base));
-  const offset = day % 3 === 0 ? 0 : 1;
-  const shifted = CLOCKWISE_DIRECTIONS[(index + offset) % CLOCKWISE_DIRECTIONS.length] ?? 'east';
-  return DIRECTION_VECTOR[shifted];
-}
+export const windDirection = windDirectionAt;
+export type { WindVector } from '../../world/wind';
 
 /**
  * 风信草传播概率的季节倍率：调制频率而非方向，且恒 ≤1，
@@ -631,7 +1025,7 @@ const SEASON_GROWTH_MULTIPLIER: Readonly<Record<string, number>> = {
 };
 
 /**
- * 10 条生态规则，全部通过 CraftAPI.botany.registerRule 注入。
+ * 16 条生态规则，全部通过 CraftAPI.botany.registerRule 注入。
  * Botany 在内置规则未命中时才分派，因此不会改动既有 57 组生态回归。
  */
 export const EXPANSION_RULES: readonly PlantRule[] = [
@@ -775,6 +1169,107 @@ export const EXPANSION_RULES: readonly PlantRule[] = [
         if (!ctx.isSolid(nx, ctx.y - 1, nz)) continue;
         if (ctx.grow(nx, ctx.y, nz, ctx.id, 'spread')) return true;
       }
+      return false;
+    },
+  },
+  // ---- 「愿春风永续」：新花卉的 6 条生态规则 ----
+  {
+    id: 'core:botany-expansion:primrose-dawn',
+    owner: EXPANSION_PLUGIN_ID,
+    plants: ['primrose'],
+    /** 早春黎明蓄能：报春花在 [0.18, 0.45) 的晨光里额外补能，开花阈值全场最低 */
+    tick(ctx) {
+      if (ctx.daylight < 0.18 || ctx.daylight >= 0.45) return false;
+      if (ctx.rng() > 0.5) return false;
+      ctx.boost(ctx.x, ctx.y, ctx.z, PRIMROSE_DAWN_GAIN);
+      return false;
+    },
+  },
+  {
+    id: 'core:botany-expansion:iris-rain',
+    owner: EXPANSION_PLUGIN_ID,
+    plants: ['iris'],
+    /** 喜湿：雨天给鸢尾补能，和香蒲 / 月莲的雨天规则同源但阈值更低 */
+    tick(ctx) {
+      if (ctx.weather() !== 'rain') return false;
+      if (ctx.rng() > 0.4) return false;
+      ctx.boost(ctx.x, ctx.y, ctx.z, IRIS_RAIN_GAIN);
+      return false;
+    },
+  },
+  {
+    id: 'core:botany-expansion:pansy-cross',
+    owner: EXPANSION_PLUGIN_ID,
+    plants: ['pansy'],
+    /** 异花传粉：邻格有另一种非实心植物时补能；花境混种比单一种植更活跃 */
+    tick(ctx) {
+      if (ctx.rng() > 0.4) return false;
+      const hasOther = horizontal(ctx).some(([nx, ny, nz]) => {
+        const n = ctx.get(nx, ny, nz);
+        return n !== 0 && n !== ctx.id && !ctx.isSolid(nx, ny, nz);
+      });
+      if (hasOther) ctx.boost(ctx.x, ctx.y, ctx.z, PANSY_CROSS_GAIN);
+      return false;
+    },
+  },
+  {
+    id: 'core:botany-expansion:wind-pollination',
+    owner: EXPANSION_PLUGIN_ID,
+    plants: ['campanula', 'cosmos'],
+    /**
+     * 借风传粉：持续风 ≥0.55 时补能；阵风 ≥0.65 时额外沿下风播种一格。
+     * 方向取自 WindSystem 的唯一真源，概率只决定「是否发生」。
+     */
+    tick(ctx) {
+      const wind = ctx.wind();
+      if (wind.strength < WIND_POLLINATION_MIN_STRENGTH) return false;
+      if (ctx.rng() > WIND_POLLINATION_CHANCE) return false;
+      ctx.boost(ctx.x, ctx.y, ctx.z, 5);
+      if (wind.gust < WIND_GUST_SOW_THRESHOLD) return false;
+      if (!ctx.canGrow(ctx.x, ctx.y, ctx.z, ctx.id)) return false;
+      const nx = ctx.x + wind.dx;
+      const nz = ctx.z + wind.dz;
+      if (ctx.get(nx, ctx.y, nz) !== 0) return false;
+      if (!ctx.isSolid(nx, ctx.y - 1, nz)) return false;
+      return ctx.grow(nx, ctx.y, nz, ctx.id, 'spread');
+    },
+  },
+  {
+    id: 'core:botany-expansion:bee-garden',
+    owner: EXPANSION_PLUGIN_ID,
+    plants: ['rapeseed', 'bee_balm'],
+    /**
+     * 蜜蜂花园：白天给蜜源花补能；蓄能接近开花阈值后小概率向邻格扩散。
+     * 这条规则闭合「花越多 → 蜂越多 → 花更旺」的正循环：
+     * 蜜蜂 pollinate 补能 → 本规则扩散新株 → 新株又吸引蜜蜂。
+     */
+    tick(ctx) {
+      if (ctx.daylight < 0.5) return false;
+      if (ctx.rng() > 0.25) return false;
+      ctx.boost(ctx.x, ctx.y, ctx.z, BEE_GARDEN_GAIN);
+      if (ctx.energy(ctx.x, ctx.y, ctx.z) < BEE_SPREAD_ENERGY) return false;
+      if (ctx.rng() > BEE_SPREAD_CHANCE) return false;
+      if (!ctx.canGrow(ctx.x, ctx.y, ctx.z, ctx.id)) return false;
+      for (const [nx, ny, nz] of horizontal(ctx)) {
+        if (ctx.get(nx, ny, nz) !== 0 || !ctx.isSolid(nx, ny - 1, nz)) continue;
+        if (ctx.grow(nx, ny, nz, ctx.id, 'spread')) return true;
+      }
+      return false;
+    },
+  },
+  {
+    id: 'core:botany-expansion:aster-autumn',
+    owner: EXPANSION_PLUGIN_ID,
+    plants: ['aster'],
+    /** 秋花：秋季补能，其他季节只给极少量维持，避免翠菊在春季抢开 */
+    tick(ctx) {
+      if (ctx.season() === 'autumn') {
+        if (ctx.rng() > 0.4) return false;
+        ctx.boost(ctx.x, ctx.y, ctx.z, ASTER_AUTUMN_GAIN);
+        return false;
+      }
+      if (ctx.rng() > 0.15) return false;
+      ctx.boost(ctx.x, ctx.y, ctx.z, 2);
       return false;
     },
   },

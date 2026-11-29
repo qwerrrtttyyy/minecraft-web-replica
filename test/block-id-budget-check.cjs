@@ -1,0 +1,55 @@
+/**
+ * 方块 id 预算守卫（评估报告 P2「方块 id 有 255 的硬上限」）。
+ * 运行：node test/block-id-budget-check.cjs（需先 npm run test:snapshot）
+ *
+ * 目的不是「现在就撞上限」，而是让下一次内容扩张在 PR 阶段就看到预算：
+ * - 内置 1..189 已用 169 个（含保留洞），插件植物占用 159~164 / 181~188 / 190~197；
+ * - 198..239 预留给后续内置方块，240..255 为紧急预留；
+ * - 任何新增 id 必须先改这里的账本，避免「悄悄把 255 用完」。
+ */
+const assert = require('node:assert');
+const { BlockRegistry, registerBuiltinBlocks } = require('./terrain-logic/world/blocks.js');
+const { EXPANSION_PLANTS } = require('./terrain-logic/plugins/builtin/botanyContent.js');
+
+const log = (...a) => console.log(...a);
+let passed = 0;
+function ok(name, cond, extra = '') {
+  assert.ok(cond, `${name} ${extra}`);
+  passed++;
+  log(`  ✓ ${name}${extra ? ' — ' + extra : ''}`);
+}
+
+log('方块 id 预算守卫');
+
+const reg = new BlockRegistry();
+registerBuiltinBlocks(reg);
+const builtin = reg.all();
+const builtinMax = Math.max(...builtin.map((d) => d.id));
+ok('内置方块总数为 169', builtin.length === 169, `${builtin.length}`);
+ok('内置最大 id 为 189（簇花）', builtinMax === 189, `${builtinMax}`);
+ok('内置 id 全部 ≤ 239（为后续内置保留 198~239）', builtinMax <= 239, `${builtinMax}`);
+
+const ids = EXPANSION_PLANTS.map((p) => p.id);
+ok('插件植物 22 种', EXPANSION_PLANTS.length === 22, `${EXPANSION_PLANTS.length}`);
+ok('插件植物 id 唯一', new Set(ids).size === ids.length, ids.join(','));
+ok(
+  '插件植物 id 全部 ≤ 255',
+  ids.every((id) => id <= 255),
+  `${Math.max(...ids)}`,
+);
+ok(
+  '插件植物占用 159~164 / 181~188 / 190~197 三段',
+  ids.every((id) => (id >= 159 && id <= 164) || (id >= 181 && id <= 197)),
+  ids.join(','),
+);
+ok('190~197 为「愿春风永续」新花卉预留', ids.filter((id) => id >= 190 && id <= 197).length === 8);
+ok('剩余预算：198~255 共 58 个 id（198~239 内置预留 42 个，240~255 紧急预留 16 个）', 255 - 197 === 58, `${255 - 197}`);
+ok(
+  '内置 + 插件合并后无重复 id',
+  (() => {
+    const all = new Set([...builtin.map((d) => d.id), ...ids]);
+    return all.size === builtin.length + ids.length;
+  })(),
+);
+
+log(`\n全部通过：${passed} 项`);

@@ -122,6 +122,8 @@ function fakeCtx(overrides = {}) {
     surface: () => 20,
     season: () => 'spring',
     weather: () => 'clear',
+    // 愿春风永续：规则可读风场；未注入 Provider 的测试统一给中性采样
+    wind: () => ({ dx: 1, dz: 0, strength: 0.6, gust: 0 }),
     day: () => 3,
     soil: () => 100,
     enrichSoil: () => {},
@@ -180,9 +182,11 @@ log('\n[1] 扩展植物 id 契约');
   );
   install(t);
   ok(
-    '14 种插件植物 id 159~164 / 181~184 / 185~188 保持固定（旧档不错位）',
+    '22 种插件植物 id 159~164 / 181~184 / 185~188 / 190~197 保持固定（旧档不错位）',
     EXPANSION_PLANTS.every(
-      (p, i) => t.reg.byNameGet(p.name)?.id === (i < 6 ? 159 + i : i < 10 ? 181 + (i - 6) : 185 + (i - 10)),
+      (p, i) =>
+        t.reg.byNameGet(p.name)?.id ===
+        (i < 6 ? 159 + i : i < 10 ? 181 + (i - 6) : i < 14 ? 185 + (i - 10) : 190 + (i - 14)),
     ),
     EXPANSION_PLANTS.map((p) => `${p.name}=${t.reg.byNameGet(p.name).id}`).join(' '),
   );
@@ -208,7 +212,7 @@ log('\n[1] 扩展植物 id 契约');
     'crossHeight 已转发到注册的方块定义（mesher / atlas 消费）',
     EXPANSION_PLANTS.every((p) => t.reg.byNameGet(p.name)?.crossHeight === p.crossHeight),
   );
-  ok('EXPANSION_PLANT_COUNT 与数据一致', EXPANSION_PLANT_COUNT === 14, `${EXPANSION_PLANT_COUNT}`);
+  ok('EXPANSION_PLANT_COUNT 与数据一致', EXPANSION_PLANT_COUNT === 22, `${EXPANSION_PLANT_COUNT}`);
 }
 
 log('\n[2] 规则注册表契约');
@@ -287,7 +291,7 @@ log('\n[4] 三条规则的确定性行为');
   const [pollination, nocturnal, frostline] = EXPANSION_RULES;
   ok(
     '规则数量与 owner 正确',
-    EXPANSION_RULES.length === 10 && EXPANSION_RULES.every((r) => r.owner === EXPANSION_PLUGIN_ID),
+    EXPANSION_RULES.length === 16 && EXPANSION_RULES.every((r) => r.owner === EXPANSION_PLUGIN_ID),
   );
 
   {
@@ -356,8 +360,8 @@ log('\n[5] Botany 集成与注销');
   const t = makeWorld();
   install(t);
   ok(
-    '10 条规则已注册',
-    t.botany.listRules().length === 10,
+    '16 条规则已注册',
+    t.botany.listRules().length === 16,
     t.botany
       .listRules()
       .map((r) => r.id)
@@ -377,7 +381,7 @@ log('\n[5] Botany 集成与注销');
     t.botany.tickAt(6, 21, 6, 1) === true && t.world.getBlock(6, 21, 6) === 0,
   );
 
-  ok('按 owner 注销 10 条规则', t.botany.unregisterRules(EXPANSION_PLUGIN_ID) === 10);
+  ok('按 owner 注销 16 条规则', t.botany.unregisterRules(EXPANSION_PLUGIN_ID) === 16);
   ok('注销后规则表为空', t.botany.listRules().length === 0);
   t.world.setBlock(7, 21, 7, t.id('frost_bloom'));
   t.botany.setEnergy(7, 21, 7, 100);
@@ -433,7 +437,8 @@ log('\n[6] 自然生成选种');
   ok('alpine 命中霜花', planSpawn('alpine', 0.001, false) === 'frost_bloom');
   ok('plains 命中蓟', planSpawn('plains', 0.001, false) === 'thistle');
   ok('未知群系不生成', planSpawn('unknown', 0.001, false) === null);
-  ok('临水约束：无水时跳过香蒲且 roll 越过全部旱生权重后落空', planSpawn('plains', 0.025, false) === null);
+  ok('临水约束：无水时跳过香蒲，命中后续旱生植物', planSpawn('plains', 0.009, false) === 'climbing_vine');
+  ok('临水约束：roll 达到上界即落空', planSpawn('plains', SPAWN_ROLL_CEILING, false) === null);
   ok('临水约束：有水时命中香蒲', planSpawn('plains', 0.009, true) === 'cattail');
   ok('大 roll 不命中任何植物', planSpawn('plains', 0.9, true) === null);
   ok(
@@ -477,10 +482,11 @@ log('\n[8] 插件植物接入 7 个新群系（spawn 权重）');
   }
   ok('6 个插件植物在 7 个新群系的 spawn 权重逐值落盘', missing.length === 0, missing.join(' '));
   ok(
-    '插件植物为 14 种且末位 id 到 188',
-    EXPANSION_PLANTS.length === 14 &&
-      EXPANSION_PLANTS.map((p) => p.id).join(',') === '159,160,161,162,163,164,181,182,183,184,185,186,187,188' &&
-      EXPANSION_PLANTS.every((p) => p.id <= 188),
+    '插件植物为 22 种且末位 id 到 197',
+    EXPANSION_PLANTS.length === 22 &&
+      EXPANSION_PLANTS.map((p) => p.id).join(',') ===
+        '159,160,161,162,163,164,181,182,183,184,185,186,187,188,190,191,192,193,194,195,196,197' &&
+      EXPANSION_PLANTS.every((p) => p.id <= 197),
   );
   ok(
     '新群系可由 planSpawn 命中插件植物',
@@ -771,10 +777,13 @@ log('\n[9] 四种新机制的确定性断言（T2）');
   {
     const ids = EXPANSION_PLANTS.map((p) => p.id);
     ok(
-      '14 种扩展植物 id 159~188 唯一且 ≤255',
-      ids.length === 14 &&
-        new Set(ids).size === 14 &&
-        ids.every((v, i) => v === (i < 6 ? 159 + i : i < 10 ? 181 + (i - 6) : 185 + (i - 10)) && v <= 255),
+      '22 种扩展植物 id 159~197 唯一且 ≤255',
+      ids.length === 22 &&
+        new Set(ids).size === 22 &&
+        ids.every(
+          (v, i) =>
+            v === (i < 6 ? 159 + i : i < 10 ? 181 + (i - 6) : i < 14 ? 185 + (i - 10) : 190 + (i - 14)) && v <= 255,
+        ),
       ids.join(','),
     );
     const meta = EXPANSION_PLANTS.reduce((acc, p) => {
