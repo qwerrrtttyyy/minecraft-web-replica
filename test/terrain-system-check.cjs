@@ -175,7 +175,7 @@ const FLORA_RULES = {
   foxglove: 'plains|flower_forest',
   hollyhock: 'plains',
   violet: 'plains|flower_forest',
-  // 11 → 18 群系扩展：以下植物也进入新群系配置表，按实际配置放宽分布域
+  // 11 → 19 群系扩展：以下植物也进入新群系配置表，按实际配置放宽分布域
   wood_anemone: 'forest',
   wild_garlic: 'forest|taiga',
   hyacinth: 'forest',
@@ -391,7 +391,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     'swamp',
     'savanna',
     'cherry',
-    // 11 → 18 群系扩展：仅在末尾追加 7 项，既有 11 项顺序不变
+    // 11 → 19 群系扩展：含花之森林共在末尾追加 8 项，既有 11 项顺序不变
     'jungle',
     'snowy_tundra',
     'mushroom_grove',
@@ -723,7 +723,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
 }
 
 // 3b) v1.4.1 自然植物：固定种子 ±12 区块内全部出现，且位置符合规则
-// 11 → 18 群系扩展后 forest / taiga 域被新群系大幅细分，稀有植物需更大样本才能覆盖；
+// 11 → 19 群系扩展后 forest / taiga 域被新群系大幅细分，稀有植物需更大样本才能覆盖；
 // 与 Task 3 的可达性采样半径保持一致（seed 777，±12 区块）。
 {
   const { reg, gen } = make(777);
@@ -877,7 +877,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
 }
 
 // 3c-2) v1.6.0 新植物：±12 区块内全部出现，位置符合花圃 / 洞穴 / 水面规则
-// 11 → 18 群系扩展后新群系（含 snowy_tundra）需 ±12 区块才全部可达，采样半径同步扩大
+// 11 → 19 群系扩展后新群系（含 snowy_tundra）需 ±12 区块才全部可达，采样半径同步扩大
 {
   const { reg, gen } = make(777);
   const ids = Object.fromEntries(NEW_NATURAL_PLANTS.map((n) => [n, reg.byNameGet(n).id]));
@@ -1155,7 +1155,10 @@ ok(
     reg.byNameGet('coal_ore').drops[0].min === 1 &&
     reg.byNameGet('coal_ore').drops[0].max === 2,
 );
-ok('方块总数 169（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1）', reg.all().length === 169);
+ok(
+  '方块总数 169（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1）',
+  reg.all().length === 169,
+);
 // 矿产扩充掉落闭环：银 / 锡粗矿、紫水晶宝石
 ok(
   '银 / 锡矿石掉粗矿、紫水晶掉宝石',

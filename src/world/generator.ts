@@ -121,7 +121,7 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     swamp: 0.1,
     savanna: 0.06,
     cherry: 0.3,
-    // 11 → 18 群系扩展：雪原 / 竹林无乔木，其余按设计表逐群系给值
+    // 11 → 19 群系扩展：雪原 / 竹林无乔木，其余按设计表逐群系给值
     jungle: 0.38,
     snowy_tundra: 0,
     mushroom_grove: 0.18,
@@ -499,7 +499,7 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     trees: [{ species: 'cherry', weight: 1 }],
   },
 
-  // ---------- 11 → 18 群系扩展（零新方块 id / 零新 tile） ----------
+  // ---------- 11 → 19 群系扩展（零新方块 id / 零新 tile） ----------
   // 以下 7 项全部复用已注册方块，仅靠表层 / 填充 / 植物 / 树种组合做区分。
   jungle: {
     surface: 'grass',
@@ -664,7 +664,7 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
       { name: 'marigold', weight: 0.006 },
       { name: 'foxglove', weight: 0.003 },
       { name: 'violet', weight: 0.008 },
-      // 花之森林签名方块：簇花低权重野化，成片效果由 flowerBeds 承担
+      // 花之森林签名方块：簇花低权重野化作随机散布；每片花丘必有由 stageDecorate 的花丘逻辑显式种植保证，flowerBeds 负责花床混色
       { name: 'bloom_cluster', weight: 0.004 },
     ],
     clayChance: 0,
