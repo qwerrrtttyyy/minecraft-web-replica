@@ -18,10 +18,11 @@ TypeScript + three.js 的体素 Minecraft 复刻。**运行时唯一依赖是 th
 
 ```bash
 npm ci
-npm run typecheck        # tsc --noEmit（strict），必须 0 error
+npm run typecheck        # tsgo --noEmit（strict），必须 0 error
 npm run build            # typecheck + 单文件 dist/index.html
 npm run test:snapshot    # 从当前 TS 源码现场编译 CJS 快照 —— 纯逻辑测试的前置
-npm run verify           # 唯一验收入口：版本 + 类型 + 构建 + 全部回归 + 浏览器实景
+npm run verify           # 唯一验收入口（清单驱动）：7 个分组 · verify:list 查看顺序
+npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 ```
 
 | 命令                  | 覆盖内容                                                                                                                                           |
@@ -56,14 +57,15 @@ npm run verify           # 唯一验收入口：版本 + 类型 + 构建 + 全�
 **执行顺序**：`test:snapshot` 必须先于全部 `require` 快照的纯逻辑测试
 （`test:logic` / `light` / `mesher` / `services` / `diagnostics` / `terrain-system` 等）。
 
-Linux 无 GPU 环境跑浏览器组：
+Linux 无 GPU 环境只跑浏览器组：
 
 ```bash
-xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop npm run test:smoke
+xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop \
+  node scripts/run-verify.mjs --group browser
 ```
 
-CI（`.github/workflows/verify.yml`）要求 `npm run verify` **100% PASS**；
-`pages.yml` 把 `dist/` 部署到 GitHub Pages。
+CI（`.github/workflows/verify.yml`）分 7 个阶段调用同一个执行器，等价于本地
+`npm run verify`，要求全部用例 **100% PASS**；`pages.yml` 把 `dist/` 部署到 GitHub Pages。
 
 ---
 

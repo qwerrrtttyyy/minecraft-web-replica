@@ -1,13 +1,23 @@
 # 测试体系（持续更新）
 
-本项目的测试全部可离线运行：纯逻辑组不依赖浏览器 / three.js，浏览器组使用
-puppeteer-core + 自带 Chromium 的软件 WebGL。`npm run verify` 是唯一入口，
-CI（`.github/workflows/verify.yml`）与本地必须跑同一条链。
+`scripts/test-suites.mjs` 是**分组运行与自检清单**：`npm run verify` / CI 的 7 阶段仍以 package.json 的完整聚合链为准，清单提供分组入口和一致性自检。
+不要在 `package.json`、workflow 或文档里再复制第二份命令链——`node scripts/run-verify.mjs --check`
+会校验清单引用的 script / 文件存在、所有 `test:*` 入口都有归属、没有孤儿测试脚本。
 
-## 一条命令与执行顺序
+## 常用命令
 
 ```bash
-npm run verify
+npm run verify          # 全量：gate → build → kernel → engine → content → gameplay → browser
+npm run verify:node     # 不含浏览器实景（本地 / 无 GPU 环境）
+npm run verify:browser  # gate + build + browser
+npm run verify:logic    # 跳过静态门禁，只跑纯逻辑链
+npm run verify:list     # 打印当前清单（唯一权威顺序，--json 可机读）
+npm run verify:check    # 清单一致性自检
+
+node scripts/run-verify.mjs --group engine      # 只跑一组（CI 阶段用）
+node scripts/run-verify.mjs --only services     # 只跑一个用例
+node scripts/run-verify.mjs --dry-run           # 只打印命令
+node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 ```
 
 | #   | 命令                                 | 内容                                                                                                                                                                      | 依赖快照 |
@@ -59,9 +69,17 @@ npm run verify
 | 41  | `node test/3d-experiments-check.cjs` | 3D 实验：密度地形确定性 / 8 位光照打包往返 / 材质包路径·首帧·ZIP 过滤后条目上限 23 项（`verify` 内联；独立入口 `npm run test:experiments3d` 会先重建快照）                | ✓        |
 | —   | `npm run test:jei:vitest`            | JEI 只读索引（倒排表 / 材料组展开 / 搜索）10 项；独立入口，暂未挂 `verify`                                                                                                | —        |
 
-## 当前内容口径
+## 七个分组
 
-以下数字以测试断言为准，新增方块 / 配方后必须同步更正本节与对应测试组的描述：
+| 组         | 内容                                                                              | 环境             |
+| ---------- | --------------------------------------------------------------------------------- | ---------------- |
+| `gate`     | 版本一致性 / 清单自检 / 权限表 / WASM 完整性 / Biome lint + check / tsgo 类型检查 | Node             |
+| `build`    | 单文件 `dist/index.html` 构建、从当前 TS 源码重建 CJS 快照                        | Node             |
+| `kernel`   | 火焰性能守卫 / 掉落物 / AI / WASM 后端 / 插件体系 / TypedArray 网格               | Node（依赖快照） |
+| `engine`   | 生存与地形 / Vitest 全量 / 光照 / 网格 / 服务 / 诊断 / 天候 / 区块驻留            | Node（依赖快照） |
+| `content`  | 3D 实验 / 静态结构 / 摄影模式                                                     | Node（依赖快照） |
+| `gameplay` | 手感 / 植物 / 能量 / 杂交 / 合成 / 装备 / 扩展点 / 熔炉                           | Node（依赖快照） |
+| `browser`  | 冒烟（桌面 + 移动端）/ 设置页 / 移动组合 / 像素视觉                               | Chromium + Xvfb  |
 
 | 项目         | 当前值                                                                                                                                       | 断言出处              |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
@@ -75,15 +93,13 @@ npm run verify
 
 ## 快照机制
 
-`scripts/build-test-snapshot.mjs` 用项目自己的 `tsc` 把纯逻辑入口编译到
+`scripts/build-test-snapshot.mjs` 用项目自己的 `tsgo` 把纯逻辑入口编译到
 `test/logic/` 与 `test/terrain-logic/`，再写入 `{"type":"commonjs"}`。
-两个目录都在 `.gitignore` 中，**不要手改、也不要提交**；它们唯一的作用是让
-Node 测试跑在最新 TS 源码上，杜绝「测试通过但源码已改」。
-
-新增纯逻辑入口时，把文件加进脚本的 `entries` 数组；测试里统一 require
+两个目录都在 `.gitignore` 中，**不要手改、也不要提交**；唯一作用是让 Node 测试
+跑在最新 TS 源码上，杜绝「测试通过但源码已改」。测试里统一 require
 `./terrain-logic/...` 或 `./logic/...`。
 
-## 各测试组的职责
+## 存档 v2 生态回归哨兵
 
 - **logic-check**：生存状态机（掉落 / 消耗 / 进食 / 伤害无敌帧 / 序列化）。
 - **terrain-check**：确定性、生成顺序无关、高度范围、水面与洞穴顶连续、
@@ -182,26 +198,18 @@ Node 测试跑在最新 TS 源码上，杜绝「测试通过但源码已改」�
 
 ## 固定种子与确定性
 
-地形规则只依赖「世界坐标 + seed」，因此测试可以不落盘任何基准图：
+| 种子            | 用途                                    |
+| --------------- | --------------------------------------- |
+| 2026            | 实景 / 视觉回归（出生点稳定、群系多样） |
+| 777             | `terrain-system` 大范围扫描             |
+| 4242            | `terrain-check` 群系多样性 / 矿石分层   |
+| 20261115        | `botany` / `plant-energy` 平坦测试世界  |
+| 120 以内多 seed | 跨区块树冠双向连续性                    |
 
-| 种子            | 用途                                                             |
-| --------------- | ---------------------------------------------------------------- |
-| 2026            | 实景 / 视觉回归（出生点稳定、群系多样）                          |
-| 777             | `terrain-system` 大范围扫描（新方块 / 植物在 ±7 区块内全部出现） |
-| 4242            | `terrain-check` 群系多样性 / 矿石分层                            |
-| 20261115        | `botany` / `plant-energy` 平坦测试世界（种子仅控制随机刻序列）   |
-| 120 以内多 seed | 跨区块树冠双向连续性搜索                                         |
-
-新增自然方块时，优先在 `terrain-system-check.cjs` 里断言「固定种子 + 固定半径内
-一定出现」，并写清生成位置规则（群系 / 深度 / 邻水等），不要把断言放宽成「偶尔出现」。
-
-**确定性范围澄清**：项目的确定性硬规则只约束**掉落判定**——可见掉落物的散开与新动物加权
-抽取走 `dropHash(seed, source, index)`（`src/world/dropLogic.ts`），掉落路径禁止新增
-`Math.random()`。既有实体 AI 的游荡 / 生成坐标 `Math.random()` 属既有技术债，本轮不动，
-也不作为回归断言的目标；`test:drop` 只锁定散开 / 拾取 / 合并 / 入水 / 暂停计时等掉落判定。
-繁殖择偶按实体 id 升序稳定选择，同种子同状态结果一致（`src/entity/breeding.ts`）。
-所有相关数值集中在 `src/core/tuning.ts`，`DropManager`（`src/entity/droppedItem.ts`）负责
-渲染与生命周期；新增纯逻辑入口才需登记 `scripts/build-test-snapshot.mjs` 的 `entries`。
+确定性硬规则只约束**掉落判定**（`dropHash(seed, source, index)`，禁止新增 `Math.random()`）；
+既有实体 AI 游荡 / 生成坐标的 `Math.random()` 属技术债，不作为回归断言目标。
+新增自然方块时，在 `terrain-system-check.cjs` 断言「固定种子 + 固定半径内一定出现」，
+不要放宽成「偶尔出现」。数值集中在 `src/core/tuning.ts`。
 
 ## 浏览器环境
 
@@ -209,24 +217,16 @@ Node 测试跑在最新 TS 源码上，杜绝「测试通过但源码已改」�
 
 ```bash
 CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
-  xvfb-run -a -s "-screen 0 1280x760x24" npm run verify
+  xvfb-run -a -s "-screen 0 1280x760x24" node scripts/run-verify.mjs --group browser
 ```
 
-- `MC_HEADLESS=0` 走 Xvfb；`MC_GL=desktop` 用 Mesa 桌面 GL。
-- 纯 headless 环境需要 `--enable-unsafe-swiftshader`（脚本已内置）。
-- 断言必须用 `waitForFunction` / 条件轮询等待世界收敛，禁止固定长 sleep。
-- 截图与 `results.json` 写入 `test/artifacts/`（已 gitignore）。
+- `MC_HEADLESS=0` 走 Xvfb；`MC_GL=desktop` 用 Mesa 桌面 GL；纯 headless 需要
+  `--enable-unsafe-swiftshader`（脚本已内置）。
+- 截图、`results.json`、`verify-results.json` 写入 `test/artifacts/`（已 gitignore）。
+- 触控 / 横屏断言依赖 Chromium 的触控合成与 `screen.orientation.lock`；换裁剪版浏览器
+  构建时先比对同版本输出再判断是否回归。
 
-**触控 / 方向断言的依赖**：`test:smoke` 与 `test:options` 里的触控与横屏用例依赖
-Chromium 的触控合成（`touchscreen.touchStart/Move/End`）与 `screen.orientation.lock`。
-本机（Xvfb + 自带 Chromium）在 v1.5.4 的这轮 rebase 后全链通过（`test:smoke` 125/125、
-`test:options` 67/67、`test:visual` 21/21），说明这两项能力已由脚本内的显式仿真覆盖；
-若换到裁剪过的浏览器构建上它们报错，应先比对 `origin/main` 同版本的输出再判断是否为回归。
-
-预期计数以脚本实际输出为准（`合计 N 项，失败 M 项` / `设置页测试：X/Y 通过`）。
-
-另：`npm run test:perf`（火焰开 / 关的 `FireSystem` tick 成本回归守卫，依赖 `test:snapshot` 产物）
-已插入 `verify` 链的 `test:snapshot` 之后。
+预期计数以脚本实际输出为准（`合计 N 项，失败 M 项`）。
 
 ## 新增测试的硬规则
 
@@ -238,7 +238,7 @@ Chromium 的触控合成（`touchscreen.touchStart/Move/End`）与 `screen.orien
    新增凋落物 / 沉积回田规则同时更新 `test:litter`，
    并在 `scripts/build-test-snapshot.mjs` 的 `entries` 中登记纯数据入口。
 4. 修复真实缺陷时补一条能复现该缺陷的回归，而不是只改实现。
-5. 断言输出要带可诊断信息（坐标、种子、实际值），失败时无需加日志重跑。
+5. 断言输出带可诊断信息（坐标、种子、实际值），失败时无需加日志重跑。
 6. 不提交 `test/logic`、`test/terrain-logic`、`test/artifacts`、`dist`。
 7. 掉落 / 繁殖判定必须可复现：新增随机性一律走 `dropHash` / `createRng`，不要新增
    `Math.random()`；确定性硬规则只管掉落判定，既有 AI 游荡 / 生成坐标的 `Math.random()`

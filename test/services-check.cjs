@@ -745,6 +745,39 @@ ok('validateSave 接受含可选生态字段的新档', () => {
   d.botany.soil.push([-17, 20, -9, 30]);
   assert.strictEqual(validateSave(d), true);
 });
+// P0 回归：Botany.serializeEcology() 产出 v2 + strains，整档必须能读回而不是被判坏档隔离
+ok('validateSave 接受运行时写入的 v2 生态存档（含品系表）', () => {
+  const d = validSave();
+  d.botany = {
+    v: 2,
+    plants: [[3, 21, 4, 60, 88, 1]],
+    soil: [[3, 20, 4, 64]],
+    strains: [[3, 21, 4, 2]],
+  };
+  assert.strictEqual(validateSave(d), true);
+  assert.deepStrictEqual(normalizeSave(d).botany.strains, [[3, 21, 4, 2]]);
+});
+ok('v2 生态档缺省 strains 仍按「无品系」接受', () => {
+  const d = validSave();
+  d.botany = { v: 2, plants: [], soil: [] };
+  assert.strictEqual(validateSave(d), true);
+});
+ok('v1 旧档携带无关 strains 字段仍向后兼容', () => {
+  const d = validSave();
+  // restoreEcology 只在 v===2 时读 strains；校验层不能比业务层更严
+  d.botany = { v: 1, plants: [], soil: [], strains: 'legacy-noise' };
+  assert.strictEqual(validateSave(d), true);
+});
+ok('存档 JSON 往返保留 v2 生态 / 品系 / 熔炉', () => {
+  const d = validSave();
+  d.botany = { v: 2, plants: [[3, 21, 4, 60, 88, 1]], soil: [[3, 20, 4, 64]], strains: [[3, 21, 4, 2]] };
+  d.furnaces = { v: 1, cells: [] };
+  const restored = normalizeSave(JSON.parse(JSON.stringify(d)));
+  assert.ok(restored, 'collectSave() 的真实形状必须能读回，而不是被判坏档隔离');
+  assert.strictEqual(restored.botany.v, 2);
+  assert.deepStrictEqual(restored.botany.strains, [[3, 21, 4, 2]]);
+  assert.strictEqual(restored.furnaces.cells.length, 0);
+});
 ok('validateSave 拒绝损坏的生态字段', () => {
   const bad = [
     (d) => {
@@ -754,7 +787,7 @@ ok('validateSave 拒绝损坏的生态字段', () => {
       d.dayCount = NaN;
     },
     (d) => {
-      d.botany = { v: 2, plants: [], soil: [] };
+      d.botany = { v: 3, plants: [], soil: [] };
     },
     (d) => {
       d.botany = { v: 1, plants: 'x', soil: [] };
@@ -764,6 +797,18 @@ ok('validateSave 拒绝损坏的生态字段', () => {
     },
     (d) => {
       d.botany = { v: 1, plants: [], soil: [[1, 2, 3, 500]] };
+    },
+    (d) => {
+      d.botany = { v: 2, plants: [], soil: [], strains: 'x' };
+    },
+    (d) => {
+      d.botany = { v: 2, plants: [], soil: [], strains: [[1, 2, 3]] };
+    },
+    (d) => {
+      d.botany = { v: 2, plants: [], soil: [], strains: [[1, 2.5, 3, 0]] };
+    },
+    (d) => {
+      d.botany = { v: 2, plants: [], soil: [], strains: [[1, 2, 3, -1]] };
     },
   ];
   for (const mutate of bad) {
