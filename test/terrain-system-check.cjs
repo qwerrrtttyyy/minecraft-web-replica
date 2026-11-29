@@ -206,9 +206,25 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
 {
   const { reg } = make(1);
   const all = reg.all();
+  // 花之森林签名方块：簇花末位追加 id 181，纹理追加在图集末尾不漂移旧索引
+  {
+    const bloom = reg.byNameGet('bloom_cluster');
+    ok('簇花末位追加为 id 181', !!bloom && bloom.id === 181, bloom ? `${bloom.id}` : 'missing');
+    ok('簇花掉落自身', !!bloom && bloom.drops.length === 1 && bloom.drops[0].name === 'self');
+    ok('方块总数由 168 增至 169', reg.all().length === 169, `${reg.all().length}`);
+    const atlasSrc = fs.readFileSync(path.join(__dirname, '../src/gfx/atlas.ts'), 'utf8');
+    const ameAt = atlasSrc.indexOf("set('amethyst'");
+    const bloomAt = atlasSrc.indexOf("set('bloom_cluster'");
+    const indexAt = atlasSrc.indexOf('for (const name of this.painters.keys())');
+    ok(
+      '簇花纹理追加在图集末尾，旧索引不漂移',
+      ameAt > 0 && bloomAt > ameAt && bloomAt < indexAt,
+      `${ameAt} < ${bloomAt} < ${indexAt}`,
+    );
+  }
   ok(
-    '内置方块总数 168 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3）',
-    all.length === 168,
+    '内置方块总数 169 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1）',
+    all.length === 169,
     `${all.length}`,
   );
   ok(
@@ -936,8 +952,8 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
   const { reg } = make(1);
   const all = reg.all();
   ok(
-    '方块总数增至 168（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3）',
-    all.length === 168,
+    '方块总数增至 169（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1）',
+    all.length === 169,
     `${all.length}`,
   );
   ok(
@@ -1122,7 +1138,7 @@ ok(
     reg.byNameGet('coal_ore').drops[0].min === 1 &&
     reg.byNameGet('coal_ore').drops[0].max === 2,
 );
-ok('方块总数 168（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3）', reg.all().length === 168);
+ok('方块总数 169（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1）', reg.all().length === 169);
 // 矿产扩充掉落闭环：银 / 锡粗矿、紫水晶宝石
 ok(
   '银 / 锡矿石掉粗矿、紫水晶掉宝石',
