@@ -51,6 +51,11 @@ const world = {
   },
 };
 const light = new LightEngine(world);
+/** initChunk 只跑一个预算；测试里显式把剩余 BFS 排空，再断言最终光照值 */
+const settleLight = () => {
+  while (!light.step(2)) {}
+  light.flush();
+};
 
 let passed = 0;
 const ok = (name, cond, extra = '') => {
@@ -68,6 +73,7 @@ for (const [cx, cz] of [
 ])
   makeChunk(cx, cz);
 for (const chunk of chunks.values()) light.initChunk(chunk);
+settleLight();
 
 ok('露天列天空光为 15', center.sky[center.idx(8, SURFACE + 1, 8)] === 15);
 ok('地下天空光为 0', center.sky[center.idx(8, 2, 8)] === 0);
@@ -149,6 +155,7 @@ for (let gx = 43; gx <= 53; gx++) {
 for (let y = roofY2; y < H; y++) at(52, 37).data[at(52, 37).idx(52 & 15, y, 37 & 15)] = 0;
 light.initChunk(chunks.get(key(2, 2)));
 light.initChunk(chunks.get(key(3, 2)));
+settleLight();
 
 const shaftFloor = gsky(52, SURFACE + 1, 37);
 const roomNear = gsky(48, SURFACE + 1, 37);
@@ -180,5 +187,17 @@ gedit(52, roofY2 + 1, 37, reg.byNameGet('oak_leaves').id);
 ok('树叶落进光井使井底变暗', gsky(52, SURFACE + 1, 37) === 14, `got=${gsky(52, SURFACE + 1, 37)}`);
 gedit(52, roofY2 + 1, 37, 0);
 ok('取走树叶后井底回到 15', gsky(52, SURFACE + 1, 37) === 15);
+
+// ---- 分帧预算：initChunk 不得同步排空队列 ----
+// 预算设为 0 时 initChunk 仍会处理一个种子（循环末尾才检查时间），
+// 但必须把剩余工作留给后续 step；这正好回归旧实现 while(!step) 的无界阻塞。
+const slowChunk = makeChunk(4, 2);
+slowChunk.data[slowChunk.idx(4, SURFACE + 2, 4)] = torch;
+const slow = new LightEngine(world, 0);
+slow.initChunk(slowChunk);
+ok('initChunk 后仍有未处理光照队列（未同步排空）', slow.hasPendingWork() === true);
+while (!slow.step(2)) {}
+slow.flush();
+ok('后续 step 可续接并完成光照', slow.hasPendingWork() === false);
 
 console.log(`PASS 光照回归：${passed} 组断言全部通过`);

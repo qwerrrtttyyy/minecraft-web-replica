@@ -481,6 +481,8 @@ export class PluginService implements Disposable {
   private readonly wasmHost?: Omit<CarrierHost, 'extensions'>;
   /** 实验性内容：WASM 载体总开关（运行期可切换） */
   private experimental: boolean;
+  /** 由组装根显式标记的可信内置插件；只有这些插件能取 BuiltinDeps 等宿主能力 */
+  private readonly trusted = new Set<string>();
 
   constructor(
     private readonly events: EventService,
@@ -564,21 +566,40 @@ export class PluginService implements Disposable {
     }) as unknown as ExtensionRegistry;
   }
 
-  /** 插件可见的服务容器：只暴露只读查询，且 extensions 令牌返回受权限裁剪的视图 */
-  private scopeServices(extensions: ExtensionRegistry): ServiceContainer {
+  /**
+   * 插件可见的服务容器：默认拒绝，只显式放行两类能力。
+   *
+   * - `extensions`：返回按 permissions 裁剪过的扩展点视图（与 ctx.extensions 同实例）。
+   * - `builtin-deps`：仅组装根用 registerBuiltin() 标记的可信内置插件可取。
+   *
+   * 其余令牌（尤其是 CraftAPI / Events / Plugins / Wasm）一律拒绝：公开 API 已经通过
+   * `ctx.api` 按权限裁剪，事件走 `ctx.events` 命名空间通道。若把原始容器交给插件，
+   * `ctx.services.require(TOKENS.CraftAPI)` 就能绕过 scopeAPI，11 项权限会形同虚设。
+   */
+  private scopeServices(id: string, extensions: ExtensionRegistry): ServiceContainer {
     const base = this.services;
+    const allow = (key: string): boolean => {
+      if (key === 'extensions') return true;
+      if (key === 'builtin-deps') return this.trusted.has(id);
+      return false;
+    };
+    const deny = (key: string): never => {
+      throw new Error(`[plugins] ${id} 无权访问服务 ${key}（公开能力请用 ctx.api / ctx.events / ctx.extensions）`);
+    };
     return {
       require: <T>(t: { readonly key: string }): T => {
         if (t.key === 'extensions') return extensions as T;
+        if (!allow(t.key)) deny(t.key);
         return base.require(t as Parameters<ServiceContainer['require']>[0]) as T;
       },
       optional: <T>(t: { readonly key: string }): T | undefined => {
         if (t.key === 'extensions') return extensions as T;
+        if (!allow(t.key)) return undefined;
         return base.optional(t as Parameters<ServiceContainer['optional']>[0]) as T | undefined;
       },
       has: (t: { readonly key: string }): boolean =>
-        t.key === 'extensions' || base.has(t as Parameters<ServiceContainer['has']>[0]),
-      keys: () => base.keys(),
+        t.key === 'extensions' || (allow(t.key) && base.has(t as Parameters<ServiceContainer['has']>[0])),
+      keys: () => ['extensions', ...(this.trusted.has(id) ? ['builtin-deps'] : [])],
     } as unknown as ServiceContainer;
   }
 
@@ -659,6 +680,17 @@ export class PluginService implements Disposable {
   /** v1.5.0：从可信源码加载插件定义并注册（等价于 eval，仅用于已审计源码） */
   install(source: string): PluginRecord {
     return this.register(loadPluginDefinition(source));
+  }
+
+  /**
+   * 注册由组装根维护的内置插件。与公开 register() 的唯一差别是会把 id 记入可信集合：
+   * 内置插件（autosave / hudFeedback 等）需要 BuiltinDeps 这类宿主能力，而第三方插件
+   * 即使伪造 `core:` 前缀也拿不到——可信标记只存在于进程内，无法通过 manifest 声明。
+   */
+  registerBuiltin(source: PluginDefinition): PluginRecord {
+    const rec = this.register(source);
+    this.trusted.add(rec.manifest.id);
+    return rec;
   }
 
   async enable(id: string): Promise<void> {
@@ -767,7 +799,7 @@ export class PluginService implements Disposable {
         ...(isPlainObject(saved) ? saved : {}),
       });
       const scopedExtensions = this.scopeExtensions(id, rec.def.manifest.permissions ?? []);
-      const scopedServices = this.scopeServices(scopedExtensions);
+      const scopedServices = this.scopeServices(id, scopedExtensions);
       const ctx: PluginContext = {
         id,
         events: channel,
@@ -924,6 +956,8 @@ export class PluginService implements Disposable {
   unload(id: string, force = false): void {
     this.stopWithGuard(id, force, '卸载');
     this.records.delete(id);
+    // 可信标记跟随注册记录生命周期：卸载后同 id 的公开 register() 不得继承内置权限。
+    this.trusted.delete(id);
   }
 
   /** v1.5.0：热重载 = 强制卸载 → 重新注册 → 重新启用 */
@@ -931,8 +965,10 @@ export class PluginService implements Disposable {
     const rec = this.records.get(id);
     if (!rec) throw new Error(`[plugins] 插件未注册: ${id}`);
     const def = rec.def;
+    const wasTrusted = this.trusted.has(id);
     this.unload(id, true);
-    this.register(def);
+    if (wasTrusted) this.registerBuiltin(def);
+    else this.register(def);
     await this.enable(id);
     // enable 会把 setup 失败隔离为 failed 而不抛出；重载失败时不能谎报成功。
     const after = this.records.get(id);

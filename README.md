@@ -38,7 +38,7 @@
 
 > **更新历史**：本 README 只描述项目**当前状态**，不收录版本沿革；完整更新历史见 [CHANGELOG.md](CHANGELOG.md)。
 
-> **当前进行中**：静态结构（村庄小屋 / 废弃矿井 / 地牢，第 5 生成阶段）已合入待发布；v2 路线图的护甲插件与联机协作草案继续推进。
+> **当前进行中**：静态结构（村庄小屋 / 废弃矿井 / 地牢，第 5 生成阶段）已随 1.6.0-beta.3 发布；v2 路线图的护甲插件与联机协作草案继续推进。
 
 ## 实验性内容
 
@@ -555,7 +555,7 @@ npm run verify
 | `npm run test:snapshot`       | **从当前 TS 源码现场编译** `test/logic` / `test/terrain-logic`，杜绝手工同步漂移                                                                   |
 | `npm run test:logic`          | 生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                           |
 | `npm run test:vitest`         | Vitest 全量（直接消费 `src` TS）：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / jei                           |
-| `npm run test:light`          | 天空光 / 方块光 21 项                                                                                                                              |
+| `npm run test:light`          | 天空光 / 方块光 23 项                                                                                                                              |
 | `npm run test:mesher`         | 网格快照保真、Greedy 面覆盖与光照逐格等价、quad 下降比例、slab / candle 盒几何、N4 未知来源液面                                                    |
 | `npm run test:perf`           | 火焰系统每拍成本守卫（`fireSpread` 开 / 关对照，超 5 ms/拍即失败）                                                                                 |
 | `npm run test:services`       | 服务容器 / 事件 / 插件 / 存档 59 项                                                                                                                |
@@ -594,9 +594,9 @@ CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
 
 ## 技术栈
 
-- TypeScript 5.6（strict）
+- TypeScript（`tsgo` native-preview 7.0；测试工具链保留 TS 5.6.3）
 - three.js 0.170（唯一运行时依赖）
-- Vite 5 + vite-plugin-singlefile（`npm run build` 产出单文件 HTML）
+- Vite 6 + vite-plugin-singlefile（`npm run build` 产出单文件 HTML）
 
 ## 关于本项目（诚实说明）
 
@@ -617,8 +617,9 @@ CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
 
 - **激进改进阶段**：接口、存档格式与玩法仍在快速演进，破坏性变更是常态，
   请勿将本项目作为依赖或用于生产。
-- **已知限制**：透明通道未按距离排序、15 级硬边光照、缺少 AABB 脱困、
-  软件渲染约 10 FPS；部分子系统仅有 AI 编写的测试覆盖。
+- **已知限制**：方块 id 仍是 `Uint8Array`（上限 255），内容继续扩张会撞天花板；
+  JS 插件只做能力裁剪、没有沙箱（真正的隔离只在 WASM 载体）；浏览器软渲染（llvmpipe）
+  帧率有限，真实 GPU 未做 profiling；部分子系统仅有 AI 编写的测试覆盖。
 - **最好的验证方式不是相信本文件，而是亲手跑 `npm run verify` 或打开
   [在线试玩](https://qwerrrtttyyy.github.io/minecraft-web-replica/) 实际体验**，
   并以 Issue / PR 指出问题——外部反馈比任何 AI 自评都可靠。

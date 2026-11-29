@@ -65,7 +65,12 @@ export interface PluginContext {
   readonly id: string;
   /** 命名空间事件通道：插件卸载时自动撤销全部订阅 */
   readonly events: EventChannel;
-  /** 服务容器：可 require 组装根注入的任何服务 */
+  /**
+   * 插件可见的服务容器（白名单视图）：默认只放行 `extensions`（已按权限裁剪）；
+   * `BuiltinDeps` 仅组装根用 registerBuiltin() 标记的可信内置插件可取。
+   * CraftAPI / Events / Plugins / Wasm 等原始令牌一律拒绝——公开能力请用 ctx.api /
+   * ctx.events / ctx.extensions，避免绕过 permissions 裁剪。
+   */
   readonly services: ServiceContainer;
   /** 按 permissions 裁剪过的公开 API 视图 */
   readonly api: CraftAPI;
