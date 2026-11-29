@@ -11,10 +11,20 @@ import { CHUNK_SIZE, clamp, type System } from '../core/types';
 import type { Sky } from '../gfx/sky';
 import type { Input } from '../input/input';
 import type { Player } from '../player/player';
+import type { EventService } from '../services/events';
 import type { HUD } from '../ui/hud';
 import { seasonAt } from '../world/ecology';
 import type { WeatherKind } from '../world/weather';
 import type { WeatherSystem } from '../world/weatherSystem';
+
+/** 摄影模式生命周期事件：插件经 CraftAPI events 命名空间订阅（通道作用域，dispose 清理） */
+declare module '../services/events/GameEvents' {
+  interface GameEvents {
+    'photo:enter': { dayTime: number; dayCount: number };
+    'photo:exit': { dayTime: number; dayCount: number };
+  }
+}
+
 import {
   clampFov,
   clampPhotoPosition,
@@ -45,6 +55,8 @@ export interface PhotoModeOptions {
   biomeAt(x: number, z: number): string;
   /** 当前渲染距离，用于相机活动半径 */
   getRenderDistance(): number;
+  /** 事件服务：photo:enter / photo:exit 生命周期在此发射（经通道作用域，dispose 自动清理） */
+  events: EventService;
 }
 
 const WEATHER_LABELS: Readonly<Record<PhotoWeather, string>> = {
@@ -251,6 +263,7 @@ export class PhotoMode implements System {
     this.photoEnter.classList.remove('photo-enter-visible');
     this.overlay.classList.add('photo-visible');
     this.refreshOverlay();
+    this.opts.events.emit('photo:enter', { dayTime: this.savedDayTime, dayCount: this.savedDayCount });
     return true;
   }
 
@@ -279,6 +292,10 @@ export class PhotoMode implements System {
     camera.updateProjectionMatrix();
 
     this.overlay.classList.remove('photo-visible');
+    this.opts.events.emit('photo:exit', {
+      dayTime: this.savedDayTime ?? sky.dayTime,
+      dayCount: this.savedDayCount ?? sky.dayCount,
+    });
     this.pendingCapture = null;
     this.savedDayTime = null;
     this.savedDayCount = null;
