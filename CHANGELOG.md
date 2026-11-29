@@ -4,6 +4,30 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [未发布]
+
+### 修复
+
+- **存档 v2 生态数据不再被判坏档**：`Botany.serializeEcology()` 产出 `{ v: 2, plants, soil, strains }`，
+  但 `validateSave` 的 `isBotanySave` 只接受 `v: 1`，导致每次重开页面都把整份存档隔离、按新世界开局
+  （植物能量 / 土壤养分 / 杂交品系全丢）。现在 v1 / v2 均接受，v2 的 `strains` 元组做结构校验，
+  y 边界与 `restoreEcology`（`WORLD_HEIGHT = 80`）一致，下标越界等语义问题仍由业务层静默丢弃。
+  三层回归：`test:services`（v2 通过 / 缺省 strains / v1 携带无关字段兼容 / 坏档拒绝 / JSON 往返）、
+  `test:crossbreed`（真实序列化产物喂给 `validateSave`）、`test:smoke`（标题屏读档判定，限定
+  `.title-buttons` 以避开暂停菜单同名按钮的假阳性）。
+
+### 测试体系
+
+- **单一清单**：新增 `scripts/test-suites.mjs`（7 分组）与 `scripts/run-verify.mjs`（执行器），
+  `package.json` 的 45 步长链、CI 的 7 段复制链、`docs/TESTING.md` 的命令表三处合一；
+  `npm run verify:check` 校验清单 / script / 测试文件一致性并能捕获孤儿脚本与漏登记入口。
+- CI 按 `--group` 调用同一执行器，结果按分组写 `verify-results-*.json` 不再互相覆盖。
+- 补进漏挂的 WASM 后端决策、TypedArray 网格、AI / 合成 CJS 回归；Vitest 恢复 `isolate: true`
+  （注册表 / 配方表为可变单例，关隔离会偶发串味）。
+- 任务卡校验器 `docs/agent/validate.py` 改为读取清单的 `SUITES` 段，不再硬编码 verify 长链。
+- 文档收敛：README / AGENTS 删除第二份命令表，修正 Vite 5→6、ESLint→Biome、tsc→tsgo、
+  AABB 脱困等过时口径。
+
 ## [1.6.0-beta.3] - 2026-11-28
 
 ### 摄影模式

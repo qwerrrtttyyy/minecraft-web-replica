@@ -7,14 +7,14 @@ TypeScript + three.js 的体素 Minecraft 复刻。运行时唯一依赖 three.j
 ## 基线命令
 
 ```bash
-npm run typecheck       # tsc --noEmit，必须 0 error
+npm run typecheck       # tsgo --noEmit（strict），必须 0 error
 npm run build           # 类型检查 + 单文件构建
 npm run test:snapshot   # 从当前 TS 源码生成 CJS 测试快照（必须先跑）
-npm run test:logic && npm run test:light && npm run test:mesher
-npm run test:services && npm run test:diagnostics && npm run test:terrain-system
-npm run test:drop       # 可见掉落物纯逻辑（散开 / 拾取 / 合并 / 入水 / 暂停）
-npm run verify          # 以上全部 + 浏览器实景 / 视觉回归（需要 Chromium）
+npm run verify          # 全量；verify:list 查看分组，verify:check 校验清单
 ```
+
+完整命令与顺序只在 `scripts/test-suites.mjs` 维护（单层清单驱动），本文件不再复制命令链；
+`package.json` 的 `test:*` 只保留单组调试入口。浏览器组需要 Chromium + Xvfb。
 
 测试快照目录 `test/logic`、`test/terrain-logic` 由脚本生成，**不要手改**；它们已加入
 `.gitignore`，也不应提交。

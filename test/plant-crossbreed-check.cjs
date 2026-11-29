@@ -14,6 +14,25 @@ const { EventService } = require('./terrain-logic/services/events/EventService.j
 const { STRAINS, STRAIN_ORDER, findCombo, applyStrain } = require('./terrain-logic/world/plantStrains.js');
 const { PLANT_TRAITS } = require('./terrain-logic/world/plantTraits.js');
 const { CHUNK_SIZE: CS } = require('./terrain-logic/core/types.js');
+// P0 回归：serializeEcology() 的产物必须能通过整档 validateSave，否则读档即被判坏档
+const { validateSave } = require('./logic/save/save.js');
+
+function fullSave(botany) {
+  return {
+    version: 2,
+    seed: 20261122,
+    mode: 'survival',
+    edits: [],
+    player: { x: 8, y: 21, z: 8, yaw: 0, pitch: 0, fly: false },
+    survival: { health: 20, hunger: 20, breath: 15, inventory: [], spawn: { x: 8, y: 21, z: 8 } },
+    dayTime: 0.32,
+    hotbar: Array.from({ length: 9 }, () => null),
+    slot: 0,
+    settings: { sound: true, renderDistance: 5, sensitivity: 1, fov: 72 },
+    botany,
+    savedAt: 1700000000000,
+  };
+}
 
 const log = (...a) => console.log(...a);
 let passed = 0;
@@ -98,6 +117,7 @@ ok('麦 × 麦在邻位长出带品系后代', offspringX >= 0, `x=${offspringX}
 if (offspringX >= 0) {
   const save = t.botany.serializeEcology();
   ok('存档版本升级为 v2', save.v === 2);
+  ok('serializeEcology() 产物通过整档 validateSave', validateSave(fullSave(save)) === true);
   ok(
     '杂交后代的品系写入存档',
     save.strains.some(([, , , idx]) => STRAIN_ORDER[idx] === 'luxuriant_wheat'),

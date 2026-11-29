@@ -30,6 +30,18 @@ def pkg_scripts():
         return {}
 
 
+def verify_chain():
+    """验收链的唯一来源：scripts/test-suites.mjs 的 SUITES 段。
+
+    package.json 的 verify 已收敛为 `node scripts/run-verify.mjs` 聚合入口，
+    命令顺序改由清单维护，任务卡契约随之指向清单而不是重复的命令长链。
+    """
+    text = read("scripts/test-suites.mjs")
+    start = text.find("export const SUITES")
+    end = text.find("export const PROFILES")
+    return text[start:end] if start >= 0 and end > start else text
+
+
 # (output 关键字, 说明, 检查函数) —— 返回 (ok, 说明)
 CHECKS = [
     (
@@ -40,8 +52,8 @@ CHECKS = [
     (
         "verify 工作流",
         "verify 脚本包含 test:visual 且 CI 工作流执行 npm run verify",
-        lambda: "test:visual" in pkg_scripts().get("verify", "")
-        and "npm run verify" in read(".github/workflows/verify.yml"),
+        lambda: "test:visual" in verify_chain()
+        and "run-verify.mjs" in read(".github/workflows/verify.yml"),
     ),
     (
         "Xvfb",
@@ -119,7 +131,7 @@ CHECKS = [
         "test:ai",
         "package.json 声明 test:ai 且 verify 链包含它",
         lambda: "test:ai" in pkg_scripts()
-        and "test:ai" in pkg_scripts().get("verify", ""),
+        and "test:ai" in verify_chain(),
     ),
     # ---- 植物系统深化任务卡（P00~P06）----
     (
@@ -251,8 +263,8 @@ CHECKS = [
     (
         "validate 全绿",
         "package.json 的 verify 链包含装备与烧炼回归",
-        lambda: "test:equipment" in pkg_scripts().get("verify", "")
-        and "test:smelting" in pkg_scripts().get("verify", ""),
+        lambda: "test:equipment" in verify_chain()
+        and "test:smelting" in verify_chain(),
     ),
     # ---- A2-4 矿物→材料→熔炼闭环 + 熔炉方块实体 ----
     (
@@ -271,7 +283,7 @@ CHECKS = [
         "SaveData.furnaces?",
         "存档含可选 furnaces 字段与 isFurnaceSave 校验，test:smelting 进 verify 链",
         lambda: "furnaces?" in read("src/save/save.ts") and "isFurnaceSave" in read("src/save/save.ts")
-        and "test:smelting" in pkg_scripts().get("verify", ""),
+        and "test:smelting" in verify_chain(),
     ),
     (
         "右键熔炉发 furnace:open",
@@ -316,7 +328,7 @@ CHECKS = [
         "test:drop",
         "内容体系：test/drop-check.cjs 存在且 verify 链包含 npm run test:drop",
         lambda: (ROOT / "test/drop-check.cjs").exists()
-        and "npm run test:drop" in pkg_scripts().get("verify", ""),
+        and "npm run test:drop" in verify_chain(),
     ),
     (
         "任务卡校验器",
@@ -430,7 +442,7 @@ CHECKS = [
     (
         "test:hooks",
         "护甲/工具闭环：test:hooks（hooks-check 挂 verify 链）",
-        lambda: "npm run test:hooks" in read("package.json")
+        lambda: "npm run test:hooks" in verify_chain()
         and "src/player/playerHooks.ts" in read("scripts/build-test-snapshot.mjs"),
     ),
     (

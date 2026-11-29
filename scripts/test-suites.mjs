@@ -1,0 +1,123 @@
+/**
+ * 测试清单 —— `npm run verify`、CI 阶段与 docs/TESTING.md 的唯一来源。
+ *
+ * 新增 / 删除 / 重排测试只改这里：
+ * - package.json 的 `test:*` 只保留单组调试入口，不再复制聚合链；
+ * - CI 用 `node scripts/run-verify.mjs --group <id>` 引用分组；
+ * - 文档用 `npm run verify:list` 查看，不再维护第二份命令表。
+ * `node scripts/run-verify.mjs --check` 校验清单与 package.json / 测试文件的一致性。
+ *
+ * 依赖快照的用例统一排在 build 组之后；browser 组需要 Xvfb / 软件 WebGL。
+ */
+
+/** 分组顺序即执行顺序。 */
+export const GROUPS = [
+  { id: 'gate', label: '静态门禁', browser: false },
+  { id: 'build', label: '构建与快照', browser: false },
+  { id: 'kernel', label: 'WASM / 插件 / 性能', browser: false },
+  { id: 'engine', label: '网格 / 地形 / 服务', browser: false },
+  { id: 'content', label: '内容 / 摄影 / 3D 实验', browser: false },
+  { id: 'gameplay', label: '玩法系统', browser: false },
+  { id: 'browser', label: '浏览器实景（需 Xvfb）', browser: true },
+];
+
+/** @type {{ id: string, group: string, cmd: string, label: string }[]} */
+export const SUITES = [
+  // ---- 1. 静态门禁 ----
+  { id: 'version', group: 'gate', cmd: 'npm run check:version', label: '双轨版本一致性' },
+  { id: 'suites-check', group: 'gate', cmd: 'node scripts/run-verify.mjs --check', label: '测试清单自检' },
+  { id: 'permtable', group: 'gate', cmd: 'npm run test:permtable', label: '权限表一致性' },
+  { id: 'wasm-check', group: 'gate', cmd: 'npm run wasm:check', label: 'WASM 二进制完整性' },
+  { id: 'lint', group: 'gate', cmd: 'npm run lint', label: 'Biome lint' },
+  { id: 'check', group: 'gate', cmd: 'npm run check', label: 'Biome lint + format + import' },
+  { id: 'typecheck', group: 'gate', cmd: 'npm run typecheck', label: 'TypeScript strict' },
+
+  // ---- 2. 构建与快照（必须先于所有 require 快照的纯逻辑用例）----
+  { id: 'build', group: 'build', cmd: 'npm run build', label: '类型检查 + 单文件 dist/index.html' },
+  { id: 'snapshot', group: 'build', cmd: 'npm run test:snapshot', label: '从当前 TS 源码重建 CJS 快照' },
+
+  // ---- 3. WASM / 插件 / 性能 ----
+  { id: 'perf', group: 'kernel', cmd: 'npm run test:perf', label: '火焰系统每拍成本守卫' },
+  { id: 'drop', group: 'kernel', cmd: 'npm run test:drop', label: '掉落物纯逻辑' },
+  { id: 'ai-vitest', group: 'kernel', cmd: 'npm run test:ai:vitest', label: '实体 AI Vitest' },
+  { id: 'ai-cjs', group: 'kernel', cmd: 'npm run test:ai', label: '旧 CJS AI 回归（对照）' },
+  { id: 'wasm', group: 'kernel', cmd: 'npm run test:wasm', label: 'WASM ABI / 等价性 / 权限' },
+  { id: 'wasm-choice', group: 'kernel', cmd: 'npm run test:wasm-choice', label: 'WASM 后端选择' },
+  { id: 'wasm-install-decision', group: 'kernel', cmd: 'npm run test:wasm-install-decision', label: 'WASM 安装决策' },
+  { id: 'plugin-v2', group: 'kernel', cmd: 'npm run test:plugin-v2', label: '插件体系 v2' },
+  { id: 'plugin-carrier', group: 'kernel', cmd: 'npm run test:plugin-carrier', label: '插件载体 / ABI' },
+  { id: 'review-fixes', group: 'kernel', cmd: 'npm run test:review-fixes', label: '代码审查修复回归' },
+  { id: 'mesh-typed-arrays', group: 'kernel', cmd: 'npm run test:mesh-typed-arrays', label: '网格 TypedArray 快照' },
+
+  // ---- 4. 网格 / 地形 / 服务 ----
+  { id: 'logic', group: 'engine', cmd: 'npm run test:logic', label: '生存 / 地形 / 拾取纯逻辑' },
+  { id: 'logic-vitest', group: 'engine', cmd: 'npm run test:logic:vitest', label: '生存 / 地形 Vitest' },
+  { id: 'vitest', group: 'engine', cmd: 'npm run test:vitest', label: 'Vitest 全量（src TS 直连）' },
+  { id: 'light', group: 'engine', cmd: 'npm run test:light', label: '天空光 / 方块光' },
+  { id: 'mesher', group: 'engine', cmd: 'npm run test:mesher', label: '网格快照 / Greedy / 光照等价' },
+  { id: 'mesher-hotspot', group: 'engine', cmd: 'npm run test:mesher-hotspot', label: '网格化热点基线' },
+  { id: 'section', group: 'engine', cmd: 'npm run test:section', label: '16³ section 调度' },
+  { id: 'services', group: 'engine', cmd: 'npm run test:services', label: '容器 / 事件 / 插件 / 存档校验' },
+  { id: 'diagnostics', group: 'engine', cmd: 'npm run test:diagnostics', label: '运行时诊断注入回归' },
+  { id: 'weather', group: 'engine', cmd: 'npm run test:weather', label: '天候 / 季节 / 冻伤' },
+  { id: 'worker-pool', group: 'engine', cmd: 'npm run test:worker-pool', label: 'Worker 池退回与配置同步' },
+  { id: 'unstuck', group: 'engine', cmd: 'npm run test:unstuck', label: 'AABB 脱困' },
+  { id: 'edits', group: 'engine', cmd: 'npm run test:edits', label: '世界编辑差分' },
+  { id: 'retention', group: 'engine', cmd: 'npm run test:retention', label: '区块驻留 / 配置竞态' },
+  { id: 'terrain-system', group: 'engine', cmd: 'npm run test:terrain-system', label: '方块表 / 群系 / 矿脉 108 组' },
+
+  // ---- 5. 内容 / 摄影 / 3D 实验 ----
+  { id: '3d-experiments', group: 'content', cmd: 'node test/3d-experiments-check.cjs', label: '3D 实验 23 项' },
+  { id: 'structure', group: 'content', cmd: 'npm run test:structure', label: '静态结构 21 项' },
+  { id: 'photo', group: 'content', cmd: 'npm run test:photo', label: '摄影模式 50 项' },
+
+  // ---- 6. 玩法系统 ----
+  { id: 'feel', group: 'gameplay', cmd: 'npm run test:feel', label: '跳跃缓冲 / 挖掘裂痕' },
+  { id: 'botany', group: 'gameplay', cmd: 'npm run test:botany', label: '植物随机刻 34 组' },
+  { id: 'plant-energy', group: 'gameplay', cmd: 'npm run test:plant-energy', label: '植物内在能量 55 组' },
+  { id: 'crossbreed', group: 'gameplay', cmd: 'npm run test:crossbreed', label: '杂交品系 18 项' },
+  { id: 'botany-rules', group: 'gameplay', cmd: 'npm run test:botany-rules', label: '生态扩展点' },
+  { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
+  { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
+  { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归' },
+  { id: 'hooks', group: 'gameplay', cmd: 'npm run test:hooks', label: '玩家扩展点' },
+  { id: 'smelting', group: 'gameplay', cmd: 'npm run test:smelting', label: '熔炉烧炼' },
+
+  // ---- 7. 浏览器实景（整组必须在同一个 xvfb-run 会话内）----
+  { id: 'smoke', group: 'browser', cmd: 'npm run test:smoke', label: '桌面 + 移动端冒烟 125 项' },
+  { id: 'options', group: 'browser', cmd: 'npm run test:options', label: '设置页持久化 67 项' },
+  { id: 'mobile', group: 'browser', cmd: 'npm run test:mobile', label: '移动端组合回归' },
+  { id: 'visual', group: 'browser', cmd: 'npm run test:visual', label: '像素级视觉回归' },
+];
+
+/** profile = 分组子集；`--group` 可覆盖。 */
+export const PROFILES = {
+  all: ['gate', 'build', 'kernel', 'engine', 'content', 'gameplay', 'browser'],
+  node: ['gate', 'build', 'kernel', 'engine', 'content', 'gameplay'],
+  browser: ['gate', 'build', 'browser'],
+  logic: ['build', 'kernel', 'engine', 'content', 'gameplay'],
+};
+
+/** 有意不进全量链的单组入口：实验 / 环境变体 / 兼容别名 / 可选报告。 */
+export const MANUAL = {
+  'test:armor': 'test:equipment 的兼容别名，同一脚本不重复跑',
+  'test:content': '旧内容回归需要 three 运行时依赖，历史上未挂链；补了单组入口，验证通过前不进全量',
+  'test:jei:vitest': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
+  'test:experiment': '手动 3D 实验，非回归断言',
+  'test:experiment-gameplay': '手动玩法实验，非回归断言',
+  'test:experiment-light': '手动光照实验（会重新构建），非回归断言',
+  'test:experiments3d': '独立入口会额外重建快照；清单用 node 直调同一检查',
+  'test:smoke:xvfb': 'Xvfb 变体；CI 由 browser 组外层 xvfb-run 提供',
+};
+
+/** 非测试入口：fixture / 探针 / 基准 / 数据文件（不参与孤儿检查）。 */
+export const TOOLS = [
+  'test/capture.mjs',
+  'test/qa-hotbar-probe.mjs',
+  'test/test.mjs',
+  'test/tuning-baseline.mjs',
+  'test/tuning-nodebench.mjs',
+  'test/mesher-fixture.cjs',
+];
+
+export const RESULTS_FILE = 'test/artifacts/verify-results.json';

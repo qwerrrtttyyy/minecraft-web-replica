@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/qwerrrtttyyy/minecraft-web-replica/actions/workflows/verify.yml"><img alt="verify CI" src="https://github.com/qwerrrtttyyy/minecraft-web-replica/actions/workflows/verify.yml/badge.svg"></a>
   <a href="https://github.com/qwerrrtttyyy/minecraft-web-replica/tags"><img alt="version" src="https://img.shields.io/github/v/tag/qwerrrtttyyy/minecraft-web-replica?label=version"></a>
-  <img alt="TypeScript 5.6" src="https://img.shields.io/badge/TypeScript-5.6-3178c6?logo=typescript&logoColor=white">
+  <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white">
   <img alt="three.js 0.170" src="https://img.shields.io/badge/three.js-0.170-049ef4?logo=threedotjs&logoColor=white">
   <img alt="runtime deps: three.js only" src="https://img.shields.io/badge/runtime%20deps-three.js%20only-2ea44f">
   <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
@@ -539,51 +539,29 @@ CraftAPI.events.scope('demo:ns'); // 返回 EventChannel，dispose() 一键清�
 
 ## 测试
 
-一条命令完成全量核验（版本一致性 → 类型检查 → 构建 → 重建测试快照 → 纯逻辑回归 → 光照回归 → 浏览器实景）。
+全量核验由 `scripts/test-suites.mjs` 单一清单驱动，本地 `npm run verify` 与 CI 的 7 个阶段跑同一条链：
+`npm run verify:list` 查看当前顺序与命令，`npm run verify:check` 校验清单一致性，
+`npm run verify:node` 跳过浏览器实景，`npm run verify:browser` 只跑门禁 + 构建 + 实景。
 测试体系、固定种子与新增测试的规则见 [docs/TESTING.md](docs/TESTING.md)。
 
 ```bash
 npm run verify
 ```
 
-| 命令                          | 内容                                                                                                                                               |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run check:version`       | `package.json` / `version.ts` 一致 + README 含当前版本 + 源码唯一版本源扫描                                                                        |
-| `npm run typecheck` / `build` | TypeScript strict + 单文件 `dist/index.html`                                                                                                       |
-| `npm run lint`                | Biome 静态检查（recommended 规则集，91 文件 ≈100ms）；`lint:fix` 自动修复                                                                          |
-| `npm run check` / `check:fix` | lint + format + import 排序一站式；`format` 仅格式化（可选）                                                                                       |
-| `npm run test:snapshot`       | **从当前 TS 源码现场编译** `test/logic` / `test/terrain-logic`，杜绝手工同步漂移                                                                   |
-| `npm run test:logic`          | 生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                           |
-| `npm run test:vitest`         | Vitest 全量（直接消费 `src` TS）：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / jei                           |
-| `npm run test:light`          | 天空光 / 方块光 21 项                                                                                                                              |
-| `npm run test:mesher`         | 网格快照保真、Greedy 面覆盖与光照逐格等价、quad 下降比例、slab / candle 盒几何、N4 未知来源液面                                                    |
-| `npm run test:perf`           | 火焰系统每拍成本守卫（`fireSpread` 开 / 关对照，超 5 ms/拍即失败）                                                                                 |
-| `npm run test:services`       | 服务容器 / 事件 / 插件 / 存档 59 项                                                                                                                |
-| `npm run test:diagnostics`    | 运行时诊断 40 组（健康快照 + 异常注入，含摄影相机归属）                                                                                            |
-| `npm run test:worker-pool`    | Worker 池构造失败整体回退的注入式回归                                                                                                              |
-| `npm run test:edits`          | 编辑差分数值分桶：负坐标 / 跨区块边界 / 覆盖 / 存档导出                                                                                            |
-| `npm run test:terrain-system` | 方块扩充（id 45~147 + 火光地基 174~177 + 矿产扩充 178~180，总数 168）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 18 群系、新矿脉与紫水晶晶洞、108 组 |
-| `npm run test:botany`         | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 / 攀爬 / 发光植物 34 组                                                                                  |
-| `npm run test:plant-energy`   | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 54 组                                                                                           |
-| `npm run test:crafting`       | 合成系统 99 项：配方表 / 有序与无序匹配 / 偏移摆放 / 材料组 / 背包取放闭环                                                                         |
-| `npm run test:smelting`       | 远端熔炉烧炼纯逻辑 35 项（配方 / 燃料 / `putFuelFrom` / tick / 序列化）                                                                            |
-| `npm run test:smoke`          | Chromium 实景（桌面 + 移动端），产物写 `test/artifacts/`                                                                                           |
-| `npm run test:photo`          | 摄影模式纯逻辑与源码契约 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                 |
-| `npm run test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包路径·首帧·ZIP 过滤上限（独立入口，先重建快照）                                                      |
-| `npm run test:jei:vitest`     | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索）；独立入口，暂未挂 `verify`                                                                        |
-| `npm run test:mobile`         | 移动端组合：mesher + 旋转引导 + 手感 + 裂纹覆盖层                                                                                                  |
-| `npm run test:visual`         | 像素级视觉回归：昼夜 / 火光 / 方块墙 / 天穹                                                                                                        |
+当前清单的用例、分组与手动入口一律以 `npm run verify:list` 输出为准；
+新增测试只改 `scripts/test-suites.mjs`，本文件不再维护第二份命令表（避免数字 / 顺序漂移）。
 
-Linux 无 GPU 环境用软件渲染跑实景（需要 `--disable-gpu-sandbox` 与 `--enable-unsafe-swiftshader` 两个 flag）：
+Linux 无 GPU 环境跑浏览器组（只需包住 `browser` 组，整组共用一个 Xvfb 会话）：
 
 ```bash
 CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
-  xvfb-run -a -s "-screen 0 1280x760x24" npm run verify
+  xvfb-run -a -s "-screen 0 1280x760x24" node scripts/run-verify.mjs --group browser
 ```
 
-`.github/workflows/verify.yml` 按此配置接入 CI，要求浏览器测试 **100% PASS**。
-断言总数与 benchmark 数字以 `test/artifacts/results.json` 实际输出为准；下文各版本记录里的
-具体数字只代表当时环境，不应作为当前验收口径。
+`.github/workflows/verify.yml` 用同一执行器分 7 个阶段调用 `--group`，与本地 `npm run verify`
+等价，浏览器组要求 **100% PASS**。每组结果写入 `test/artifacts/verify-results-group-<分组>.json`，
+全量运行结果写入 `verify-results.json`；断言总数与 benchmark 数字以脚本实际输出为准，
+下文各版本记录里的具体数字只代表当时环境，不应作为当前验收口径。
 
 覆盖：模式选择、血量/鸡腿/氧气 HUD、挖掘进度与掉落入包补位、放置与消耗、伤害与死亡重生、
 进食、夜间僵尸生成与攻击、模式切换、存档 v2 与继续游戏、移动端摇杆/长按挖掘/按钮语义/安全区布局；
@@ -594,9 +572,10 @@ CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
 
 ## 技术栈
 
-- TypeScript 5.6（strict）
+- TypeScript（strict，类型检查走 tsgo native preview）
 - three.js 0.170（唯一运行时依赖）
-- Vite 5 + vite-plugin-singlefile（`npm run build` 产出单文件 HTML）
+- Vite 6.4 + vite-plugin-singlefile / vite-plugin-pwa（`npm run build` 产出单文件 HTML）
+- Biome 2.6 / Vitest 5.1；测试编排以 `scripts/test-suites.mjs` 为唯一清单
 
 ## 关于本项目（诚实说明）
 
@@ -617,8 +596,8 @@ CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
 
 - **激进改进阶段**：接口、存档格式与玩法仍在快速演进，破坏性变更是常态，
   请勿将本项目作为依赖或用于生产。
-- **已知限制**：透明通道未按距离排序、15 级硬边光照、缺少 AABB 脱困、
-  软件渲染约 10 FPS；部分子系统仅有 AI 编写的测试覆盖。
+- **已知限制**：透明通道未按距离排序、15 级硬边光照、软件渲染约 10 FPS；
+  AABB 脱困已有纯逻辑回归但未覆盖全部边界，部分子系统仅有 AI 编写的测试覆盖。
 - **最好的验证方式不是相信本文件，而是亲手跑 `npm run verify` 或打开
   [在线试玩](https://qwerrrtttyyy.github.io/minecraft-web-replica/) 实际体验**，
   并以 Issue / PR 指出问题——外部反馈比任何 AI 自评都可靠。
