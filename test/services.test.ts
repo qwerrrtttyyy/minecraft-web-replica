@@ -789,7 +789,8 @@ describe('存档校验', () => {
         d.dayCount = NaN;
       },
       (d) => {
-        d.botany = { v: 2, plants: [], soil: [] };
+        // 春风内容升级后 v2 合法（isBotanySave 接受 v1 | v2），v3 才是坏档
+        d.botany = { v: 3, plants: [], soil: [] };
       },
       (d) => {
         d.botany = { v: 1, plants: 'x', soil: [] };
