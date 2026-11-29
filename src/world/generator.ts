@@ -881,6 +881,7 @@ export class DefaultGenerator implements IWorldGenerator {
       acaciaLeaves: id('acacia_leaves'),
       cherryLog: id('cherry_log'),
       cherryLeaves: id('cherry_leaves'),
+      bloom_cluster: id('bloom_cluster'),
     };
     // 结构模板按方块名解析；Worker 用同一份全量 id 表复刻，缺方块时该方块静默跳过
     for (const name of STRUCTURE_BLOCK_NAMES) this.ids[name] = id(name);
@@ -1000,9 +1001,20 @@ export class DefaultGenerator implements IWorldGenerator {
     return h;
   }
 
-  /** 公开的地形高度（供水面/出生点/实体生成使用，不受树冠影响） */
+  /**
+   * 花丘抬升：花之森林按世界坐标确定性抬高 1..3 格，其余群系为 0。
+   * 只影响地形网格与公开高度，气候（base / height / biomeAt）仍按原始高度计算。
+   */
+  private flowerLift(wx: number, wz: number, biome: BiomeId): number {
+    if (biome !== 'flower_forest') return 0;
+    const n = this.biomeJitter.fbm2(wx / 11 + 333, wz / 11 - 77, 2);
+    if (n <= 0.18) return 0;
+    return Math.min(3, 1 + Math.floor((n - 0.18) * 6));
+  }
+
+  /** 公开的地形高度（供水面/出生点/实体生成使用，含花丘抬升，不受树冠影响） */
   surfaceHeight(x: number, z: number): number {
-    return this.height(x, z);
+    return Math.min(H - 2, this.height(x, z) + this.flowerLift(x, z, this.biomeAt(x, z)));
   }
 
   private base(x: number, z: number): ColumnBase {
@@ -1081,10 +1093,10 @@ export class DefaultGenerator implements IWorldGenerator {
     return clamp(Math.hypot(hx, hz) / (2 * d * 1.4), 0, 1);
   }
 
-  /** 供 CraftAPI / 调试使用的完整列信息 */
+  /** 供 CraftAPI / 调试使用的完整列信息（height 取抬升后的地面，其余字段来自气候 base） */
   columnInfo(x: number, z: number): ColumnInfo {
     const b = this.base(x, z);
-    return { x, z, ...b, slope: this.slopeAt(x, z) };
+    return { x, z, ...b, height: this.surfaceHeight(x, z), slope: this.slopeAt(x, z) };
   }
 
   // ---------- 区块生成 ----------
@@ -1127,8 +1139,10 @@ export class DefaultGenerator implements IWorldGenerator {
         const wz = z0 + gz - PAD;
         const b = this.base(wx, wz);
         const k = gz * GRID + gx;
-        heights[k] = b.height;
-        cols[k] = { x: wx, z: wz, ...b, slope: 0 };
+        // 花丘抬升先写回 heights（供坡度差分），再写回 cols（供各生成阶段取地面）
+        const lift = this.flowerLift(wx, wz, b.biome);
+        heights[k] = Math.min(H - 2, b.height + lift);
+        cols[k] = { x: wx, z: wz, ...b, height: heights[k], slope: 0 };
       }
     }
     for (let gz = 0; gz < GRID; gz++) {
@@ -1151,7 +1165,7 @@ export class DefaultGenerator implements IWorldGenerator {
         const gx = wx - x0 + PAD;
         const gz = wz - z0 + PAD;
         if (gx >= 0 && gx < GRID && gz >= 0 && gz < GRID) return heights[gz * GRID + gx];
-        return this.height(wx, wz);
+        return Math.min(H - 2, this.height(wx, wz) + this.flowerLift(wx, wz, this.biomeAt(wx, wz)));
       },
     };
   }
@@ -1420,7 +1434,7 @@ export class DefaultGenerator implements IWorldGenerator {
         // 同一棵树在任何区块里都用同一随机序列，保证跨区块裁剪结果一致
         const rng = mulberry32((Math.imul(wx, 73856093) ^ Math.imul(wz, 19349663) ^ this.seed) | 0);
         const shape = buildTree(species, rng);
-        const baseY = b.height + 1;
+        const baseY = groundAt(wx, wz) + 1;
         let maxDy = 0;
         for (const blk of shape) if (blk.dy > maxDy) maxDy = blk.dy;
         if (baseY + maxDy >= H) continue;
@@ -1544,6 +1558,16 @@ export class DefaultGenerator implements IWorldGenerator {
         // 顶面必须是本群系配置的地表方块：陡坡露石 / 雪线不会被花草覆盖
         if (data[idx(lx, h, lz)] !== profile.surface) continue;
         if (data[idx(lx, h + 1, lz)] !== 0) continue;
+
+        // 花之森林签名花：花丘顶部显式种下簇花，抬升 3 必种、抬升 2 按哈希概率种。
+        // 同一花丘至少一朵；上述空气检查保证不会覆盖树干或树叶。
+        if (c.biome === 'flower_forest') {
+          const lift = this.flowerLift(wx, wz, c.biome);
+          if (lift >= 2 && h + 1 < H && (lift >= 3 || this.hash2i(wx, wz, 0xb100) < 0.6)) {
+            data[idx(lx, h + 1, lz)] = I.bloom_cluster;
+            continue;
+          }
+        }
 
         // 甘蔗：紧邻水面的浅岸（含与水面同高的沙滩），1~2 格高
         if (

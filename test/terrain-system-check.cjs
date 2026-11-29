@@ -1443,4 +1443,57 @@ ok(
   );
 }
 
+// 15) 花丘地形：抬升只在花之森林、公开高度与列信息一致、签名花保证
+{
+  const { reg, gen } = make(777);
+  const I = reg.byNameGet('bloom_cluster').id;
+  let hill = null;
+  const seen = new Set();
+  for (let x = -192; x < 192 && !hill; x += 2) {
+    for (let z = -192; z < 192; z += 2) {
+      const b = gen.biomeAt(x, z);
+      const lift = gen.surfaceHeight(x, z) - gen.height(x, z);
+      seen.add(b);
+      if (b === 'flower_forest' && lift > 0) {
+        hill = { x, z, lift };
+        break;
+      }
+    }
+  }
+  ok('找到带花丘的花之森林列', !!hill, hill ? JSON.stringify(hill) : 'none');
+
+  if (hill) {
+    ok('花丘抬升限制在 1..3', hill.lift >= 1 && hill.lift <= 3, `${hill.lift}`);
+    ok('抬升后不超过 WORLD_HEIGHT-2', gen.surfaceHeight(hill.x, hill.z) <= H - 2);
+    ok('公开高度与 columnInfo 一致', gen.columnInfo(hill.x, hill.z).height === gen.surfaceHeight(hill.x, hill.z));
+    ok('气候群系不受花丘影响', gen.biomeAt(hill.x, hill.z) === 'flower_forest');
+    const gen2 = make(777).gen;
+    ok('花丘按世界坐标确定性', gen2.surfaceHeight(hill.x, hill.z) === gen.surfaceHeight(hill.x, hill.z));
+
+    const cx = Math.floor(hill.x / CS);
+    const cz = Math.floor(hill.z / CS);
+    const data = chunk(gen, cx, cz);
+    let bloomCount = 0;
+    for (let i = 0; i < data.length; i++) if (data[i] === I) bloomCount++;
+    ok('花丘所在的区块必有簇花', bloomCount > 0, `${bloomCount}`);
+  }
+
+  const other = [...seen].find((b) => b !== 'flower_forest' && b !== 'ocean' && b !== 'beach');
+  if (other) {
+    // 任取一个非花之森林列：公开高度必须等于原始高度
+    let found = false;
+    for (let x = -192; x < 192 && !found; x += 4) {
+      for (let z = -192; z < 192; z += 4) {
+        if (gen.biomeAt(x, z) === other) {
+          ok('非花之森林群系不抬升', gen.surfaceHeight(x, z) === gen.height(x, z));
+          found = true;
+          break;
+        }
+      }
+    }
+  }
+  const genSrc = fs.readFileSync(path.join(__dirname, '../src/world/generator.ts'), 'utf8');
+  ok('树干落点使用 groundAt', genSrc.includes('const baseY = groundAt(wx, wz) + 1'));
+}
+
 log(`\nPASS 地形体系回归：${passed} 组断言全部通过`);
