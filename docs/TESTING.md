@@ -32,7 +32,8 @@ npm run verify
 | 18  | `npm run test:light`                 | 天空光 / 方块光 21 项                                                                                                                                                     | ✓        |
 | 19  | `npm run test:mesher`                | 网格快照保真、Greedy 等价与收益、slab / candle 盒几何、N4 未知来源液面                                                                                                    | ✓        |
 | 20  | `npm run test:services`              | 服务容器 / 事件 / 插件 / 存档校验 59 项（含可选生态 / 熔炉字段与坏档隔离）                                                                                                | ✓        |
-| 21  | `npm run test:diagnostics`           | 运行时诊断 40 组（健康快照 + 异常注入，含植物能量 / 摄影相机归属快照）                                                                                                    | ✓        |
+| 21  | `npm run test:diagnostics`           | 运行时诊断 49 组（健康快照 + 异常注入，含植物能量 / 摄影相机归属 / 性能服务）                                                                                             | ✓        |
+| 21a | `npm run test:perf-services`         | 高性能服务体系 32 项：`PerfService` 零分配采样 + `FrameScheduler` 阶段 / 优先级 / 软帧预算 / 防饿死（纯逻辑）                                                             | ✓        |
 | 22  | `npm run test:worker-pool`           | Worker 池 ACK / busy 计数 / 运行时配置同步                                                                                                                                | ✓        |
 | 23  | `npm run test:unstuck`               | AABB 脱困纯逻辑回归                                                                                                                                                       | ✓        |
 | 24  | `npm run test:edits`                 | 世界编辑差分回归                                                                                                                                                          | ✓        |

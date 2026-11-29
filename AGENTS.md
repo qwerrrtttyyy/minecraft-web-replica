@@ -34,7 +34,8 @@ npm run verify           # 唯一验收入口：版本 + 类型 + 构建 + 全�
 | `test:section`        | 16³ section 调度：脏粒度与边界、整列 vs 分段等价、顶点 y 范围、快照池复用                                                                          |
 | `test:perf`           | 火焰系统每拍成本守卫（`fireSpread` 开 / 关对照，超 5 ms/拍即失败）                                                                                 |
 | `test:services`       | 服务容器 / 事件 / 插件 / 存档 59 项                                                                                                                |
-| `test:diagnostics`    | 运行时诊断 40 组（健康快照 + 异常注入，含摄影相机归属）                                                                                            |
+| `test:diagnostics`    | 运行时诊断 49 组（健康快照 + 异常注入，含摄影相机归属 / 性能服务）                                                                                 |
+| `test:perf-services`  | 高性能服务体系 32 项：逐系统耗时采样 + 分阶段 / 优先级 / 软帧预算调度（纯逻辑）                                                                    |
 | `test:worker-pool`    | Worker 池构造失败整体回退的注入式回归                                                                                                              |
 | `test:edits`          | 编辑差分数值分桶：负坐标 / 跨区块边界 / 覆盖 / 存档导出                                                                                            |
 | `test:terrain-system` | 方块扩充（id 45~147 + 火光地基 174~177 + 矿产扩充 178~180，总数 168）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 18 群系、新矿脉与紫水晶晶洞、108 组 |

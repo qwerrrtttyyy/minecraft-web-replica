@@ -399,15 +399,8 @@ const installMinimalSystems = (page) =>
     mc.chunks.lightUniform.value = 0.16 + 0.84 * mc.sky.daylight;
     mc.chunks.sunTint.value.copy(mc.sky.sunTint);
     mc.chunks.waterTime.value = 0; // 水面微波相位归零，作为基准帧
-    mc.engine.systems = [
-      {
-        name: 'chunks',
-        update: (dt) => {
-          mc.chunks.setCenter(mc.player.pos.x, mc.player.pos.z);
-          mc.chunks.update(dt);
-        },
-      },
-    ];
+    // 系统已全部迁入调度器：只启用 chunks 槽位，等价于原来的最小系统集
+    for (const s of mc.schedulerStats().slots) mc.scheduler.setEnabled(s.name, s.name === 'chunks');
   });
 
 /**
@@ -423,15 +416,18 @@ const setFrozen = (page, frozen) =>
     const mc = window.__mc;
     const e = mc.engine;
     if (frozen) {
-      if (!window.__expSysBackup) window.__expSysBackup = e.systems.slice();
-      e.systems = [];
+      if (!window.__expSysBackup) {
+        window.__expSysBackup = mc.schedulerStats().slots.map((s) => [s.name, s.enabled]);
+      }
+      for (const [name] of window.__expSysBackup) mc.scheduler.setEnabled(name, false);
       // 解冻窗口里 chunks.update 会推进 waterTime、天空相位也会随 dt 走，
       // 每次冻结都回到同一相位，两次探针才是同一帧画面。
       mc.chunks.waterTime.value = 0;
       mc.sky.localTime = 0;
       mc.sky.update(0, 0);
     } else if (window.__expSysBackup) {
-      e.systems = window.__expSysBackup;
+      for (const [name, enabled] of window.__expSysBackup) mc.scheduler.setEnabled(name, enabled);
+      window.__expSysBackup = null;
     }
   }, frozen);
 
@@ -469,7 +465,7 @@ const measureRun = async (page, { emerge, pixelRatio }) => {
         mesh: mc.chunks.meshCount,
         dirty: mc.world.dirty.size,
         verts,
-        sys: mc.engine.systems.length,
+        sys: mc.schedulerStats().slots.filter((s) => s.enabled).length,
       };
     });
   const p1 = await probe();
