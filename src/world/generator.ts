@@ -763,9 +763,14 @@ export class DefaultGenerator implements IWorldGenerator {
    * 噪声后端不影响逐位结果：WASM 内核接管前已通过 Object.is 等价自检。
    */
   get workerConfig(): { seed: number; ids: Record<string, BlockId>; options: TerrainOptions } {
-    return { seed: this.seed, ids: this.ids, options: this.opt };
+    // 合并构造期解析出的「源名→id」映射：别名表（log / coal 等驼峰键）不含
+    // oak_log / coal_ore 这类源名，Worker 侧复刻构造时按源名反查会全部落 0，
+    // 导致 gen 池产物缺矿石 / 缺树（同 seed 逐位哈希回归 test/gen-hash-check.cjs 守护）。
+    return { seed: this.seed, ids: { ...this.ids, ...this.resolvedNames }, options: this.opt };
   }
 
+  /** 构造期解析出的全部「源名→id」（含别名表未覆盖的 oak_log 等源名），供 workerConfig 往返 */
+  private readonly resolvedNames: Record<string, BlockId> = {};
   private readonly heightCache = new Map<string, number>();
   private readonly baseCache = new Map<string, ColumnBase>();
 
@@ -796,7 +801,11 @@ export class DefaultGenerator implements IWorldGenerator {
     this.densityA = n(0x4f1bbcdc);
     this.densityB = n(0xa54ff53a);
 
-    const id = (name: string) => ids.byNameGet(name)?.id ?? 0;
+    const id = (name: string): BlockId => {
+      const v = ids.byNameGet(name)?.id ?? 0;
+      this.resolvedNames[name] = v;
+      return v;
+    };
     this.ids = {
       stone: id('stone'),
       water: id('water'),
