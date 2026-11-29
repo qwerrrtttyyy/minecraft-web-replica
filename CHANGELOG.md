@@ -4,6 +4,26 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [1.6.0-beta.5] Issue 批次清理 + 春风内容整合 - 2026-11-29
+
+### 修复与回归
+
+- **gen 池逐位等价修复**：`workerConfig.ids` 此前只含驼峰别名键，Worker 侧按源名
+  （`oak_log` / `coal_ore` 等）复刻生成器时解析落 0，gen 池产物缺矿石 / 缺树。
+  构造器现记录全部「源名→id」映射并随 `workerConfig` 下发；新增
+  `test/gen-hash-check.cjs` 常驻主线程与 gen 池 89 区块逐位哈希对比（#56）。
+- **诊断**：`RuntimeDiagnostics` 新增 `chunks.configDrift`——已生成区块存在而
+  `configReady` 不齐时报警（invalidateConfig 漏调检测），含注入式回归（#55）。
+- **数值中心**：`LITTER` 提取进 `src/core/tuning.ts`，与 FOOD_VALUES / FIRE / WARMTH 对齐（#57）。
+- **设置持久化闭环回归**：`test/options-persistence-check.cjs` 覆盖 fireSpread 与
+  渲染类设置的「改 → 存 → 载 → 生效」闭环（#59）。
+- **photo 生命周期事件**：CraftAPI events 补 `photo:enter` / `photo:exit`（#60）。
+
+### 测试体系
+
+- `test:logic` 遗留组 basketball、`test:services`（59 项）迁移到 Vitest 直吃 TS 源码（#52 / #53）；
+- `check:tasks`（docs/agent/tasks 契约校验）挂入 verify 链（#61）。
+
 ## [1.6.1-alpha.1] 愿春风永续 - 2026-11-29
 
 ### 内容更新：风、花、蜂

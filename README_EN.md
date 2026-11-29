@@ -27,7 +27,7 @@ physics & collision, entity AI, touch support, save system and an extension API.
 
 **▶ Play online (GitHub Pages)**: <https://qwerrrtttyyy.github.io/minecraft-web-replica/>
 
-**v1.6.1-alpha.1 “May the Spring Breeze Last” content update** — wind is now a deterministic
+**v1.6.0-beta.5 “May the Spring Breeze Last” content update** — wind is now a deterministic
 environment axis (season/day direction + strength + gust) driving every cross-plane plant;
 8 new flowers (primrose / iris / pansy / campanula / cosmos / rapeseed / aster / bee balm,
 plugin ids 190–197) with unique pixel textures, traits and ecology rules; a new bee entity
@@ -35,7 +35,7 @@ plugin ids 190–197) with unique pixel textures, traits and ecology rules; a ne
 particles; per-plant hue variation in the flower shader; bee attraction scores (rare nectar flowers win over nearer ones), flower-field cluster planting in flower forests, a bee–flower feedback loop (pollinated blooms spread to neighbours), wind-slanted rain and snow, and a wind line in the F3 debug panel. Engineering debt from the evaluation
 report: atlas expanded to 32×32, incremental tile repaint, docs-consistency and block-id
 budget gates, pinned native-preview compiler, removed the second TypeScript 5.6.3 compiler.
-See the `1.6.1-alpha.1` entry in [CHANGELOG.md](CHANGELOG.md).
+See the `1.6.0-beta.5` entry in [CHANGELOG.md](CHANGELOG.md).
 
 **v1.5.1 rendering cleanup (round 2 of the 3D optimisation pass)** — three changes, each run as a
 **controlled experiment** (hypothesis / control / flip / verdict, raw data and reproduction steps in
