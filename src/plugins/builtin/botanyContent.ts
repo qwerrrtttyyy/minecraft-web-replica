@@ -13,8 +13,6 @@ import type { PlantRule } from '../../world/plantRules';
 import type { PlantTrait } from '../../world/plantTraits';
 
 export const EXPANSION_PLUGIN_ID = 'core:botany-expansion';
-/** 扩展方块 id 起点：内置方块已占用 1~138（v1.6.0 移植植物顺延 111~138），必须末位追加且不超过 255 */
-export const EXPANSION_FIRST_ID = 139;
 /** 单列生成权重累加的上界；插件据此先做一次廉价 roll 过滤再查世界 */
 export const SPAWN_ROLL_CEILING = 0.04;
 
@@ -40,9 +38,16 @@ export interface ExpansionPlant {
 const nectar = { item: 'item:nectar', count: 1 };
 
 /**
- * 6 种新植物（id 159~164，固定占位；内置方块 165~169 为铜 / 树种，170~173 为砂岩家族）。
+ * 10 种新植物（id 159~164 为首批；181~184 为花卉差异化批次，内置方块最大 id 180）。
+ * id 全部显式固定，保证存档 edits 差分在插件重启后仍指向同一方块。
  * 代谢类型沿用 plantTraits.ts 的 solar / hydro / fungal 三分类，
  * 因此自动接入蓄能、开花、根系共享与采集结算，无需改 Botany 的能量模型。
+ *
+ * 181~184 每种都有明确定位与独立产物 / 纹理 / 群系权重，不再只是 bloom 数值微调：
+ * - indigo_bell  染料花：靛蓝染料，林下 / 针叶林
+ * - mint_herb    药草：薄荷药草，林下 / 菌菇林
+ * - nectar_star  蜜源花：花蜜×2 + 半径 4 根系枢纽，草原 / 樱桃林
+ * - lumen_orchid 夜光花：自发光 + 夜间开花，暗森林 / 丛林
  */
 export const EXPANSION_PLANTS: readonly ExpansionPlant[] = [
   {
@@ -206,6 +211,122 @@ export const EXPANSION_PLANTS: readonly ExpansionPlant[] = [
       set(9, 9, 0xf2e2a8);
     },
   },
+  {
+    name: 'indigo_bell',
+    label: '靛铃草',
+    id: 181,
+    trait: {
+      metabolism: 'solar',
+      bloom: 80,
+      growthCost: 18,
+      shareRadius: 2,
+      sharePower: 12,
+      harvest: { item: 'item:dye_indigo', count: 2 },
+    },
+    // 染料花：林下与针叶林的蓝紫色钟形花，不与既有花卉抢 plains 权重
+    spawn: { forest: 0.006, birch_forest: 0.005, taiga: 0.004, bamboo_grove: 0.003 },
+    paint: (set) => {
+      for (let y = 9; y < 16; y++) set(8, y, 0x3f6b3a);
+      for (let y = 4; y < 9; y++) {
+        for (let x = 5; x <= 11; x++) {
+          if (Math.abs(x - 8) <= 9 - y) set(x, y, y < 6 ? 0x4a3fa8 : 0x6d5fd6);
+        }
+      }
+      set(8, 3, 0xb9a8f0);
+      set(7, 6, 0xd8cffb);
+      set(9, 6, 0x2e2773);
+    },
+  },
+  {
+    name: 'mint_herb',
+    label: '薄荷草',
+    id: 182,
+    trait: {
+      metabolism: 'solar',
+      bloom: 70,
+      growthCost: 13,
+      shareRadius: 2,
+      sharePower: 9,
+      harvest: { item: 'item:herb_mint', count: 2 },
+    },
+    // 药草：阴湿林下低阈值早熟，秋季落叶休眠（见 season-phenology 规则）
+    spawn: { forest: 0.006, birch_forest: 0.005, mushroom_grove: 0.004, dark_forest: 0.003 },
+    paint: (set) => {
+      for (let y = 5; y < 16; y++) set(8, y, 0x3f9b63);
+      for (let y = 6; y < 14; y += 2) {
+        set(6, y, 0x63c584);
+        set(10, y + 1, 0x4fae70);
+        set(7, y + 1, 0x79d99a);
+        set(9, y, 0x368a55);
+      }
+      set(8, 4, 0xd7f5dc);
+      set(7, 4, 0xbbe8c8);
+      set(9, 5, 0xbbe8c8);
+    },
+  },
+  {
+    name: 'nectar_star',
+    label: '蜜星花',
+    id: 183,
+    trait: {
+      metabolism: 'solar',
+      bloom: 84,
+      growthCost: 20,
+      shareRadius: 4,
+      sharePower: 22,
+      hub: true,
+      harvest: { item: 'item:nectar', count: 2 },
+    },
+    // 蜜源花：半径 4 的强供能枢纽，产蜜翻倍，撑起整片花田的能量网络
+    spawn: { savanna: 0.01, cherry: 0.008, forest: 0.004, jungle: 0.003 },
+    paint: (set) => {
+      for (let y = 9; y < 16; y++) set(8, y, 0x4a7c3f);
+      const petals = [
+        [8, 3],
+        [5, 5],
+        [11, 5],
+        [4, 8],
+        [12, 8],
+        [6, 11],
+        [10, 11],
+      ];
+      for (const [x, y] of petals) {
+        set(x, y, 0xffd85c);
+        set(x, y + 1, 0xf5a623);
+      }
+      set(8, 7, 0xfff4c4);
+      set(8, 8, 0xffc447);
+    },
+  },
+  {
+    name: 'lumen_orchid',
+    label: '夜光兰',
+    id: 184,
+    trait: {
+      metabolism: 'fungal',
+      bloom: 76,
+      growthCost: 17,
+      shareRadius: 3,
+      sharePower: 15,
+      harvest: { item: 'item:nectar', count: 1 },
+    },
+    // 夜光花：暗处蓄能、自发光 9，加入夜间开花蔓延规则
+    spawn: { dark_forest: 0.008, jungle: 0.005, mushroom_grove: 0.006, bamboo_grove: 0.003 },
+    lightEmission: 9,
+    paint: (set) => {
+      for (let y = 9; y < 16; y++) set(8, y, 0x355c4a);
+      for (let y = 4; y < 9; y++) {
+        set(6, y, 0x2fd2c0);
+        set(8, y, 0x8cf9e8);
+        set(10, y, 0x1fa892);
+        if (y === 5 || y === 7) {
+          set(5, y, 0xb8fff0);
+          set(11, y, 0x5fe5d0);
+        }
+      }
+      set(8, 3, 0xe6fff8);
+    },
+  },
 ];
 
 export const EXPANSION_PLANT_COUNT = EXPANSION_PLANTS.length;
@@ -260,7 +381,7 @@ function horizontal(ctx: Parameters<PlantRule['tick']>[0]): [number, number, num
 }
 
 /**
- * 3 条生态规则，全部通过 CraftAPI.botany.registerRule 注入。
+ * 6 条生态规则，全部通过 CraftAPI.botany.registerRule 注入。
  * Botany 在内置规则未命中时才分派，因此不会改动既有 57 组生态回归。
  */
 export const EXPANSION_RULES: readonly PlantRule[] = [
@@ -282,7 +403,7 @@ export const EXPANSION_RULES: readonly PlantRule[] = [
   {
     id: 'core:botany-expansion:nocturnal-bloom',
     owner: EXPANSION_PLUGIN_ID,
-    plants: ['glow_mushroom', 'ember_fern', 'moonlotus'],
+    plants: ['glow_mushroom', 'ember_fern', 'moonlotus', 'lumen_orchid'],
     /** 夜间开花蔓延：暗光 + 蓄能充足时向邻近可站立空地扩散 */
     tick(ctx) {
       // 三重门槛（深夜 / 接近蓄满 / 低概率）：避免规则持续 setBlock 让流式加载队列无法收敛
@@ -320,6 +441,44 @@ export const EXPANSION_RULES: readonly PlantRule[] = [
       if (ctx.energy(ctx.x, ctx.y, ctx.z) < 85) return false;
       if (ctx.rng() > 0.05) return false;
       ctx.boost(ctx.x, ctx.y, ctx.z, 6);
+      return false;
+    },
+  },
+  {
+    id: 'core:botany-expansion:competition',
+    owner: EXPANSION_PLUGIN_ID,
+    plants: ['indigo_bell', 'mint_herb', 'nectar_star', 'lumen_orchid'],
+    /**
+     * 植物竞争：水平四邻里同类 ≥3 株视为过密。规则层拿不到生长概率，
+     * 改以「扣能」压低其蓄能——能量不足则 canGrow 门槛自然不满足，
+     * 等效于降低生长 / 蔓延概率。土壤越贫瘠竞争越强。
+     */
+    tick(ctx) {
+      const crowd = horizontal(ctx).filter(([nx, ny, nz]) => ctx.get(nx, ny, nz) === ctx.id).length;
+      if (crowd < 3 || ctx.rng() > 0.5) return false;
+      const soil = ctx.soil(ctx.x, ctx.y - 1, ctx.z);
+      ctx.boost(ctx.x, ctx.y, ctx.z, soil < 40 ? -12 : -6);
+      return false;
+    },
+  },
+  {
+    id: 'core:botany-expansion:season-phenology',
+    owner: EXPANSION_PLUGIN_ID,
+    plants: ['indigo_bell', 'mint_herb'],
+    /**
+     * 季节物候：只读 ctx.season()，不碰 ecology.ts 的 SEASON_MODIFIERS。
+     * 冬季休眠 —— 缓慢失能，蓄能停滞；秋季低能时落叶回田（整列 decay 事件）。
+     */
+    tick(ctx) {
+      const season = ctx.season();
+      if (season === 'winter') {
+        if (ctx.rng() > 0.25) return false;
+        ctx.boost(ctx.x, ctx.y, ctx.z, -14);
+        return false;
+      }
+      if (season === 'autumn' && ctx.energy(ctx.x, ctx.y, ctx.z) < 30 && ctx.rng() <= 0.12) {
+        return ctx.write(ctx.x, ctx.y, ctx.z, 0, 'decay');
+      }
       return false;
     },
   },
