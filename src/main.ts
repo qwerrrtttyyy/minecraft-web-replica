@@ -1123,6 +1123,7 @@ async function boot() {
       !panelHost.openId,
     biomeAt: (x, z) => world.generator.biomeAt?.(x, z) ?? 'unknown',
     getRenderDistance: () => chunks.renderDistance,
+    events,
   });
 
   // 按键捕获阶段优先于 Input：重绑定面板等待按键时消费该事件，避免触发游戏动作
