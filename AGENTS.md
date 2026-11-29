@@ -6,9 +6,10 @@ TypeScript + three.js 的体素 Minecraft 复刻。**运行时唯一依赖是 th
 
 > 本文件是**入口索引**，只给命令、地图与最容易踩的硬规则。
 > 架构细则见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，
-> 完整硬规则与排查见 [docs/PROJECT-EXPERIENCE.md](docs/PROJECT-EXPERIENCE.md)，
+> 硬规则索引见 [docs/PROJECT-EXPERIENCE.md](docs/PROJECT-EXPERIENCE.md)（正文拆成 6 个主题子页），
 > 测试矩阵见 [docs/TESTING.md](docs/TESTING.md)，
-> 运作手册见 [docs/agent/RUNBOOK.md](docs/agent/RUNBOOK.md)。
+> 运作手册与常见排查见 [docs/agent/RUNBOOK.md](docs/agent/RUNBOOK.md)，
+> 统一文档索引见 [docs/README.md](docs/README.md)。
 > **冲突时以 `docs/` 为准**，不要在这里另立一套口径。
 
 ---
@@ -106,14 +107,15 @@ src/
 
 ## 3. 硬规则（摘要）
 
-细则与完整理由见 `docs/PROJECT-EXPERIENCE.md`。
+细则与完整理由见 [docs/PROJECT-EXPERIENCE.md](docs/PROJECT-EXPERIENCE.md) 下的 6 个主题子页。
 
 1. **版本双轨单一来源**：`src/core/version.ts` 是唯一来源 —— `VERSION`（`X.Y.Z`）与
    `RELEASE`（`vN`）分开维护。日常迭代只动 `VERSION`；`RELEASE` 仅在发布正式版时推进。
    Git 标签统一带 `v`：正式版 `vN`，历史迭代 `vX.Y.Z`。
-2. **方块 id 只追加**：内置方块 id `1..119` 不能调整或重排，否则旧存档 `edits` 差分指向错方块。
-   新方块只能末位追加，且必须在 `1..255`（`Uint8Array` 存储，超出会被静默截断）。
-   新增后同步 `test/terrain-system-check.cjs` 的 id 断言与 `docs/TESTING.md`。
+2. **方块 id 只追加**：内置方块 id `1..180` 不能调整或重排，否则旧存档 `edits` 差分指向错方块。
+   新方块只能末位追加，且必须在 `1..255`（`Uint8Array` 存储，超出会被静默截断）。当前最大 id 为
+   **180**（以 `src/world/blocks.ts` 为准，`test/terrain-system-check.cjs` 断言 178~180 末位追加），
+   新方块从 **181** 起；新增后同步该断言与 `docs/TESTING.md`。
 3. **合成规则进配置表**：配方表在 `src/player/crafting.ts` 的 `CRAFTING_RECIPES`，
    不要散进 UI 或 main.ts。材料标识用方块名 / `item:xxx`；背包键与材料标识的转换
    只放在组装根的 `craftingHost`。合成匹配必须严格：多一个不相干材料就不该匹配。
@@ -145,7 +147,8 @@ src/
     A/B 必须同页（跨页区块集合不可比），对比前证场景一致，并单独测噪声底。
     设置与数据见 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)；测量工具不挂 `verify`。
 15. **大二进制不入库**：>1MB 的媒体 / 产物不提交 git；演示动画用 WebP
-    （`docs/assets/showcase.webp`），否则放 Release / Artifacts。详见 `docs/PROJECT-EXPERIENCE.md`。
+    （`docs/assets/showcase.webp`），否则放 Release / Artifacts。详见
+    [docs/experience/experiment-diagnostics.md](docs/experience/experiment-diagnostics.md)。
 
 ---
 
@@ -183,17 +186,26 @@ src/
 
 ## 6. 文档索引
 
-当前口径只认下表列出的活文档；其余历史 spec / plan、验收报告与旧专题文档都在归档区。
+当前口径只认下表列出的活文档；其余历史 spec / plan、验收报告与旧专题文档都在归档区
+（统一索引见 [docs/README.md](docs/README.md)）。
 
-| 文件                                                     | 管什么                                                                             |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)             | 分层设计、三大服务契约、插件生命周期、网格化管线、地形管线、缺陷修复原理           |
-| [docs/PROJECT-EXPERIENCE.md](docs/PROJECT-EXPERIENCE.md) | **改代码前必读**：硬规则全文 + 常见排查                                            |
-| [docs/TESTING.md](docs/TESTING.md)                       | 测试体系、快照机制、各测试组职责与断言数                                           |
-| [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)               | 3D 优化的受控实验：设置 / 原始数据 / 结论与复现                                    |
-| [docs/agent/RUNBOOK.md](docs/agent/RUNBOOK.md)           | 运作手册：开发流程、基线命令、运行时诊断、常见问题                                 |
-| [docs/agent/tasks/*.yaml](docs/agent/tasks/)             | 任务卡（`touch.allow` / `outputs` 契约），用 `python3 docs/agent/validate.py` 校验 |
-| [README.md](README.md)                                   | 对外说明、版本沿革、快速开始                                                       |
+| 文件                                                         | 管什么                                                                             |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| [README.md](README.md)                                       | 对外说明、当前能力与快速开始（不含版本沿革）                                       |
+| [CHANGELOG.md](CHANGELOG.md)                                 | **版本沿革唯一记录**：各版本变更、修复与验证情况                                   |
+| [docs/README.md](docs/README.md)                             | 统一文档索引：活文档、硬规则子页与归档区导航                                       |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                 | 分层设计、三大服务契约、插件生命周期、网格化管线、地形管线、缺陷修复原理           |
+| [docs/PROJECT-EXPERIENCE.md](docs/PROJECT-EXPERIENCE.md)     | **改代码前必读**：硬规则索引（6 个子页）+ 常见排查指针                             |
+| [docs/experience/*.md](docs/experience/)                     | 硬规则全文：版本发布 / 方块图集 / Worker 快照 / 生态掉落 / 插件存档 / 实验诊断     |
+| [docs/TESTING.md](docs/TESTING.md)                           | 测试体系、快照机制、各测试组职责与断言数                                           |
+| [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)                   | 3D 优化的受控实验：设置 / 原始数据 / 结论与复现                                    |
+| [docs/releases.md](docs/releases.md)                         | 兼容旧链接的 stub，版本内容统一指向 CHANGELOG.md                                   |
+| [docs/agent/RUNBOOK.md](docs/agent/RUNBOOK.md)               | 运作手册：开发流程、基线命令、运行时诊断、常见问题                                 |
+| [docs/agent/tasks/*.yaml](docs/agent/tasks/)                 | 任务卡（`touch.allow` / `outputs` 契约），用 `python3 docs/agent/validate.py` 校验 |
+| [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) | Issue / 规格的存放位置与 `gh` CLI 操作手册                                         |
+| [docs/agents/triage-labels.md](docs/agents/triage-labels.md) | 五种标准 triage 角色                                                               |
+| [docs/agents/domain.md](docs/agents/domain.md)               | 领域文档约定（GLOSSARY / ADR 懒创建）                                              |
+| [docs/archive/superpowers/](docs/archive/superpowers/)       | 归档：历史 plan / spec（功能多已落地，仅作沿革参考）                               |
 
 非官方学习项目，与 Mojang / Microsoft 无关。所有纹理均为代码逐像素绘制，不含任何原版资源。
 
