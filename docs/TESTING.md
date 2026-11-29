@@ -29,7 +29,7 @@ npm run verify
 | 15  | `npm run test:logic`                 | 纯逻辑主干：生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                      | ✓        |
 | 16  | `npm run test:logic:vitest`          | 生存状态机 + 地形基础 Vitest                                                                                                                                              | —        |
 | 17  | `npm run test:vitest`                | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting（173 项）                                                                   | —        |
-| 18  | `npm run test:light`                 | 天空光 / 方块光 21 项                                                                                                                                                     | ✓        |
+| 18  | `npm run test:light`                 | 天空光 / 方块光 23 项                                                                                                                                                     | ✓        |
 | 19  | `npm run test:mesher`                | 网格快照保真、Greedy 等价与收益、slab / candle 盒几何、N4 未知来源液面                                                                                                    | ✓        |
 | 20  | `npm run test:services`              | 服务容器 / 事件 / 插件 / 存档校验 59 项（含可选生态 / 熔炉字段与坏档隔离）                                                                                                | ✓        |
 | 21  | `npm run test:diagnostics`           | 运行时诊断 49 组（健康快照 + 异常注入，含植物能量 / 摄影相机归属 / 性能服务）                                                                                             | ✓        |

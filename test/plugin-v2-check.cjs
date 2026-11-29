@@ -471,6 +471,71 @@ async function main() {
     assert.strictEqual(ctx.services.provide, undefined);
   });
 
+  await ok('ctx.services 默认拒绝 CraftAPI / Events / BuiltinDeps 等原始令牌', async () => {
+    const { ps } = make();
+    let ctx;
+    ps.register({
+      manifest: { id: 'p:svc' },
+      setup(c) {
+        ctx = c;
+      },
+    });
+    await ps.enable('p:svc');
+    assert.throws(() => ctx.services.require({ key: 'api' }), /无权访问服务 api/);
+    assert.throws(() => ctx.services.require({ key: 'events' }), /无权访问服务 events/);
+    assert.throws(() => ctx.services.require({ key: 'builtin-deps' }), /无权访问服务 builtin-deps/);
+    assert.strictEqual(ctx.services.optional({ key: 'api' }), undefined);
+    assert.strictEqual(ctx.services.has({ key: 'api' }), false);
+    assert.deepStrictEqual(ctx.services.keys(), ['extensions']);
+  });
+
+  await ok('内置插件可通过 ctx.services 取得 BuiltinDeps；伪造 core: 前缀无效', async () => {
+    const { ps, container } = make();
+    const deps = { marker: 'builtin' };
+    container.provide({ key: 'builtin-deps' }, deps);
+    let got;
+    ps.registerBuiltin({
+      manifest: { id: 'core:test-builtin' },
+      setup(c) {
+        got = c.services.require({ key: 'builtin-deps' });
+      },
+    });
+    await ps.enable('core:test-builtin');
+    assert.strictEqual(got, deps);
+    assert.deepStrictEqual(ps.get('core:test-builtin').state, 'enabled');
+
+    ps.register({
+      manifest: { id: 'core:spoof' },
+      setup(c) {
+        c.services.require({ key: 'builtin-deps' });
+      },
+    });
+    await ps.enable('core:spoof');
+    assert.strictEqual(ps.get('core:spoof').state, 'failed');
+    assert.match(ps.get('core:spoof').error, /无权访问服务 builtin-deps/);
+  });
+
+  await ok('内置插件 reload 保留可信标记；unload 后同 id 公开注册不再可信', async () => {
+    const { ps, container } = make();
+    const deps = { marker: 'builtin' };
+    container.provide({ key: 'builtin-deps' }, deps);
+    const setup = (c) => {
+      c.services.require({ key: 'builtin-deps' });
+    };
+    ps.registerBuiltin({ manifest: { id: 'core:life' }, setup });
+    await ps.enable('core:life');
+    assert.strictEqual(ps.get('core:life').state, 'enabled');
+
+    await ps.reload('core:life');
+    assert.strictEqual(ps.get('core:life').state, 'enabled');
+
+    ps.unload('core:life', true);
+    ps.register({ manifest: { id: 'core:life' }, setup });
+    await ps.enable('core:life');
+    assert.strictEqual(ps.get('core:life').state, 'failed');
+    assert.match(ps.get('core:life').error, /无权访问服务 builtin-deps/);
+  });
+
   await ok('wasm:module 载体需要 wasm:use 权限', async () => {
     const wasmHost = {
       registerModule: () => ({}),

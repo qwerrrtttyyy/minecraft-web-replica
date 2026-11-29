@@ -2070,7 +2070,9 @@ async function boot() {
   (window as unknown as Record<string, unknown>).CraftAPI = api;
   events.emit('service:ready', { services: container.keys() });
 
-  for (const def of builtinPlugins) plugins.register(def);
+  // 内置插件由组装根注册为可信插件：它们需要 BuiltinDeps（HUD / 存档钩子等宿主能力），
+  // 而第三方插件即使伪造 core: 前缀也无法通过 register() 获得该能力。
+  for (const def of builtinPlugins) plugins.registerBuiltin(def);
   await Promise.all(builtinPlugins.map((p) => plugins.enable(p.manifest.id)));
 
   // ---- 输入边缘事件 ----
@@ -2256,6 +2258,17 @@ async function boot() {
       weatherParticles.setWeather(weather.current);
       sound.setRainLevel(weather.current.form === 'rain' ? weather.current.intensity : 0);
       fire.rainTick(weather.current.form === 'rain' ? weather.current.intensity : 0);
+    },
+  });
+  scheduler.add({
+    name: 'light',
+    phase: 'simulate',
+    priority: 2,
+    update: () => {
+      // 光照 BFS 真分帧：initChunk / setBlocks 只跑一个预算，剩余队列在这里逐帧续接。
+      // 每帧 flush 把本轮实际改动的 section 并入 world.dirty，ChunkManager 随后重网格。
+      world.light.step(2);
+      world.light.flush();
     },
   });
   scheduler.add({

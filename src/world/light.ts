@@ -58,15 +58,17 @@ export class LightEngine {
   private costCache = new Uint8Array(256).fill(255);
 
   /**
-   * M03：逐帧 BFS 时间预算（ms）。runQueue（sky / block）最多运行这段时间后让出，
-   * 剩余队列留在下一帧继续；避免大规模光照回收（如爆炸后整块区域变暗）
-   * 长期独占主线程。skyHead/blockHead 记录已处理位置，支持跨帧续接。
+   * M03：逐帧 BFS 时间预算（ms），由构造参数注入（默认 2ms）。
+   * runQueue（sky / block）最多运行这段时间后让出，剩余队列留在下一帧继续；
+   * 避免大规模光照回收（如爆炸后整块区域变暗）长期独占主线程。
    */
-  private budgetMs = 2;
   private skyHead = 0;
   private blockHead = 0;
 
-  constructor(private world: World) {}
+  constructor(
+    private world: World,
+    private budgetMs = 2,
+  ) {}
 
   /** 区块生成（含编辑差分）后初始化光照 */
   initChunk(chunk: Chunk) {
@@ -160,16 +162,18 @@ export class LightEngine {
       }
     }
 
-    this.drain(this.budgetMs);
+    // 只跑一个时间预算：剩余 BFS 留给组装根的逐帧 pump（world.light.step）。
+    // 旧实现在这里 while 排空，等价于同步无界阻塞；带大型洞穴的区块会卡住主线程。
+    this.step(this.budgetMs);
     this.flush();
   }
 
   /** 方块变化后的增量光照更新 */
-  /** 单格方块变化后的增量光照更新：播种队列后立即排空，保证返回时光照已生效。 */
+  /** 单格方块变化后的增量光照更新：播种队列后立即排空，保证交互返回时光照已生效。
+   *  初始化与批量改动（initChunk / setBlocks）走分帧，避免无界阻塞。 */
   updateBlock(x: number, y: number, z: number, oldId: BlockId, newId: BlockId) {
     this.queueBlockUpdate(x, y, z, oldId, newId);
-    this.drain(this.budgetMs);
-    this.flush();
+    this.settle();
   }
 
   /**
@@ -330,9 +334,15 @@ export class LightEngine {
     return skyDone && blockDone;
   }
 
-  /** 把当前队列全部排空（同步阻塞，供 initChunk/updateBlock 等确保光照即时生效的路径） */
-  private drain(maxMs: number): void {
-    while (!this.step(maxMs)) {}
+  /** 是否还有未处理的光照队列：组装根据此决定是否需要继续逐帧 pump */
+  hasPendingWork(): boolean {
+    return this.skyHead < this.skyQ.length || this.blockHead < this.blockQ.length;
+  }
+
+  /** 同步排空全部光照队列（仅供加载屏 / 测试等可阻塞路径；运行时区块加载走 step） */
+  settle(): void {
+    while (!this.step(this.budgetMs)) {}
+    this.flush();
   }
 
   /** 标准「移除 + 边界重扩散」 */
