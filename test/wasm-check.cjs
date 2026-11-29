@@ -315,6 +315,18 @@ ok('自定义模块准入：非法 id / magic / 体积 / 重复 / 数量', () =>
   rt.dispose();
 });
 
+ok('自定义插件模块内存超出上限被拒绝', () => {
+  const rt = new WasmRuntime();
+  rt.init();
+  // 17 页（17×64 KiB）> 内核上限 16 页；声明一个导出 memory 的合法 wasm 模块
+  const bigMem = new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x05, 0x03, 0x01, 0x00, 0x11, 0x07, 0x0a, 0x01, 0x06, 0x6d, 0x65,
+    0x6d, 0x6f, 0x72, 0x79, 0x02, 0x00,
+  ]);
+  hasIssue(() => rt.registerModule('demo:bigmem', bigMem), /内存超过/);
+  rt.dispose();
+});
+
 ok('自定义模块调用参数与导出约束', () => {
   const rt = new WasmRuntime({ maxModules: 4 });
   rt.init();

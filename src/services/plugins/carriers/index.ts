@@ -8,7 +8,7 @@
  * 纯逻辑（WebAssembly + TextEncoder 均为标准 API，无 DOM），进入快照供 Node 回归。
  */
 
-import { decodeBase64, fnv1a } from '../../../wasm/protocol';
+import { decodeBase64, fnv1a, MODULE_LIMITS } from '../../../wasm/protocol';
 import type { PluginContext } from '../PluginContext';
 import {
   assertWhitelistedImports,
@@ -120,6 +120,11 @@ export function activateHostCarrier(
 
   function requireEx(): HostExports {
     if (!ex || !instance) throw new Error('[wasm-host] 实例尚未就绪');
+    // wasm 代码可在任意时刻 memory.grow；每次经宿主导入访问内存前复查，防止突破页数上限。
+    const pages = ex.memory.buffer.byteLength / 65536;
+    if (pages > MODULE_LIMITS.maxMemoryPages) {
+      throw new Error(`[wasm-host] 插件内存超过 ${MODULE_LIMITS.maxMemoryPages} 页（当前 ${pages}）`);
+    }
     return ex;
   }
 
@@ -204,6 +209,9 @@ export function activateHostCarrier(
     if (!(raw.memory instanceof WebAssembly.Memory)) {
       throw new Error('[wasm-host] 缺少 memory 导出');
     }
+    if (raw.memory.buffer.byteLength / 65536 > MODULE_LIMITS.maxMemoryPages) {
+      throw new Error(`[wasm-host] 内存超过 ${MODULE_LIMITS.maxMemoryPages} 页`);
+    }
     if (typeof raw.mc_plugin_abi !== 'function') {
       throw new Error('[wasm-host] 缺少 mc_plugin_abi 导出');
     }
@@ -215,7 +223,12 @@ export function activateHostCarrier(
       throw new Error(`[wasm-host] 内核 ABI ${actualAbi}，期望 ${HOST_PLUGIN_ABI}`);
     }
     ex = raw;
-    if (typeof raw._start === 'function') raw._start();
+    if (typeof raw._start === 'function') {
+      raw._start();
+      if (ex.memory.buffer.byteLength / 65536 > MODULE_LIMITS.maxMemoryPages) {
+        throw new Error(`[wasm-host] _start 后内存超过 ${MODULE_LIMITS.maxMemoryPages} 页`);
+      }
+    }
   } catch (e) {
     // 激活失败：撤销已建立的订阅，避免半成品残留
     for (const off of offs.splice(0)) {
