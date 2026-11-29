@@ -691,7 +691,7 @@ painter **之后**追加注册，既有 tile 索引（0..63 及其后各段）�
 
 **v1.6 增强**：`PlantRuleContext` 新增 `day()/season()/weather()/soil(x,y,z)/enrichSoil(x,y,z,delta)`；
 `PlantRule.priority?: number` 让 `ruleFor()` 按 `(priority, id)` 双键稳定排序（同优先级按
-id 字典序），`list()` 暴露 priority。内置扩展包现含 8 条规则（含雨天水生补能演示）。
+id 字典序），`list()` 暴露 priority。内置扩展包现含 10 条生态规则 + 1 条凋落物循环规则（含雨天水生补能演示）。
 
 ### 玩家行为扩展点与插件宿主（A2-5）
 

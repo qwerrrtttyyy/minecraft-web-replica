@@ -19,14 +19,14 @@
 
 ### 四种功能花卉
 
-- 插件植物 id 181~184 末位追加：靛铃草 `indigo_bell`（靛蓝染料）、薄荷草 `mint_herb`（薄荷药草 + 秋落叶）、蜜星花 `nectar_star`（花蜜 ×2 + 半径 4 根系枢纽）、夜光兰 `lumen_orchid`（自发光 9 + 夜间开花）。
+- 插件植物 id 185~188 末位追加：靛铃草 `indigo_bell`（靛蓝染料）、薄荷草 `mint_herb`（薄荷药草 + 秋落叶）、蜜星花 `nectar_star`（花蜜 ×2 + 半径 4 根系枢纽）、夜光兰 `lumen_orchid`（自发光 9 + 夜间开花）。
 - 各花有独立产物、纹理与群系权重，不挤占 `plains` / `beach` 既有选种；内置方块总数 168、最大 id 180 不变，旧档 id 不错位。
 
 ### 生态模拟增强
 
 - 新增 `src/world/litter.ts`（纯函数）：沉积 / 同格合并与上限、按拍分解、`tickLitterAt` 定向推进、`cycleLitterAt` 回田；插件只订阅 `plant:grow`（`kind='decay'` 即凋零）沉积，不修改核心 botany。
 - 新增竞争规则（同类四邻 ≥3 时按土壤肥力扣能）与季节物候规则（冬季休眠失能、秋季低能触发 `kind='decay'` 落叶）。
-- 回归：新增 `test:litter`，扩充 `test:botany-rules` 至 10 种植物 / 6 条规则的 id、产物、群系权重与闭环断言；两者挂入 `verify`。
+- 回归：新增 `test:litter`，扩充 `test:botany-rules` 至 14 种植物 / 11 条规则的 id、产物、群系权重与闭环断言；两者挂入 `verify`。
 
 ## [1.6.0-beta.3] - 2026-11-28
 
