@@ -33,7 +33,7 @@
     "test:wasm-choice": "npm run test:snapshot && node test/wasm-backend-choice-check.cjs",
     "test:wasm-install-decision": "npm run test:snapshot && node test/wasm-install-decision-check.cjs",
     "test:mesher-hotspot": "npm run test:snapshot && node test/mesher-hotspot-check.cjs",
-    "test:services": "node test/services-check.cjs",
+    "test:services": "vitest run test/services.test.ts",
     "test:diagnostics": "node test/diagnostics-check.cjs",
     "test:weather": "node test/weather-check.cjs",
     "test:worker-pool": "node test/worker-pool-check.cjs",
