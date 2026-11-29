@@ -97,6 +97,9 @@ export const ITEMS: Record<string, ItemDefinition> = {
   rose_hips: { name: 'rose_hips', label: '玫瑰果', tile: 'rose_hips' },
   garlic_rice: foodDef('garlic_rice', { label: '蒜香米饭', tile: 'garlic_rice' }),
   rose_tea: foodDef('rose_tea', { label: '玫瑰果茶', tile: 'rose_tea' }),
+  // 愿春风永续：蜜蜂掉落的蜂巢，4 个合成 1 份蜂蜜
+  honeycomb: { name: 'honeycomb', label: '蜂巢', tile: 'honeycomb' },
+  honey: foodDef('honey', { label: '蜂蜜', tile: 'honey' }),
   // ---- 矿物→材料→熔炼闭环（远端新增）：原矿 / 锭 / 矿物材料 ----
   raw_iron: { name: 'raw_iron', label: '粗铁', tile: 'raw_iron' },
   raw_gold: { name: 'raw_gold', label: '粗金', tile: 'raw_gold' },

@@ -9,8 +9,13 @@ import { FACES } from '../world/faces';
  */
 
 const TILE = 16;
-/** 16×16 = 256 槽：内置方块 + 扩展方块 + 运行时 registerTile 仍有富余 */
-const GRID = 16;
+/**
+ * 32×32 = 1024 槽：内置方块 + 22 种插件植物 + 物品 + 运行时 registerTile 都有富余。
+ * v1.7.0 起从 16×16 扩容：评估报告指出 256 槽是内容扩张的硬天花板，
+ * 8 种新花卉 + 蜂巢 / 蜂蜜恰好把旧图集用满。UV 尺寸由 GRID 推导，shader 走 uniform，
+ * 扩容不需要改顶点布局。
+ */
+const GRID = 32;
 const SIZE = TILE * GRID;
 
 /**
@@ -1794,6 +1799,43 @@ function builtinPainters(): Record<string, Painter> {
       p.set(8, 5, 0xfff8d8);
       p.set(9, 6, 0xffe58a);
     },
+    // 蜂巢：琥珀色六边形巢脾，中心一滴蜜（愿春风永续）
+    honeycomb: (p, rng) => {
+      p.clear();
+      for (let y = 2; y < 14; y++) {
+        for (let x = 2; x < 14; x++) {
+          const hex = (x + (y % 2 === 0 ? 0 : 1)) % 4 < 2;
+          const edge = x === 2 || x === 13 || y === 2 || y === 13;
+          p.set(x, y, jitter(edge ? 0xa85a12 : hex ? 0xe8a01a : 0xf0b832, rng, 8));
+        }
+      }
+      for (const [x, y] of [
+        [5, 5],
+        [10, 5],
+        [5, 10],
+        [10, 10],
+      ] as const)
+        p.set(x, y, 0xffe08a);
+      p.set(7, 8, 0xfff0b0);
+      p.set(8, 8, 0xffd060);
+    },
+    // 蜂蜜：玻璃罐装蜂蜜，顶部高光（愿春风永续）
+    honey: (p, rng) => {
+      p.clear();
+      // 罐身
+      for (let y = 3; y <= 14; y++) {
+        for (let x = 4; x <= 11; x++) {
+          const edge = x === 4 || x === 11 || y === 3 || y === 14;
+          p.set(x, y, jitter(edge ? 0xd8d8c8 : 0xe8a818, rng, 6));
+        }
+      }
+      // 罐盖
+      for (let x = 5; x <= 10; x++) p.set(x, 2, 0xb08a4a);
+      // 蜜面高光
+      p.set(6, 5, 0xffe890);
+      p.set(7, 5, 0xfff4b8);
+      p.set(9, 8, 0xf6c040);
+    },
     // ---- 群系扩充纹理（追加在末尾，既有 tile 索引不变） ----
     terracotta_red: terracotta(0xb5533c, 0x8a3a28),
     terracotta_orange: terracotta(0xc46a2a, 0x9a4d1c),
@@ -2049,7 +2091,7 @@ function builtinPainters(): Record<string, Painter> {
 /**
  * 新增的两个方块侧面纹理。
  * 定义在此处、并在构造函数中放到全部既有纹理之后注册，是为了让既有 64 张 tile
- * 的图集索引保持 0..63 完全不变。图集为 16×16=256 格、UV 按 GRID 动态计算，
+ * 的图集索引保持 0..63 完全不变。图集为 32×32=1024 格、UV 按 GRID 动态计算，
  * 新增两张不会触发扩容，也不影响任何既有纹理的渲染。
  */
 
@@ -3239,15 +3281,27 @@ export class TextureAtlas {
   private paintAll() {
     const ctx = this.canvas.getContext('2d')!;
     ctx.clearRect(0, 0, SIZE, SIZE);
-    for (const [name, painter] of this.painters) {
-      const idx = this.indices.get(name)!;
-      const p = new Px();
-      painter(p, mulberry32(hashStr(name)));
-      const img = new ImageData(p.data, TILE, TILE);
-      ctx.putImageData(img, (idx % GRID) * TILE, ((idx / GRID) | 0) * TILE);
-    }
+    for (const name of this.painters.keys()) this.paintOne(name);
     this.tileCache.clear();
     this.avgCache.clear();
+  }
+
+  /**
+   * 只重绘一张 tile。`registerTile` 以前每注册一张就 `paintAll()` 全量重绘 256 格，
+   * 插件启动时 22 张纹理会触发 22 次全图集上传（评估报告 P2「图集全量重绘」）。
+   * 现在单张注册只画单格，只有 resetTiles / 构造时才全量。
+   */
+  private paintOne(name: string) {
+    const idx = this.indices.get(name);
+    const painter = this.painters.get(name);
+    if (idx === undefined || !painter) return;
+    const ctx = this.canvas.getContext('2d')!;
+    const p = new Px();
+    painter(p, mulberry32(hashStr(name)));
+    const img = new ImageData(p.data, TILE, TILE);
+    ctx.putImageData(img, (idx % GRID) * TILE, ((idx / GRID) | 0) * TILE);
+    this.tileCache.delete(name);
+    this.avgCache.delete(name);
   }
 
   /** 扩展点：注册自定义纹理并重绘图集 */
@@ -3262,7 +3316,7 @@ export class TextureAtlas {
       this.indices.set(name, this.indices.size);
     }
     this.painters.set(name, (p, rng) => painter((x, y, hex, a) => p.set(x, y, hex, a), rng));
-    this.paintAll();
+    this.paintOne(name);
     this.texture.needsUpdate = true;
   }
 

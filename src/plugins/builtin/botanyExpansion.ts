@@ -7,6 +7,7 @@ import {
   EXPANSION_PLUGIN_ID,
   EXPANSION_RULES,
   expansionBlockInput,
+  planFlowerCluster,
   planSpawn,
   SPAWN_ROLL_CEILING,
   spawnHash,
@@ -15,7 +16,7 @@ import {
 /**
  * 内置插件：植物生态扩展包（v1.4.3）。
  *
- * 这是「插件驱动扩展」的示范：14 种植物、10 条生态规则 + 凋落物循环规则、自然生成钩子
+ * 这是「插件驱动扩展」的示范：22 种植物、16 条生态规则 + 凋落物循环规则、自然生成钩子
  * 全部通过公开 API 注册，核心代码只提供一个兜底分派点，没有为任何
  * 新植物加一条 if 分支。
  *
@@ -39,7 +40,7 @@ export const botanyExpansionPlugin: PluginDefinition = {
   manifest: {
     id: EXPANSION_PLUGIN_ID,
     version: '1.0.0',
-    description: '14 种植物 + 11 条生态规则（含凋落物循环）+ 按群系自然生成，全部经 botany 扩展点注册',
+    description: '22 种植物 + 17 条生态规则（含凋落物循环）+ 按群系自然生成，全部经 botany 扩展点注册',
     permissions: ['blocks:register', 'botany:register', 'world:write'],
   },
   setup(ctx) {
@@ -95,12 +96,13 @@ export const botanyExpansionPlugin: PluginDefinition = {
         for (let dx = 0; dx < CHUNK_SIZE; dx++) {
           const x = x0 + dx;
           const z = z0 + dz;
-          // 先做一次廉价哈希过滤：绝大多数列只花一次整数运算，
-          // 避免 256 列 × 多次世界查询拖慢区块生成、让 dirty 队列无法收敛。
-          const roll = spawnHash(x, z, seed);
-          if (roll >= SPAWN_ROLL_CEILING) continue;
-
+          // 花田条带先于散布预算：flower_forest 的聚类列是显式装饰，
+          // 不占 planSpawn 的 roll 预算；其余群系聚类恒为 null，走原散布路径。
           const biome = api.world.biomeAt(x, z);
+          const cluster = planFlowerCluster(biome, x, z, seed);
+          const roll = spawnHash(x, z, seed);
+          if (cluster === null && roll >= SPAWN_ROLL_CEILING) continue;
+
           const y = api.world.surfaceHeight(x, z) + 1;
           const current = api.world.getBlock(x, y, z);
           // 水生植物可以占据水格（与内置海草 / 海带一致），其余只落空气格
@@ -112,7 +114,7 @@ export const botanyExpansionPlugin: PluginDefinition = {
               api.world.getBlock(x + 1, y, z) === waterId ||
               api.world.getBlock(x, y, z - 1) === waterId ||
               api.world.getBlock(x, y, z + 1) === waterId);
-          const name = planSpawn(biome, roll, nearWater);
+          const name = cluster ?? planSpawn(biome, roll, nearWater);
           if (!name) continue;
 
           const def = api.blocks.byNameGet(name);

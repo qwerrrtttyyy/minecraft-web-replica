@@ -1,5 +1,6 @@
 import {
   AttackPlayer,
+  BeeForage,
   BreakBlock,
   ChasePlayer,
   EmitEvent,
@@ -62,6 +63,7 @@ for (const [name, ctor] of [
   ['FleeFrom', FleeFrom],
   ['AttackPlayer', AttackPlayer],
   ['Wander', Wander],
+  ['BeeForage', BeeForage],
   ['LookAt', LookAt],
   ['Wait', Wait],
   ['EmitEvent', EmitEvent],

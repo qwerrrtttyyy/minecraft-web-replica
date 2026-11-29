@@ -9,21 +9,11 @@
  * 「仍要游玩」一次性关闭与方向变化实时刷新。
  */
 const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const Module = require('node:module');
-const ts = require('typescript');
 const { JSDOM } = require('jsdom');
 
-const SRC = path.resolve(__dirname, '..', 'src', 'ui', 'orientationGate.ts');
-const compiled = ts.transpileModule(fs.readFileSync(SRC, 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-}).outputText;
-const mod = new Module(SRC, module);
-mod.filename = SRC;
-mod.paths = Module._nodeModulePaths(path.dirname(SRC));
-mod._compile(compiled, SRC);
-const { createOrientationGate } = mod.exports;
+// 与其它纯逻辑测试同源：直接 require tsgo 现场编译的 CJS 快照，
+// 不再用 TypeScript 5.6.3 的 transpileModule 现场转译（评估报告：两套编译器并存）。
+const { createOrientationGate } = require('./logic/ui/orientationGate.js');
 
 const dom = new JSDOM('<div id="root"></div>', { url: 'https://example.com/', pretendToBeVisual: true });
 global.window = dom.window;

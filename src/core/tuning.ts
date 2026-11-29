@@ -140,6 +140,8 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   garlic: { food: 2, saturation: 1.2 },
   garlic_rice: { food: 8, saturation: 4.8 },
   rose_tea: { food: 6, saturation: 3.6 },
+  // 愿春风永续：蜂蜜由蜜蜂掉落的蜂巢合成，甜度高于花蜜
+  honey: { food: 6, saturation: 3.6 },
 };
 
 /**
@@ -219,6 +221,27 @@ export const NEW_MOBS = {
 } as const;
 
 /** 远程战斗数值（弓箭）：速度与伤害在单一来源，便于平衡调整 */
+/**
+ * 蜜蜂数值（「愿春风永续」内容更新）。
+ * 蜜蜂不进入 ANIMALS 加权表：白天只在花朵附近少量刷新，夜晚 / 雨天消散。
+ */
+export const BEES = {
+  /** 同屏蜜蜂上限 */
+  cap: 4,
+  /** 刷新检查间隔（秒） */
+  spawnInterval: 3.5,
+  width: 0.5,
+  height: 0.45,
+  speed: 2.1,
+  health: 4,
+  /** 单次访花给花补的能量 */
+  pollinateAmount: 10,
+  /** 访花停留秒数 */
+  pollinateTime: 1.6,
+  /** 寻花半径（格） */
+  forageRadius: 9,
+} as const;
+
 export const RANGED = {
   arrowSpeed: 28,
   arrowGravity: 12,
