@@ -428,7 +428,7 @@ log('\n[7] 内置生态不受影响');
   ok('未安装插件时规则表为空', t.botany.listRules().length === 0);
   t.world.setBlock(5, 21, 5, t.id('poppy'));
   ok('内置花卉仍走原分支且不会抛错', typeof t.botany.tickAt(5, 21, 5, 1) === 'boolean');
-  ok('内置方块总数未变', t.reg.all().length === 169);
+  ok('插件不改变内置方块总数（169）', t.reg.all().length === 169);
 }
 
 log('\n[8] 插件植物接入 7 个新群系（spawn 权重）');

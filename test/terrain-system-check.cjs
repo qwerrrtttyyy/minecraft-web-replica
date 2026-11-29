@@ -432,9 +432,10 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     ok('花之森林地表为草、填充为泥土', p && p.surface === 'grass' && p.filler === 'dirt');
     ok('花之森林有高密度花床', !!p && !!p.flowerBeds && p.flowerBeds.chance >= 0.25 && p.flowerBeds.radius >= 2);
     ok('花之森林树密度为 0.16', DEFAULT_TERRAIN.treeDensity.flower_forest === 0.16);
+    ok('花之森林 plants 含簇花（低权重野化散布）', !!p && p.plants.some((x) => x.name === 'bloom_cluster'));
     ok(
-      '花之森林配置含簇花',
-      !!p && [...p.plants, ...(p.flowerBeds?.plants ?? [])].some((x) => x.name === 'bloom_cluster'),
+      '花之森林 flowerBeds.plants 含簇花（参与花床混色）',
+      !!p && (p.flowerBeds?.plants ?? []).some((x) => x.name === 'bloom_cluster'),
     );
   }
   ok(
