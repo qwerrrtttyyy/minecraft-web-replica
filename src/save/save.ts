@@ -249,22 +249,51 @@ export function validateSave(data: unknown): data is SaveData {
 export type SaveLoadResult =
   | { status: 'ok'; data: SaveData }
   | { status: 'no-save' }
+  /** 版本过旧（v1 / v2）：格式本身可能完好，只是不再兼容——与「损坏」分开呈现 */
+  | { status: 'legacy'; reason: string }
   | { status: 'corrupt'; reason: string }
   | { status: 'transient-error'; reason: string };
 
+/** 备份后缀：旧版本档与坏档分开命名，便于玩家 / 支持人员区分 */
+export type QuarantineKind = 'corrupt' | 'legacy';
+
 export interface ISaveProvider {
   load(): Promise<SaveData | null>;
-  /** 三态加载（H01）：区分「无档 / 坏档 / 瞬时故障」，调用方据此决定是否允许覆盖写 */
+  /** 三态加载（H01）：区分「无档 / 旧版本 / 坏档 / 瞬时故障」，调用方据此决定是否允许覆盖写 */
   loadResult?(): Promise<SaveLoadResult>;
-  /** 坏档隔离（H01）：把原始存档复制到备份 key 而非丢弃，返回是否隔离成功 */
-  quarantine?(): Promise<boolean>;
+  /** 坏档 / 旧档隔离（H01）：把原始存档复制到备份 key 而非丢弃，返回是否隔离成功 */
+  quarantine?(kind?: QuarantineKind): Promise<boolean>;
   /** 返回写入的字节数（可选），用于 save:done 事件 */
   save(data: SaveData): Promise<number | void>;
   clear(): Promise<void>;
 }
 
 /**
- * 三态加载的统一入口：老式 provider（load 可能 throw）也包装成结果对象，
+ * 版本号是否属于「旧格式」：只用于区分备份后缀与提示文案，
+ * 不改变「v3 不兼容 v1 / v2」这个既定决策。
+ */
+export function isLegacySaveVersion(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const v = (raw as { version?: unknown }).version;
+  return v === 1 || v === 2;
+}
+
+/**
+ * 解析后的原始存档 → 加载结果。两个 provider 共用，避免分类口径分叉：
+ * 旧版本优先判 legacy（哪怕字段也已损坏——玩家需要知道该装旧版本还是备份）。
+ */
+function classifySave(raw: unknown): SaveLoadResult {
+  if (isLegacySaveVersion(raw)) {
+    const v = (raw as { version: number }).version;
+    return { status: 'legacy', reason: `存档版本过旧（v${v}）` };
+  }
+  const data = normalizeSave(raw);
+  if (data) return { status: 'ok', data };
+  return { status: 'corrupt', reason: '存档字段校验失败' };
+}
+
+/**
+ * 加载结果统一入口：老式 provider（load 可能 throw）也包装成结果对象，
  * 任何加载路径都不会再出现「读不出来 → 当作无档 → 覆盖清档」的静默丢失。
  */
 export async function loadSaveResult(provider: ISaveProvider): Promise<SaveLoadResult> {
@@ -310,19 +339,17 @@ export class LocalStorageProvider implements ISaveProvider {
     }
     if (!raw) return { status: 'no-save' };
     try {
-      const data = normalizeSave(JSON.parse(raw));
-      if (data) return { status: 'ok', data };
-      return { status: 'corrupt', reason: '存档字段校验失败' };
+      return classifySave(JSON.parse(raw));
     } catch {
       return { status: 'corrupt', reason: '存档不是有效的 JSON' };
     }
   }
 
-  async quarantine(): Promise<boolean> {
+  async quarantine(kind: QuarantineKind = 'corrupt'): Promise<boolean> {
     try {
       const raw = localStorage.getItem(this.key);
       if (!raw) return false;
-      localStorage.setItem(`${this.key}-corrupt-${Date.now()}`, raw);
+      localStorage.setItem(`${this.key}-${kind}-${Date.now()}`, raw);
       return true;
     } catch {
       return false;
@@ -413,16 +440,14 @@ export class IndexedDBProvider implements ISaveProvider {
       return { status: 'transient-error', reason: e instanceof Error ? e.message : 'IndexedDB 读取失败' };
     }
     if (raw === null || raw === undefined) return { status: 'no-save' };
-    const data = normalizeSave(raw);
-    if (data) return { status: 'ok', data };
-    return { status: 'corrupt', reason: '存档字段校验失败' };
+    return classifySave(raw);
   }
 
-  async quarantine(): Promise<boolean> {
+  async quarantine(kind: QuarantineKind = 'corrupt'): Promise<boolean> {
     try {
       const raw = await this.tx<unknown>('readonly', (s) => s.get(this.key) as IDBRequest<unknown>);
       if (raw === null || raw === undefined) return false;
-      await this.tx('readwrite', (s) => s.put(raw, `${this.key}-corrupt-${Date.now()}`) as IDBRequest<IDBValidKey>);
+      await this.tx('readwrite', (s) => s.put(raw, `${this.key}-${kind}-${Date.now()}`) as IDBRequest<IDBValidKey>);
       return true;
     } catch {
       return false;
@@ -455,14 +480,17 @@ export async function createDefaultSaveProvider(): Promise<ISaveProvider> {
   if (!IndexedDBProvider.isSupported()) return legacy;
   const idb = new IndexedDBProvider();
   try {
-    const existing = await idb.load();
-    if (existing) return idb;
-    const old = await legacy.load();
-    if (old) {
-      await idb.save(old);
+    // 旧版本档也算「有档」：交给主流程按 legacy 备份并提示，不能当无档静默开新世界
+    if ((await idb.loadResult()).status !== 'no-save') return idb;
+    const old = await legacy.loadResult();
+    if (old.status === 'ok') {
+      await idb.save(old.data);
       console.info('[save] 已把 localStorage 存档迁移到 IndexedDB');
       return idb;
     }
+    // 只有 localStorage 里留着旧版本档：用 localStorage 后端报告 legacy 并备份。
+    // 新世界首次保存会覆盖同一个 key（旧内容已在 -legacy-<ts> 留底），下次启动即正常迁移。
+    if (old.status === 'legacy') return legacy;
     return idb;
   } catch {
     return legacy;

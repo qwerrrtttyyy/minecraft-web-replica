@@ -75,6 +75,7 @@ export const SUITES = [
   { id: 'worker-pool', group: 'engine', cmd: 'npm run test:worker-pool', label: 'Worker 池退回与配置同步' },
   { id: 'unstuck', group: 'engine', cmd: 'npm run test:unstuck', label: 'AABB 脱困' },
   { id: 'edits', group: 'engine', cmd: 'npm run test:edits', label: '世界编辑差分' },
+  { id: 'save-v3', group: 'engine', cmd: 'npm run test:save-v3', label: '存档 v3 palette / 两阶段解析 / 缺 mod 降级' },
   { id: 'retention', group: 'engine', cmd: 'npm run test:retention', label: '区块驻留 / 配置竞态' },
   { id: 'terrain-system', group: 'engine', cmd: 'npm run test:terrain-system', label: '方块表 / 群系 / 矿脉 128 组' },
   { id: 'block-id-budget', group: 'engine', cmd: 'npm run test:ids', label: '方块 id 预算守卫' },

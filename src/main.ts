@@ -172,9 +172,14 @@ async function boot() {
   const loadRes = await loadSaveResult(provider);
   if (loadRes.status === 'ok') {
     saved = loadRes.data;
+  } else if (loadRes.status === 'legacy') {
+    // 版本过旧 ≠ 损坏：档本身可能是好的，只是格式升级后不再兼容。
+    // 单独用 legacy 后缀备份 + 单独文案，避免玩家以为存档坏了。
+    const kept = (await provider.quarantine?.('legacy')) ?? false;
+    loadWarning = kept ? '存档版本过旧，已备份为旧版存档并新建世界' : '存档版本过旧，本次将新建世界（旧档未被删除）';
   } else if (loadRes.status === 'corrupt') {
     // 坏档先隔离保留，再当新世界开局；绝不静默丢弃旧档
-    const kept = (await provider.quarantine?.()) ?? false;
+    const kept = (await provider.quarantine?.('corrupt')) ?? false;
     loadWarning = kept
       ? '检测到损坏的存档，已隔离保留为备份，本次将生成新世界'
       : '检测到损坏的存档且隔离失败，本次将生成新世界（旧档未被删除）';

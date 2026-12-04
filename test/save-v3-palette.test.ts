@@ -6,13 +6,32 @@
  *  - 存档用方块名描述世界，载档后才映射回数字 id（mod 只剩 55 个 id 槽，数字 id 不可持久化）
  *  - 载档早于插件注册：stageEdits 暂存 → commitStagedEdits 在插件注册后解析
  *  - 名字解析不到时该格按 air 处理但坐标→原名保留，重新序列化仍写回 palette
+ *
+ * 校验用例一律驱动真实入口（parseSaveFile / LocalStorageProvider.loadResult /
+ * loadSaveResult / quarantine），不在测试里自证刚构造的数组。
  */
 import { describe, expect, it } from 'vitest';
-import { validateSave } from '../src/save/save';
+import { LocalStorageProvider, loadSaveResult, parseSaveFile, type SaveData } from '../src/save/save';
 import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
 import { World } from '../src/world/world';
 
 const AIR = 0;
+const SAVE_KEY = 'minecraft-ts-save-v1';
+
+/** 内存版 localStorage（Node 环境无 DOM） */
+function installLocalStorage(): Record<string, string> {
+  const store: Record<string, string> = {};
+  (globalThis as unknown as { localStorage: unknown }).localStorage = {
+    getItem: (k: string) => store[k] ?? null,
+    setItem: (k: string, v: string) => {
+      store[k] = v;
+    },
+    removeItem: (k: string) => {
+      delete store[k];
+    },
+  };
+  return store;
+}
 
 function makeRegistry(): BlockRegistry {
   const reg = new BlockRegistry();
@@ -35,6 +54,31 @@ function makeWorld(registry: BlockRegistry): World {
 function coords(k: string): [number, number, number] {
   const [x, y, z] = k.split(',').map(Number);
   return [x, y, z];
+}
+
+/** 一份合法的 v3 存档（palette 里带一个当前未注册的 mod 方块名） */
+function validSave(): SaveData {
+  return {
+    version: 3,
+    palette: ['stone', 'my_mod:ruby_block'],
+    seed: 1,
+    mode: 'survival',
+    edits: [['10,32,10', 1]],
+    player: { x: 1, y: 2, z: 3, yaw: 0, pitch: 0, fly: false },
+    survival: {
+      health: 20,
+      hunger: 20,
+      saturation: 20,
+      breath: 15,
+      inventory: [],
+      spawn: { x: 1, y: 2, z: 3 },
+    },
+    dayTime: 0.32,
+    hotbar: Array.from({ length: 9 }, () => null),
+    slot: 0,
+    settings: { sound: true, renderDistance: 5, sensitivity: 1, fov: 72 },
+    savedAt: 1700000000000,
+  };
 }
 
 describe('save v3 palette', () => {
@@ -149,41 +193,70 @@ describe('save v3 palette', () => {
     expect(palette).not.toContain('my_mod:ghost');
   });
 
-  it('校验拒绝：v2 存档、palette 索引越界、palette 非字符串', () => {
-    const base = {
-      version: 3,
-      palette: ['stone', 'my_mod:ruby_block'],
-      seed: 1,
-      mode: 'survival',
-      edits: [['10,32,10', 1]] as [string, number][],
-      player: { x: 1, y: 2, z: 3, yaw: 0, pitch: 0, fly: false },
-      survival: {
-        health: 20,
-        hunger: 20,
-        saturation: 20,
-        breath: 15,
-        inventory: [],
-        spawn: { x: 1, y: 2, z: 3 },
-      },
-      dayTime: 0.32,
-      hotbar: Array.from({ length: 9 }, () => null),
-      slot: 0,
-      settings: { sound: true, renderDistance: 5, sensitivity: 1, fov: 72 },
-      savedAt: 1700000000000,
-    };
-    expect(validateSave(base)).toBe(true);
-    // 示例档：palette 索引 2 → my_mod:ruby_block
-    expect(base.palette[base.edits[0][1]]).toBe('my_mod:ruby_block');
+  it('校验拒绝：真实导入入口拒绝 v2 存档、palette 索引越界、palette 非字符串', () => {
+    // 合法档先过一遍真实入口：反证下面的拒绝不是「一律拒绝」
+    const ok = parseSaveFile(JSON.stringify(validSave()));
+    expect(ok).not.toBeNull();
+    // 索引经 normalize 后仍指向 palette 里的 mod 方块名（不是测试自己构造的数组）
+    expect(ok!.palette[ok!.edits[0][1]]).toBe('my_mod:ruby_block');
 
+    const reject = (patch: Record<string, unknown>, why: string) => {
+      expect(parseSaveFile(JSON.stringify({ ...validSave(), ...patch })), why).toBeNull();
+    };
     // v2（数字 id 的 edits）不再兼容
-    expect(validateSave({ ...base, version: 2 })).toBe(false);
-    // 索引越界
-    expect(validateSave({ ...base, edits: [['10,32,10', 2]] })).toBe(false);
-    expect(validateSave({ ...base, edits: [['10,32,10', -1]] })).toBe(false);
-    // palette 非字符串 / 空串 / 非数组
-    expect(validateSave({ ...base, palette: ['stone', 5] })).toBe(false);
-    expect(validateSave({ ...base, palette: ['stone', ''] })).toBe(false);
-    expect(validateSave({ ...base, palette: 'stone' })).toBe(false);
-    expect(validateSave({ ...base, palette: undefined })).toBe(false);
+    reject({ version: 2 }, 'v2 存档应拒绝');
+    // 索引越界 / 负数
+    reject({ edits: [['10,32,10', 2]] }, 'palette 索引越界应拒绝');
+    reject({ edits: [['10,32,10', -1]] }, 'palette 索引为负应拒绝');
+    // palette 非字符串 / 空串 / 非数组 / 缺失
+    reject({ palette: ['stone', 5] }, 'palette 含非字符串应拒绝');
+    reject({ palette: ['stone', ''] }, 'palette 含空串应拒绝');
+    reject({ palette: 'stone' }, 'palette 非数组应拒绝');
+    reject({ palette: undefined }, 'palette 缺失应拒绝');
+  });
+
+  it('v2 旧档判 legacy 而非 corrupt：备份 key 带 legacy 后缀且原数据可读回', async () => {
+    const store = installLocalStorage();
+    const legacyDoc = { ...validSave(), version: 2, edits: [['1,2,3', 5]] };
+    store[SAVE_KEY] = JSON.stringify(legacyDoc);
+    const provider = new LocalStorageProvider();
+
+    const res = await loadSaveResult(provider);
+    expect(res.status).toBe('legacy');
+    expect(res.status === 'legacy' ? res.reason : '').toContain('v2');
+    // 「不兼容 v2」的决策不变：load() 仍拿不到数据
+    expect(await provider.load()).toBeNull();
+
+    // 隔离：legacy 后缀（不是 corrupt），且是复制不是移动
+    expect(await provider.quarantine('legacy')).toBe(true);
+    const backupKey = Object.keys(store).find((k) => k.startsWith(`${SAVE_KEY}-legacy-`));
+    expect(backupKey, '应生成 -legacy- 备份 key').toBeDefined();
+    expect(Object.keys(store).some((k) => k.includes('-corrupt-'))).toBe(false);
+    expect(JSON.parse(store[backupKey!])).toEqual(legacyDoc);
+    expect(JSON.parse(store[SAVE_KEY])).toEqual(legacyDoc);
+  });
+
+  it('真正损坏的 v3 档仍判 corrupt，并与 legacy 使用不同备份后缀', async () => {
+    const store = installLocalStorage();
+    const broken = { ...validSave(), edits: [['10,32,10', 9]] }; // 索引越界
+    store[SAVE_KEY] = JSON.stringify(broken);
+    const provider = new LocalStorageProvider();
+
+    const res = await loadSaveResult(provider);
+    expect(res.status).toBe('corrupt');
+
+    expect(await provider.quarantine()).toBe(true);
+    const keys = Object.keys(store);
+    expect(keys.some((k) => k.startsWith(`${SAVE_KEY}-corrupt-`))).toBe(true);
+    expect(keys.some((k) => k.includes('-legacy-'))).toBe(false);
+    // 原档仍留在原 key 上，等待玩家决定
+    expect(JSON.parse(store[SAVE_KEY])).toEqual(broken);
+  });
+
+  it('无法解析的 JSON 判 corrupt 而非 legacy', async () => {
+    const store = installLocalStorage();
+    store[SAVE_KEY] = '{ not json';
+    const res = await loadSaveResult(new LocalStorageProvider());
+    expect(res.status).toBe('corrupt');
   });
 });
