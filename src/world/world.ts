@@ -54,6 +54,35 @@ export class Chunk {
   idx(x: number, y: number, z: number) {
     return (y * CS + z) * CS + x;
   }
+
+  // ---- 存储访问器：方块 / 光照的唯一读写入口 ----
+  // 未来换成「chunk 局部 palette + 位压缩」时只改这几个方法，调用方不动。
+  // 刻意不做边界检查：调用方保证 x/z ∈ 0..15、y ∈ 0..79。光照 BFS 内层是最热路径，
+  // 双份检查会白付成本；上层的 World.getBlock / getSkyLight 等仍保留原有边界检查。
+
+  getBlockId(x: number, y: number, z: number): BlockId {
+    return this.data[this.idx(x, y, z)];
+  }
+
+  setBlockId(x: number, y: number, z: number, id: BlockId): void {
+    this.data[this.idx(x, y, z)] = id;
+  }
+
+  getSkyLight(x: number, y: number, z: number): number {
+    return this.sky[this.idx(x, y, z)];
+  }
+
+  setSkyLight(x: number, y: number, z: number, level: number): void {
+    this.sky[this.idx(x, y, z)] = level;
+  }
+
+  getBlockLight(x: number, y: number, z: number): number {
+    return this.block[this.idx(x, y, z)];
+  }
+
+  setBlockLight(x: number, y: number, z: number, level: number): void {
+    this.block[this.idx(x, y, z)] = level;
+  }
 }
 
 export interface RayHit {
@@ -311,14 +340,14 @@ export class World {
           const lx = x - x0,
             lz = z - z0;
           if (lx < 0 || lx >= CS || lz < 0 || lz >= CS) return 0;
-          return chunk.data[chunk.idx(lx, y, lz)];
+          return chunk.getBlockId(lx, y, lz);
         },
         set: (x, y, z, id) => {
           if (y < 1 || y >= H) return;
           const lx = x - x0,
             lz = z - z0;
           if (lx < 0 || lx >= CS || lz < 0 || lz >= CS) return;
-          chunk.data[chunk.idx(lx, y, lz)] = id;
+          chunk.setBlockId(lx, y, lz, id);
         },
       };
       this.extensions.emit(EXTENSION_POINTS.WORLDGEN_COLUMN, payload);
@@ -330,7 +359,7 @@ export class World {
     if (bucket) {
       for (const e of bucket.values()) {
         if (e.x >= x0 && e.x < x0 + CS && e.z >= z0 && e.z < z0 + CS && e.y >= 0 && e.y < H) {
-          chunk.data[chunk.idx(e.x - x0, e.y, e.z - z0)] = e.id;
+          chunk.setBlockId(e.x - x0, e.y, e.z - z0, e.id);
         }
       }
     }
@@ -362,7 +391,7 @@ export class World {
     if (y >= H) return AIR;
     const chunk = this.chunkAt(x, z);
     if (!chunk || !chunk.generated) return AIR;
-    return chunk.data[chunk.idx(x - chunk.cx * CS, y, z - chunk.cz * CS)];
+    return chunk.getBlockId(x - chunk.cx * CS, y, z - chunk.cz * CS);
   }
 
   /** 渲染用天空光（未加载 / 未初始化区块按露天处理，避免边界发黑） */
@@ -371,7 +400,7 @@ export class World {
     if (y < 0) return 0;
     const chunk = this.chunkAt(x, z);
     if (!chunk || !chunk.lit) return 15;
-    return chunk.sky[chunk.idx(x - chunk.cx * CS, y, z - chunk.cz * CS)];
+    return chunk.getSkyLight(x - chunk.cx * CS, y, z - chunk.cz * CS);
   }
 
   /** 渲染用方块光（未加载区块为 0） */
@@ -379,7 +408,7 @@ export class World {
     if (y < 0 || y >= H) return 0;
     const chunk = this.chunkAt(x, z);
     if (!chunk || !chunk.lit) return 0;
-    return chunk.block[chunk.idx(x - chunk.cx * CS, y, z - chunk.cz * CS)];
+    return chunk.getBlockLight(x - chunk.cx * CS, y, z - chunk.cz * CS);
   }
 
   /** 物理碰撞用：未加载区块视为实心，防止掉出世界 */
@@ -388,7 +417,7 @@ export class World {
     if (y >= H) return false;
     const chunk = this.chunkAt(x, z);
     if (!chunk || !chunk.generated) return true;
-    return this.registry.isSolid(chunk.data[chunk.idx(x - chunk.cx * CS, y, z - chunk.cz * CS)]);
+    return this.registry.isSolid(chunk.getBlockId(x - chunk.cx * CS, y, z - chunk.cz * CS));
   }
 
   /**
@@ -444,9 +473,9 @@ export class World {
     this.touchChunk(cx, cz);
     const lx = x - cx * CS;
     const lz = z - cz * CS;
-    const old = chunk.data[chunk.idx(lx, y, lz)];
+    const old = chunk.getBlockId(lx, y, lz);
     if (old === id) return false;
-    chunk.data[chunk.idx(lx, y, lz)] = id;
+    chunk.setBlockId(lx, y, lz, id);
     if (record) this.recordEdit(k, id);
     if (notify) this.editHook?.(k, id, record ? 'persist' : 'system');
     // 光照增量更新（会把受影响的区块标脏）
@@ -490,10 +519,9 @@ export class World {
       this.touchChunk(cx, cz);
       const lx = x - cx * CS;
       const lz = z - cz * CS;
-      const idx = chunk.idx(lx, y, lz);
-      const old = chunk.data[idx];
+      const old = chunk.getBlockId(lx, y, lz);
       if (old === id) continue;
-      chunk.data[idx] = id;
+      chunk.setBlockId(lx, y, lz, id);
       const k = blockKey(x, y, z);
       // 同 writeBlock：批量写入（爆炸等）也覆盖了该坐标，降级条目随之失效
       this.unresolved.delete(k);
@@ -525,9 +553,8 @@ export class World {
     if (!chunk?.generated) return false;
     const lx = x - cx * CS;
     const lz = z - cz * CS;
-    const at = chunk.idx(lx, y, lz);
-    if (chunk.data[at] === id) return false;
-    chunk.data[at] = id;
+    if (chunk.getBlockId(lx, y, lz) === id) return false;
+    chunk.setBlockId(lx, y, lz, id);
     return true;
   }
 
@@ -544,10 +571,9 @@ export class World {
     if (!chunk?.generated) return false;
     const lx = x - cx * CS;
     const lz = z - cz * CS;
-    const at = chunk.idx(lx, y, lz);
-    const old = chunk.data[at];
+    const old = chunk.getBlockId(lx, y, lz);
     if (old === id) return false;
-    chunk.data[at] = id;
+    chunk.setBlockId(lx, y, lz, id);
     // M08：仅对发光方块做方块光增量播种；天空光不受装饰方块影响（除非遮挡，
     // 但装饰阶段只在已生成区块写入，且生成时已由 initChunk 完成天空光）。
     if (this.registry.get(id).lightEmission > 0) {
@@ -572,7 +598,7 @@ export class World {
     const start = clamp(terrain, 0, H - 1);
     let lowest = -1;
     for (let y = start; y >= 0; y--) {
-      if (this.registry.isSolid(chunk.data[chunk.idx(lx, y, lz)])) {
+      if (this.registry.isSolid(chunk.getBlockId(lx, y, lz))) {
         lowest = y;
         break;
       }
@@ -581,7 +607,7 @@ export class World {
     // （v1.3.2 修复：旧实现无论结果如何都会在向下循环里 return，向上分支不可达）
     if (lowest <= 0) {
       for (let y = start + 1; y < H; y++) {
-        if (this.registry.isSolid(chunk.data[chunk.idx(lx, y, lz)])) return y;
+        if (this.registry.isSolid(chunk.getBlockId(lx, y, lz))) return y;
       }
     }
     return lowest >= 0 ? lowest : terrain;
