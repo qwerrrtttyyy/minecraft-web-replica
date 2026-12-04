@@ -15,6 +15,7 @@ const {
   DefaultGenerator,
   DEFAULT_TERRAIN,
   BIOME_PROFILES,
+  MARINE_BIOMES,
   TERRAIN_STAGES,
 } = require('./terrain-logic/world/generator.js');
 const { BlockRegistry, registerBuiltinBlocks } = require('./terrain-logic/world/blocks.js');
@@ -211,7 +212,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     const bloom = reg.byNameGet('bloom_cluster');
     ok('簇花末位追加为 id 189', !!bloom && bloom.id === 189, bloom ? `${bloom.id}` : 'missing');
     ok('簇花掉落自身', !!bloom && bloom.drops.length === 1 && bloom.drops[0].name === 'self');
-    ok('方块总数由 168 增至 172（簇花 + 极寒冰）', reg.all().length === 172, `${reg.all().length}`);
+    ok('方块总数由 168 增至 201（簇花 + 极寒冰 + 深邃之海）', reg.all().length === 201, `${reg.all().length}`);
     const atlasSrc = fs.readFileSync(path.join(__dirname, '../src/gfx/atlas.ts'), 'utf8');
     const ameAt = atlasSrc.indexOf("set('amethyst'");
     const bloomAt = atlasSrc.indexOf("set('bloom_cluster'");
@@ -223,8 +224,8 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     );
   }
   ok(
-    '内置方块总数 172 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3）',
-    all.length === 172,
+    '内置方块总数 201 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29）',
+    all.length === 201,
     `${all.length}`,
   );
   ok(
@@ -236,6 +237,54 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     '3 种极寒冰方块 id 198~200 末位追加（旧存档差分有效）',
     ['frost_ice', 'packed_ice', 'blue_ice'].every((n, i) => reg.byNameGet(n)?.id === 198 + i),
     ['frost_ice', 'packed_ice', 'blue_ice'].map((n) => `${n}=${reg.byNameGet(n)?.id}`).join(' '),
+  );
+  ok(
+    '深海海床方块 id 201~202 末位追加（深邃之海预留段起点）',
+    reg.byNameGet('trench_stone')?.id === 201 &&
+      reg.byNameGet('deep_mud')?.id === 202 &&
+      reg.byNameGet('trench_stone')?.shape === 'cube' &&
+      reg.byNameGet('deep_mud')?.shape === 'cube',
+    `trench_stone=${reg.byNameGet('trench_stone')?.id} deep_mud=${reg.byNameGet('deep_mud')?.id}`,
+  );
+  ok(
+    '5 种珊瑚块 id 203~207 末位追加',
+    ['tube_coral', 'brain_coral', 'bubble_coral', 'fire_coral', 'horn_coral'].every(
+      (n, i) => reg.byNameGet(n)?.id === 203 + i && reg.byNameGet(n)?.shape === 'cube',
+    ),
+  );
+  ok(
+    '5 种珊瑚扇 id 208~212：十字水生装饰、掉落自身',
+    ['tube_coral_fan', 'brain_coral_fan', 'bubble_coral_fan', 'fire_coral_fan', 'horn_coral_fan'].every((n, i) => {
+      const d = reg.byNameGet(n);
+      return d?.id === 208 + i && d.shape === 'cross' && d.waterPlant === true && d.drops.some((x) => x.name === n);
+    }),
+  );
+  ok(
+    '海晶系 id 213~218，海晶灯为 15 级光源',
+    ['prismarine', 'prismarine_bricks', 'dark_prismarine', 'prismarine_pillar', 'mossy_prismarine'].every(
+      (n, i) => reg.byNameGet(n)?.id === 213 + i,
+    ) &&
+      reg.byNameGet('sea_lantern')?.id === 218 &&
+      reg.byNameGet('sea_lantern')?.lightEmission === 15,
+  );
+  ok(
+    '深海功能块 id 219~226：海绵 / 骨块 / 海带块 / 气泡柱 / 发光藻(7 级光) / 高海草 / 薄冰',
+    reg.byNameGet('sponge')?.id === 219 &&
+      reg.byNameGet('wet_sponge')?.id === 220 &&
+      reg.byNameGet('bone_block')?.id === 221 &&
+      reg.byNameGet('kelp_block')?.id === 222 &&
+      reg.byNameGet('bubble_column')?.id === 223 &&
+      reg.byNameGet('bubble_column')?.waterPlant === true &&
+      reg.byNameGet('glow_algae')?.id === 224 &&
+      reg.byNameGet('glow_algae')?.lightEmission === 7 &&
+      reg.byNameGet('tall_seagrass')?.id === 225 &&
+      reg.byNameGet('thin_ice')?.id === 226,
+  );
+  ok(
+    '海洋弹性位 id 227~229：贝砂 / 海星 / 海胆',
+    reg.byNameGet('shell_sand')?.id === 227 &&
+      reg.byNameGet('starfish')?.id === 228 &&
+      reg.byNameGet('sea_urchin')?.id === 229,
   );
   ok('黑色羊毛仍为 id 44（旧存档差分有效）', reg.byNameGet('black_wool').id === 44);
   ok(
@@ -408,6 +457,11 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     'flower_forest',
     // 1.6.1-alpha.2 极寒内容：冰川群系（第 20 个）
     'glacier',
+    // 1.7.0-alpha.1 深邃之海：4 个海洋群系（第 21~24 个，末尾追加）
+    'deep_ocean',
+    'coral_reef',
+    'kelp_forest',
+    'frozen_ocean',
   ];
   const NEW_BIOMES = [
     'jungle',
@@ -419,7 +473,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     'snowy_taiga',
     'flower_forest',
   ];
-  ok('群系配置表覆盖全部 20 个群系', biomes.length === 20 && biomes.every((b) => BIOME_PROFILES[b]));
+  ok('群系配置表覆盖全部 24 个群系', biomes.length === 24 && biomes.every((b) => BIOME_PROFILES[b]));
   ok(
     '8 个新群系配置全部存在',
     NEW_BIOMES.every((b) => !!BIOME_PROFILES[b]),
@@ -458,6 +512,25 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
       BIOME_PROFILES.glacier.plants.length === 0 &&
       BIOME_PROFILES.glacier.trees === undefined &&
       DEFAULT_TERRAIN.treeDensity.glacier === 0,
+  );
+  ok(
+    '深邃之海 4 群系：海沟泥 / 珊瑚礁沙 / 海带林密植 / 冰冻海砾石，均无树',
+    BIOME_PROFILES.deep_ocean.surface === 'deep_mud' &&
+      BIOME_PROFILES.deep_ocean.filler === 'trench_stone' &&
+      BIOME_PROFILES.deep_ocean.waterPlants?.some((p) => p.name === 'glow_algae') &&
+      BIOME_PROFILES.coral_reef.surface === 'sand' &&
+      BIOME_PROFILES.kelp_forest.waterPlants?.some((p) => p.name === 'kelp') &&
+      BIOME_PROFILES.kelp_forest.waterPlantChance >= 0.4 &&
+      BIOME_PROFILES.frozen_ocean.surface === 'gravel' &&
+      BIOME_PROFILES.frozen_ocean.waterPlantChance === undefined &&
+      ['deep_ocean', 'coral_reef', 'kelp_forest', 'frozen_ocean'].every((b) => DEFAULT_TERRAIN.treeDensity[b] === 0),
+  );
+  ok(
+    '珊瑚礁配置：珊瑚簇 5 色与浅滩贝砂贴面都由配置表驱动',
+    BIOME_PROFILES.coral_reef.coralPatch?.chance > 0 &&
+      BIOME_PROFILES.coral_reef.coralPatch.blocks.length === 5 &&
+      BIOME_PROFILES.coral_reef.shallowPatch?.name === 'shell_sand' &&
+      BIOME_PROFILES.coral_reef.waterPlants.some((p) => p.name === 'tube_coral_fan'),
   );
   ok('针叶林地表配置为灰化土', BIOME_PROFILES.taiga.surface === 'podzol');
   ok(
@@ -616,6 +689,18 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
       NEW_BEFORE_OLD.map(([rule]) => `${rule.split('biome = ')[1]}:${flat.indexOf(rule)}`).join(' '),
     );
     ok(
+      '深邃之海海洋细化：位于级联之后且只改写 ocean 格，顺序 冻结→海沟→珊瑚→海带',
+      (() => {
+        const refine = flat.indexOf("if (biome === 'ocean')");
+        const plainsAt = flat.indexOf("else biome = 'plains'");
+        const fz = flat.indexOf("biome = 'frozen_ocean'");
+        const dp = flat.indexOf("biome = 'deep_ocean'");
+        const cr = flat.indexOf("biome = 'coral_reef'");
+        const kf = flat.indexOf("biome = 'kelp_forest'");
+        return refine >= 0 && plainsAt >= 0 && refine > plainsAt && refine < fz && fz < dp && dp < cr && cr < kf;
+      })(),
+    );
+    ok(
       'bamboo_grove / mushroom_grove 位于 jungle 之后、savanna 之前',
       (() => {
         const j = baseSrc.indexOf("biome = 'jungle'");
@@ -633,7 +718,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
   // seed 777 的 ±7 区块（±112）只覆盖 15 个群系，缺 ocean / snowy_tundra / snowy_taiga；
   // 按设计口径先把采样半径扩到 ±12 区块（±192），不调整任何气候阈值或级联条件。
   ok(
-    'seed 777 的 ±12 区块内 20 个群系都有地表实例（x/z=-192..192 step 4）',
+    'seed 777 的 ±12 区块内 24 个群系都有地表实例（x/z=-192..192 step 4）',
     (() => {
       const gen = new DefaultGenerator(777, reg);
       const seen = new Set();
@@ -690,7 +775,9 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
                 fail(`${name} 超出深度上限 ${wx},${y},${wz} cap=${depthCap[name]}`);
               }
             } else if (name === 'clay') {
-              if (biome !== 'ocean' || y !== h || SEA_LEVEL - h > 3) {
+              // 深邃之海起海洋级浅滩黏土覆盖全部海洋群系（clayChance 走各群系配置表）
+              const marine = biome === 'ocean' || MARINE_BIOMES.includes(biome);
+              if (!marine || y !== h || SEA_LEVEL - h > 3) {
                 fail(`黏土不在浅海床 ${wx},${y},${wz} h=${h} ${biome}`);
               }
             } else if (name === 'podzol') {
@@ -783,11 +870,14 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
             } else if (name === 'birch_leaves' || name === 'spruce_leaves') {
               if (y <= h) fail(`${name} 出现在树冠高度以下 ${wx},${y},${wz} h=${h}`);
             } else if (name === 'seagrass' || name === 'kelp') {
-              if (biome !== 'ocean' || y <= h || y > SEA_LEVEL) {
+              // 深邃之海起水生植物覆盖全部海洋群系（权重与密度走各群系配置表）
+              const marine = biome === 'ocean' || MARINE_BIOMES.includes(biome);
+              if (!marine || y <= h || y > SEA_LEVEL) {
                 fail(`${name} 不在浅海床 ${wx},${y},${wz} h=${h} ${biome}`);
               }
             } else if (name === 'lily_pad') {
-              if (biome !== 'ocean' || y !== SEA_LEVEL + 1) {
+              const shallowMarine = biome === 'ocean' || MARINE_BIOMES.includes(biome);
+              if (!shallowMarine || y !== SEA_LEVEL + 1) {
                 fail(`睡莲不在海面 ${wx},${y},${wz} ${biome}`);
               }
             } else if (name === 'pumpkin') {
@@ -985,8 +1075,8 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
   const { reg } = make(1);
   const all = reg.all();
   ok(
-    '方块总数增至 172（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3）',
-    all.length === 172,
+    '方块总数增至 201（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29）',
+    all.length === 201,
     `${all.length}`,
   );
   ok(
@@ -1172,8 +1262,8 @@ ok(
     reg.byNameGet('coal_ore').drops[0].max === 2,
 );
 ok(
-  '方块总数 172（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3）',
-  reg.all().length === 172,
+  '方块总数 201（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29）',
+  reg.all().length === 201,
 );
 // 矿产扩充掉落闭环：银 / 锡粗矿、紫水晶宝石
 ok(

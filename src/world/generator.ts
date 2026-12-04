@@ -4,7 +4,9 @@ import {
   buildStructure,
   DUNGEON_PALETTE,
   MINE_PALETTE,
+  OCEAN_RUINS_PALETTE,
   paletteFor,
+  SHIPWRECK_PALETTE,
   STRUCTURE_BLOCK_NAMES,
   STRUCTURE_CELL,
   STRUCTURE_CHANCE,
@@ -66,7 +68,12 @@ export type BiomeId =
   | 'snowy_taiga'
   | 'flower_forest'
   // 1.6.1-alpha.1 极寒内容：冰川群系（末尾追加，既有 19 项顺序不动）
-  | 'glacier';
+  | 'glacier'
+  // 1.7.0-alpha.1 深邃之海：4 个海洋群系（末尾追加，既有 20 项顺序不动；存档 / 诊断按字符串记录 biome 名）
+  | 'deep_ocean'
+  | 'coral_reef'
+  | 'kelp_forest'
+  | 'frozen_ocean';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -133,6 +140,11 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     snowy_taiga: 0.3,
     flower_forest: 0.16,
     glacier: 0,
+    // 深邃之海：4 个海洋群系均无乔木
+    deep_ocean: 0,
+    coral_reef: 0,
+    kelp_forest: 0,
+    frozen_ocean: 0,
   },
   oreRichness: 1,
   densityTerrain: false,
@@ -193,7 +205,23 @@ export interface BiomeProfile {
    * 缺省走普通「石头 + 3 层 filler」地层。
    */
   strata?: readonly string[];
+  /**
+   * 珊瑚簇：暖海珊瑚礁在海底成小簇生成珊瑚块（1~2 层，颜色由列哈希挑）。
+   * 先于水生植物落格：植物只在仍是水面的格子放置。
+   */
+  coralPatch?: {
+    chance: number;
+    blocks: readonly string[];
+  };
+  /** 浅滩贴面替换：珊瑚礁浅海床撒贝砂（与浅滩黏土同一条路径） */
+  shallowPatch?: {
+    chance: number;
+    name: string;
+  };
 }
+
+/** 深邃之海：4 个海洋细分群系。浅滩黏土等「海洋级共享规则」用这张小表判断 */
+export const MARINE_BIOMES: readonly BiomeId[] = ['deep_ocean', 'coral_reef', 'kelp_forest', 'frozen_ocean'];
 
 export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
   ocean: {
@@ -215,6 +243,70 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
       { name: 'duckweed', weight: 0.28 },
     ],
     lilyChance: 0.035,
+  },
+  // 深邃之海：4 个海洋群系配置。珊瑚 / 发光藻等深海装饰在后续版本顺延补入 waterPlants。
+  deep_ocean: {
+    // 海沟：海泥海床、沟壁露出海沟石（陡坡露石对 deep_ocean 不生效，见 stageColumns 的 sandy）
+    surface: 'deep_mud',
+    filler: 'trench_stone',
+    plants: [],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    waterPlants: [
+      { name: 'glow_algae', weight: 1 },
+      { name: 'seagrass', weight: 0.35 },
+      { name: 'sea_urchin', weight: 0.25 },
+      { name: 'starfish', weight: 0.2 },
+    ],
+    waterPlantChance: 0.08,
+  },
+  coral_reef: {
+    surface: 'sand',
+    filler: 'sand',
+    plants: [],
+    clayChance: 0.3,
+    cactusChance: 0,
+    caneChance: 0,
+    waterPlants: [
+      { name: 'tube_coral_fan', weight: 1 },
+      { name: 'brain_coral_fan', weight: 1 },
+      { name: 'bubble_coral_fan', weight: 1 },
+      { name: 'fire_coral_fan', weight: 1 },
+      { name: 'horn_coral_fan', weight: 1 },
+      { name: 'seagrass', weight: 0.6 },
+      { name: 'starfish', weight: 0.3 },
+      { name: 'sea_urchin', weight: 0.3 },
+    ],
+    waterPlantChance: 0.16,
+    coralPatch: {
+      chance: 0.08,
+      blocks: ['tube_coral', 'brain_coral', 'bubble_coral', 'fire_coral', 'horn_coral'],
+    },
+    shallowPatch: { chance: 0.12, name: 'shell_sand' },
+  },
+  kelp_forest: {
+    surface: 'sand',
+    filler: 'sand',
+    plants: [],
+    clayChance: 0.2,
+    cactusChance: 0,
+    caneChance: 0,
+    waterPlants: [
+      { name: 'kelp', weight: 0.72 },
+      { name: 'tall_seagrass', weight: 0.45 },
+      { name: 'seagrass', weight: 0.28 },
+    ],
+    waterPlantChance: 0.5,
+  },
+  frozen_ocean: {
+    surface: 'gravel',
+    filler: 'gravel',
+    plants: [],
+    clayChance: 0.15,
+    cactusChance: 0,
+    caneChance: 0,
+    // 海面浮冰由 decorate 阶段低频噪声铺装（见 stageDecorate 的 floe 场）
   },
   beach: {
     surface: 'sand',
@@ -752,6 +844,10 @@ interface ResolvedProfile {
   caveChance: number;
   pumpkinChance: number;
   strataIds: number[];
+  coralPatchChance: number;
+  coralPatchIds: number[];
+  shallowPatchChance: number;
+  shallowPatchId: number;
 }
 
 /** 单区块生成的共享上下文：列信息、高度网格与坐标换算只构建一次 */
@@ -815,6 +911,8 @@ export class DefaultGenerator implements IWorldGenerator {
   private readonly cave2: Noise;
   private readonly densityA: Noise;
   private readonly densityB: Noise;
+  private readonly oceanDepth: Noise;
+  private readonly floe: Noise;
   private readonly ids: Record<string, number>;
   private readonly profiles: Record<BiomeId, ResolvedProfile>;
 
@@ -865,6 +963,9 @@ export class DefaultGenerator implements IWorldGenerator {
     this.cave2 = n(0x5bf03675);
     this.densityA = n(0x4f1bbcdc);
     this.densityB = n(0xa54ff53a);
+    // 深邃之海：海沟深度场与浮冰分布场
+    this.oceanDepth = n(0x0cea7ea);
+    this.floe = n(0x51ce5e);
 
     const id = (name: string): BlockId => {
       const v = ids.byNameGet(name)?.id ?? 0;
@@ -896,6 +997,9 @@ export class DefaultGenerator implements IWorldGenerator {
       tin: id('tin_ore'),
       amethyst: id('amethyst_ore'),
       clay: id('clay'),
+      ice: id('ice'),
+      frostIce: id('frost_ice'),
+      thinIce: id('thin_ice'),
       cactus: id('cactus'),
       cane: id('sugar_cane'),
       seagrass: id('seagrass'),
@@ -948,6 +1052,10 @@ export class DefaultGenerator implements IWorldGenerator {
         caveChance: p.caveChance ?? 0,
         pumpkinChance: p.pumpkinChance ?? 0,
         strataIds: (p.strata ?? []).map(id),
+        coralPatchChance: p.coralPatch?.chance ?? 0,
+        coralPatchIds: (p.coralPatch?.blocks ?? []).map(id),
+        shallowPatchChance: p.shallowPatch?.chance ?? 0,
+        shallowPatchId: p.shallowPatch ? id(p.shallowPatch.name) : 0,
       };
     }
     this.profiles = resolved;
@@ -1037,9 +1145,9 @@ export class DefaultGenerator implements IWorldGenerator {
     return Math.min(3, 1 + Math.floor((n - 0.18) * 6));
   }
 
-  /** 公开的地形高度（供水面/出生点/实体生成使用，含花丘抬升，不受树冠影响） */
+  /** 公开的地形高度（供水面/出生点/实体生成使用，含花丘抬升与海洋深度场，不受树冠影响） */
   surfaceHeight(x: number, z: number): number {
-    return Math.min(H - 2, this.height(x, z) + this.flowerLift(x, z, this.biomeAt(x, z)));
+    return Math.min(H - 2, this.base(x, z).height + this.flowerLift(x, z, this.biomeAt(x, z)));
   }
 
   private base(x: number, z: number): ColumnBase {
@@ -1048,13 +1156,21 @@ export class DefaultGenerator implements IWorldGenerator {
     if (cached) return cached;
 
     const height = this.height(x, z);
+    // 深邃之海：海洋深度场——只作用于海平面以下的列，把海沟区海床平滑压向 y≈9。
+    // biome 判定、柱状填充与公开高度读的都是这里的最终 seabed；气候场（温度 / 湿度）不受影响。
+    let seabed = height;
+    if (height < SEA_LEVEL) {
+      const d = clamp(0.5 + this.oceanDepth.fbm2(x / 190 + 41, z / 190 - 63, 3) * 1.2, 0, 1);
+      const trench = smoothstep(0.58, 0.82, d);
+      seabed = Math.max(4, Math.round(lerp(height, 9, trench)));
+    }
     const temperature = clamp(0.5 + this.temperature.fbm2(x / 300 + 17, z / 300 - 29, 3) * 1.15, 0, 1);
     const humidity = clamp(0.5 + this.humidity.fbm2(x / 240 - 71, z / 240 + 13, 3) * 1.15, 0, 1);
     // 抖动边界，避免群系分界出现笔直线
     const jitter = this.biomeJitter.noise2(x / 22, z / 22) * 0.06;
     const t = clamp(temperature + jitter, 0, 1);
     const m = clamp(humidity + jitter, 0, 1);
-    const alt = smoothstep(46, 60, height);
+    const alt = smoothstep(46, 60, seabed);
 
     // 11 → 19 群系扩展「抢占台账」：既有 11 条谓词与相对顺序一字不改，新规则只插在其间。
     // 级联穷举，新群系必然从旧群系取走格子；优先从宽泛兜底域（forest / plains）细分。
@@ -1105,7 +1221,20 @@ export class DefaultGenerator implements IWorldGenerator {
     else if (m > 0.56) biome = 'forest';
     else biome = 'plains';
 
-    const info: ColumnBase = { height, biome, temperature, humidity };
+    // 深邃之海：海洋内部分层细化（1.7.0-alpha.1）。
+    // 刻意不进上面的抢占级联——泛化 ocean 落格之后只改写 ocean 格，其余群系零扰动：
+    // | frozen_ocean | 最冷海域（t<0.14）：海面浮冰成片、砾石海床，与冰川海岸衔接 |
+    // | deep_ocean   | 深度场压出的海沟（h≤18）：黑暗深海                        |
+    // | coral_reef   | 暖浅海（t>0.66 且海平面下 8 格内）                        |
+    // | kelp_forest  | 温带中湿海域（m>0.62）                                   |
+    if (biome === 'ocean') {
+      if (t < 0.14) biome = 'frozen_ocean';
+      else if (seabed <= 18) biome = 'deep_ocean';
+      else if (t > 0.66 && SEA_LEVEL - seabed <= 8) biome = 'coral_reef';
+      else if (m > 0.62) biome = 'kelp_forest';
+    }
+
+    const info: ColumnBase = { height: seabed, biome, temperature, humidity };
     evictOldest(this.baseCache);
     this.baseCache.set(key, info);
     return info;
@@ -1194,7 +1323,7 @@ export class DefaultGenerator implements IWorldGenerator {
         const gx = wx - x0 + PAD;
         const gz = wz - z0 + PAD;
         if (gx >= 0 && gx < GRID && gz >= 0 && gz < GRID) return heights[gz * GRID + gx];
-        return Math.min(H - 2, this.height(wx, wz) + this.flowerLift(wx, wz, this.biomeAt(wx, wz)));
+        return Math.min(H - 2, this.base(wx, wz).height + this.flowerLift(wx, wz, this.biomeAt(wx, wz)));
       },
     };
   }
@@ -1211,7 +1340,9 @@ export class DefaultGenerator implements IWorldGenerator {
         const wx = x0 + lx;
         const wz = z0 + lz;
         const profile = this.profiles[c.biome];
-        const sandy = c.biome === 'ocean' || c.biome === 'beach' || c.biome === 'desert';
+        // sandy：沙质海床 / 沙漠地表，陡坡不露石头。deep_ocean 计入，
+        // 让海沟沟壁保持海沟石 / 深海泥材质而不是普通石头。
+        const sandy = c.biome === 'ocean' || c.biome === 'beach' || c.biome === 'desert' || c.biome === 'deep_ocean';
         const snowy = c.biome === 'alpine';
         const steep = c.slope > 0.58;
 
@@ -1222,14 +1353,25 @@ export class DefaultGenerator implements IWorldGenerator {
           filler = I.stone;
           top = I.stone;
         }
-        // 浅水海床铺黏土：只在海平面下 3 格内的浅滩，深水保持沙床
+        // 浅水海床铺黏土：只在海平面下 3 格内的浅滩，深水保持各自海床材质。
+        // 深邃之海起海洋群系共享这条浅滩规则（clayChance 由各群系配置表给值）。
+        const marine = c.biome === 'ocean' || MARINE_BIOMES.includes(c.biome);
         if (
-          c.biome === 'ocean' &&
+          marine &&
           profile.clayChance > 0 &&
           SEA_LEVEL - h <= 3 &&
           this.hash2i(wx, wz, 0x0c1a) < profile.clayChance
         ) {
           top = I.clay;
+        }
+        // 珊瑚礁浅滩贝砂贴面：与浅滩黏土同路径，走配置表
+        if (
+          marine &&
+          profile.shallowPatchChance > 0 &&
+          SEA_LEVEL - h <= 3 &&
+          this.hash2i(wx, wz, 0x5be1) < profile.shallowPatchChance
+        ) {
+          top = profile.shallowPatchId;
         }
 
         const strata = profile.strataIds;
@@ -1537,6 +1679,33 @@ export class DefaultGenerator implements IWorldGenerator {
 
         // 水下装饰：海草 / 海带长在海床上，浅水水面铺睡莲
         if (h < SEA_LEVEL) {
+          // 珊瑚礁：海底撒珊瑚块小簇（1~2 层，颜色由列哈希挑）；先于水生植物落格
+          if (
+            profile.coralPatchChance > 0 &&
+            this.hash2i(wx, wz, 0xc04a) < profile.coralPatchChance &&
+            data[idx(lx, h + 1, lz)] === I.water
+          ) {
+            const cid = profile.coralPatchIds[(this.hash2i(wx, wz, 0xc04b) * profile.coralPatchIds.length) | 0];
+            if (cid) {
+              data[idx(lx, h + 1, lz)] = cid;
+              if (this.hash2i(wx, wz, 0xc04c) < 0.4 && h + 2 < SEA_LEVEL && data[idx(lx, h + 2, lz)] === I.water) {
+                data[idx(lx, h + 2, lz)] = cid;
+              }
+            }
+          }
+          // 冰冻海洋：海面浮冰——低频噪声铺成片，内部混霜冰、边缘退化成薄冰，冰下保持水体
+          if (c.biome === 'frozen_ocean' && I.ice) {
+            const floeN = this.floe.fbm2(wx / 64 + 11, wz / 64 - 7, 2);
+            const surf = idx(lx, SEA_LEVEL, lz);
+            if (floeN > 0.12 && data[surf] === I.water) {
+              if (floeN > 0.2) {
+                const frost = I.frostIce || I.ice;
+                data[surf] = this.hash2i(wx, wz, 0x0f10) < 0.35 ? frost : I.ice;
+              } else if (I.thinIce) {
+                data[surf] = I.thinIce;
+              }
+            }
+          }
           if (
             profile.waterPlantTotal > 0 &&
             profile.waterPlantChance > 0 &&
@@ -1723,6 +1892,11 @@ export class DefaultGenerator implements IWorldGenerator {
           if (this.hash2i(gx, gz, salt) >= STRUCTURE_CHANCE[kind]) continue;
           const wx = gx * cell + 1 + ((this.hash2i(gx, gz, salt + 1) * (cell - 2)) | 0);
           const wz = gz * cell + 1 + ((this.hash2i(gx, gz, salt + 2) * (cell - 2)) | 0);
+          // 深邃之海：沉船 / 海底遗迹走独立的水下放置路径（不掏空、不整平、覆盖水体）
+          if (kind === 'shipwreck' || kind === 'ocean_ruins') {
+            this.placeUnderwaterStructure(kind, wx, wz, ctx, data);
+            continue;
+          }
           const originBiome = this.biomeAt(wx, wz);
           if (originBiome === 'ocean' || originBiome === 'beach') continue;
           const originHeight = this.height(wx, wz);
@@ -1798,6 +1972,57 @@ export class DefaultGenerator implements IWorldGenerator {
             data[idx(lx, y, lz)] = blockId;
           }
         }
+      }
+    }
+  }
+
+  /**
+   * 水下结构（深邃之海）：沉船 / 海底遗迹。
+   * 与陆地结构三件套完全不同的放置语义：
+   * - 原点海床必须淹没足够深（SEA_LEVEL - h ≥ 6）且坡度平缓；
+   * - 整座脚印逐格校验「仍在水下且是海洋群系」，两侧区块对同一座结构结论一致；
+   * - 不掏空包围盒：内部保持水体，模板方块直接覆盖水体落格（浸水遗迹质感）；
+   * - 海底遗迹的中央气泡柱从模板顶延伸到海面，只写水格（不顶碎地形与浮冰）。
+   */
+  private placeUnderwaterStructure(
+    kind: 'shipwreck' | 'ocean_ruins',
+    wx: number,
+    wz: number,
+    ctx: GenContext,
+    data: Uint8Array,
+  ): void {
+    const { x0, z0, idx } = ctx;
+    const seabed = this.base(wx, wz).height;
+    if (seabed < 4 || SEA_LEVEL - seabed < 6) return;
+    if (this.slopeAt(wx, wz) > 0.3) return;
+    const palette = kind === 'shipwreck' ? SHIPWRECK_PALETTE : OCEAN_RUINS_PALETTE;
+    const shape = buildStructure(kind, palette);
+    // 沉船半埋：基面下沉一格，龙骨埋进海床；遗迹平铺在海床上
+    const baseY = Math.max(2, kind === 'shipwreck' ? seabed - 1 : seabed);
+    for (let dz = 0; dz < shape.depth; dz++) {
+      for (let dx = 0; dx < shape.width; dx++) {
+        const b = this.base(wx + dx, wz + dz);
+        const marine = b.biome === 'ocean' || MARINE_BIOMES.includes(b.biome);
+        if (!marine || b.height >= SEA_LEVEL - 3) return;
+      }
+    }
+    for (const blk of shape.blocks) {
+      const lx = wx + blk.dx - x0;
+      const lz = wz + blk.dz - z0;
+      const y = baseY + blk.dy;
+      if (lx < 0 || lx >= CS || lz < 0 || lz >= CS || y < 1 || y >= H) continue;
+      const blockId = this.ids[blk.block];
+      if (!blockId) continue;
+      data[idx(lx, y, lz)] = blockId;
+    }
+    if (kind === 'ocean_ruins') {
+      // 中央供氧柱：模板里已有 baseY+1/+2 两格，这里接到海面下沿
+      const colId = this.ids['bubble_column'];
+      const clx = wx + 4 - x0;
+      const clz = wz + 4 - z0;
+      if (!colId || clx < 0 || clx >= CS || clz < 0 || clz >= CS) return;
+      for (let y = baseY + 3; y < SEA_LEVEL; y++) {
+        if (data[idx(clx, y, clz)] === this.ids.water) data[idx(clx, y, clz)] = colId;
       }
     }
   }

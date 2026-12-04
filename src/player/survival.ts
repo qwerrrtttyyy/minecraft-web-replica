@@ -118,6 +118,13 @@ export const ITEMS: Record<string, ItemDefinition> = {
   tin_ingot: { name: 'tin_ingot', label: '锡锭', tile: 'tin_ingot' },
   amethyst: { name: 'amethyst', label: '紫水晶', tile: 'amethyst' },
   charcoal: { name: 'charcoal', label: '木炭', tile: 'charcoal' },
+  // ---- 深邃之海：鱼肉食物（生鱼微量充饥，熟鱼接近熟肉档）----
+  cod: foodDef('cod', { label: '鳕鱼', tile: 'cod' }),
+  salmon: foodDef('salmon', { label: '鲑鱼', tile: 'salmon' }),
+  tropical_fish: foodDef('tropical_fish', { label: '热带鱼', tile: 'tropical_fish' }),
+  pufferfish: foodDef('pufferfish', { label: '河豚', tile: 'pufferfish' }),
+  cooked_cod: foodDef('cooked_cod', { label: '烤鳕鱼', tile: 'cooked_cod' }),
+  cooked_salmon: foodDef('cooked_salmon', { label: '烤鲑鱼', tile: 'cooked_salmon' }),
   ...EQUIP_ITEMS,
 };
 
@@ -146,6 +153,8 @@ export interface SurvivalContext {
   sprinting: boolean;
   mining: boolean;
   underwater: boolean;
+  /** 深邃之海：玩家处于气泡柱内——水下也能快速回氧（缺省视为不在柱内） */
+  inBubbleColumn?: boolean;
 }
 
 export class SurvivalState {
@@ -343,7 +352,11 @@ export class SurvivalState {
     if (this.dead) return;
 
     // 氧气
-    if (ctx.underwater) {
+    if (ctx.inBubbleColumn) {
+      // 气泡柱供氧（深邃之海）：眼在柱内即快速回充，溺伤计时一并清零
+      this.breath = Math.min(MAX_BREATH, this.breath + dt * 6);
+      this.drownAcc = 0;
+    } else if (ctx.underwater) {
       this.breath = Math.max(0, this.breath - dt);
       if (this.breath <= 0) {
         this.drownAcc += dt;
