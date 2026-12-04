@@ -60,6 +60,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 29d | `npm run test:ids`             | 方块 id 预算守卫：内置 172 / 最大 200、插件 22 / 最大 197、剩余预算 55 项                                                                                                                      | ✓      |
 | 30  | `npm run test:crafting:vitest` | 合成系统 Vitest                                                                                                                                                                                | —      |
 | 31  | `npm run test:equipment`       | 装备（武器 / 工具 / 护甲）回归 + A2-6 穿戴闭环（右键穿戴互换 / 伤害类型过滤 / 死亡清甲 / 袋存档与旧档迁移 / 停用零残留）                                                                       | ✓      |
+| 31a | `npm run test:tools`           | A2-7 core:tools：规则表覆盖全部内置方块 / 采集等级门槛（开关与关闭口径）/ 剑加伤 / 手持耐久与坏损移除 / 袋存档 / 停用零残留                                                                    | ✓      |
 | 32  | `npm run test:smelting`        | 远端熔炉烧炼 37 项                                                                                                                                                                             | ✓      |
 | 33  | `npm run test:smoke`           | Chromium 实景（桌面 + 移动端）125 项                                                                                                                                                           | —      |
 | 34  | `npm run test:options`         | 设置页与选项持久化 / 行为回归 67 项                                                                                                                                                            | —      |
@@ -209,6 +210,11 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   减伤只作用攻击 / 爆炸（fall / freeze 原值落账）；受击每槽扣 `max(1, floor(原伤害/4))` 且坏甲离槽后
   同 id 新甲不继承旧耐久；keepInventory=false 死亡清甲；SaveData.plugins 袋往返对称、新世界清空不串档、
   旧 ctx.storage 一次性迁移；停用（unregisterOwner）后伤害路径零残留。
+- **tools**（A2-7，`npm run test:tools`）：真实 core:tools 插件接入。规则表按音效材质推断工具归属并覆盖
+  全部内置方块（矿石 / 黑曜石带采集等级：煤/铜/锡 1、铁/青金石/银 2、金/红石/钻石/绿宝石/紫水晶 3、黑曜石 4）；
+  门槛默认开（徒手 / 低档 ×3.3 且无掉落，达标镐加速掉落），`requireCorrectTool` 关闭后只保留加速；
+  剑按档位加伤（徒手基础 3 不变）；挖掘 / 攻击完成扣手持耐久，坏损自动从背包移除；手持耐久随世界袋存档、
+  keepInventory=false 死亡清空；停用后挖掘 / 攻击路径零残留。快捷栏耐久条经 PanelHost 装饰器绘制（仅浏览器）。
 - **experiment-gameplay**（`npm run test:experiment-gameplay`，**不挂 `verify`**）：玩法/生存机制实验（node 实景）：
   生存状态机经济与死亡阈值 / 生态随机刻节奏 / 实体攻击+射线 / 确定性掉落 / 脱困解算。
   脚本 `test/experiment-gameplay.cjs`，设置与实测数据见 [EXPERIMENTS.md](EXPERIMENTS.md)。
