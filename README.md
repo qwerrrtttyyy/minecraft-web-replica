@@ -583,7 +583,7 @@ npm run verify
 | `npm run test:smelting`       | 远端熔炉烧炼纯逻辑 35 项（配方 / 燃料 / `putFuelFrom` / tick / 序列化）                                                                                                        |
 | `npm run test:smoke`          | Chromium 实景（桌面 + 移动端），产物写 `test/artifacts/`                                                                                                                       |
 | `npm run test:photo`          | 摄影模式纯逻辑与源码契约 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                                             |
-| `npm run test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包路径·首帧·ZIP 过滤上限（独立入口，Vitest 直吃 TS 源码）                                                                                  |
+| `npm run test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包路径·首帧·ZIP 过滤上限（独立入口，Vitest 直吃 TS 源码）                                                                         |
 | `npm run test:jei:vitest`     | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索）；独立入口，暂未挂 `verify`                                                                                                    |
 | `npm run test:mobile`         | 移动端组合：mesher + 旋转引导 / 手感 / 裂纹覆盖层                                                                                                                              |
 | `npm run test:visual`         | 像素级视觉回归：昼夜 / 火光 / 方块墙 / 天穹                                                                                                                                    |
