@@ -34,6 +34,7 @@ export const SUITES = [
     cmd: 'npm run test:options-preload',
     label: '移动端预载语义守卫（阈值不放宽）',
   },
+  { id: 'biome-guard', group: 'gate', cmd: 'npm run test:biome-guard', label: 'BIOME_PROFILES 缺字段负向守卫' },
   { id: 'permtable', group: 'gate', cmd: 'npm run test:permtable', label: '权限表一致性' },
   { id: 'wasm-check', group: 'gate', cmd: 'npm run wasm:check', label: 'WASM 二进制完整性' },
   { id: 'lint', group: 'gate', cmd: 'npm run lint', label: 'Biome lint' },

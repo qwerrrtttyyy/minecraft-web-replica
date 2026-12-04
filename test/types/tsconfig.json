@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["biome-profile-missing-field.ts"],
+  "compilerOptions": {
+    "noEmit": true
+  }
+}
