@@ -49,7 +49,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 23  | `npm run test:unstuck`               | AABB 脱困纯逻辑回归                                                                                                                                                                    | ✓      |
 | 24  | `npm run test:edits`                 | 世界编辑差分回归                                                                                                                                                                       | ✓      |
 | 24a | `npm run test:save-v3`               | 存档 v3：palette 命名空间往返 / 两阶段解析（stage → commit）/ 缺 mod 降级与恢复 / 覆盖清理 / 旧档 legacy 与坏档 corrupt 分流                                                           | ✓      |
-| 24b | `npm run test:storage-access`        | 存储访问器守卫：`src/` 下除白名单外禁止直接下标读写 `chunk.data` / `sky` / `block`（报 `path:line`）+ 检测器自检 + `Chunk` 访问器读写与索引公式                                        | ✓      |
+| 24b | `npm run test:storage-access`        | 存储访问器守卫：TS 编译器 API 按类型判定 `Chunk` 的 `data` / `sky` / `block` 访问（别名 / 非空断言 / 中括号 / 方法形式全覆盖）+ 逃逸口清单固定                                         | ✓      |
 | 25  | `npm run test:terrain-system`        | 方块扩充（矿产 178~180 + 簇花 189 + 极寒冰 198~200，总数 172）+ 阶段管线 + 20 群系配置表（含花之森林 / 冰川）+ 堆肥桶 / 肥料 / 煤矿石掉落 + 新矿脉与紫水晶晶洞 + 繁殖与植物特性 130 组 | ✓      |
 | 26  | `npm run test:feel`                  | 手感：跳跃输入缓冲（按下沿 / 120ms 窗口 / 消费 / 按住）+ 挖掘裂痕阶段                                                                                                                  | ✓      |
 | 27  | `npm run test:botany`                | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 34 组                                                                                                                                        | ✓      |

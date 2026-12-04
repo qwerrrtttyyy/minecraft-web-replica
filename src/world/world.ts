@@ -83,6 +83,26 @@ export class Chunk {
   setBlockLight(x: number, y: number, z: number, level: number): void {
     this.block[this.idx(x, y, z)] = level;
   }
+
+  /**
+   * 批量装载方块数据（Worker 生成结果 / 存档恢复）：拷贝入，不保留外部引用。
+   * 与 `rawData()` 相对，这是唯一「裸缓冲进入 Chunk」的入口。
+   */
+  loadBlocks(buf: Uint8Array): void {
+    this.data.set(buf);
+  }
+
+  /**
+   * 暴露**活的**方块缓冲 —— 全项目唯一的裸缓冲逃逸口，仅限两处仍以
+   * `Uint8Array` 为契约的调用方：世界生成器就地写地形、插件列改写（就地改）。
+   * 因为要给的就地写，这里必须返回活缓冲而不是副本（副本会静默丢掉写入）。
+   *
+   * 换成 chunk 局部 palette + 位压缩时**必改**：把这两个调用方改成写回式 API，
+   * 然后删掉本方法。清单见 test/storage-access.test.ts 顶部注释。
+   */
+  rawData(): Uint8Array {
+    return this.data;
+  }
 }
 
 export interface RayHit {
@@ -286,7 +306,7 @@ export class World {
       this.generatedCount++;
       if (this.everGenerated.has(key)) this.regeneratedCount++;
       else this.noteGenerated(key);
-      this.generator.generateChunk(cx, cz, chunk.data);
+      this.generator.generateChunk(cx, cz, chunk.rawData());
       this.finalizeGenerated(cx, cz, chunk);
     }
     return chunk;
@@ -300,7 +320,7 @@ export class World {
     const key = chunkKey(cx, cz);
     if (this.chunks.has(key)) return false;
     const chunk = new Chunk(cx, cz);
-    chunk.data.set(data);
+    chunk.loadBlocks(data);
     chunk.createdAt = this.time;
     chunk.lastTouch = this.time;
     this.chunks.set(key, chunk);
@@ -334,7 +354,8 @@ export class World {
       const payload: WorldgenColumnPayload = {
         cx,
         cz,
-        data: chunk.data,
+        // 插件就地改写列内容，必须给活缓冲（副本会丢掉写入）
+        data: chunk.rawData(),
         get: (x, y, z) => {
           if (y < 0 || y >= H) return 0;
           const lx = x - x0,
