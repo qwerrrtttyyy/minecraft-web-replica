@@ -1,6 +1,6 @@
 /**
  * #54 淘汰验收：CJS 快照脚本 / 目录 / verify 入口全部移除，
- * 且剩余 CJS 检查不再 require test/logic 或 test/terrain-logic。
+ * 且剩余检查脚本（*-check.cjs / *-check.mjs）不再 require test/logic 或 test/terrain-logic。
  */
 const { existsSync, readFileSync, readdirSync } = require('node:fs');
 const path = require('node:path');
@@ -17,9 +17,9 @@ const checks = [
   ['verify:node 链无 test:snapshot', !pkg.scripts['verify:node'].includes('npm run test:snapshot &&')],
   ['CI 链无 test:snapshot', !yml.includes('npm run test:snapshot')],
   [
-    '剩余 CJS 检查不依赖快照目录',
+    '剩余检查脚本（*-check.cjs / *-check.mjs）不依赖快照目录',
     readdirSync(path.join(root, 'test'))
-      .filter((f) => f.endsWith('-check.cjs'))
+      .filter((f) => /-check\.(cjs|mjs)$/.test(f))
       .every((f) => {
         const t = readFileSync(path.join(root, 'test', f), 'utf8');
         return (
