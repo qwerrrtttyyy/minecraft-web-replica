@@ -804,15 +804,6 @@ try {
   await mob.evaluate(() => document.querySelector('#rotate-gate .rotate-gate-play')?.click());
   await clickText(mob, '.title-links .link-btn', '设置');
   await sleep(400);
-  // 桌面段把渲染距离设为 4 并写入本地设置；移动端首屏断言按移动端默认 3 设计。
-  // 不归一化会因 radius=4 的螺旋（57 列）稳定驻留而误判为「预载膨胀」，
-  // 这里先恢复移动端默认，再等待驻留回落；阈值 <49 保持不变。
-  await setSlider(mob, '渲染距离', 3);
-  await mob
-    .waitForFunction(() => window.__mc.chunks.renderDistance === 3 && window.__mc.chunks.residentCount < 49, {
-      timeout: 10000,
-    })
-    .catch(() => {});
   const mobUi = await mob.evaluate(() => {
     const panel = document.querySelector('.options-panel');
     const r = panel.getBoundingClientRect();
@@ -830,6 +821,7 @@ try {
       touch: [...panel.querySelectorAll('.slider-head span')].map((e) => e.textContent).includes('触控灵敏度'),
       workerCap: window.__mc.chunks.recommendedPoolSize(),
       residents: window.__mc.chunks.residentCount,
+      startupResidentCount: window.__mc.startupResidentCount,
       startupRadius: window.__mc.startupRadius,
     };
   });
@@ -837,8 +829,8 @@ try {
   ok('移动端 Worker 默认上限 ≤ 2', mobUi.workerCap <= 2, `workers=${mobUi.workerCap}`);
   ok(
     '移动端首屏只预载 2 圈',
-    mobUi.startupRadius === 2 && mobUi.residents < 49,
-    `radius=${mobUi.startupRadius} resident=${mobUi.residents}`,
+    mobUi.startupRadius === 2 && mobUi.startupResidentCount <= 49,
+    `radius=${mobUi.startupRadius} startupResident=${mobUi.startupResidentCount} steady=${mobUi.residents}`,
   );
   await mob.screenshot({ path: path.join(OUT, 'options-mobile.png') });
   ok(

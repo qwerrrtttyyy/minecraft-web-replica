@@ -131,6 +131,8 @@ async function boot() {
   const sound = new SoundEngine();
   const isMobile = engine.isMobile;
   const startupRadius = isMobile ? 2 : 3;
+  /** 首屏预载完成瞬间的驻留区块数（测试钩子：后续流式加载不应计入「首屏只预载 2 圈」） */
+  let startupResidentCount = 0;
 
   // ---- 帧预算 governor：跨端动态分辨率的大脑（桌面 / 移动同一套，仅起点与下限不同）----
   const qualityGovernor = new QualityGovernor({
@@ -1509,6 +1511,7 @@ async function boot() {
     await chunks.initialLoad(player.pos.x, player.pos.z, Math.min(settings.renderDistance, startupRadius), (p) =>
       hud.setLoading(p),
     );
+    startupResidentCount = chunks.residentCount;
 
     // 生态状态在区块就绪后恢复：恢复函数会逐条校验当前方块是否仍是该植物
     if (cont && saved?.botany) botany.restoreEcology(saved.botany);
@@ -2630,6 +2633,7 @@ async function boot() {
   // ---- 启动：预载出生点 → 标题全景 ----
   hud.setLoading(0, '生成地形…');
   await chunks.initialLoad(0, 0, startupRadius, (p) => hud.setLoading(p * 0.92));
+  startupResidentCount = chunks.residentCount;
   if (!saved) player.spawn();
   for (let i = 0; i < 5; i++) entities.trySpawnNear(player.pos);
   hud.setLoading(null);
@@ -2680,6 +2684,9 @@ async function boot() {
       return survival.mode;
     },
     startupRadius,
+    get startupResidentCount() {
+      return startupResidentCount;
+    },
     engine,
     player,
     world,

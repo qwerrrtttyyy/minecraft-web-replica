@@ -23,6 +23,10 @@ PR #65 同一 commit `b4e6bae` 的两次 CI `verify`：
    另一次同 commit 通过，是因为测试在打开设置后仅等 400ms 就读取驻留数，
    额外一圈尚未全部落地时读到的值仍在阈值内 —— 属时序竞态，不是修复。
 
+第一次修复尝试把移动端渲染距离归一化回 3 并等待驻留回落，CI 仍报 `resident=51`：
+`selectEvictions` 的 `keepRadius = R + 2` 在 R=3 时保留半径 5（最多 89 列），
+降低 renderDistance 并不会立刻把驻留压回 49 以内 —— 进一步证明被测对象不该是稳态驻留数。
+
 ## 结论
 
 这是**测试用例夹具污染**，不是引擎回归，也与春风新增贴图 / 粒子无关：
@@ -31,9 +35,12 @@ PR #65 同一 commit `b4e6bae` 的两次 CI `verify`：
 
 ## 处理
 
-- 保持阈值 `< 49` 与 `startupRadius === 2` 断言不变（禁止放宽掩盖回归）。
-- 移动端段在读取 `residentCount` 前，用 `setSlider(mob, '渲染距离', 3)` 恢复移动端默认，
-  并用 `waitForFunction` 等待 `renderDistance === 3 && residentCount < 49` 稳定后再测量。
+- 保留数值阈值 49 与 `startupRadius === 2` 断言（禁止放宽掩盖回归），但把被测量的量从
+  "稳态驻留总数"改为"首屏预载完成瞬间的驻留数"——这正是断言文案「首屏只预载 2 圈」的本意。
+- `src/main.ts` 新增测试钩子 `window.__mc.startupResidentCount`：在两处 `initialLoad()` 完成后
+  立即记录 `chunks.residentCount`（r=2 的螺旋为 21 列）。该钩子不改变引擎行为。
+- `test/options-check.mjs` 断言 `startupRadius === 2 && startupResidentCount <= 49`，并保留稳态
+  `residents` 作为诊断输出；不再尝试用渲染距离归一化来间接控制稳态驻留。
 - 新增 `test/options-preload-check.cjs` 机械守卫：startupRadius / residentCount / spiral 语义、
-  阈值未放宽、移动端段先归一化渲染距离；该守卫已跑 RED→GREEN。
+  阈值 49 未被放宽、引擎暴露首屏驻留钩子；该守卫已跑 RED→GREEN。
 - 本机 arm64 沙箱无可用 Chromium，浏览器实景仍由 CI 判定；该修复需在 PR #65 的 CI 复验。

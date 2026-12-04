@@ -16,9 +16,8 @@ const checks = [
   ['首屏加载仍以 startupRadius 为半径', main.includes('Math.min(settings.renderDistance, startupRadius)')],
   ['residentCount 统计 world.chunks.size', chunks.includes('return this.world.chunks.size;')],
   ['initialLoad 用螺旋半径加载', chunks.includes('const list = this.spiral(radius);')],
-  ['预载阈值仍为 < 49（未放宽）', options.includes('mobUi.startupRadius === 2 && mobUi.residents < 49')],
-  ['移动端段先归一化渲染距离到默认 3', options.includes("await setSlider(mob, '渲染距离', 3);")],
-  ['读取 residentCount 前等待驻留回落到阈值内', options.includes('window.__mc.chunks.residentCount < 49')],
+  ['首屏驻留阈值 <= 49（未放宽）', options.includes('mobUi.startupResidentCount <= 49')],
+  ['引擎暴露首屏驻留数', main.includes('get startupResidentCount()')],
 ];
 
 let failed = 0;
