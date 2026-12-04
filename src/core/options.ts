@@ -71,6 +71,8 @@ export interface Options {
   fireSpread: boolean;
   /** 实验性玩法：天气与季节（关闭后平滑回晴，停降水/变暗/雷暴/寒冷） */
   weather: boolean;
+  /** 实验性玩法：极寒寒潮（关闭后平滑回平静，停暴风雪/冻伤加剧/HUD 预警） */
+  coldWave: boolean;
   /** 实验性玩法：透明通道按距离排序（关闭后玻璃/水偶有叠加穿帮） */
   sortTransparent: boolean;
   /** 实验性玩法：JEI 物品管理器（J 键打开物品 / 配方 / 用途索引面板） */
@@ -119,6 +121,7 @@ export const DEFAULT_OPTIONS: Options = {
   blockGravity: true,
   fireSpread: true,
   weather: true,
+  coldWave: true,
   sortTransparent: true,
   jei: false,
   dynamicResolution: true,
@@ -199,6 +202,7 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
       blockGravity: bool(o.blockGravity, base.blockGravity),
       fireSpread: bool(o.fireSpread, base.fireSpread),
       weather: bool(o.weather, base.weather),
+      coldWave: bool(o.coldWave, base.coldWave),
       sortTransparent: bool(o.sortTransparent, base.sortTransparent),
       jei: bool(o.jei, base.jei),
       dynamicResolution: bool(o.dynamicResolution, base.dynamicResolution),
@@ -250,6 +254,7 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
     blockGravity: bool(base.blockGravity, DEFAULT_OPTIONS.blockGravity),
     fireSpread: bool(base.fireSpread, DEFAULT_OPTIONS.fireSpread),
     weather: bool(base.weather, DEFAULT_OPTIONS.weather),
+    coldWave: bool(base.coldWave, DEFAULT_OPTIONS.coldWave),
     sortTransparent: bool(base.sortTransparent, DEFAULT_OPTIONS.sortTransparent),
     jei: bool(base.jei, DEFAULT_OPTIONS.jei),
     dynamicResolution: bool(base.dynamicResolution, DEFAULT_OPTIONS.dynamicResolution),

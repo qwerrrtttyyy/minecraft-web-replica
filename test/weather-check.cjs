@@ -102,4 +102,21 @@ ok('无惩罚不冻伤', !freezeDue(10, COLD.damageInterval, 0));
   );
 }
 
+// 7) 极寒寒潮 wave 参数（新增可选参数默认 0，旧调用逐值不变）
+{
+  const { COLD_WAVE } = require('./logic/core/tuning.js');
+  const base = environmentPenalty('snow', 'spring', 0.8, false);
+  ok('无 wave 参数时惩罚不变', base === COLD.snowPenalty);
+  ok(
+    'wave 惩罚叠加在既有天气之上',
+    Math.abs(environmentPenalty('snow', 'spring', 0.8, false, true, 0.5) - (base + 0.5 * COLD_WAVE.penalty)) < 1e-9,
+  );
+  ok('wave=0 的 freezeDue 与原版一致', freezeDue(10, COLD.damageInterval, base, 0));
+  ok(
+    'wave>0 时冻伤节拍缩短',
+    freezeDue(10, COLD.damageInterval / COLD_WAVE.damageRateBoost + 0.01, base, 1) &&
+      !freezeDue(10, COLD.damageInterval / COLD_WAVE.damageRateBoost - 0.01, base, 1),
+  );
+}
+
 console.log(`\nPASS 天气 / 寒冷回归：${passed} 组断言全部通过`);

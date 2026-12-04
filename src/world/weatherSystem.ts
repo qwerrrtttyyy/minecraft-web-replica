@@ -5,7 +5,7 @@
  * 采样历法 → 平滑逼近 → 发事件 → 把 current 暴露给变暗 / 粒子 / 寒冷三处共用。
  */
 
-import { WEATHER } from '../core/tuning';
+import { COLD_WAVE, WEATHER } from '../core/tuning';
 import type { System, Vec3Like } from '../core/types';
 import type { EventService } from '../services/events';
 import { seasonAt } from './ecology';
@@ -27,6 +27,8 @@ export interface WeatherSystemOptions {
   getFocus: () => Vec3Like;
   /** 群系逐列温度 0~1 */
   temperatureAt: (x: number, z: number) => number;
+  /** 寒潮强度 0~1：极寒期强制暴风雪（缺省 0，旧调用逐值不变） */
+  blizzard?: () => number;
   events: EventService;
 }
 
@@ -43,6 +45,7 @@ export class WeatherSystem implements System {
   private readonly getTime: WeatherSystemOptions['getTime'];
   private readonly getFocus: WeatherSystemOptions['getFocus'];
   private readonly temperatureAt: WeatherSystemOptions['temperatureAt'];
+  private readonly blizzard?: WeatherSystemOptions['blizzard'];
   private readonly events: EventService;
   private lightningTick = -1;
 
@@ -51,6 +54,7 @@ export class WeatherSystem implements System {
     this.getTime = opts.getTime;
     this.getFocus = opts.getFocus;
     this.temperatureAt = opts.temperatureAt;
+    this.blizzard = opts.blizzard;
     this.events = opts.events;
   }
 
@@ -79,6 +83,18 @@ export class WeatherSystem implements System {
       };
     } else {
       target = weatherTarget(this.seed, dayCount, this.temperatureAt(focus.x, focus.z), seasonAt(dayCount));
+    }
+
+    // 极寒寒潮：强制暴风雪、放大降水、压暗天光；天气总闸关闭时不叠加
+    const blizzard = this.enabled ? Math.max(0, Math.min(1, this.blizzard?.() ?? 0)) : 0;
+    if (blizzard > 0) {
+      target = {
+        ...target,
+        kind: 'snow',
+        form: 'snow',
+        intensity: Math.max(target.intensity, blizzard),
+        darkness: Math.min(target.darkness, COLD_WAVE.minDarkness),
+      };
     }
 
     // 闪电：按节拍边沿触发，只在雷暴天；flash 由 approachWeather 自然衰减回 0

@@ -3264,6 +3264,35 @@ export class TextureAtlas {
       }
       shadeEdges(p, 0.86);
     });
+    // 1.6.1-alpha.1 极寒内容：霜冰 / 压实冰 / 蓝冰，追加在末尾以保持既有 tile 索引不变
+    this.painters.set('frost_ice', (p, rng) => {
+      fillNoise(p, rng, 0xbfe6f5, 10);
+      blob(p, rng, 0x9fd0ea, 6, 4);
+      blob(p, rng, 0xe2f6ff, 5, 3);
+      for (let i = 0; i < 3; i++) {
+        let x = 2 + ((rng() * 12) | 0);
+        let y = 2 + ((rng() * 10) | 0);
+        for (let k = 0; k < 5; k++) {
+          p.set(x, y, jitter(0xf4fbff, rng, 5));
+          x += ((rng() * 3) | 0) - 1;
+          y += 1;
+        }
+      }
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('packed_ice', (p, rng) => {
+      fillNoise(p, rng, 0x9dc8dd, 9);
+      for (let y = 0; y < TILE; y += 4) {
+        for (let x = 0; x < TILE; x++) if (rng() < 0.7) p.set(x, y, jitter(0x7faec4, rng, 5));
+      }
+      shadeEdges(p, 0.88);
+    });
+    this.painters.set('blue_ice', (p, rng) => {
+      fillNoise(p, rng, 0x5f9fc4, 12);
+      blob(p, rng, 0x3f7fa8, 7, 5);
+      blob(p, rng, 0x8fc6e0, 5, 3);
+      shadeEdges(p, 0.85);
+    });
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

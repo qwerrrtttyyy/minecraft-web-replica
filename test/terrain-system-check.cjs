@@ -211,7 +211,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     const bloom = reg.byNameGet('bloom_cluster');
     ok('簇花末位追加为 id 189', !!bloom && bloom.id === 189, bloom ? `${bloom.id}` : 'missing');
     ok('簇花掉落自身', !!bloom && bloom.drops.length === 1 && bloom.drops[0].name === 'self');
-    ok('方块总数由 168 增至 169', reg.all().length === 169, `${reg.all().length}`);
+    ok('方块总数由 168 增至 172（簇花 + 极寒冰）', reg.all().length === 172, `${reg.all().length}`);
     const atlasSrc = fs.readFileSync(path.join(__dirname, '../src/gfx/atlas.ts'), 'utf8');
     const ameAt = atlasSrc.indexOf("set('amethyst'");
     const bloomAt = atlasSrc.indexOf("set('bloom_cluster'");
@@ -223,14 +223,19 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     );
   }
   ok(
-    '内置方块总数 169 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1）',
-    all.length === 169,
+    '内置方块总数 172 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3）',
+    all.length === 172,
     `${all.length}`,
   );
   ok(
     '3 种矿产扩充方块 id 178~180 末位追加（旧存档差分有效）',
     ORE_BLOCKS.every((n, i) => reg.byNameGet(n)?.id === 178 + i),
     ORE_BLOCKS.map((n) => `${n}=${reg.byNameGet(n)?.id}`).join(' '),
+  );
+  ok(
+    '3 种极寒冰方块 id 198~200 末位追加（旧存档差分有效）',
+    ['frost_ice', 'packed_ice', 'blue_ice'].every((n, i) => reg.byNameGet(n)?.id === 198 + i),
+    ['frost_ice', 'packed_ice', 'blue_ice'].map((n) => `${n}=${reg.byNameGet(n)?.id}`).join(' '),
   );
   ok('黑色羊毛仍为 id 44（旧存档差分有效）', reg.byNameGet('black_wool').id === 44);
   ok(
@@ -401,6 +406,8 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     'snowy_taiga',
     // 19 群系扩展：花之森林末位追加，既有 18 项顺序不变
     'flower_forest',
+    // 1.6.1-alpha.2 极寒内容：冰川群系（第 20 个）
+    'glacier',
   ];
   const NEW_BIOMES = [
     'jungle',
@@ -412,7 +419,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     'snowy_taiga',
     'flower_forest',
   ];
-  ok('群系配置表覆盖全部 19 个群系', biomes.length === 19 && biomes.every((b) => BIOME_PROFILES[b]));
+  ok('群系配置表覆盖全部 20 个群系', biomes.length === 20 && biomes.every((b) => BIOME_PROFILES[b]));
   ok(
     '8 个新群系配置全部存在',
     NEW_BIOMES.every((b) => !!BIOME_PROFILES[b]),
@@ -443,6 +450,14 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     BIOME_PROFILES.snowy_tundra.surface === 'snow' &&
       BIOME_PROFILES.bamboo_grove.plants.some((p) => p.name === 'bamboo') &&
       BIOME_PROFILES.birch_forest.trees.every((t) => t.species === 'birch'),
+  );
+  ok(
+    '极寒冰川群系：冰表面 / 分层冰体 / 无树',
+    BIOME_PROFILES.glacier.surface === 'ice' &&
+      BIOME_PROFILES.glacier.filler === 'packed_ice' &&
+      BIOME_PROFILES.glacier.plants.length === 0 &&
+      BIOME_PROFILES.glacier.trees === undefined &&
+      DEFAULT_TERRAIN.treeDensity.glacier === 0,
   );
   ok('针叶林地表配置为灰化土', BIOME_PROFILES.taiga.surface === 'podzol');
   ok(
@@ -618,7 +633,7 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
   // seed 777 的 ±7 区块（±112）只覆盖 15 个群系，缺 ocean / snowy_tundra / snowy_taiga；
   // 按设计口径先把采样半径扩到 ±12 区块（±192），不调整任何气候阈值或级联条件。
   ok(
-    'seed 777 的 ±12 区块内 19 个群系都有地表实例（x/z=-192..192 step 4）',
+    'seed 777 的 ±12 区块内 20 个群系都有地表实例（x/z=-192..192 step 4）',
     (() => {
       const gen = new DefaultGenerator(777, reg);
       const seen = new Set();
@@ -970,8 +985,8 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
   const { reg } = make(1);
   const all = reg.all();
   ok(
-    '方块总数增至 169（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1）',
-    all.length === 169,
+    '方块总数增至 172（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3）',
+    all.length === 172,
     `${all.length}`,
   );
   ok(
@@ -1157,8 +1172,8 @@ ok(
     reg.byNameGet('coal_ore').drops[0].max === 2,
 );
 ok(
-  '方块总数 169（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1）',
-  reg.all().length === 169,
+  '方块总数 172（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3）',
+  reg.all().length === 172,
 );
 // 矿产扩充掉落闭环：银 / 锡粗矿、紫水晶宝石
 ok(
