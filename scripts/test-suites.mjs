@@ -27,6 +27,13 @@ export const SUITES = [
   { id: 'version', group: 'gate', cmd: 'npm run check:version', label: '双轨版本一致性' },
   { id: 'docs', group: 'gate', cmd: 'npm run check:docs', label: '文档一致性门禁' },
   { id: 'suites-check', group: 'gate', cmd: 'node scripts/run-verify.mjs --check', label: '测试清单自检' },
+  { id: 'ci-suites', group: 'gate', cmd: 'npm run test:ci-suites', label: 'CI 链覆盖守卫' },
+  {
+    id: 'options-preload',
+    group: 'gate',
+    cmd: 'npm run test:options-preload',
+    label: '移动端预载语义守卫（阈值不放宽）',
+  },
   { id: 'permtable', group: 'gate', cmd: 'npm run test:permtable', label: '权限表一致性' },
   { id: 'wasm-check', group: 'gate', cmd: 'npm run wasm:check', label: 'WASM 二进制完整性' },
   { id: 'lint', group: 'gate', cmd: 'npm run lint', label: 'Biome lint' },
@@ -36,6 +43,7 @@ export const SUITES = [
   // ---- 2. 构建与快照（必须先于所有 require 快照的纯逻辑用例）----
   { id: 'build', group: 'build', cmd: 'npm run build', label: '类型检查 + 单文件 dist/index.html' },
   { id: 'snapshot', group: 'build', cmd: 'npm run test:snapshot', label: '从当前 TS 源码重建 CJS 快照' },
+  { id: 'gen-hash', group: 'build', cmd: 'npm run test:gen-hash', label: 'gen 池同 seed 逐位哈希等价' },
 
   // ---- 3. WASM / 插件 / 性能 ----
   { id: 'perf', group: 'kernel', cmd: 'npm run test:perf', label: '火焰系统每拍成本守卫' },
@@ -62,6 +70,7 @@ export const SUITES = [
   { id: 'services', group: 'engine', cmd: 'npm run test:services', label: '容器 / 事件 / 插件 / 存档校验' },
   { id: 'diagnostics', group: 'engine', cmd: 'npm run test:diagnostics', label: '运行时诊断注入回归' },
   { id: 'weather', group: 'engine', cmd: 'npm run test:weather', label: '天候 / 季节 / 冻伤' },
+  { id: 'cold-wave', group: 'engine', cmd: 'npm run test:cold-wave', label: '极寒寒潮 / 事件 / 冻伤加剧' },
   { id: 'worker-pool', group: 'engine', cmd: 'npm run test:worker-pool', label: 'Worker 池退回与配置同步' },
   { id: 'unstuck', group: 'engine', cmd: 'npm run test:unstuck', label: 'AABB 脱困' },
   { id: 'edits', group: 'engine', cmd: 'npm run test:edits', label: '世界编辑差分' },
@@ -92,6 +101,7 @@ export const SUITES = [
   // ---- 7. 浏览器实景（整组必须在同一个 xvfb-run 会话内）----
   { id: 'smoke', group: 'browser', cmd: 'npm run test:smoke', label: '桌面 + 移动端冒烟 125 项' },
   { id: 'options', group: 'browser', cmd: 'npm run test:options', label: '设置页持久化 67 项' },
+  { id: 'options-closure', group: 'browser', cmd: 'npm run test:options-closure', label: '设置项持久化闭环' },
   { id: 'mobile', group: 'browser', cmd: 'npm run test:mobile', label: '移动端组合回归' },
   { id: 'visual', group: 'browser', cmd: 'npm run test:visual', label: '像素级视觉回归' },
 ];

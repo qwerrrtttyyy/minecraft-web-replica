@@ -92,6 +92,12 @@ export interface DiagnosticSnapshot {
     flash: number;
     rainLevel: number;
   };
+  /** 1.6.1-alpha.1 极寒寒潮快照（可选，旧快照缺字段时跳过相关检查） */
+  coldWave?: {
+    phase: string;
+    intensity: number;
+    cycle: number;
+  };
   /** v1.5.0：WASM 运行时快照（可选，旧快照不含此字段时跳过相关检查） */
   wasm?: {
     status: string;
@@ -388,6 +394,24 @@ export function runRuntimeDiagnostics(s: DiagnosticSnapshot, now = Date.now()): 
       `性能服务统计非法：frames=${pf.frames} systems=${pf.systems} avg=${pf.frameAvgMs} p95=${pf.frameP95Ms}`,
     );
     check('perf.systemErrors', pf.errors === 0, `调度器隔离了 ${pf.errors} 次系统异常（有系统在持续抛错）`);
+  }
+
+  // ---- 极寒寒潮 ----
+  const coldWaveSnap = s.coldWave;
+  if (coldWaveSnap) {
+    check(
+      'coldWave.intensity',
+      finite(coldWaveSnap.intensity) && coldWaveSnap.intensity >= 0 && coldWaveSnap.intensity <= 1,
+      `寒潮强度非法：${coldWaveSnap.intensity}`,
+    );
+    check(
+      'coldWave.phase',
+      ['calm', 'warning', 'active', 'fading'].includes(coldWaveSnap.phase) &&
+        Number.isInteger(coldWaveSnap.cycle) &&
+        coldWaveSnap.cycle >= 0 &&
+        (coldWaveSnap.phase === 'calm' ? coldWaveSnap.intensity === 0 : coldWaveSnap.intensity >= 0),
+      `寒潮阶段与强度不一致：phase=${coldWaveSnap.phase} intensity=${coldWaveSnap.intensity}`,
+    );
   }
 
   // ---- 实体 / 存档 ----

@@ -64,7 +64,9 @@ export type BiomeId =
   | 'dark_forest'
   | 'birch_forest'
   | 'snowy_taiga'
-  | 'flower_forest';
+  | 'flower_forest'
+  // 1.6.1-alpha.1 极寒内容：冰川群系（末尾追加，既有 19 项顺序不动）
+  | 'glacier';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -130,6 +132,7 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     birch_forest: 0.4,
     snowy_taiga: 0.3,
     flower_forest: 0.16,
+    glacier: 0,
   },
   oreRichness: 1,
   densityTerrain: false,
@@ -694,6 +697,16 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
       ],
     },
   },
+  // 1.6.1-alpha.1 极寒内容：冰川——最冷域的冰面 / 分层冰体，无乔木无花草
+  glacier: {
+    surface: 'ice',
+    filler: 'packed_ice',
+    plants: [],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    strata: ['ice', 'frost_ice', 'packed_ice', 'blue_ice'],
+  },
 };
 
 interface ColumnBase {
@@ -1054,6 +1067,8 @@ export class DefaultGenerator implements IWorldGenerator {
     // | dark_forest     | forest   | cherry 带之外的中温高湿林；cherry 谓词不变且优先              |
     // | birch_forest    | plains   | m∈(0.45,0.56] 的温和格从 plains 细化                           |
     // | flower_forest   | plains   | 温和中湿低地细分，旧谓词不动                                  |
+    // | glacier        | 最冷域    | t<0.08 且高于海平面 +6：只从 alpine / snowy_tundra / snowy_taiga 取格 |
+    //   1.6.1-alpha.1 极寒内容：条件刻意收窄，避免扰动既有群系坐标断言。
 
     let biome: BiomeId;
     if (height < SEA_LEVEL) biome = 'ocean';
@@ -1061,6 +1076,8 @@ export class DefaultGenerator implements IWorldGenerator {
     // 沼泽：高湿（m>0.62）中温（0.3~0.62）低平（海拔 +8 内）
     else if (m > 0.62 && t >= 0.3 && t <= 0.62 && height <= SEA_LEVEL + 8) biome = 'swamp';
     else if (alt > 0.55 || (t < 0.2 && height > 50)) biome = 'alpine';
+    // 1.6.1-alpha.1 极寒：冰川（抢占最冷域，条件收窄）
+    else if (t < 0.08 && height > SEA_LEVEL + 6) biome = 'glacier';
     // 新：寒冷干燥低地苔原（抢占 taiga 的干燥低温格）
     else if (t < 0.3 && m < 0.4 && height <= SEA_LEVEL + 12) biome = 'snowy_tundra';
     // 新：最冷且较湿的积雪针叶林（抢占 taiga 的最冷格）

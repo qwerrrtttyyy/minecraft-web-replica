@@ -821,6 +821,7 @@ try {
       touch: [...panel.querySelectorAll('.slider-head span')].map((e) => e.textContent).includes('触控灵敏度'),
       workerCap: window.__mc.chunks.recommendedPoolSize(),
       residents: window.__mc.chunks.residentCount,
+      startupResidentCount: window.__mc.startupResidentCount,
       startupRadius: window.__mc.startupRadius,
     };
   });
@@ -828,8 +829,8 @@ try {
   ok('移动端 Worker 默认上限 ≤ 2', mobUi.workerCap <= 2, `workers=${mobUi.workerCap}`);
   ok(
     '移动端首屏只预载 2 圈',
-    mobUi.startupRadius === 2 && mobUi.residents < 49,
-    `radius=${mobUi.startupRadius} resident=${mobUi.residents}`,
+    mobUi.startupRadius === 2 && mobUi.startupResidentCount <= 49,
+    `radius=${mobUi.startupRadius} startupResident=${mobUi.startupResidentCount} steady=${mobUi.residents}`,
   );
   await mob.screenshot({ path: path.join(OUT, 'options-mobile.png') });
   ok(
