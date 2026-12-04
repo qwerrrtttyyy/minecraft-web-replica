@@ -3,6 +3,7 @@
 ## 症状
 
 PR #65 同一 commit `b4e6bae` 的两次 CI `verify`：
+
 - push 事件：FAIL —「移动端首屏只预载 2 圈 — radius=2 resident=57」（设置页 73/74）。
 - pull_request 事件：同 commit SUCCESS。
 

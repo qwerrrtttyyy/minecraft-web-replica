@@ -569,7 +569,7 @@ npm run verify
 | `npm run test:light`          | 天空光 / 方块光 21 项                                                                                                                                                          |
 | `npm run test:mesher`         | 网格快照保真、Greedy 面覆盖与光照逐格等价、quad 下降比例、slab / candle 盒几何、N4 未知来源液面                                                                                |
 | `npm run test:perf`           | 火焰系统每拍成本守卫（`fireSpread` 开 / 关对照，超 5 ms/拍即失败）                                                                                                             |
-| `npm run test:services`       | 服务容器 / 事件 / 插件 / 存档 59 项                                                                                                                                           |
+| `npm run test:services`       | 服务容器 / 事件 / 插件 / 存档 59 项                                                                                                                                            |
 | `npm run test:diagnostics`    | 运行时诊断 40 组（健康快照 + 异常注入，含摄影相机归属）                                                                                                                        |
 | `npm run test:worker-pool`    | Worker 池构造失败整体回退的注入式回归                                                                                                                                          |
 | `npm run test:edits`          | 编辑差分数值分桶：负坐标 / 跨区块边界 / 覆盖 / 存档导出                                                                                                                        |
@@ -577,7 +577,7 @@ npm run verify
 | `npm run test:wind`           | 风场 / 授粉 / 花卉标记：方向季节方位、强度与阵风范围、WindSystem、Botany 注入、规则上下文 28 项                                                                                |
 | `npm run test:bee`            | 蜜蜂：模型 / 飞行物理 / 访花授粉 / 行为树 / 种群上限与夜晚清退 23 项                                                                                                           |
 | `npm run test:ids`            | 方块 id 预算守卫：内置 172 / 最大 200、插件 22 / 最大 197、剩余预算 55 项                                                                                                      |
-| `npm run test:cold-wave`      | 极寒寒潮：确定性四阶段 / 强度曲线 / 事件边沿 / 生存联动 31 组                                                                                                                   |
+| `npm run test:cold-wave`      | 极寒寒潮：确定性四阶段 / 强度曲线 / 事件边沿 / 生存联动 31 组                                                                                                                  |
 | `npm run test:botany`         | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 / 攀爬 / 发光植物 34 组                                                                                                              |
 | `npm run test:plant-energy`   | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 54 组                                                                                                                       |
 | `npm run test:crafting`       | 合成系统 99 项：配方表 / 有序与无序匹配 / 偏移摆放 / 材料组 / 背包取放闭环                                                                                                     |
@@ -586,7 +586,7 @@ npm run verify
 | `npm run test:photo`          | 摄影模式纯逻辑与源码契约 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                                             |
 | `npm run test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包路径·首帧·ZIP 过滤上限（独立入口，先重建快照）                                                                                  |
 | `npm run test:jei:vitest`     | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索）；独立入口，暂未挂 `verify`                                                                                                    |
-| `npm run test:mobile`         | 移动端组合：mesher + 旋转引导 / 手感 / 裂纹覆盖层                                                                                                                               |
+| `npm run test:mobile`         | 移动端组合：mesher + 旋转引导 / 手感 / 裂纹覆盖层                                                                                                                              |
 | `npm run test:visual`         | 像素级视觉回归：昼夜 / 火光 / 方块墙 / 天穹                                                                                                                                    |
 
 Linux 无 GPU 环境跑浏览器组（只需包住 `browser` 组，整组共用一个 Xvfb 会话）：

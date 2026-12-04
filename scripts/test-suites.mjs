@@ -28,7 +28,12 @@ export const SUITES = [
   { id: 'docs', group: 'gate', cmd: 'npm run check:docs', label: '文档一致性门禁' },
   { id: 'suites-check', group: 'gate', cmd: 'node scripts/run-verify.mjs --check', label: '测试清单自检' },
   { id: 'ci-suites', group: 'gate', cmd: 'npm run test:ci-suites', label: 'CI 链覆盖守卫' },
-  { id: 'options-preload', group: 'gate', cmd: 'npm run test:options-preload', label: '移动端预载语义守卫（阈值不放宽）' },
+  {
+    id: 'options-preload',
+    group: 'gate',
+    cmd: 'npm run test:options-preload',
+    label: '移动端预载语义守卫（阈值不放宽）',
+  },
   { id: 'permtable', group: 'gate', cmd: 'npm run test:permtable', label: '权限表一致性' },
   { id: 'wasm-check', group: 'gate', cmd: 'npm run wasm:check', label: 'WASM 二进制完整性' },
   { id: 'lint', group: 'gate', cmd: 'npm run lint', label: 'Biome lint' },

@@ -10,19 +10,19 @@ verify 全绿、版本口径一致"的稳定状态。
 
 ## 现状（已核实）
 
-| 项 | 事实 |
-| --- | --- |
-| 工作区 | `feat/cold-wave` @ `b4e6bae`；唯一未提交改动是 `.atomcode/memory.md`（用户工作，禁止触碰） |
-| 版本 | 工作区 `1.6.1-alpha.1`；`origin/main` `1.6.0-beta.5`（已打 tag `v1.6.0-beta.5`），但其 CHANGELOG 已有 `[1.6.1-alpha.1] 愿春风永续` 章节 |
-| PR #65 | 开放；基于旧 main，落后 `origin/main` 15 个提交（春风更新 + 一批 issue 修复） |
-| CI | 同一 commit 两次 verify：push 红 / pull_request 绿；唯一失败是移动端首屏预载 `resident=57`，阈值 `<49` |
-| Issue | #52/53/55/56/57/59/60/61 的代码已在 main 落地但 issue 未关；#54（淘汰 CJS 快照）、#58（BIOME_PROFILES 类型守卫）未落地 |
-| 方块 id | main 的春风 8 花卉占 **190~197**；PR 的极寒冰占 **190~192** → 重叠 |
-| 群系 | main 19 个；PR 追加 glacier 共 20 个（无重叠） |
-| 冲突面 | `git merge-tree` 报 6 个文本冲突：CHANGELOG.md / README.md / docs/TESTING.md / package.json / src/core/version.ts / src/main.ts |
-| 快照 | main 的 verify 仍含 `test:snapshot`；46 个 `-check.cjs` 在库 |
+| 项        | 事实                                                                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 工作区    | `feat/cold-wave` @ `b4e6bae`；唯一未提交改动是 `.atomcode/memory.md`（用户工作，禁止触碰）                                                              |
+| 版本      | 工作区 `1.6.1-alpha.1`；`origin/main` `1.6.0-beta.5`（已打 tag `v1.6.0-beta.5`），但其 CHANGELOG 已有 `[1.6.1-alpha.1] 愿春风永续` 章节                 |
+| PR #65    | 开放；基于旧 main，落后 `origin/main` 15 个提交（春风更新 + 一批 issue 修复）                                                                           |
+| CI        | 同一 commit 两次 verify：push 红 / pull_request 绿；唯一失败是移动端首屏预载 `resident=57`，阈值 `<49`                                                  |
+| Issue     | #52/53/55/56/57/59/60/61 的代码已在 main 落地但 issue 未关；#54（淘汰 CJS 快照）、#58（BIOME_PROFILES 类型守卫）未落地                                  |
+| 方块 id   | main 的春风 8 花卉占 **190~197**；PR 的极寒冰占 **190~192** → 重叠                                                                                      |
+| 群系      | main 19 个；PR 追加 glacier 共 20 个（无重叠）                                                                                                          |
+| 冲突面    | `git merge-tree` 报 6 个文本冲突：CHANGELOG.md / README.md / docs/TESTING.md / package.json / src/core/version.ts / src/main.ts                         |
+| 快照      | main 的 verify 仍含 `test:snapshot`；46 个 `-check.cjs` 在库                                                                                            |
 | CI 链缺口 | `verify.yml` 的 7 阶段缺 `test:litter` / `test:ids` / `test:wind` / `test:bee` / `test:options-closure` / `test:gen-hash`（与 `npm run verify` 不一致） |
-| 本地环境 | Node 侧可跑（typecheck 0 error）；arm64 沙箱无可用 Chromium，浏览器实景只能靠 CI |
+| 本地环境  | Node 侧可跑（typecheck 0 error）；arm64 沙箱无可用 Chromium，浏览器实景只能靠 CI                                                                        |
 
 ## 目标 / 非目标 / 反目标
 
@@ -39,13 +39,13 @@ verify 全绿、版本口径一致"的稳定状态。
 
 ## 已定决策（用户回答）
 
-| 决策点 | 结论 | 对实施的影响 |
-| --- | --- | --- |
-| 版本口径 | **寒潮另起 `1.6.1-alpha.2`** | 保留 main CHANGELOG 的 `[1.6.1-alpha.1] 愿春风永续`；新增 `[1.6.1-alpha.2] 极寒寒潮` 章节；`version.ts` / `package.json` / README 统一 `1.6.1-alpha.2`；本轮多一次 tag + prerelease Release |
-| CI 预载 | **先定位再决定，禁止放宽阈值** | 先查 `initialLoad` / `residentCount` 语义与春风新增内容开销；若真回归则改预载逻辑或等待条件，不碰阈值 |
-| 旧档兼容 | **只保 main 旧档** | 190~192 仅存在于未发布的 PR 测试存档，不做迁移 / 兜底；直接改号并同步断言 |
-| #54 范围 | **本轮全做** | 46 个 CJS 分批迁 Vitest，最后删除快照机制，10 个 issue 全部关闭 |
-| 分支操作 | **merge commit，不重写历史** | `origin/main` 用 merge 合进 `feat/cold-wave`，普通 push 更新 PR #65（不 force-push）；`coldwave-src` / `release/cold-wave` 引用保持不变 |
+| 决策点   | 结论                           | 对实施的影响                                                                                                                                                                                |
+| -------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 版本口径 | **寒潮另起 `1.6.1-alpha.2`**   | 保留 main CHANGELOG 的 `[1.6.1-alpha.1] 愿春风永续`；新增 `[1.6.1-alpha.2] 极寒寒潮` 章节；`version.ts` / `package.json` / README 统一 `1.6.1-alpha.2`；本轮多一次 tag + prerelease Release |
+| CI 预载  | **先定位再决定，禁止放宽阈值** | 先查 `initialLoad` / `residentCount` 语义与春风新增内容开销；若真回归则改预载逻辑或等待条件，不碰阈值                                                                                       |
+| 旧档兼容 | **只保 main 旧档**             | 190~192 仅存在于未发布的 PR 测试存档，不做迁移 / 兜底；直接改号并同步断言                                                                                                                   |
+| #54 范围 | **本轮全做**                   | 46 个 CJS 分批迁 Vitest，最后删除快照机制，10 个 issue 全部关闭                                                                                                                             |
+| 分支操作 | **merge commit，不重写历史**   | `origin/main` 用 merge 合进 `feat/cold-wave`，普通 push 更新 PR #65（不 force-push）；`coldwave-src` / `release/cold-wave` 引用保持不变                                                     |
 
 ## 关键约束（来自 AGENTS.md / docs）
 
@@ -140,14 +140,14 @@ CJS 检查，放到最后分批迁移。
 
 ## 风险与缓释
 
-| 风险 | 缓释 |
-| --- | --- |
+| 风险                      | 缓释                                                                                                       |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | id 重编号漏改导致旧档错位 | `test:terrain-system` / `test:ids` 断言 198~200 与 190~197 并存；图集 painter 顺序检查；CI 补跑 `test:ids` |
-| 春风 × 寒潮接线漏合 | merge 后逐文件对照两侧 diff；main.ts 冲突手工合并后再跑浏览器实景 |
-| CI 移动端预载抖动是真回归 | 先定位 `residentCount` / `initialLoad` 语义，再决定是否改预载策略；同 commit 多次重跑，禁止改阈值 |
-| #54 迁移导致覆盖缩水 | 每批前后断言数对齐，禁止偷改语义；以 `verify` 全绿为准 |
-| 未提交用户文件被误伤 | 全程用独立 worktree / 任务分支；提交前 `git status` 检查 |
-| 重写历史影响其他分支 | 采用 merge commit + 普通 push，不 force-push；`coldwave-src` / `release/cold-wave` 引用不动 |
+| 春风 × 寒潮接线漏合       | merge 后逐文件对照两侧 diff；main.ts 冲突手工合并后再跑浏览器实景                                          |
+| CI 移动端预载抖动是真回归 | 先定位 `residentCount` / `initialLoad` 语义，再决定是否改预载策略；同 commit 多次重跑，禁止改阈值          |
+| #54 迁移导致覆盖缩水      | 每批前后断言数对齐，禁止偷改语义；以 `verify` 全绿为准                                                     |
+| 未提交用户文件被误伤      | 全程用独立 worktree / 任务分支；提交前 `git status` 检查                                                   |
+| 重写历史影响其他分支      | 采用 merge commit + 普通 push，不 force-push；`coldwave-src` / `release/cold-wave` 引用不动                |
 
 ## 留待计划阶段决定（builder 可自定）
 

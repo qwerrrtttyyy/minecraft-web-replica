@@ -38,6 +38,7 @@
 **Files:** 无修改（只读）。
 
 **Interfaces:**
+
 - Consumes: 当前工作区 `feat/cold-wave @ b4e6bae`，`origin/main @ 9e97e0b`。
 - Produces: 基线日志与冲突清单，供 Task 2 对照；确认 `.atomcode/memory.md` 未受影响。
 
@@ -65,10 +66,12 @@ Expected: 输出 6 个 CONFLICT 文件（CHANGELOG.md / README.md / docs/TESTING
 ### Task 2: 合并 main 并在同一 merge commit 解决全部冲突（含 id 重编号与版本 bump）
 
 **Files:**
+
 - Modify: `CHANGELOG.md`, `README.md`, `docs/TESTING.md`, `package.json`, `src/core/version.ts`, `src/main.ts`, `src/world/blocks.ts`, `src/gfx/atlas.ts`, `src/world/generator.ts`, `test/terrain-system-check.cjs`, `AGENTS.md`
 - Create（由 merge 带入后修改）: `test/block-id-budget-check.cjs`, `test/basketball.test.ts`, `test/services.test.ts`, `scripts/check-docs.mjs`
 
 **Interfaces:**
+
 - Consumes: Task 1 的冲突清单；main 的 beta.5 / 春风章节与 PR 的寒潮改动。
 - Produces: `feat/cold-wave` 上一个新的 merge commit，版本 `1.6.1-alpha.2`、冰方块 198~200、CI 链含 `test:cold-wave`。
 
@@ -91,11 +94,14 @@ Expected: 6 个文件报 CONFLICT，其余自动合并；`.atomcode/memory.md` �
 ## [1.6.1-alpha.2] 极寒寒潮 - 2026-12-04
 
 ### 内容更新
+
 - 周期性寒潮（确定性四阶段）与生存压力升级；新增冰川群系与 `frost_ice` / `packed_ice` / `blue_ice`（id 198~200）。
 - 方块 id 顺延说明：春风花卉占 190~197，极寒冰从 198 起追加；内置总数 172、最大 id 200、群系 20。
 ### 兼容性
+
 - 仅保证 main 旧档 `edits` 差分有效；未发布的 PR 测试存档 190~192 不做迁移。
 ### 验证
+
 - `check:version` / `typecheck` / `verify:node` 与 CI `verify` 全绿。
 ```
 
@@ -140,9 +146,11 @@ Expected: merge commit 完成；`git status --short` 只剩 `.atomcode/memory.md
 ### Task 3: CI 链与本地 verify 对齐
 
 **Files:**
+
 - Modify: `.github/workflows/verify.yml`, `scripts/test-suites.mjs`（如仍有缺漏）
 
 **Interfaces:**
+
 - Consumes: Task 2 的 merge commit（含 main 的全部 suite）。
 - Produces: CI 7 阶段覆盖全部 `verify` 入口，尤其 `test:ids` 在 CI 执行。
 
@@ -179,10 +187,12 @@ Expected: 提交成功，工作区仍只剩用户文件。
 ### Task 4: 移动端首屏预载成因定位与修复
 
 **Files:**
+
 - Modify（仅当确认为真回归）: `test/options-check.mjs`, `src/main.ts`, `src/world/chunkManager.ts`
 - Test: `test/options-preload-check.cjs`（新增，固化成因）
 
 **Interfaces:**
+
 - Consumes: `startupRadius = isMobile ? 2 : 3`（`src/main.ts:130`）；`residentCount = world.chunks.size`（`src/world/chunkManager.ts:684`）；`initialLoad(x,z,radius)` 的 `spiral(radius)` 与 `setCenter` 保留半径。
 - Produces: 明确的"抖动 / 真回归"结论与对应修复；阈值 `<49` 不变。
 
@@ -198,9 +208,10 @@ Expected: PASS（记录当前语义）。
 - [ ] **Step 3: 分析 resident=57 的来源（只读）**
 
 检查 `setCenter` 的保留半径与 `spiral(radius)` 的列数、`world.chunks` 的写入点，给出 `radius=2` 时 resident 的预期值；与 CI 两次结果（一次 57 FAIL、一次 PASS）对照。写一段结论到 `docs/experience/ci-preload-diagnosis.md`：
+
 - 若 `residentCount` 天然包含 halo / 保留圈，57 属预期，修复测试为 `waitForFunction` 等待驻留稳定后再断言，阈值仍 `<49`；
 - 若发现生成/驻留真膨胀（春风新增贴图导致额外加载），则修 `setCenter` / `initialLoad` 的保留策略，并补一条回归断言，阈值仍 `<49`。
-不得选择"直接把 49 改大"。
+  不得选择"直接把 49 改大"。
 
 - [ ] **Step 4: 按结论实施最小修复**
 
@@ -224,6 +235,7 @@ Expected: 提交成功（只 add 实际修改过的文件）。
 **Files:** 无新文件（运行与取证）。
 
 **Interfaces:**
+
 - Consumes: Task 2~4 的全部提交。
 - Produces: `verify:node` EXIT 0 的日志，作为推 PR 的前置证据。
 
@@ -250,6 +262,7 @@ Expected: 全部 PASS。
 **Files:** 无源码修改（GitHub 操作）。
 
 **Interfaces:**
+
 - Consumes: Task 5 的 `verify:node` EXIT 0。
 - Produces: PR #65 合并进 main；main 上全量 verify 绿。
 
@@ -280,6 +293,7 @@ Expected: EXIT 0；浏览器组由 CI 的 `verify` 再次确认（本地无 Chro
 **Files:** 无源码修改（GitHub 操作）。
 
 **Interfaces:**
+
 - Consumes: Task 6 后 main 含 #52/53/55/56/57/59/60/61 的落地提交。
 - Produces: 8 个 issue CLOSED。
 
@@ -304,10 +318,12 @@ Expected: 只剩 #54 与 #58。
 ### Task 8: #58 —— BIOME_PROFILES 类型守卫负向验证
 
 **Files:**
+
 - Create: `test/types/biome-profile-missing-field.ts`, `test/types/tsconfig.json`, `test/biome-profile-guard-check.cjs`
 - Modify: `package.json`, `scripts/test-suites.mjs`
 
 **Interfaces:**
+
 - Consumes: `src/world/generator.ts` 的 `interface BiomeProfile`（必填 surface / filler / plants / clayChance / cactusChance / caneChance）与 `BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>>`。
 - Produces: 「故意漏字段 → typecheck 报错」的机械守卫；根 tsconfig 只 include `src`，负向 fixture 不会被主 typecheck 拾取。
 
@@ -357,11 +373,13 @@ Expected: #58 CLOSED，开放 issue 只剩 #54。
 ### Task 9: #54 批次 1 —— 逻辑 / 服务 / 诊断类 CJS 迁 Vitest
 
 **Files:**
+
 - Modify（每文件对应新建 `test/<name>.test.ts`，迁移完成后删除 `test/<name>-check.cjs` 与对应 npm 脚本）:
   `ai`, `armor`, `basketball`, `botany`, `botany-rules`, `chunk-retention`, `cold-wave`, `content-update`, `crafting`, `diagnostics`, `drop`, `feel`, `hooks`, `light`, `litter`, `logic`
 - Test: 对应 `test/*.test.ts`
 
 **Interfaces:**
+
 - Consumes: Vitest 5 直吃 `src` TS 的能力；现有 `test/ai.test.ts` / `test/crafting.test.ts` / `test/logic.test.ts` 的写法为模板。
 - Produces: 16 个组不再 require `test/logic/` / `test/terrain-logic/` 快照。
 
@@ -373,6 +391,7 @@ Expected: #58 CLOSED，开放 issue 只剩 #54。
 - [ ] **Step 2: 逐组迁移（每组一次测试循环）**
 
 对每组重复：
+
 1. 读 `test/<name>-check.cjs`，把每条 `ok(...)` 断言一对一转成 `test/<name>.test.ts` 的 `expect(...)`，**断言语义与数值不得改变**；
 2. Run: `npx vitest run test/<name>.test.ts` → Expected: PASS 且断言数 ≥ 原 CJS 的 `ok()` 数；
 3. 删除 `test/<name>-check.cjs`，从 `package.json` 移除对应 `test:<name>` 脚本（若 verify 链仍引用则改为 vitest 入口）；
@@ -392,10 +411,12 @@ Run: `git add test package.json scripts/test-suites.mjs && git commit -m "test(v
 ### Task 10: #54 批次 2 —— 网格 / 世界 / 基础设施类迁移
 
 **Files:**
+
 - 组清单：`mesh-config-race mesh-typed-arrays mesher mesher-hotspot perf-services photo section services terrain terrain-system unstuck wasm wasm-backend-choice wasm-install-decision weather worker-pool world-edits`
 - 新建对应 `test/*.test.ts`，删除对应 `test/*-check.cjs`。
 
 **Interfaces:**
+
 - Consumes: Task 9 的迁移模板与 `migration-parity-check.cjs` 机制。
 - Produces: 17 个组脱离快照；`test:snapshot` 仍保留供批次 3 使用。
 
@@ -421,11 +442,13 @@ Run: `git add test package.json scripts/test-suites.mjs && git commit -m "test(v
 ### Task 11: #54 批次 3 —— 玩法 / 插件类迁移与快照机制删除
 
 **Files:**
+
 - 组清单：`plant-crossbreed plant-energy plugin-carrier plugin-v2 review-fixes smelting structure`
 - Delete: `scripts/build-test-snapshot.mjs`, `test/logic/`, `test/terrain-logic/`（生成目录）
 - Modify: `package.json`, `scripts/test-suites.mjs`, `.github/workflows/verify.yml`, `docs/TESTING.md`, `docs/agent/RUNBOOK.md`, `AGENTS.md`
 
 **Interfaces:**
+
 - Consumes: Task 9 / 10 的结果；全部 40 个快照依赖组已迁移。
 - Produces: `verify` / CI 不再有 `test:snapshot`；快照脚本与目录删除；#54 可关闭。
 
@@ -464,6 +487,7 @@ Expected: #54 CLOSED，10 个 issue 全部关闭。
 **Files:** 无源码修改。
 
 **Interfaces:**
+
 - Consumes: Task 2~11 全部完成。
 - Produces: main 全绿；`v1.6.1-alpha.2` tag + prerelease Release；工作区仅剩用户文件。
 
