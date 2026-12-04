@@ -9,8 +9,10 @@ export default defineConfig({
     // 「单跑通过、全量偶发失败」变成偶发故障。保持默认 isolate: true。
     isolate: true,
     pool: 'threads',
-    // 计时守卫（terrain-system / terrain 性能基准）在多文件并发下会被宿主负载放大成假失败；
-    // #54 迁移后全部纯逻辑测试都进 Vitest，这里串行执行文件以保证门禁稳定。
+    // 历史原因：terrain / terrain-system 曾用绝对墙钟断言做计时守卫，多文件并发时会被宿主负载
+    // 放大成假失败，故串行执行文件。这些墙钟断言已全部移除（见 docs/TESTING.md「计时断言约定」），
+    // 该动机不再成立；但串行本身仍能压住重型用例（terrain-system 约 55s）对 4 核机器的争抢，
+    // 暂保留取值不变，是否放开另做一次带对照的评估，不在本修复里改。
     fileParallelism: false,
   },
 });
