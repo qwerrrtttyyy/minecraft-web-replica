@@ -379,7 +379,7 @@ ChunkManager.update()
 1. GPU 对大 quad 做双线性插值，四角亮度不同就会被拉长成渐变；
 2. 原逐面路径的 `flip`（对角线方向）由 AO 决定，四角相等时恒为 false，合并后三角化方向一致。
 
-因此「合并」只改变顶点组织，不改变任何一个像素的着色。`test/mesher-check.cjs`
+因此「合并」只改变顶点组织，不改变任何一个像素的着色。`test/mesher.test.ts`
 把网格展开成「通道 × 面方向 × 平面坐标 × 格坐标」的集合逐格比对，实测亮度差 `0.0e+0`。
 
 合并面的局部 UV 为 `0..w / 0..h`，由 `tiledAtlas.ts` 的 `onBeforeCompile` 注入
@@ -519,7 +519,7 @@ Worker 都确认当前 `revision` 后才为 true。运行时注册方块 / 纹�
 
 地表 / 填充 / 装饰 / 浅滩黏土 / 仙人掌 / 甘蔗 / 树种 / 水下植物 / 睡莲 / 南瓜由
 `BIOME_PROFILES`（20 个群系）统一描述，构造时解析为方块 id；`TERRAIN_STAGES` 与实例
-`stageNames` 是对外可读的契约，`test/terrain-system-check.cjs` 直接断言阶段顺序与
+`stageNames` 是对外可读的契约，`test/terrain-system.test.ts` 直接断言阶段顺序与
 配置表驱动的自然生成位置。
 
 ### 8.7 植物生态与能量体系（v1.4.1）
@@ -646,7 +646,7 @@ painter **之后**追加注册，既有 tile 索引（0..63 及其后各段）�
 
 **测试与验证**：新增 `test/fire.test.ts` / `test/warmth.test.ts` /
 `test/survival-saturation.test.ts` / `test/campfire.test.ts`（Vitest）；
-`test/smelting-check.cjs` 覆盖熔炉配方 / 燃料 / 状态机 / 存档往返，并扩展兔肉配方与
+`test/smelting.test.ts` 覆盖熔炉配方 / 燃料 / 状态机 / 存档往返，并扩展兔肉配方与
 `crafting_table` / `bookshelf` 燃料；`terrain-system-check` / `botany-rules-check` 的
 方块总数 152→156。`check:version` 校验 `VERSION` / `RELEASE` 在唯一版本源与三处声明中一致（现行值见 `src/core/version.ts`）。
 

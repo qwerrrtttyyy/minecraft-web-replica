@@ -25,8 +25,8 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 1   | `npm run check:version`              | `package.json` / `src/core/version.ts` / README 版本号一致                                                                                                                             | —      |
 | 2   | `npm run test:permtable`             | 权限表与 `CraftAPI` 写入口一致性机械校验                                                                                                                                               | —      |
 | 3   | `npm run wasm:check`                 | 内联 WASM 二进制完整性（构建产物校验）                                                                                                                                                 | —      |
-| 4   | `npm run lint`                       | ESLint 静态门禁（语法硬错误 / no-explicit-any / 未使用变量）                                                                                                                           | —      |
-| 5   | `npm run typecheck`                  | `tsc --noEmit`（strict）                                                                                                                                                               | —      |
+| 4   | `npm run lint`                       | Biome 静态门禁（语法硬错误 / no-explicit-any / 未使用变量）                                                                                                                            | —      |
+| 5   | `npm run typecheck`                  | `tsgo --noEmit`（strict）                                                                                                                                                             | —      |
 | 6   | `npm run build`                      | 单文件 `dist/index.html`                                                                                                                                                               | —      |
 | 8   | `npm run test:perf`                  | 火焰系统 tick 成本基准（`fireSpread` 开 / 关对照，超阈值即失败）                                                                                                                       | ✓      |
 | 9   | `npm run test:drop`                  | 可见掉落物：确定性散开 / 拾取半径与延迟 / 同类合并 / 超时与掉出世界 / 入水终端下沉与出水重力 / 暂停不推进 age                                                                          | ✓      |
@@ -65,7 +65,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 35  | `npm run test:mobile`                | 移动端组合：网格 / 旋转引导 / 手感 / 裂纹覆盖层                                                                                                                                        | ✓      |
 | 36  | `npm run test:visual`                | 像素级视觉回归（昼夜 / 火光 / 方块墙 / 移动端 UI 21 项）                                                                                                                               | —      |
 | 15a | `npm run test:retention`             | 区块驻留三层策略与配置竞态                                                                                                                                                             | ✓      |
-| 16a | `node test/content-update-check.cjs` | 生物 / 弓箭 / 砂岩家族内容回归                                                                                                                                                         | ✓      |
+| 16a | `npm run test:content` | 生物 / 弓箭 / 砂岩家族内容回归                                                                                                                                                         | ✓      |
 | 37  | `npm run test:crossbreed`            | 植物杂交品系 17 项                                                                                                                                                                     | ✓      |
 | 38  | `npm run test:hooks`                 | A2-5 玩家扩展点回归                                                                                                                                                                    | ✓      |
 | 39  | `npm run test:structure`             | 静态结构：模板纯度 / 确定性 / 跨区块连续 / 群系与出生点守卫 / Worker 一致性 21 项                                                                                                      | ✓      |
@@ -176,7 +176,7 @@ light / mesher / section / services / diagnostics / terrain-system / botany 等 
   覆盖 `chooseNoiseBackend` 的更快 / 更慢 / 相等 / 阈值边界与非法输入回退 JS，
   `resolveWasmMode` 的 `0 > force > experimental > 自适应` 优先级，以及 `NOISE_BENCH_SAMPLE`
   逐值等于生成器真实调用组合。脚本用 Node 直接执行
-  `test/wasm-backend-choice-check.cjs`。
+  `test/wasm-backend-choice.test.ts`。
 - **test:mesh-typed-arrays**（`npm run test:mesh-typed-arrays`，**不挂 `verify`**）：`packMesh`
   对预分配 typed array 只打包 `GeoArrays.used` 标出的前缀，尾部容量不入几何，且与 `number[]`
   版本逐字节一致；防止几何输出护栏被 typed-array 化破坏。
@@ -219,7 +219,7 @@ light / mesher / section / services / diagnostics / terrain-system / botany 等 
 
 确定性硬规则只约束**掉落判定**（`dropHash(seed, source, index)`，禁止新增 `Math.random()`）；
 既有实体 AI 游荡 / 生成坐标的 `Math.random()` 属技术债，不作为回归断言目标。
-新增自然方块时，在 `terrain-system-check.cjs` 断言「固定种子 + 固定半径内一定出现」，
+新增自然方块时，在 `terrain-system.test.ts` 断言「固定种子 + 固定半径内一定出现」，
 不要放宽成「偶尔出现」。数值集中在 `src/core/tuning.ts`。
 
 ## 浏览器环境

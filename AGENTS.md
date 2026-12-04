@@ -124,7 +124,7 @@ src/
 2. **方块 id 只追加**：内置方块 id `1..200` 不能调整或重排，否则旧存档 `edits` 差分指向错方块。
    新方块只能末位追加，且必须在 `1..255`（`Uint8Array` 存储，超出会被静默截断）。当前内置最大 id 为
    **200**（极寒冰 `blue_ice`；189 为簇花、181~188 为插件植物、190~197 为春风插件花卉、198~200 为极寒冰末位追加），
-   新内置方块从 **201** 起；新增后同步 `test/terrain-system-check.cjs` 的 id 断言与 `docs/TESTING.md`。
+   新内置方块从 **201** 起；新增后同步 `test/terrain-system.test.ts` 的 id 断言与 `docs/TESTING.md`。
 3. **合成规则进配置表**：配方表在 `src/player/crafting.ts` 的 `CRAFTING_RECIPES`，
    不要散进 UI 或 main.ts。材料标识用方块名 / `item:xxx`；背包键与材料标识的转换
    只放在组装根的 `craftingHost`。合成匹配必须严格：多一个不相干材料就不该匹配。
@@ -150,7 +150,7 @@ src/
 12. **Worker 池构造**：`createWorkerPool()` 任一实例构造失败必须整体 terminate 并回退主线程，
     禁止留下"部分实例 + worker 模式"的残池。
 13. **新增高风险不变量**优先加到 `src/diagnostics/RuntimeDiagnostics.ts`，
-    并在 `test/diagnostics-check.cjs` 补一条注入式回归，确保检查项不会静默失效。
+    并在 `test/diagnostics.test.ts` 补一条注入式回归，确保检查项不会静默失效。
 14. **画面类改动做成受控实验**：改完「看不出好不好」的渲染改动（通道归属 / 顶点布局 / 抗锯齿），
     先定假设 / 对照 / 翻转方式 / 判据，再用 `npm run test:experiment` 同页翻转测量。
     A/B 必须同页（跨页区块集合不可比），对比前证场景一致，并单独测噪声底。
