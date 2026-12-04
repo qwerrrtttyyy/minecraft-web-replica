@@ -233,8 +233,8 @@ log('地形体系回归（方块扩充 + 生成管线 + 群系配置表）');
     ORE_BLOCKS.map((n) => `${n}=${reg.byNameGet(n)?.id}`).join(' '),
   );
   ok(
-    '3 种极寒冰方块 id 190~192 末位追加（旧存档差分有效）',
-    ['frost_ice', 'packed_ice', 'blue_ice'].every((n, i) => reg.byNameGet(n)?.id === 190 + i),
+    '3 种极寒冰方块 id 198~200 末位追加（旧存档差分有效）',
+    ['frost_ice', 'packed_ice', 'blue_ice'].every((n, i) => reg.byNameGet(n)?.id === 198 + i),
     ['frost_ice', 'packed_ice', 'blue_ice'].map((n) => `${n}=${reg.byNameGet(n)?.id}`).join(' '),
   );
   ok('黑色羊毛仍为 id 44（旧存档差分有效）', reg.byNameGet('black_wool').id === 44);

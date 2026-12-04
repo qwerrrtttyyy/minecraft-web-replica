@@ -123,6 +123,8 @@ const WRITE_CAPABILITIES: Record<PluginPermission, readonly string[][]> = {
     ['botany', 'unregisterPlant'],
     ['botany', 'registerRule'],
     ['botany', 'unregisterRules'],
+    // 授粉会改植物能量（进而改变开花 / 传播），按写能力约束
+    ['botany', 'pollinate'],
   ],
   'api:emit': [['emit']],
   'wasm:use': [
@@ -224,7 +226,17 @@ const API_NAMESPACES: Readonly<Record<string, readonly string[]>> = {
     'unregisterModule',
   ],
   extensions: ['points', 'stats', 'has', 'list'],
-  botany: ['registerPlant', 'unregisterPlant', 'registerRule', 'unregisterRules', 'listRules', 'stats'],
+  botany: [
+    'registerPlant',
+    'unregisterPlant',
+    'registerRule',
+    'unregisterRules',
+    'listRules',
+    'stats',
+    'nearestFlower',
+    'isFlower',
+    'pollinate',
+  ],
   diagnostics: ['run', 'last'],
   world: ['seed', 'getBlock', 'setBlock', 'decorate', 'surfaceHeight', 'biomeAt', 'terrain', 'raycast'],
   player: ['position', 'teleport', 'setFly', 'setCamera', 'break', 'place', 'selectedBlock'],

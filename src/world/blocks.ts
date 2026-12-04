@@ -962,14 +962,15 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   cube('amethyst_ore', '紫水晶矿石', {}, { hardness: 3.2, drops: [{ name: 'item:amethyst', min: 1, max: 2 }] });
   // 花之森林（id 189 末位追加）：181~188 已被插件植物占用，簇花顺延到 189
   plant('bloom_cluster', '簇花', undefined, { id: 189 });
-  // ---- 极寒寒潮（id 190~192 末位追加，旧存档 edits 差分保持有效） ----
-  // 既有 `ice` 已在 416 行注册；181~188 为插件植物、189 为簇花，这里追加霜冰 / 压实冰 / 蓝冰。
+  // ---- 极寒寒潮（id 198~200 末位追加，旧存档 edits 差分保持有效） ----
+  // 既有 `ice` 已在 416 行注册；181~188 为插件植物、189 为簇花、190~197 为春风插件花卉，
+  // 这里显式占用 198~200，避免自动分配落到插件花卉已占用的 190~197。
   cube(
     'frost_ice',
     '霜冰',
     {},
-    { opaque: false, cullSame: true, transparentPass: true, sound: 'glass', hardness: 0.7, drops: [] },
+    { id: 198, opaque: false, cullSame: true, transparentPass: true, sound: 'glass', hardness: 0.7, drops: [] },
   );
-  cube('packed_ice', '压实冰', {}, { sound: 'glass', hardness: 0.8 });
-  cube('blue_ice', '蓝冰', {}, { sound: 'glass', hardness: 1.2 });
+  cube('packed_ice', '压实冰', {}, { id: 199, sound: 'glass', hardness: 0.8 });
+  cube('blue_ice', '蓝冰', {}, { id: 200, sound: 'glass', hardness: 1.2 });
 }

@@ -32,6 +32,10 @@ export interface GameEvents {
   };
   /** 植物蓄能到开花阈值 / 被采集：用于粒子、音效与生态反馈 */
   'plant:bloom': { x: number; y: number; z: number; block: BlockId; energy: number };
+  /** 蜜蜂 / 玩家完成一次授粉：能量增加后发出，供粒子与统计观测 */
+  'plant:pollinated': { x: number; y: number; z: number; block: BlockId; energy: number };
+  /** 蜜蜂完成一次访花（与 plant:pollinated 同帧，带蜂 id 供音效 / 调试） */
+  'bee:pollinate': { x: number; y: number; z: number; block: BlockId; beeId: number };
   /** 土壤养分变化（生长消耗 / 枯萎归还 / 施肥），供 F3 与插件观测 */
   'plant:soil': { x: number; y: number; z: number; delta: number };
   /** 堆肥桶等级变化：World.setBlock 不发 block:place，需显式标记存档脏 */

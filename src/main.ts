@@ -3,6 +3,7 @@ import './ui/vanilla-ui.css';
 import * as THREE from 'three';
 import { AIService } from './ai/AIService';
 import {
+  beeBehavior,
   creeperBehavior,
   pigBehavior,
   sheepBehavior,
@@ -36,6 +37,7 @@ import { ArrowManager } from './entity/projectile';
 import { PrimedTnt } from './entity/tnt';
 import { TextureAtlas } from './gfx/atlas';
 import { CrackOverlay, quantizeCrackStage } from './gfx/crackOverlay';
+import { FlowerParticles } from './gfx/flowerParticles';
 import { BlockHighlight } from './gfx/highlight';
 import { Particles } from './gfx/particles';
 import { QualityGovernor } from './gfx/qualityGovernor';
@@ -86,6 +88,7 @@ import { DefaultGenerator } from './world/generator';
 import { WarmthSystem } from './world/warmth';
 import { type WeatherKind, weatherFactor } from './world/weather';
 import { WeatherSystem } from './world/weatherSystem';
+import { WindSystem } from './world/wind';
 import { World } from './world/world';
 
 /**
@@ -334,6 +337,8 @@ async function boot() {
   aiService.registerType('creeper', creeperBehavior as any);
   aiService.registerType('spider', spiderBehavior as any);
   aiService.registerType('squid', squidBehavior as any);
+  // 愿春风永续：蜜蜂访花行为树
+  aiService.registerType('bee', beeBehavior as any);
 
   // ---- 生存状态 ----
   const survival = new SurvivalState(events, registry, extensions);
@@ -386,6 +391,22 @@ async function boot() {
   player.extensions = extensions;
   const botany = new Botany(world, registry, seed, events, { isMobile });
   player.setBotany(botany);
+  // 花粉 / 花瓣粒子：只读 Botany 的花卉标记 + 图集平均色，不参与生态逻辑
+  const flowerParticles = new FlowerParticles({
+    scene: engine.scene,
+    capacity: isMobile ? 120 : 260,
+    isMobile,
+    probe: (x, z) => {
+      const h = world.surfaceHeight(x, z);
+      for (let dy = 0; dy <= 2; dy++) {
+        const y = h + dy;
+        const id = world.getBlock(x, y, z);
+        if (!botany.isFlowerBlock(id)) continue;
+        return { y, color: atlas.avgColor(registry.get(id).tiles.side) };
+      }
+      return null;
+    },
+  });
   // 沙 / 沙砾重力：破坏 / 放置 / 爆炸 / 落地的方块更新都走 triggerColumn
   const falling = new FallingSystem(world, registry, atlas, engine.scene, events);
   falling.onPlantDrop = (def, x, y, z) => player.collectDrops(def, x, y, z);
@@ -482,12 +503,36 @@ async function boot() {
       survival.damage(amount, cause, false, kind);
     },
   });
+  // 风场系统（愿春风永续）：方向 / 强度 / 阵风的唯一运行时真源。
+  // 区块 shader、花粉粒子、生态规则都读同一份 current，避免「花往东摆、花粉往西飘」。
+  const wind = new WindSystem({
+    seed,
+    getTime: () => ({ dayCount: sky.dayCount }),
+    season: (day) => seasonAt(day),
+  });
+  botany.setWindProvider(() => wind.current);
   // 植物蓄能开花：以粒子反馈「这不是纯装饰」——能量越高，生态越活跃
   events.on('plant:bloom', ({ x, y, z, block }) => {
     const def = registry.get(block);
     const color = atlas.avgColor(def.tiles.side);
     particles.burst(x + 0.5, y + 0.7, z + 0.5, color, 10, 0.3, 1.4);
     particles.burst(x + 0.5, y + 0.8, z + 0.5, [1, 0.93, 0.55], 5, 0.22, 1.1);
+    flowerParticles.burstPetals(x + 0.5, y, z + 0.5, color, isMobile ? 5 : 8);
+  });
+  // 破坏花卉：花瓣按花色爆开；非花卉（草丛 / 树苗）不触发
+  events.on('block:break', ({ x, y, z, block }) => {
+    if (!botany.isFlowerBlock(block)) return;
+    const color = atlas.avgColor(registry.get(block).tiles.side);
+    flowerParticles.burstPetals(x + 0.5, y, z + 0.5, color, isMobile ? 8 : 14);
+  });
+  // 授粉反馈：花朵处一小撮同色花粉 + 蜜蜂身边一点金色微光
+  events.on('plant:pollinated', ({ x, y, z, block }) => {
+    const color = atlas.avgColor(registry.get(block).tiles.side);
+    flowerParticles.burstPetals(x + 0.5, y + 0.5, z + 0.5, color, 4);
+    particles.burst(x + 0.5, y + 0.75, z + 0.5, [1, 0.95, 0.55], 4, 0.2, 1.2);
+  });
+  events.on('bee:pollinate', ({ x, y, z }) => {
+    particles.burst(x + 0.5, y + 0.85, z + 0.5, [1, 0.85, 0.35], 3, 0.15, 0.8);
   });
   if (saved) {
     player.teleport(saved.player.x, saved.player.y, saved.player.z);
@@ -533,6 +578,7 @@ async function boot() {
   sound.setVolume(settings.volume);
   chunks.setRenderDistance(settings.renderDistance);
   particles.enabled = settings.particles;
+  flowerParticles.enabled = settings.particles;
   player.viewBob = settings.viewBob;
   player.autoJump = settings.autoJump;
   applyQuality(settings.quality);
@@ -1167,6 +1213,7 @@ async function boot() {
       !panelHost.openId,
     biomeAt: (x, z) => world.generator.biomeAt?.(x, z) ?? 'unknown',
     getRenderDistance: () => chunks.renderDistance,
+    events,
   });
 
   // 按键捕获阶段优先于 Input：重绑定面板等待按键时消费该事件，避免触发游戏动作
@@ -1300,6 +1347,7 @@ async function boot() {
     engine.camera.updateProjectionMatrix();
     hud.setSound(settings.sound);
     particles.enabled = settings.particles;
+    flowerParticles.enabled = settings.particles;
     player.viewBob = settings.viewBob;
     player.autoJump = settings.autoJump;
     if (touch) touch.lookScale = settings.touchSensitivity;
@@ -1391,13 +1439,7 @@ async function boot() {
     if (!survival.isSurvival) return;
     furnaceReturn = 'game';
     furnaceTarget = p;
-    if (mode === 'playing') {
-      mode = 'paused';
-      input.enabled = false;
-      input.reset();
-      input.exitLock();
-      events.emit('game:pause', { paused: true });
-    }
+    pauseForPanel();
     hud.showMenu(false);
     furnacePanel.show();
     markDirty();
@@ -1526,19 +1568,28 @@ async function boot() {
     location.reload();
   }
 
-  function openMenu() {
-    if (mode !== 'playing') return;
+  /**
+   * 统一「面板暂停」仪式（评估报告：同一套暂停逻辑被手写 7 次）。
+   * 只在 playing 时执行；返回是否真的从游玩态切到了暂停态。
+   */
+  function pauseForPanel(): boolean {
+    if (mode !== 'playing') return false;
     mode = 'paused';
-    // 营火 overlay 后挂载、层级高于暂停菜单，且暂停态下面板仍可点击：
-    // 先关掉再开菜单，避免「菜单被营火遮罩盖住且面板可操作」的状态
-    if (hud.campfireOpen) closeCampfire();
     input.enabled = false;
     input.reset();
     input.exitLock();
+    events.emit('game:pause', { paused: true });
+    return true;
+  }
+
+  function openMenu() {
+    if (!pauseForPanel()) return;
+    // 营火 overlay 后挂载、层级高于暂停菜单，且暂停态下面板仍可点击：
+    // 先关掉再开菜单，避免「菜单被营火遮罩盖住且面板可操作」的状态
+    if (hud.campfireOpen) closeCampfire();
     hud.setMenuMode(survival.mode, survival.health, survival.hunger);
     hud.showMenu(true);
     saveNow();
-    events.emit('game:pause', { paused: true });
   }
 
   function resumeGame() {
@@ -1555,14 +1606,8 @@ async function boot() {
 
   function openPalette(from: 'game' | 'menu') {
     paletteReturn = from;
-    if (mode === 'playing') {
-      mode = 'paused';
-      input.enabled = false;
-      input.reset();
-      input.exitLock();
-      // 方块库与菜单一样属于暂停态，必须发事件（v1.1.2 遗漏，插件依赖此钩子）
-      events.emit('game:pause', { paused: true });
-    }
+    // 方块库与菜单一样属于暂停态，必须发事件（v1.1.2 遗漏，插件依赖此钩子）
+    pauseForPanel();
     hud.showMenu(false);
     hud.showPalette(true);
   }
@@ -1578,14 +1623,8 @@ async function boot() {
 
   function openOptions(from: 'game' | 'menu' | 'title') {
     optionsReturn = from;
-    if (mode === 'playing') {
-      mode = 'paused';
-      input.enabled = false;
-      input.reset();
-      input.exitLock();
-      // 与方块库一致：属于暂停态，插件依赖此钩子
-      events.emit('game:pause', { paused: true });
-    }
+    // 与方块库一致：属于暂停态，插件依赖此钩子
+    pauseForPanel();
     hud.showMenu(false);
     hud.showOptions(true);
   }
@@ -1609,13 +1648,7 @@ async function boot() {
       return;
     }
     craftingReturn = from;
-    if (mode === 'playing') {
-      mode = 'paused';
-      input.enabled = false;
-      input.reset();
-      input.exitLock();
-      events.emit('game:pause', { paused: true });
-    }
+    pauseForPanel();
     hud.showMenu(false);
     hud.showCrafting('工作台');
   }
@@ -1635,13 +1668,7 @@ async function boot() {
       jeiPanel = new JeiPanel({ onClose: () => closeJei() }, atlas, registry);
       document.body.appendChild(jeiPanel.root);
     }
-    if (mode === 'playing') {
-      mode = 'paused';
-      input.enabled = false;
-      input.reset();
-      input.exitLock();
-      events.emit('game:pause', { paused: true });
-    }
+    pauseForPanel();
     jeiPanel.show();
   }
 
@@ -1982,12 +2009,7 @@ async function boot() {
     anchor: (name) => hud.anchor(name),
     addSlotDecorator: (fn) => hud.addSlotDecorator(fn),
     enter: () => {
-      if (mode !== 'playing') return;
-      mode = 'paused';
-      input.enabled = false;
-      input.reset();
-      input.exitLock();
-      events.emit('game:pause', { paused: true });
+      pauseForPanel();
     },
     leave: (from) => {
       if (from === 'menu') hud.showMenu(true);
@@ -2272,6 +2294,7 @@ async function boot() {
       `植物能量: ${plants.tracked} 株 / 开花 ${plants.charged} / 均值 ${plants.avgEnergy} / 土壤 ${plants.soilAvg}`,
       `季节: ${seasonAt(sky.dayCount)} / 天气: ${weather.current.kind} / 形态: ${weather.current.form} / 亮度: ${weather.current.darkness.toFixed(2)} / 第 ${sky.dayCount} 天`,
       `极寒: ${coldWave.current.phase} / 强度 ${Math.round(coldWaveIntensity() * 100)}% / 第 ${coldWave.current.cycle + 1} 轮`,
+      `风: ${wind.current.dz === 1 ? '南' : wind.current.dz === -1 ? '北' : wind.current.dx === 1 ? '东' : '西'}  强度 ${wind.current.strength.toFixed(2)}  阵风 ${wind.current.gust.toFixed(2)}  蜜蜂 ${entities.entities.filter((e) => e.type.id === 'bee').length}`,
       `运行时诊断: ${diagStr}`,
       `性能: ${perf.format(3)}${scheduler.budget > 0 ? ` · 软预算 ${scheduler.budget}ms` : ' · 软预算关'}`,
       `时间: ${sky.timeString()}  种子: ${seed}`,
@@ -2386,7 +2409,12 @@ async function boot() {
           if (picked) hud.toast('篮球已收回');
           events.emit('basketball:pickup', { x, y, z });
         }
-        entities.maintainPopulation(dt, player.pos, { survival: survival.isSurvival, daylight: sky.daylight });
+        entities.maintainPopulation(dt, player.pos, {
+          survival: survival.isSurvival,
+          daylight: sky.daylight,
+          flowerAt: (x, y, z) => botany.isFlowerAt(x, y, z),
+          wet: weather.current.form !== 'none',
+        });
         // 以下系统会改世界：联机访客跳过本地推进，避免两端各跑一条时间线而分歧
         if (worldSimulationPolicy.simulateWorldSystems) {
           for (let ti = tntList.length - 1; ti >= 0; ti--) {
@@ -2413,6 +2441,21 @@ async function boot() {
     },
   });
   scheduler.add({
+    name: 'wind',
+    phase: 'simulate',
+    priority: 0,
+    update: (dt) => {
+      // 暂停 / 死亡时不推进风场，避免恢复瞬间相位跳变；标题屏仍可看到花海摆动
+      if (mode !== 'playing' && mode !== 'title') return;
+      wind.update(dt);
+      chunks.setWind(wind.current);
+      flowerParticles.setWind(wind.current);
+      weatherParticles.setWind(wind.current);
+      flowerParticles.daylight = sky.daylight;
+      flowerParticles.setFocus(player.pos.x, player.pos.y, player.pos.z);
+    },
+  });
+  scheduler.add({
     name: 'botany',
     phase: 'simulate',
     priority: 4,
@@ -2436,6 +2479,14 @@ async function boot() {
     tier: 'background',
     maxDeferFrames: 2,
     update: (dt) => particles.update(dt),
+  });
+  scheduler.add({
+    name: 'flowerParticles',
+    phase: 'simulate',
+    priority: 5,
+    tier: 'background',
+    maxDeferFrames: 2,
+    update: (dt) => flowerParticles.update(dt),
   });
   scheduler.add({
     name: 'weatherParticles',

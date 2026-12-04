@@ -60,6 +60,8 @@ const entries = [
   // 四季与天候：纯天气历法 / 天候状态机 / 寒冷惩罚（零 three/DOM，测试直接 require）
   'src/world/ecology.ts',
   'src/world/weather.ts',
+  // 愿春风永续：风场纯逻辑（方向 / 强度 / 阵风），wind-check.cjs 直接 require
+  'src/world/wind.ts',
   'src/world/cold.ts',
   // 极寒寒潮：确定性寒潮派生 + 运行时系统（零 three/DOM，测试直接 require）
   'src/world/coldWave.ts',
@@ -106,6 +108,9 @@ const entries = [
   'src/photo/photoFrames.ts',
   'src/gfx/zipReader.ts',
   'src/gfx/texturePack.ts',
+  // N1/N3 浏览器外逻辑：旋转引导 / 裂痕覆盖层（统一走 tsgo 快照，移除第二套 TS 5 编译器）
+  'src/ui/orientationGate.ts',
+  'src/gfx/crackOverlay.ts',
 ];
 
 const tsc = path.join(root, 'node_modules', '.bin', 'tsgo');

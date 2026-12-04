@@ -251,4 +251,39 @@ ok('ACTION_LABELS.photo 为 摄影模式', ACTION_LABELS.photo === '摄影模式
   );
 }
 
+{
+  // issue #60：photo:enter / photo:exit 生命周期事件
+  const fs = require('fs');
+  const path = require('path');
+  const modeSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'photo', 'PhotoMode.ts'), 'utf8');
+  const mainSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.ts'), 'utf8');
+  const apiSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'api', 'CraftAPI.ts'), 'utf8');
+  const channelSource = fs.readFileSync(
+    path.join(__dirname, '..', 'src', 'services', 'events', 'EventChannel.ts'),
+    'utf8',
+  );
+
+  ok(
+    'PhotoModeOptions 注入 events（EventService）',
+    /import type \{ EventService \} from '\.\.\/services\/events'/.test(modeSource) &&
+      /events\s*:\s*EventService;/.test(modeSource),
+  );
+  ok(
+    'GameEvents 契约经声明合并补 photo:enter / photo:exit',
+    /declare module '\.\.\/services\/events\/GameEvents'[\s\S]*?'photo:enter'[\s\S]*?'photo:exit'/.test(modeSource),
+  );
+  ok('enter() 成功后发射 photo:enter', /this\.opts\.events\.emit\('photo:enter',\s*\{/.test(modeSource));
+  ok('exit() 还原后发射 photo:exit', /this\.opts\.events\.emit\('photo:exit',\s*\{/.test(modeSource));
+  ok('main 组装时把根 events 服务传入 PhotoMode', /new PhotoMode\(\{[\s\S]*?events,\s*\n\s*\}\);/.test(mainSource));
+  ok(
+    'CraftAPI events 命名空间复用 EventService.scope（通道作用域，dispose 清理）',
+    /scope:\s*\(ns\)\s*=>\s*d\.events\.scope\(ns\)/.test(apiSource),
+  );
+  ok('photo:* 经注入服务 emit，未另起事件总线', !/new EventService|new EventBus/.test(modeSource));
+  ok(
+    'EventChannel.dispose 撤销通道内全部订阅',
+    /dispose\(\): void/.test(channelSource) && /this\.disposed = true/.test(channelSource),
+  );
+}
+
 console.log(`\n${passed} 项通过`);

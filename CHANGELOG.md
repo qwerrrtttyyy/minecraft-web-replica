@@ -4,28 +4,99 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
-## [1.6.1-alpha.1] - 2026-11-29
+## [1.6.1-alpha.2] 极寒寒潮 - 2026-12-04
 
-### 内容更新（极寒寒潮）
+### 内容更新
+- 周期性寒潮（确定性四阶段）与生存压力升级；新增冰川群系与 `frost_ice`(198) / `packed_ice`(199) / `blue_ice`(200)。
+- 方块 id 顺延说明：春风花卉占 190~197，极寒冰从 198 起追加；内置总数 172、最大 id 200、群系 20。
 
-- **周期性寒潮**：新增 `src/world/coldWave.ts`（纯函数 + `ColdWaveSystem`），按 `seed + 游戏日` 确定性派生四阶段——平静 / 预警 / 极寒 / 消退（4 日一轮，预警 0.25 日、极寒 0.5 日、消退 0.25 日），强度按 seed 哈希在 60%~100% 浮动。数值全部进 `src/core/tuning.ts` 的 `COLD_WAVE`，无 `Math.random`、无新存档字段，回档后自然复现。
-- **生存压力升级**：极寒期在既有天气 / 冬季 / 夜晚惩罚之上叠加每秒温暖惩罚，遮蔽仍按比例衰减；冻伤间隔按强度缩短、单次伤害增加；天候被强制为暴风雪并压暗天光。四阶段经 `cold:wave:warning` / `start` / `end` 广播，插件可用 `ctx.events` 订阅。
-- **设置与表现**：设置页新增「极寒寒潮」开关（与「天气与季节」双闸同时开启才生效）；HUD 新增顶部预警横幅、冷色光晕增强与事件 toast；F3 与运行时诊断新增寒潮阶段 / 强度行，并补 2 项注入式回归。
-- **兼容修复**：组装根原来漏传 `enabled` 给温暖路径的 `environmentPenalty()`，导致关闭天气后冬 / 夜惩罚仍在；本次接线一并修正，与 `ColdSystem` 口径对齐。
+### 兼容性
+- 仅保证 main 旧档 `edits` 差分有效；未发布的 PR 测试存档 190~192 不做迁移。
 
-### 新群系与方块
+### 验证
+- `check:version` / `typecheck` / `verify:node` 与 CI `verify` 全绿。
 
-- **冰川群系**：`BiomeId` / `BIOME_PROFILES` / `DEFAULT_TERRAIN.treeDensity` 末尾追加 `glacier`（冰面、分层冰体、无树无花草），`base()` 级联在最冷域（`t<0.08` 且高于海平面 +6）插入窄条件并留抢占台账；未新增生成阶段，`TERRAIN_STAGES` 仍为 5 段。村庄配色表补冰川板，总数 17 陆地群系。
-- **三种新方块**：`frost_ice`(190) / `packed_ice`(191) / `blue_ice`(192) 末位追加（181~188 为插件植物、189 为簇花），纹理 painter 追加在图集末尾、既有 tile 索引不变；内置方块总数 169 → 172。既有 `ice` 未改动。
+## [1.6.0-beta.5] Issue 批次清理 + 春风内容整合 - 2026-11-29
 
-### 回归与验证
+### 修复与回归
 
-- 新增 `test:cold-wave`（31 组：确定性 / 阶段边界 / 强度曲线 / 事件边沿 / 总闸 / 单调性）并挂入 `verify`、`verify:node`；`test:weather` 补 wave 参数组，`test:diagnostics` 补 4 组寒潮快照注入回归。
-- `test:terrain-system` 同步方块总数 / id / 群系数与冰川配置断言；`test:structure` 同步配色覆盖数；`docs/TESTING.md` 与 `AGENTS.md` 口径已更新。
+- **gen 池逐位等价修复**：`workerConfig.ids` 此前只含驼峰别名键，Worker 侧按源名
+  （`oak_log` / `coal_ore` 等）复刻生成器时解析落 0，gen 池产物缺矿石 / 缺树。
+  构造器现记录全部「源名→id」映射并随 `workerConfig` 下发；新增
+  `test/gen-hash-check.cjs` 常驻主线程与 gen 池 89 区块逐位哈希对比（#56）。
+- **诊断**：`RuntimeDiagnostics` 新增 `chunks.configDrift`——已生成区块存在而
+  `configReady` 不齐时报警（invalidateConfig 漏调检测），含注入式回归（#55）。
+- **数值中心**：`LITTER` 提取进 `src/core/tuning.ts`，与 FOOD_VALUES / FIRE / WARMTH 对齐（#57）。
+- **设置持久化闭环回归**：`test/options-persistence-check.cjs` 覆盖 fireSpread 与
+  渲染类设置的「改 → 存 → 载 → 生效」闭环（#59）。
+- **photo 生命周期事件**：CraftAPI events 补 `photo:enter` / `photo:exit`（#60）。
+
+### 测试体系
+
+- `test:logic` 遗留组 basketball、`test:services`（59 项）迁移到 Vitest 直吃 TS 源码（#52 / #53）；
+- `check:tasks`（docs/agent/tasks 契约校验）挂入 verify 链（#61）。
+
+## [1.6.1-alpha.1] 愿春风永续 - 2026-11-29
+
+### 内容更新：风、花、蜂
+
+- **风场系统**：新增 `src/world/wind.ts`（纯逻辑）与 `WindSystem`，把「风」提升为与天气同级的确定性环境轴——
+  方向由季节 + 天数决定（春东 / 夏南 / 秋西 / 冬北，隔日顺时针偏一格），持续强度与阵风包络由
+  seed / day / elapsed 推导。区块 shader、花粉粒子、生态规则共用同一份 `current`。
+- **风摆升级**：`injectSway` 从单一各向 `sin` 升级为「风向弯曲 + 阵风波 + 每株相位/幅度哈希 + 高频花穗抖动」；
+  花海沿风向低头，阵风扫过时整片起伏，相邻区块相位连续。
+- **8 种新花卉**（插件植物 id 190~197 末位追加，旧存档 id 不变）：报春花 `primrose`（早春黎明蓄能）、
+  鸢尾 `iris`（临水 / 雨天补能）、三色堇 `pansy`（异花传粉）、风铃草 `campanula`（强风沿下风播种）、
+  波斯菊 `cosmos`（高秆大花 / 风传粉）、油菜花 `rapeseed`（蜜源 ×2）、翠菊 `aster`（秋季开花）、
+  蜜蜂花 `bee_balm`（招蜂枢纽 / 蜜源 ×2）。每种都有独立 16×16 程序化纹理、能量特性与群系权重。
+- **6 条新生态规则**：报春花黎明、鸢尾雨天、三色堇异花传粉、风铃草 / 波斯菊借风传粉、
+  油菜花 / 蜜蜂花蜜蜂花园、翠菊秋季物候；`PlantRuleContext` 新增 `wind()`，规则可读风场采样。
+- **蜜蜂**：新增 `bee` 实体（黄黑条纹 + 半透明双翼，飞行 / 日行），行为树节点 `BeeForage`
+  负责「寻最近花 → 飞过去 → 悬停 1.6s 授粉 → 换下一朵」；白天在花旁刷新、同屏上限 4，
+  夜晚 / 雨天清退；授粉经 `CraftAPI.botany.pollinate` 给花补能量并发出 `plant:pollinated` /
+  `bee:pollinate` 事件。蜜蜂掉落蜂巢，4 蜂巢可合成蜂蜜（新食物 / 新物品 / 新配方）。
+- **花朵视觉增强**：新增 `FlowerParticles`——白天在玩家附近的花朵顶部逸出花粉，随风漂移、缓慢上浮；
+  破坏花朵时按花色爆开花瓣，开花 / 授粉有粒子反馈；shader 对非染色十字面植物做逐株色相抖动，
+  同一片花海不会是同一种蓝紫色。
+
+### 工程修复（按评估报告还债）
+
+- **图集扩容**：`GRID` 16 → 32（256 → 1024 槽），解决 8 种新花 + 蜂巢 / 蜂蜜把旧图集用满的问题；
+  UV 尺寸由 GRID 推导、shader 走 uniform，顶点布局不变。
+- **图集增量重绘**：`registerTile` 改为只画单张 tile（`paintOne`），不再每注册一张就全量重绘 256 格；
+  只有构造 / `resetTiles` 才全量。
+- **文档一致性门禁**：新增 `scripts/check-docs.mjs` 与 `npm run check:docs`，机械校验版本、
+  方块 / 群系 / 植物数量、id 分配、测试清单与 CHANGELOG 落款，挂入 `verify` gate 阶段。
+- **方块 id 预算守卫**：新增 `test:block-id-budget-check.cjs`（`npm run test:ids`），
+  固定「内置 169 / 最大 189、插件 22 / 最大 197、下一个内置从 198 起、240~255 紧急预留」账本。
+- **日志前缀**：`chunkManager.ts` 六处 `esher]` 修正为 `[mesher]`。
+- **暂停仪式去重**：`main.ts` 抽出 `pauseForPanel()`，7 处手写「暂停 + 释放指针锁 + 发事件」收敛为一处。
+- **设置扇出补漏**：`applyAllSettings()` 补上 `weather.enabled`，导入 / 重置设置后天气开关现在真的生效。
+- **编译器锁定**：`@typescript/native-preview` 从 `^7.0.0-dev...` 改为精确版本，避免 `npm install`
+  拉到行为不同的 nightly；`orientation-gate` / `crack-overlay` 两个测试改为直接 require tsgo 快照，
+  移除仓库里第二套 TypeScript 5.6.3 编译器（`typescript` devDependency 已删除）。
+
+### 机制深化与审查修复（1.6.1-alpha.1）
+
+- **蜜蜂引力**：`PlantTrait.beeAttract`（0~8 格）——寻花评分按 `距离² − 引力²` 扣减，
+  蜜蜂花 7 / 油菜花 4 / 向日葵 4 / 蜜星花 4 / 波斯菊 2 / 薰衣草 2；
+  `nearestFlower` 同时做三项审查修复：未生成区块列廉价跳过、水生花卉（月莲类）不参与寻花、
+  y 扫描收窄到地表上 0~2 格。
+- **蜜蜂-花正循环**：`bee-garden` 规则在蓄能 ≥90 时以 6% 概率向邻格扩散新株——
+  蜜蜂授粉补能 → 蜜源花扩散 → 新株再吸引蜜蜂，花海会随时间缓慢生长。
+- **花田条带**：`planFlowerCluster`（纯函数）以 5 格聚类单元在 flower_forest 铺设
+  「同一种花的色块」，单元内同一花色、跨单元切换；聚类为显式装饰，不占 planSpawn 散布预算，
+  生成顺序无关、可复现。
+- **蜜蜂 AI 加固**：目标花每帧用 `api.isFlower` 复核，被挖掉立即重寻（不再对空气授粉）；
+  前下方两格被实心方块挡住时侧向绕行并抬高目标；无花漫游时六成概率沿「花田记忆」漂回上一朵花的方向。
+- **雨雪随风斜飘**：`WeatherParticles.setWind` 接入风场真源，雨丝按风向斜落（推力 2.4）、
+  雪花被风推得更飘（1.0）；F3 面板新增「风」一行（方向 / 强度 / 阵风 / 蜜蜂数）。
 
 ### 口径
 
-- 0 新物品 / 0 新合成配方 / 0 新生成阶段 / 0 新依赖；`RELEASE` 保持 `v1`，唯一版本源仍为 `src/core/version.ts`。Git 标签与预发布 Release 未在本次自动创建。
+- 内置方块 id 上限仍为 **189**，旧存档 id 不变；本轮 0 新依赖。
+- 插件植物共 **22** 种（新增 8 种花卉），生态规则共 **16** 条 + 凋落物循环 1 条。
+- 新增测试：`test:wind` 34 项、`test:bee` 27 项、`test:ids` 10 项；均挂入 `verify` / `verify:node`。
 
 ## [1.6.0-beta.4] - 2026-11-29
 
