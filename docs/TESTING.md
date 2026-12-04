@@ -70,7 +70,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 38  | `npm run test:hooks`                 | A2-5 玩家扩展点回归                                                                                                                                                                    | ✓      |
 | 39  | `npm run test:structure`             | 静态结构：模板纯度 / 确定性 / 跨区块连续 / 群系与出生点守卫 / Worker 一致性 21 项                                                                                                      | ✓      |
 | 40  | `npm run test:photo`                 | 摄影模式纯逻辑：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 真实 Esc 与伪 pause 边沿区分 50 项                                                                                             | ✓      |
-| 41  | `node test/3d-experiments-check.cjs` | 3D 实验：密度地形确定性 / 8 位光照打包往返 / 材质包路径·首帧·ZIP 过滤后条目上限 23 项（`verify` 内联；独立入口 `npm run test:experiments3d` 会先重建快照）                             | ✓      |
+| 41  | `npm run test:experiments3d` | 3D 实验：密度地形确定性 / 8 位光照打包往返 / 材质包路径·首帧·ZIP 过滤后条目上限 23 项（`verify` / CI 同一入口，Vitest 直吃 TS 源码）                             | ✓      |
 | —   | `npm run test:jei:vitest`            | JEI 只读索引（倒排表 / 材料组展开 / 搜索）10 项；独立入口，暂未挂 `verify`                                                                                                             | —      |
 
 ## 七个分组
