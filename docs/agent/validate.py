@@ -460,20 +460,28 @@ CHECKS = [
             or (ROOT / "test/hooks-check.cjs").exists()
         ),
     ),
+    # A2-6 已落地：以下三项收紧为真实符号检查
     (
         "armor equip",
-        "护甲/工具闭环：armor equip（阶段 A：关键词在 A2-6-armor-closure.yaml 中声明）",
-        lambda: "armor equip" in read("docs/agent/tasks/A2-6-armor-closure.yaml"),
+        "护甲/工具闭环：armor equip（armor.ts 注册 player:use-item 右键穿戴 + armorPanel 面板）",
+        lambda: "PLAYER_USE_ITEM" in read("src/plugins/builtin/armor.ts")
+        and (ROOT / "src/plugins/builtin/armorPanel.ts").exists()
+        and "createArmorPanel" in read("src/plugins/builtin/armor.ts"),
     ),
     (
         "armor survival rules",
-        "护甲/工具闭环：armor survival rules（阶段 A：关键词在 A2-6-armor-closure.yaml 中声明）",
-        lambda: "armor survival rules" in read("docs/agent/tasks/A2-6-armor-closure.yaml"),
+        "护甲/工具闭环：armor survival rules（只对 attack/explosion 减伤，受击每槽扣 max(1, floor(伤害/4))）",
+        lambda: "payload.kind !== 'attack'" in read("src/plugins/builtin/armor.ts")
+        and "kind !== 'attack' && kind !== 'explosion'" in read("src/plugins/builtin/armor.ts")
+        and "Math.max(1, Math.floor" in read("src/plugins/builtin/armor.ts")
+        and "'api:emit'" in read("src/plugins/builtin/armor.ts"),
     ),
     (
         "armor world save",
-        "护甲/工具闭环：armor world save（阶段 A：关键词在 A2-6-armor-closure.yaml 中声明）",
-        lambda: "armor world save" in read("docs/agent/tasks/A2-6-armor-closure.yaml"),
+        "护甲/工具闭环：armor world save（SAVE_COLLECT / SAVE_RESTORE 袋持久化 + 旧 storage 一次性迁移）",
+        lambda: "SAVE_COLLECT" in read("src/plugins/builtin/armor.ts")
+        and "SAVE_RESTORE" in read("src/plugins/builtin/armor.ts")
+        and "ctx.storage.remove" in read("src/plugins/builtin/armor.ts"),
     ),
     (
         "tool rules",

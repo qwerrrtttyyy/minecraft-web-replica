@@ -59,7 +59,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 29c | `npm run test:bee`             | 蜜蜂：模型 / 飞行物理 / 访花授粉 / 行为树 / 种群上限与夜晚清退 23 项                                                                                                                           | ✓      |
 | 29d | `npm run test:ids`             | 方块 id 预算守卫：内置 172 / 最大 200、插件 22 / 最大 197、剩余预算 55 项                                                                                                                      | ✓      |
 | 30  | `npm run test:crafting:vitest` | 合成系统 Vitest                                                                                                                                                                                | —      |
-| 31  | `npm run test:equipment`       | 装备（武器 / 工具 / 护甲）回归                                                                                                                                                                 | ✓      |
+| 31  | `npm run test:equipment`       | 装备（武器 / 工具 / 护甲）回归 + A2-6 穿戴闭环（右键穿戴互换 / 伤害类型过滤 / 死亡清甲 / 袋存档与旧档迁移 / 停用零残留）                                                                       | ✓      |
 | 32  | `npm run test:smelting`        | 远端熔炉烧炼 37 项                                                                                                                                                                             | ✓      |
 | 33  | `npm run test:smoke`           | Chromium 实景（桌面 + 移动端）125 项                                                                                                                                                           | —      |
 | 34  | `npm run test:options`         | 设置页与选项持久化 / 行为回归 67 项                                                                                                                                                            | —      |
@@ -204,6 +204,11 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   徒手伤害 3、不截断右键），注册可改写、卸载复原、异常处理器隔离；`SaveData.plugins?`
   旧档 / 新档校验与 `PluginSaveBag` 的 `save:collect / save:restore` 往返；`PanelHost`
   注册 / 打开 / 关闭回源 / 注销与创造模式拒开。
+- **armor closure**（A2-6，`npm run test:equipment` 内）：真实 armor 插件接入。
+  右键穿戴（player:use-item 管道：扣背包 / 同槽互换 / 旧甲带耐久退回背包 / 非盔甲不接管）；
+  减伤只作用攻击 / 爆炸（fall / freeze 原值落账）；受击每槽扣 `max(1, floor(原伤害/4))` 且坏甲离槽后
+  同 id 新甲不继承旧耐久；keepInventory=false 死亡清甲；SaveData.plugins 袋往返对称、新世界清空不串档、
+  旧 ctx.storage 一次性迁移；停用（unregisterOwner）后伤害路径零残留。
 - **experiment-gameplay**（`npm run test:experiment-gameplay`，**不挂 `verify`**）：玩法/生存机制实验（node 实景）：
   生存状态机经济与死亡阈值 / 生态随机刻节奏 / 实体攻击+射线 / 确定性掉落 / 脱困解算。
   脚本 `test/experiment-gameplay.cjs`，设置与实测数据见 [EXPERIMENTS.md](EXPERIMENTS.md)。
