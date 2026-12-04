@@ -26,11 +26,12 @@ const generatorSrc = read('src/world/generator.ts');
 const biomeUnion = generatorSrc.match(/export type BiomeId\s*=\s*([\s\S]*?);/);
 const BIOME_COUNT = biomeUnion ? [...biomeUnion[1].matchAll(/\|\s*'([a-z_]+)'/g)].length : 0;
 
-/** 提取文档中的群系计数声明 */
-const counts = (text, re) => [...text.matchAll(re)].map((m) => Number(m[1]));
-const readmeBiomeCounts = counts(readme, /群系[^。\n]{0,12}?共 (\d+) 个/g);
+/** 提取文档中的群系计数声明（两种句式：「群系…共 N 个」与「N 个群系」） */
+const counts = (text, re) => [...text.matchAll(re)].map((m) => Number(m[1] ?? m[2]));
+const readmeBiomeCounts = counts(readme, /群系[^。\n]{0,12}?共 (\d+) 个|(\d+) 个群系/g);
 const archBiomeCounts = counts(architecture, /（(\d+) 个群系）/g);
 const testingBiomeCounts = counts(testing, /覆盖 (\d+) 个群系/g);
+const agentsBiomeCounts = counts(agents, /(\d+) 个群系/g);
 
 /** 活跃文档引用的 test/ 脚本必须真实存在（防 #54 迁移后文档指向已删文件） */
 const docTestRefs = [
@@ -81,6 +82,11 @@ const checks = [
     `TESTING 群系覆盖声明全部等于真源 ${BIOME_COUNT} 个`,
     testingBiomeCounts.length > 0 && testingBiomeCounts.every((n) => n === BIOME_COUNT),
     `docs/TESTING.md「覆盖 N 个群系」应全为 ${BIOME_COUNT}，实际 [${testingBiomeCounts.join(', ')}]`,
+  ],
+  [
+    `AGENTS 群系计数声明全部等于真源 ${BIOME_COUNT} 个`,
+    agentsBiomeCounts.length > 0 && agentsBiomeCounts.every((n) => n === BIOME_COUNT),
+    `AGENTS.md「N 个群系」应全为 ${BIOME_COUNT}，实际 [${agentsBiomeCounts.join(', ')}]`,
   ],
   [
     '活跃文档引用的 test/ 脚本全部存在',
