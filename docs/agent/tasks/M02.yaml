@@ -19,4 +19,4 @@ touch:
 
 outputs:
   - typed arrays: packMesh 对 typed array 只打包已用前缀且与普通数组结果逐值一致
-  - verify: npm run typecheck && node test/mesh-typed-arrays-check.cjs && node test/mesher-hotspot-check.cjs && npm run test:mesher 全绿且 hash 不变
+  - verify: npm run typecheck && npm run test:mesh-typed-arrays && npm run test:mesher-hotspot && npm run test:mesher 全绿且 hash 不变

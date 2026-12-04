@@ -31,4 +31,4 @@ touch:
 outputs:
   - compost bin: composter 占用 110~118 且等级走 world.edits 持久化
   - plant drops: 猪/羊掉肥料、骷髅掉骨粉且夜间可生成
-  - verify: npm run typecheck && npm run test:snapshot && npm run test:terrain-system && npm run test:services && npm run test:visual 全绿
+  - verify: npm run typecheck && npm run test:terrain-system && npm run test:services && npm run test:visual 全绿

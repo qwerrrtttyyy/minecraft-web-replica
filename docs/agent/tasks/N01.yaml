@@ -24,4 +24,4 @@ touch:
 outputs:
   - new biomes: BIOME_PROFILES 覆盖 18 个群系且全部方块名可解析
   - biome cascade: 旧 11 条谓词不变、7 条新规则按 spec 台账插入
-  - verify: npm run typecheck && npm run test:snapshot && npm run test:terrain-system 全绿（可达性断言由 N03 收口）
+  - verify: npm run typecheck && npm run test:terrain-system 全绿（可达性断言由 N03 收口）

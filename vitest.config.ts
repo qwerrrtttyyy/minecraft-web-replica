@@ -9,5 +9,8 @@ export default defineConfig({
     // 「单跑通过、全量偶发失败」变成偶发故障。保持默认 isolate: true。
     isolate: true,
     pool: 'threads',
+    // 计时守卫（terrain-system / terrain 性能基准）在多文件并发下会被宿主负载放大成假失败；
+    // #54 迁移后全部纯逻辑测试都进 Vitest，这里串行执行文件以保证门禁稳定。
+    fileParallelism: false,
   },
 });

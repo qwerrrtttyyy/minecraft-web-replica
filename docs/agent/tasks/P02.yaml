@@ -23,4 +23,4 @@ touch:
 
 outputs:
   - plant drops: 掉落 roll 为纯哈希且玩家/实体两条路径均已迁移
-  - verify: npm run typecheck && npm run test:snapshot && npm run test:logic && npm run test:terrain-system 全绿
+  - verify: npm run typecheck && npm run test:logic && npm run test:terrain-system 全绿

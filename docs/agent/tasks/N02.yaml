@@ -18,4 +18,4 @@ touch:
 
 outputs:
   - botany spawn: 6 个插件植物在 7 个新群系的 spawn 权重逐值落盘
-  - verify: npm run typecheck && npm run test:snapshot && node test/botany-rules-check.cjs && npm run test:botany && npm run test:plant-energy && npm run test:crossbreed 全绿
+  - verify: npm run typecheck && npm run test:botany-rules && npm run test:botany && npm run test:plant-energy && npm run test:crossbreed 全绿

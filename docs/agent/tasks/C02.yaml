@@ -9,4 +9,4 @@ touch:
   }
 outputs:
   - animal breeding: 五种被动动物注册完成且生成按权重确定
-  - verify: npm run typecheck && npm run test:snapshot && npm run test:logic 全绿
+  - verify: npm run typecheck && npm run test:logic 全绿

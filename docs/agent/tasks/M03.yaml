@@ -18,4 +18,4 @@ touch:
 
 outputs:
   - mesher hotspot: 24 区块基准提速 >=1.5× 或如实记录实际倍数，输出 SHA-256 与基线一致
-  - verify: npm run typecheck && node test/mesher-hotspot-check.cjs && npm run test:mesher && npm run test:mobile 全绿
+  - verify: npm run typecheck && npm run test:mesher-hotspot && npm run test:mesher && npm run test:mobile 全绿

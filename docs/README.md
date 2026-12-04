@@ -9,7 +9,7 @@
 | -------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | [ARCHITECTURE.md](ARCHITECTURE.md)                 | 分层设计、三大服务契约、插件生命周期、网格化 / 地形管线、缺陷修复原理              |
 | [PROJECT-EXPERIENCE.md](PROJECT-EXPERIENCE.md)     | 改代码前必读：硬规则索引与常见排查指针                                             |
-| [TESTING.md](TESTING.md)                           | 测试体系、快照机制、各测试组职责与断言数                                           |
+| [TESTING.md](TESTING.md)                           | 测试体系、Vitest 入口、各测试组职责与断言数                                        |
 | [EXPERIMENTS.md](EXPERIMENTS.md)                   | 3D 优化的受控实验：设置 / 原始数据 / 结论与复现                                    |
 | [agent/RUNBOOK.md](agent/RUNBOOK.md)               | 运作手册：开发流程、基线命令、运行时诊断、常见问题                                 |
 | [agent/tasks/](agent/tasks/)                       | 任务卡（`touch.allow` / `outputs` 契约），用 `python3 docs/agent/validate.py` 校验 |

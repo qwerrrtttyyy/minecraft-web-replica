@@ -7,7 +7,7 @@
  * - 新增测试同时更新聚合链与本清单，`--check` 会报出未登记入口。
  * `node scripts/run-verify.mjs --check` 校验清单与 package.json / 测试文件的一致性。
  *
- * 依赖快照的用例统一排在 build 组之后；browser 组需要 Xvfb / 软件 WebGL。
+ * 纯逻辑用例统一由 Vitest 直吃 src TS；browser 组需要 Xvfb / 软件 WebGL。
  */
 
 /** 分组顺序即执行顺序。 */
@@ -34,6 +34,7 @@ export const SUITES = [
     cmd: 'npm run test:options-preload',
     label: '移动端预载语义守卫（阈值不放宽）',
   },
+  { id: 'snapshot-retired', group: 'gate', cmd: 'npm run test:snapshot-retired', label: 'CJS 快照机制已淘汰' },
   { id: 'biome-guard', group: 'gate', cmd: 'npm run test:biome-guard', label: 'BIOME_PROFILES 缺字段负向守卫' },
   { id: 'permtable', group: 'gate', cmd: 'npm run test:permtable', label: '权限表一致性' },
   { id: 'wasm-check', group: 'gate', cmd: 'npm run wasm:check', label: 'WASM 二进制完整性' },
@@ -43,7 +44,6 @@ export const SUITES = [
 
   // ---- 2. 构建与快照（必须先于所有 require 快照的纯逻辑用例）----
   { id: 'build', group: 'build', cmd: 'npm run build', label: '类型检查 + 单文件 dist/index.html' },
-  { id: 'snapshot', group: 'build', cmd: 'npm run test:snapshot', label: '从当前 TS 源码重建 CJS 快照' },
   { id: 'gen-hash', group: 'build', cmd: 'npm run test:gen-hash', label: 'gen 池同 seed 逐位哈希等价' },
 
   // ---- 3. WASM / 插件 / 性能 ----
@@ -80,7 +80,7 @@ export const SUITES = [
   { id: 'block-id-budget', group: 'engine', cmd: 'npm run test:ids', label: '方块 id 预算守卫' },
 
   // ---- 5. 内容 / 摄影 / 3D 实验 ----
-  { id: '3d-experiments', group: 'content', cmd: 'node test/3d-experiments-check.cjs', label: '3D 实验 23 项' },
+  { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },
   { id: 'structure', group: 'content', cmd: 'npm run test:structure', label: '静态结构 21 项' },
   { id: 'photo', group: 'content', cmd: 'npm run test:photo', label: '摄影模式 50 项' },
 
@@ -135,7 +135,7 @@ export const TOOLS = [
   'test/test.mjs',
   'test/tuning-baseline.mjs',
   'test/tuning-nodebench.mjs',
-  'test/mesher-fixture.cjs',
+  'test/mesher-fixture.ts',
 ];
 
 export const RESULTS_FILE = 'test/artifacts/verify-results.json';

@@ -18,4 +18,4 @@ touch:
   }
 outputs:
   - animal breeding: 两只喂食后可繁殖、幼崽成长、冷却与上限可测
-  - verify: npm run typecheck && npm run test:snapshot && npm run test:logic 全绿
+  - verify: npm run typecheck && npm run test:logic 全绿

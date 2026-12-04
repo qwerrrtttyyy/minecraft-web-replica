@@ -563,7 +563,6 @@ npm run verify
 | `npm run typecheck` / `build` | TypeScript strict + 单文件 `dist/index.html`                                                                                                                                   |
 | `npm run lint`                | Biome 静态检查（recommended 规则集，91 文件 ≈100ms）；`lint:fix` 自动修复                                                                                                      |
 | `npm run check` / `check:fix` | lint + format + import 排序一站式；`format` 仅格式化（可选）                                                                                                                   |
-| `npm run test:snapshot`       | **从当前 TS 源码现场编译** `test/logic` / `test/terrain-logic`，杜绝手工同步漂移                                                                                               |
 | `npm run test:logic`          | 生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                                       |
 | `npm run test:vitest`         | Vitest 全量（直接消费 `src` TS）：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / jei                                                       |
 | `npm run test:light`          | 天空光 / 方块光 21 项                                                                                                                                                          |

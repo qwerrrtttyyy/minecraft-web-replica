@@ -20,4 +20,4 @@ touch:
 
 outputs:
   - plant rule context: 上下文暴露 day/season/weather/soil 且优先级双键排序确定
-  - verify: npm run typecheck && npm run test:snapshot && npm run test:botany-rules 全绿
+  - verify: npm run typecheck && npm run test:botany-rules 全绿

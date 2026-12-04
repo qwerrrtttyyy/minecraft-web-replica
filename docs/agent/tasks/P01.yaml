@@ -21,4 +21,4 @@ touch:
 
 outputs:
   - plant env: DAYS_PER_SEASON=6 且默认 env 与旧行为逐值相等
-  - verify: npm run typecheck && npm run test:snapshot && npm run test:plant-energy 全绿
+  - verify: npm run typecheck && npm run test:plant-energy 全绿

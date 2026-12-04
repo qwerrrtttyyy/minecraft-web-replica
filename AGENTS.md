@@ -20,7 +20,6 @@ TypeScript + three.js 的体素 Minecraft 复刻。**运行时唯一依赖是 th
 npm ci
 npm run typecheck        # tsgo --noEmit（strict），必须 0 error
 npm run build            # typecheck + 单文件 dist/index.html
-npm run test:snapshot    # 从当前 TS 源码现场编译 CJS 快照 —— 纯逻辑测试的前置
 npm run verify           # 唯一验收入口（清单驱动）：7 个分组 · verify:list 查看顺序
 npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 ```
@@ -28,7 +27,6 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 | 命令                  | 覆盖内容                                                                                                                                    |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `check:version`       | 双轨版本号格式、`package.json` / `version.ts` / README 三处一致、源码禁硬编码版本字面量                                                     |
-| `test:snapshot`       | 由 `scripts/build-test-snapshot.mjs` 用项目自己的 `tsc` 编译 `test/logic/`、`test/terrain-logic/`                                           |
 | `test:logic`          | 生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                    |
 | `test:vitest`         | Vitest 全量（直接消费 `src` TS）：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / jei                    |
 | `test:light`          | 天空光 / 方块光 23 项                                                                                                                       |
@@ -61,8 +59,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 「愿春风永续」内容更新后：新增 8 种花卉（插件 id 190~197）、蜜蜂实体与风场系统；
 `test:wind` / `test:bee` / `test:ids` 挂入 verify；插件植物共 22 种，当前内置最大 id 200，下一个内置方块从 **201** 起。
 
-**执行顺序**：`test:snapshot` 必须先于全部 `require` 快照的纯逻辑测试
-（`test:logic` / `light` / `mesher` / `services` / `diagnostics` / `terrain-system` 等）。
+**执行顺序**：纯逻辑测试全部由 Vitest 直吃 `src` TS，无快照前置；`npm run test:vitest` 覆盖全部 `test/*.test.ts`，`verify:node` 为本地 Node 侧门禁。
 
 Linux 无 GPU 环境只跑浏览器组：
 
@@ -168,12 +165,11 @@ src/
 
 1. 先读 `docs/PROJECT-EXPERIENCE.md` 了解硬规则与已知坑
 2. 改之前跑 `npm run typecheck`，确认基线干净
-3. 改完后：`npm run test:snapshot` → 相关 `test:*` → `npm run verify` 全绿
+3. 改完后：相关 `test:*` → `npm run verify` 全绿
 4. 提交信息写清"修了什么 / 为什么"，不要只写 `update`
-5. 新增纯逻辑测试入口时，把文件加进 `scripts/build-test-snapshot.mjs` 的 `entries` 数组
+5. 新增纯逻辑测试入口时，直接写 `test/<name>.test.ts`（Vitest 会自动收集），并在 `scripts/test-suites.mjs` 登记
 
-**不要手改、不要提交**：`test/logic/`、`test/terrain-logic/`（脚本现场生成的 CJS 快照，
-已在 `.gitignore`）、`dist/`、`test/artifacts/`。
+**不要提交**：`dist/`、`test/artifacts/`。CJS 快照目录与脚本已随 #54 删除。
 
 ---
 
@@ -209,7 +205,7 @@ src/
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                 | 分层设计、三大服务契约、插件生命周期、网格化管线、地形管线、缺陷修复原理           |
 | [docs/PROJECT-EXPERIENCE.md](docs/PROJECT-EXPERIENCE.md)     | **改代码前必读**：硬规则索引（6 个子页）+ 常见排查指针                             |
 | [docs/experience/*.md](docs/experience/)                     | 硬规则全文：版本发布 / 方块图集 / Worker 快照 / 生态掉落 / 插件存档 / 实验诊断     |
-| [docs/TESTING.md](docs/TESTING.md)                           | 测试体系、快照机制、各测试组职责与断言数                                           |
+| [docs/TESTING.md](docs/TESTING.md)                           | 测试体系、Vitest 入口、各测试组职责与断言数                                        |
 | [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)                   | 3D 优化的受控实验：设置 / 原始数据 / 结论与复现                                    |
 | [docs/releases.md](docs/releases.md)                         | 兼容旧链接的 stub，版本内容统一指向 CHANGELOG.md                                   |
 | [docs/agent/RUNBOOK.md](docs/agent/RUNBOOK.md)               | 运作手册：开发流程、基线命令、运行时诊断、常见问题                                 |
