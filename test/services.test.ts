@@ -743,10 +743,11 @@ describe('权限裁剪', () => {
 // ---------- 存档校验 ----------
 /* eslint-enable @typescript-eslint/no-explicit-any */
 const validSave = (): any => ({
-  version: 2,
+  version: 3,
+  palette: ['stone'],
   seed: 12345,
   mode: 'survival',
-  edits: [['1,2,3', 5]],
+  edits: [['1,2,3', 0]],
   player: { x: 1, y: 2, z: 3, yaw: 0, pitch: 0, fly: false },
   survival: {
     health: 20,
@@ -975,6 +976,19 @@ describe('存档校验', () => {
       (d) => {
         d.edits = [['1,2,3', 256]];
       },
+      // v3 palette：必须是字符串数组，且 edits 索引必须落在范围内
+      (d) => {
+        d.palette = 'oops';
+      },
+      (d) => {
+        d.palette = [''];
+      },
+      (d) => {
+        d.palette = [5];
+      },
+      (d) => {
+        d.edits = [['1,2,3', 1]];
+      },
       (d) => {
         d.edits = [['1.5,2,3', 3]];
       },
@@ -1052,7 +1066,7 @@ describe('存档校验', () => {
     expect(validateSave('{}')).toBe(false);
   });
 
-  it('v1 旧存档自动升级并补齐 9 格快捷栏', async () => {
+  it('v1 / v2 旧存档不再兼容（v3 只认 palette 格式）', async () => {
     const store: Record<string, string> = {};
     (globalThis as any).localStorage = {
       getItem: (k: string) => store[k] ?? null,
@@ -1075,17 +1089,16 @@ describe('存档校验', () => {
       savedAt: 1,
     };
     store['minecraft-ts-save-v1'] = JSON.stringify(legacy);
-    const loaded = await new LocalStorageProvider().load();
-    expect(loaded, '旧档应能加载').toBeTruthy();
-    expect(loaded!.version).toBe(2);
-    expect(loaded!.mode).toBe('creative');
-    expect(loaded!.hotbar.length).toBe(9);
-    expect(validateSave(loaded)).toBe(true);
+    expect(await new LocalStorageProvider().load(), 'v1 旧档应判为不可用').toBeNull();
+    expect(normalizeSave(legacy)).toBeNull();
+    // v2（数字 id 的 edits）同样拒绝：无法与 palette 索引混用
+    expect(normalizeSave({ ...validSave(), version: 2 })).toBeNull();
   });
 
-  it('M10 v2 存档缺失 mode 字段应拒绝（防静默模式切换）', () => {
-    const v2NoMode = {
-      version: 2,
+  it('M10 v3 存档缺失 mode 字段应拒绝（防静默模式切换）', () => {
+    const v3NoMode = {
+      version: 3,
+      palette: [],
       seed: 7,
       mode: undefined,
       edits: [],
@@ -1097,7 +1110,7 @@ describe('存档校验', () => {
       settings: { sound: true, renderDistance: 5, sensitivity: 1, fov: 72 },
       savedAt: 1,
     };
-    expect(validateSave(v2NoMode)).toBe(false);
-    expect(normalizeSave(v2NoMode)).toBeNull();
+    expect(validateSave(v3NoMode)).toBe(false);
+    expect(normalizeSave(v3NoMode)).toBeNull();
   });
 });

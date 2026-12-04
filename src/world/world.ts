@@ -75,6 +75,14 @@ export class World {
   readonly chunks = new Map<string, Chunk>();
   /** 玩家改动差分：key -> blockId，存档只保存这些 */
   readonly edits = new Map<string, BlockId>();
+  /**
+   * 存档 v3 降级表：坐标 -> 方块注册名。载档时 palette 里的名字解析不到（缺 mod）就记在这里，
+   * 该格按 air 处理；保存时按原名写回 palette，重新装上 mod 后即可自动恢复。
+   * 玩家一旦写入该坐标（writeBlock / setBlocks），条目即被删除——他覆盖了它。
+   */
+  readonly unresolved = new Map<string, string>();
+  /** 两阶段解析阶段一的暂存：palette + 待解析的 [坐标, palette 索引] */
+  private staged: { palette: string[]; entries: [string, number][] } | null = null;
   /** 待重新网格化的 section（key = sectionKey，粒度 16³） */
   readonly dirty = new Set<string>();
   /** 天空光 / 方块光传播引擎（区块生成与方块变化时增量更新） */
@@ -166,6 +174,71 @@ export class World {
   /** 批量载入存档差分（组装根调用，禁止绕过本方法直接写 edits） */
   loadEdits(entries: Iterable<readonly [string, BlockId]>): void {
     for (const [k, id] of entries) this.recordEdit(k, id);
+  }
+
+  /**
+   * 存档 v3 两阶段解析 · 阶段一（载档时调用）：只暂存 palette + 索引条目，不解析。
+   *
+   * 载档发生在插件注册之前（main.ts 的 World 构造处 vs 内置 / 用户插件 enable），
+   * 此时 `my_mod:ruby_block` 这类名字在 registry 里还不存在，提前解析会全部丢成空气。
+   */
+  stageEdits(palette: readonly string[], entries: Iterable<readonly [string, number]>): void {
+    this.staged = { palette: [...palette], entries: [...entries].map(([k, i]) => [k, i]) };
+  }
+
+  /**
+   * 存档 v3 两阶段解析 · 阶段二（插件方块注册完成后调用）：按名字解析成数字 id 写入差分。
+   * 解析不到的条目进 `unresolved`（该格保持 air，不写 chunk），保存时按原名回写 palette。
+   *
+   * 必须在任何区块生成之前调用：差分是通过 `finalizeGenerated` 落到 chunk.data 的，
+   * 已生成的区块不会因本条记录而重写。
+   *
+   * @returns 解析成功 / 降级的条数，供组装根打日志
+   */
+  commitStagedEdits(): { resolved: number; unresolved: number } {
+    const staged = this.staged;
+    if (!staged) return { resolved: 0, unresolved: 0 };
+    this.staged = null;
+    const resolved = new Map<string, BlockId>();
+    const missing = new Map<string, string>();
+    for (const [k, idx] of staged.entries) {
+      const name = staged.palette[idx];
+      // 越界索引由 validateSave 拦掉；这里再兜一次，避免把 undefined 写进 unresolved
+      if (name === undefined) continue;
+      const def = this.registry.byNameGet(name);
+      if (def) {
+        missing.delete(k);
+        resolved.set(k, def.id);
+      } else {
+        resolved.delete(k);
+        missing.set(k, name);
+      }
+    }
+    this.loadEdits(resolved);
+    for (const k of resolved.keys()) this.unresolved.delete(k);
+    for (const [k, name] of missing) this.unresolved.set(k, name);
+    return { resolved: resolved.size, unresolved: missing.size };
+  }
+
+  /**
+   * 存档 v3 序列化：收集差分里出现的 distinct 方块 id → 注册名 → 分配 palette 索引，
+   * 再把 `unresolved` 里的原名一并塞进 palette（缺 mod 的方块因此不会在保存时丢失）。
+   */
+  serializeEdits(): { palette: string[]; entries: [string, number][] } {
+    const palette: string[] = [];
+    const slotOf = new Map<string, number>();
+    const slotFor = (name: string): number => {
+      const hit = slotOf.get(name);
+      if (hit !== undefined) return hit;
+      const idx = palette.length;
+      palette.push(name);
+      slotOf.set(name, idx);
+      return idx;
+    };
+    const entries: [string, number][] = [];
+    for (const [k, id] of this.edits) entries.push([k, slotFor(this.registry.get(id).name)]);
+    for (const [k, name] of this.unresolved) entries.push([k, slotFor(name)]);
+    return { palette, entries };
   }
 
   /** 确保区块数据已生成（惰性），并应用存档差分 */
@@ -362,6 +435,9 @@ export class World {
    */
   private writeBlock(x: number, y: number, z: number, id: BlockId, record: boolean, notify: boolean): boolean {
     if (y < 1 || y >= H) return false;
+    const k = blockKey(x, y, z);
+    // 玩家写入该坐标即视为覆盖：降级条目不能在下次保存时把旧 mod 方块复活
+    this.unresolved.delete(k);
     const cx = Math.floor(x / CS);
     const cz = Math.floor(z / CS);
     const chunk = this.ensureChunk(cx, cz);
@@ -371,7 +447,6 @@ export class World {
     const old = chunk.data[chunk.idx(lx, y, lz)];
     if (old === id) return false;
     chunk.data[chunk.idx(lx, y, lz)] = id;
-    const k = blockKey(x, y, z);
     if (record) this.recordEdit(k, id);
     if (notify) this.editHook?.(k, id, record ? 'persist' : 'system');
     // 光照增量更新（会把受影响的区块标脏）
@@ -420,6 +495,8 @@ export class World {
       if (old === id) continue;
       chunk.data[idx] = id;
       const k = blockKey(x, y, z);
+      // 同 writeBlock：批量写入（爆炸等）也覆盖了该坐标，降级条目随之失效
+      this.unresolved.delete(k);
       this.recordEdit(k, id);
       this.editHook?.(k, id, 'persist');
       this.markBlockChange(cx, cz, lx, lz, y);

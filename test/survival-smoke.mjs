@@ -1244,9 +1244,10 @@ try {
     await sleep(200);
   }
 
-  // ---- 存档 v2 ----
+  // ---- 存档 v3（palette 命名空间 + 索引）----
   const save = await page.evaluate(() => window.CraftAPI.save.export());
-  ok('存档版本为 v2', save.version === 2);
+  ok('存档版本为 v3', save.version === 3);
+  ok('存档含 palette 且 edits 为索引', Array.isArray(save.palette) && save.edits.every((e) => e.length === 2));
   ok('存档包含模式与生存状态', save.mode === 'survival' && Array.isArray(save.survival.inventory));
   ok('存档快捷栏 9 格（允许空位）', save.hotbar.length === 9);
   // P0 回归：运行时写入的是 v2 生态 + 品系表，读档校验必须接受，否则会被判坏档隔离

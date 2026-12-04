@@ -286,7 +286,9 @@ async function boot() {
   // 联机（v1.6.0-beta.3）经 TOKENS.World 取用世界实例：宿主侧挂 editHook 广播本机编辑，
   // 访客侧用 applyRemoteEdit 回放。核心本身不感知联机是否存在。
   container.provide(TOKENS.World, world);
-  if (saved) world.loadEdits(saved.edits);
+  // 存档 v3 两阶段解析 · 阶段一：这里只暂存 palette + 索引，不解析方块名——
+  // 插件方块要到下面 `plugins.enable` 之后才进 registry，现在解析必然全落空。
+  if (saved) world.stageEdits(saved.palette, saved.edits);
   // 熔炉方块实体：载入存档时恢复各炉的槽位与燃烧 / 进度状态；
   // 跳过坐标上已不是熔炉的条目（edits 可能已把该方块改掉），避免幽灵炉继续 tick
   const smelting = new Smelting();
@@ -649,33 +651,38 @@ async function boot() {
     const data = pluginBag.collect();
     return Object.keys(data).length > 0 ? data : undefined;
   };
-  const collectSave = (): SaveData => ({
-    version: 2,
-    seed,
-    mode: survival.mode,
-    edits: [...world.edits.entries()],
-    player: {
-      x: player.pos.x,
-      y: player.pos.y,
-      z: player.pos.z,
-      yaw: player.yaw,
-      pitch: player.pitch,
-      fly: player.fly,
-    },
-    survival: survival.serialize(),
-    // 摄影模式的时刻是运行时预览：退出前若自动保存触发，写回进入前的原值
-    dayTime: photo?.active && photo.savedDayTime !== null ? photo.savedDayTime : sky.dayTime,
-    hotbar: [...hotbar.slots],
-    slot: hotbar.index,
-    settings: { ...settings },
-    // sky.update 即使冻结 dayTime 也会推进 localTime；跨日时存档天数同样取进入前快照
-    dayCount: photo?.active && photo.savedDayCount !== null ? photo.savedDayCount : sky.dayCount,
-    botany: botany.serializeEcology(),
-    furnaces: { v: 1, cells: smelting.serialize() },
-    // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
-    plugins: mode === 'title' ? saved?.plugins : collectPluginData(),
-    savedAt: Date.now(),
-  });
+  const collectSave = (): SaveData => {
+    // 差分按方块名序列化（palette + 索引）；未解析的 mod 方块按原名一并写回，装回 mod 即恢复
+    const { palette, entries } = world.serializeEdits();
+    return {
+      version: 3,
+      seed,
+      mode: survival.mode,
+      palette,
+      edits: entries,
+      player: {
+        x: player.pos.x,
+        y: player.pos.y,
+        z: player.pos.z,
+        yaw: player.yaw,
+        pitch: player.pitch,
+        fly: player.fly,
+      },
+      survival: survival.serialize(),
+      // 摄影模式的时刻是运行时预览：退出前若自动保存触发，写回进入前的原值
+      dayTime: photo?.active && photo.savedDayTime !== null ? photo.savedDayTime : sky.dayTime,
+      hotbar: [...hotbar.slots],
+      slot: hotbar.index,
+      settings: { ...settings },
+      // sky.update 即使冻结 dayTime 也会推进 localTime；跨日时存档天数同样取进入前快照
+      dayCount: photo?.active && photo.savedDayCount !== null ? photo.savedDayCount : sky.dayCount,
+      botany: botany.serializeEcology(),
+      furnaces: { v: 1, cells: smelting.serialize() },
+      // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
+      plugins: mode === 'title' ? saved?.plugins : collectPluginData(),
+      savedAt: Date.now(),
+    };
+  };
   const saveNow = () => {
     if (saveBlocked) return; // H01：旧档状态未知，写入即覆盖清档
     const data = collectSave();
@@ -2152,6 +2159,15 @@ async function boot() {
   // 而第三方插件即使伪造 core: 前缀也无法通过 register() 获得该能力。
   for (const def of builtinPlugins) plugins.registerBuiltin(def);
   await Promise.all(builtinPlugins.map((p) => plugins.enable(p.manifest.id)));
+
+  // 存档 v3 两阶段解析 · 阶段二：插件方块已注册，把暂存的 palette 解析成数字 id 写进差分。
+  // 必须早于任何区块生成（首个 initialLoad 在下面的标题全景预载）：差分只在生成时落到 chunk.data。
+  const stagedResult = world.commitStagedEdits();
+  if (stagedResult.unresolved > 0) {
+    console.info(
+      `[save] ${stagedResult.unresolved} 个方块因缺少对应 mod 暂未解析，已保留原名等待恢复（已解析 ${stagedResult.resolved} 个）`,
+    );
+  }
 
   // ---- 输入边缘事件 ----
   function processEdges() {

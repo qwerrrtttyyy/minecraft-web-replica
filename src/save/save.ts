@@ -1,4 +1,4 @@
-import { type BlockId, type GameMode, WORLD_HEIGHT } from '../core/types';
+import { type GameMode, WORLD_HEIGHT } from '../core/types';
 import { isKnownMaterial } from '../player/smelting';
 import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } from '../player/survival';
 import { isPlainRecord } from '../services/plugins/saveBag';
@@ -7,14 +7,20 @@ import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
 /**
  * 存档系统（扩展点：CraftAPI.setSaveProvider 可替换为云端/IndexedDB 实现）。
  * 默认使用 localStorage，只保存世界差分、玩家与生存状态，体积极小。
- * v2 增加游戏模式、生命/饥饿/饱和度/背包；读取到 v1 旧档时自动升级并进入创造模式。
+ *
+ * v3 起方块不再存数字 id，改为 `palette`（索引 → 方块注册名）+ `edits`（坐标 → palette 索引）：
+ * 内置 id 已占满 1..200，mod 只剩 55 个槽，数字 id 无法跨存档稳定表达插件方块。
+ * v3 不兼容 v1 / v2，旧档由 normalizeSave 直接判为不可用。
  */
 
 export interface SaveData {
-  version: 2;
+  version: 3;
+  /** 索引 → 方块注册名（原样，如 "stone" / "my_mod:ruby_block"）；载档时可能尚未注册 */
+  palette: string[];
   seed: number;
   mode: GameMode;
-  edits: [string, BlockId][];
+  /** [坐标, palette 索引] */
+  edits: [string, number][];
   player: { x: number; y: number; z: number; yaw: number; pitch: number; fly: boolean };
   survival: SurvivalSave;
   dayTime: number;
@@ -55,19 +61,6 @@ export interface FurnaceSaveData {
   progress: number;
 }
 
-/** 旧版（v1）存档：快捷栏是纯方块 id 数组，没有生存状态 */
-interface LegacySave {
-  version: 1;
-  seed: number;
-  edits: [string, BlockId][];
-  player: SaveData['player'];
-  dayTime: number;
-  hotbar: BlockId[];
-  slot: number;
-  settings: SaveData['settings'];
-  savedAt: number;
-}
-
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const intIn = (v: unknown, min: number, max: number): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
@@ -78,7 +71,7 @@ const MAX_COORD = 1e7;
 /** 纵向留一点余量，避免边界存档被误判 */
 const inWorldY = (v: unknown): v is number => inRange(v, -64, WORLD_HEIGHT + 64);
 
-/** 编辑差分 key 必须是整数坐标；方块 id 0~255（0 表示挖掉） */
+/** 编辑差分 key 必须是整数坐标；值在 v3 起是 palette 索引（不再是方块 id） */
 const EDIT_KEY_RE = /^-?\d+,-?\d+,-?\d+$/;
 /** 背包 key：i:物品名 / b:方块 id */
 const ITEM_KEY_RE = /^i:[A-Za-z0-9_.:-]+$/;
@@ -181,13 +174,20 @@ const isFurnaceSave = (v: unknown): boolean => {
 export function validateSave(data: unknown): data is SaveData {
   if (!data || typeof data !== 'object') return false;
   const d = data as Partial<SaveData>;
-  if (d.version !== 2 || !finite(d.seed)) return false;
+  // v3 是唯一接受的格式：v1 / v2 存档的 edits 是数字 id，无法与 palette 混用
+  if (d.version !== 3 || !finite(d.seed)) return false;
   if (d.mode !== 'survival' && d.mode !== 'creative') return false;
+  // palette：索引 → 方块名。名字必须是非空字符串（解析不到的 mod 方块也合法，
+  // 由 World 的两阶段解析降级处理），索引必须在数组范围内，否则 edits 会指向 undefined。
+  if (!Array.isArray(d.palette)) return false;
+  for (const name of d.palette) {
+    if (typeof name !== 'string' || name.length === 0) return false;
+  }
   if (!Array.isArray(d.edits)) return false;
   for (const e of d.edits) {
     if (!Array.isArray(e) || e.length !== 2) return false;
     if (typeof e[0] !== 'string' || !EDIT_KEY_RE.test(e[0])) return false;
-    if (!intIn(e[1], 0, 255)) return false;
+    if (!intIn(e[1], 0, d.palette.length - 1)) return false;
   }
   const p = d.player;
   if (
@@ -278,42 +278,14 @@ export async function loadSaveResult(provider: ISaveProvider): Promise<SaveLoadR
 }
 
 /**
- * 旧档升级 + 全量 schema 校验（LocalStorageProvider / IndexedDBProvider / 文件导入共用）。
- * v1 旧档自动升级为 v2 并进入创造模式；坏档一律返回 null（当作无存档）。
+ * 旧档判定 + 全量 schema 校验（LocalStorageProvider / IndexedDBProvider / 文件导入共用）。
+ * v3 不兼容 v1 / v2：旧档一律返回 null（当作无存档），由调用方按新世界开局。
  */
 export function normalizeSave(raw: unknown): SaveData | null {
   if (!raw || typeof raw !== 'object') return null;
-  const parsed = raw as SaveData | LegacySave;
+  const parsed = raw as Partial<SaveData>;
   if (typeof parsed.seed !== 'number') return null;
-  if (parsed.version === 1) {
-    const upgraded: SaveData = {
-      version: 2,
-      seed: parsed.seed,
-      mode: 'creative',
-      edits: parsed.edits ?? [],
-      player: parsed.player,
-      survival: {
-        health: 20,
-        hunger: 20,
-        saturation: MAX_HUNGER,
-        warmth: 0,
-        breath: 15,
-        inventory: [],
-        spawn: { x: parsed.player.x, y: parsed.player.y, z: parsed.player.z },
-      },
-      dayTime: parsed.dayTime ?? 0.32,
-      // 旧档快捷栏长度不定，补齐到 9 格以通过 v2 schema 校验
-      hotbar: Array.from({ length: 9 }, (_, i) => {
-        const id = (parsed.hotbar ?? [])[i];
-        return typeof id === 'number' ? { kind: 'block' as const, id } : null;
-      }),
-      slot: parsed.slot ?? 0,
-      settings: parsed.settings ?? { sound: true, renderDistance: 5, sensitivity: 1, fov: 72 },
-      savedAt: parsed.savedAt ?? Date.now(),
-    };
-    return validateSave(upgraded) ? upgraded : null;
-  }
-  if (parsed.version !== 2) return null;
+  if (parsed.version !== 3) return null;
   // 全量 schema 校验：坏档一律当作无存档，避免启动中途抛错卡死
   if (!validateSave(parsed)) return null;
   // v1.6：旧档缺生态字段时补默认值，不影响既有存档
@@ -459,9 +431,10 @@ export class IndexedDBProvider implements ISaveProvider {
 
   async save(data: SaveData): Promise<number> {
     // H04：直接结构化克隆写入——JSON.stringify/parse 往返纯属多余，
-    // 且与 edits 数量成正比、全跑在主线程（每 8 秒一次 autosave）
+    // 且与 edits 数量成正比、全跑在主线程（每 8 秒一次 autosave）。
+    // 度量口径：edits 条数 + palette 条数（v3 起 palette 也随档增长，不能只数 edits）
     await this.tx('readwrite', (s) => s.put(data, this.key) as IDBRequest<IDBValidKey>);
-    return data.edits.length;
+    return data.edits.length + data.palette.length;
   }
 
   async clear(): Promise<void> {
