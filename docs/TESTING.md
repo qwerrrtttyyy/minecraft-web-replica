@@ -116,7 +116,7 @@ light / mesher / section / services / diagnostics / terrain-system / botany 等 
   入水终端下沉 `-waterSink` 与水平 `exp(-8*dt)` 衰减、出水恢复重力，以及
   `DropManager.update(dt, pos, false)` 不推进 age（暂停期间掉落物不过期）。
 - **terrain-system**：方块是否末位追加（id 45~147，92~97 保留给插件；火光地基
-  174~177）、`TERRAIN_STAGES` 顺序契约、`BIOME_PROFILES` 是否覆盖 19 个群系
+  174~177）、`TERRAIN_STAGES` 顺序契约、`BIOME_PROFILES` 是否覆盖 20 个群系
   （原 7 + 恶地 / 沼泥 / 干草原 / 樱花林等）并驱动地表 / 装饰 / 树种 / 水下植物，
   以及黏土（浅海床）、灰化土（针叶林地表）、仙人掌（沙漠 / 恶地）、甘蔗（临水浅岸）、
   新花卉（草甸 / 森林 / 针叶林）、白桦 / 云杉 / 金合欢 / 樱花（对应群系）、

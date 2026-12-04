@@ -358,7 +358,7 @@ src/
 
 - **域扭曲**：先用低频噪声扰动采样坐标，消除值噪声的轴对齐方格感。
 - **大陆 / 海洋 + 脊线山脉 + 河道**：大陆度控制海陆，`ridged fBm` 生成连续山脊，`|n|≈0` 等值线切出蜿蜒河谷；河谷按「距海平面高度」平滑淡出，在海岸自然收口，不会在海床上拉出深沟；高度范围约 4~66，海平面 30。
-- **温度 × 湿度群系**：共 18 个（`ocean / beach / desert / plains / forest / taiga / alpine` 与竹林 / 白桦林 / 樱花林 / 黑森林 / 丛林 / 恶地 / 蘑菇洞窟 / 热带草原 / 积雪针叶林 / 积雪冻原 / 沼泽）。边界用噪声抖动打散；雪线、陡坡露石、沙滩与水下沙层由群系 + 坡度共同决定。
+- **温度 × 湿度群系**：共 20 个（`ocean / beach / desert / plains / forest / taiga / alpine` 与竹林 / 白桦林 / 樱花林 / 黑森林 / 丛林 / 恶地 / 蘑菇洞窟 / 热带草原 / 积雪针叶林 / 积雪冻原 / 沼泽 / 花之森林 / 冰川）。边界用噪声抖动打散；雪线、陡坡露石、沙滩与水下沙层由群系 + 坡度共同决定。
 - **出生点保底陆地**：原点附近把低洼地形平滑抬到「海平面 + 3」，抬升半径带噪声扰动，岛岸不是正圆；40 个 seed 实测全部落在陆地。
 - **渐隐洞穴**：脊线隧道 + 团块洞穴两种 3D 噪声，按「距地表深度」渐隐；**水下地层完全不挖**，避免形成被海水压住的空气袋（地表塌陷坑 / 水下空洞都已排除）。
 - **分层矿脉**：煤（y≤52）/ 铁（≤40）/ 金（≤26）/ 钻石（≤16）/ 深层萤石晶洞；
@@ -462,7 +462,7 @@ CraftAPI.entities.spawn('pig', 5, 40, 5);
 CraftAPI.setGenerator({ seed: 1, generateChunk(cx, cz, data) {...}, surfaceHeight(x, z) {...} });
 
 // 5. 世界 / 玩家 / 时间脚本
-CraftAPI.world.biomeAt(120, -40);    // 群系 id，共 18 个，见 BIOME_PROFILES
+CraftAPI.world.biomeAt(120, -40);    // 群系 id，共 20 个，见 BIOME_PROFILES
 CraftAPI.world.terrain(120, -40);    // { x, z, height, biome, temperature, humidity, slope }
 CraftAPI.world.setBlock(0, 45, 0, CraftAPI.blocks.byNameGet('glowstone').id);
 CraftAPI.player.teleport(0, 50, 0);
