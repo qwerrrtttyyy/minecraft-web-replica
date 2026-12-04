@@ -174,8 +174,8 @@ log('\n[1] 扩展植物 id 契约');
     `${t.reg.all().length}`,
   );
   ok(
-    '内置最大 id 为 192（极寒冰，181~188 留给插件植物、189 为簇花）',
-    Math.max(...t.reg.all().map((d) => d.id)) === 192,
+    '内置最大 id 为 200（极寒冰，181~188 与 190~197 为插件植物、189 为簇花）',
+    Math.max(...t.reg.all().map((d) => d.id)) === 200,
   );
   ok(
     '砂岩家族 id 170~173 末位追加且不挤占插件植物',
@@ -253,9 +253,9 @@ log('\n[2] 规则注册表契约');
   // 动态解析：先注册引用「尚不存在方块」的规则，方块补齐后自动命中
   const late = new PlantRuleRegistry((n) => t.reg.byNameGet(n)?.id ?? 0);
   late.register({ id: 'late', owner: 'late', plants: ['future_plant'], tick: () => false });
-  ok('注册时方块尚未存在 → 不命中', late.ruleFor(200).length === 0);
+  ok('注册时方块尚未存在 → 不命中', late.ruleFor(201).length === 0);
   t.reg.register({
-    id: 200,
+    id: 201,
     name: 'future_plant',
     label: '未来植物',
     shape: 'cross',
@@ -268,7 +268,7 @@ log('\n[2] 规则注册表契约');
     sound: 'plant',
     tiles: { top: 'x', bottom: 'x', side: 'x' },
   });
-  ok('方块补齐后按名称重新解析即命中', late.ruleFor(200).length === 1);
+  ok('方块补齐后按名称重新解析即命中', late.ruleFor(201).length === 1);
 }
 
 log('\n[3] botany:register 权限裁剪');

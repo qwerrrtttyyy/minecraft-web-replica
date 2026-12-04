@@ -476,7 +476,7 @@ console.log('运行时诊断组回归');
 }
 
 {
-  // v1.6.1-alpha.1：极寒寒潮快照护栏（旧快照缺字段时跳过）
+  // v1.6.1-alpha.2：极寒寒潮快照护栏（旧快照缺字段时跳过）
   const healthy = runRuntimeDiagnostics(
     clone((s) => {
       s.coldWave = { phase: 'calm', intensity: 0, cycle: 1 };
