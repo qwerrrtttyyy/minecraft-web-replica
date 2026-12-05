@@ -75,12 +75,12 @@ describe('block-id-budget', () => {
     );
 
     // ---- mod 方块自动分配器预算（命名空间注册，P0）----
-    // 分配器从 201 起、上限 255：55 个槽位是 mod 方块的硬预算，
+    // 分配器从 230 起、上限 255：26 个槽位是 mod 方块的硬预算（深邃之海段 201~229 已由内置占用），
     // 超出即抛错（区块数据 Uint8Array 存 id，超过 255 会被静默截断）。
     const { MOD_BLOCK_ID_START, MOD_BLOCK_ID_CAPACITY, MAX_BLOCK_ID } = await import('../src/world/blocks');
-    ok('分配器起点为 201', MOD_BLOCK_ID_START === 201, `${MOD_BLOCK_ID_START}`);
+    ok('分配器起点为 230', MOD_BLOCK_ID_START === 230, `${MOD_BLOCK_ID_START}`);
     ok('分配器上限为 255', MAX_BLOCK_ID === 255, `${MAX_BLOCK_ID}`);
-    ok('分配器槽位共 55 个（201~255）', MOD_BLOCK_ID_CAPACITY === 55, `${MOD_BLOCK_ID_CAPACITY}`);
+    ok('分配器槽位共 26 个（230~255）', MOD_BLOCK_ID_CAPACITY === 26, `${MOD_BLOCK_ID_CAPACITY}`);
 
     const modInput = (name) => ({
       name,
@@ -99,11 +99,11 @@ describe('block-id-budget', () => {
     registerBuiltinBlocks(modReg);
     const autoIds = [];
     for (let i = 0; i < MOD_BLOCK_ID_CAPACITY; i++) autoIds.push(modReg.register(modInput(`my_mod:b${i}`)).id);
-    ok('内置注册后 mod 分配从 201 开始', autoIds[0] === 201, `${autoIds[0]}`);
-    ok('55 个 mod 方块占满 201~255', autoIds[MOD_BLOCK_ID_CAPACITY - 1] === 255, `${autoIds.at(-1)}`);
+    ok('内置注册后 mod 分配从 230 开始', autoIds[0] === 230, `${autoIds[0]}`);
+    ok('26 个 mod 方块占满 230~255', autoIds[MOD_BLOCK_ID_CAPACITY - 1] === 255, `${autoIds.at(-1)}`);
     ok(
-      'mod 分配 id 唯一且全部落在 201~255',
-      new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 201 && id <= 255),
+      'mod 分配 id 唯一且全部落在 230~255',
+      new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 230 && id <= 255),
       `${Math.min(...autoIds)}~${Math.max(...autoIds)}`,
     );
     ok(
