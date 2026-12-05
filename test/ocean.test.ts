@@ -183,7 +183,10 @@ describe('ocean', () => {
         ok('kelp_forest 密植海带与高海草', false, '固定 seed ±2000 内未找到海带森林');
       }
     }
-    ok('MARINE_BIOMES 恰为 4 个海洋细分群系', MARINE_BIOMES.length === 4 && MARINE_BIOMES.every((b) => BIOME_PROFILES[b]));
+    ok(
+      'MARINE_BIOMES 恰为 4 个海洋细分群系',
+      MARINE_BIOMES.length === 4 && MARINE_BIOMES.every((b) => BIOME_PROFILES[b]),
+    );
     ok(
       '珊瑚礁装饰全部由配置表驱动（coralPatch 5 色 + shallowPatch 贝砂）',
       BIOME_PROFILES.coral_reef.coralPatch.blocks.length === 5 &&
@@ -215,7 +218,10 @@ describe('ocean', () => {
         FOOD_VALUES.cooked_salmon.food === 6 &&
         FOOD_VALUES.cooked_salmon.food > FOOD_VALUES.salmon.food,
     );
-    ok('熔炉：生鳕鱼 / 生鲑鱼可烤成熟鱼', SMELT_RECIPES.cod === 'cooked_cod' && SMELT_RECIPES.salmon === 'cooked_salmon');
+    ok(
+      '熔炉：生鳕鱼 / 生鲑鱼可烤成熟鱼',
+      SMELT_RECIPES.cod === 'cooked_cod' && SMELT_RECIPES.salmon === 'cooked_salmon',
+    );
     ok('海带块作燃料（压实海藻，高于木棍）', (FUEL_UNITS.kelp_block ?? 0) >= 2);
 
     // == 深邃之海：鱼类行为树 ==

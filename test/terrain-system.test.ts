@@ -534,7 +534,9 @@ describe('terrain-system', () => {
           BIOME_PROFILES.kelp_forest.waterPlantChance >= 0.4 &&
           BIOME_PROFILES.frozen_ocean.surface === 'gravel' &&
           BIOME_PROFILES.frozen_ocean.waterPlantChance === undefined &&
-          ['deep_ocean', 'coral_reef', 'kelp_forest', 'frozen_ocean'].every((b) => DEFAULT_TERRAIN.treeDensity[b] === 0),
+          ['deep_ocean', 'coral_reef', 'kelp_forest', 'frozen_ocean'].every(
+            (b) => DEFAULT_TERRAIN.treeDensity[b] === 0,
+          ),
       );
       ok(
         '珊瑚礁配置：珊瑚簇 5 色与浅滩贝砂贴面都由配置表驱动',
