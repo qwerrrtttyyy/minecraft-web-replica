@@ -62,7 +62,7 @@
     "test:equipment": "vitest run test/armor.test.ts",
     "test:hooks": "vitest run test/hooks.test.ts",
     "test:smelting": "vitest run test/smelting.test.ts",
-    "test:perf": "node test/perf-check.mjs",
+    "test:perf": "vitest run test/perf.test.ts",
     "test:smoke": "node test/survival-smoke.mjs",
     "test:options": "node test/options-check.mjs",
     "test:options-closure": "node test/options-persistence-check.cjs",

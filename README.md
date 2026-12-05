@@ -285,7 +285,7 @@ npm run lint     # Biome 代码质量门禁（构建 / CI 前置）
 | 出生点   | 优先露天、非沙滩 / 沙漠 / 海洋的陆地，避免一睁眼被树冠糊脸                                                                                                                                                                         |
 
 性能：单区块光照初始化约 3~6 ms（Node 实测，已过滤无效边界种子），方块变化的光照更新约 1 ms；
-`test/light-check.cjs` 用 14 组断言覆盖天空光列、方块光衰减、跨区块传播与增量回收。
+`test/light.test.ts` 用 14 组断言覆盖天空光列、方块光衰减、跨区块传播与增量回收。
 
 ## 移动端优化
 
@@ -358,7 +358,7 @@ src/
 
 - **域扭曲**：先用低频噪声扰动采样坐标，消除值噪声的轴对齐方格感。
 - **大陆 / 海洋 + 脊线山脉 + 河道**：大陆度控制海陆，`ridged fBm` 生成连续山脊，`|n|≈0` 等值线切出蜿蜒河谷；河谷按「距海平面高度」平滑淡出，在海岸自然收口，不会在海床上拉出深沟；高度范围约 4~66，海平面 30。
-- **温度 × 湿度群系**：共 18 个（`ocean / beach / desert / plains / forest / taiga / alpine` 与竹林 / 白桦林 / 樱花林 / 黑森林 / 丛林 / 恶地 / 蘑菇洞窟 / 热带草原 / 积雪针叶林 / 积雪冻原 / 沼泽）。边界用噪声抖动打散；雪线、陡坡露石、沙滩与水下沙层由群系 + 坡度共同决定。
+- **温度 × 湿度群系**：共 20 个（`ocean / beach / desert / plains / forest / taiga / alpine` 与竹林 / 白桦林 / 樱花林 / 黑森林 / 丛林 / 恶地 / 蘑菇洞窟 / 热带草原 / 积雪针叶林 / 积雪冻原 / 沼泽 / 花之森林 / 冰川）。边界用噪声抖动打散；雪线、陡坡露石、沙滩与水下沙层由群系 + 坡度共同决定。
 - **出生点保底陆地**：原点附近把低洼地形平滑抬到「海平面 + 3」，抬升半径带噪声扰动，岛岸不是正圆；40 个 seed 实测全部落在陆地。
 - **渐隐洞穴**：脊线隧道 + 团块洞穴两种 3D 噪声，按「距地表深度」渐隐；**水下地层完全不挖**，避免形成被海水压住的空气袋（地表塌陷坑 / 水下空洞都已排除）。
 - **分层矿脉**：煤（y≤52）/ 铁（≤40）/ 金（≤26）/ 钻石（≤16）/ 深层萤石晶洞；
@@ -462,7 +462,7 @@ CraftAPI.entities.spawn('pig', 5, 40, 5);
 CraftAPI.setGenerator({ seed: 1, generateChunk(cx, cz, data) {...}, surfaceHeight(x, z) {...} });
 
 // 5. 世界 / 玩家 / 时间脚本
-CraftAPI.world.biomeAt(120, -40);    // 群系 id，共 18 个，见 BIOME_PROFILES
+CraftAPI.world.biomeAt(120, -40);    // 群系 id，共 20 个，见 BIOME_PROFILES
 CraftAPI.world.terrain(120, -40);    // { x, z, height, biome, temperature, humidity, slope }
 CraftAPI.world.setBlock(0, 45, 0, CraftAPI.blocks.byNameGet('glowstone').id);
 CraftAPI.player.teleport(0, 50, 0);
@@ -583,7 +583,7 @@ npm run verify
 | `npm run test:smelting`       | 远端熔炉烧炼纯逻辑 35 项（配方 / 燃料 / `putFuelFrom` / tick / 序列化）                                                                                                        |
 | `npm run test:smoke`          | Chromium 实景（桌面 + 移动端），产物写 `test/artifacts/`                                                                                                                       |
 | `npm run test:photo`          | 摄影模式纯逻辑与源码契约 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                                             |
-| `npm run test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包路径·首帧·ZIP 过滤上限（独立入口，先重建快照）                                                                                  |
+| `npm run test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包路径·首帧·ZIP 过滤上限（独立入口，Vitest 直吃 TS 源码）                                                                         |
 | `npm run test:jei:vitest`     | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索）；独立入口，暂未挂 `verify`                                                                                                    |
 | `npm run test:mobile`         | 移动端组合：mesher + 旋转引导 / 手感 / 裂纹覆盖层                                                                                                                              |
 | `npm run test:visual`         | 像素级视觉回归：昼夜 / 火光 / 方块墙 / 天穹                                                                                                                                    |

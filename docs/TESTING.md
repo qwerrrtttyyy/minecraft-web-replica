@@ -20,58 +20,58 @@ node scripts/run-verify.mjs --dry-run           # 只打印命令
 node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 ```
 
-| #   | 命令                                 | 内容                                                                                                                                                                                   | 运行器 |
-| --- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| 1   | `npm run check:version`              | `package.json` / `src/core/version.ts` / README 版本号一致                                                                                                                             | —      |
-| 2   | `npm run test:permtable`             | 权限表与 `CraftAPI` 写入口一致性机械校验                                                                                                                                               | —      |
-| 3   | `npm run wasm:check`                 | 内联 WASM 二进制完整性（构建产物校验）                                                                                                                                                 | —      |
-| 4   | `npm run lint`                       | ESLint 静态门禁（语法硬错误 / no-explicit-any / 未使用变量）                                                                                                                           | —      |
-| 5   | `npm run typecheck`                  | `tsc --noEmit`（strict）                                                                                                                                                               | —      |
-| 6   | `npm run build`                      | 单文件 `dist/index.html`                                                                                                                                                               | —      |
-| 8   | `npm run test:perf`                  | 火焰系统 tick 成本基准（`fireSpread` 开 / 关对照，超阈值即失败）                                                                                                                       | ✓      |
-| 9   | `npm run test:drop`                  | 可见掉落物：确定性散开 / 拾取半径与延迟 / 同类合并 / 超时与掉出世界 / 入水终端下沉与出水重力 / 暂停不推进 age                                                                          | ✓      |
-| 10  | `npm run test:ai:vitest`             | 实体 AI Vitest：NodeStatus / Blackboard / TickContext 确定性 RNG、复合节点与装饰器、BehaviorTree JSON 编译、AIService 生命周期                                                         | —      |
-| 11  | `npm run test:wasm`                  | WASM 层：ABI 与导出契约 / 逐位等价 / 运行时生命周期 / 权限裁剪                                                                                                                         | ✓      |
-| 12  | `npm run test:plugin-v2`             | 插件体系 v2：semver / manifest / 依赖 / 热重载 / 上下文 / 权限裁剪                                                                                                                     | ✓      |
-| 13  | `npm run test:plugin-carrier`        | 插件载体：js / wasm:module / wasm:host + ABI 校验 / 事件桥接                                                                                                                           | ✓      |
-| 14  | `npm run test:review-fixes`          | 代码审查修复回归（M/L 项，纯逻辑）                                                                                                                                                     | ✓      |
-| 15  | `npm run test:logic`                 | 纯逻辑主干：生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                                   | ✓      |
-| 16  | `npm run test:logic:vitest`          | 生存状态机 + 地形基础 Vitest                                                                                                                                                           | —      |
-| 17  | `npm run test:vitest`                | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting（173 项）                                                                                | —      |
-| 18  | `npm run test:light`                 | 天空光 / 方块光 23 项                                                                                                                                                                  | ✓      |
-| 19  | `npm run test:mesher`                | 网格快照保真、Greedy 等价与收益、slab / candle 盒几何、N4 未知来源液面                                                                                                                 | ✓      |
-| 20  | `npm run test:services`              | 服务容器 / 事件 / 插件 / 存档校验 59 项（含可选生态 / 熔炉字段与坏档隔离）                                                                                                             | ✓      |
-| 21  | `npm run test:diagnostics`           | 运行时诊断 49 组（健康快照 + 异常注入，含植物能量 / 摄影相机归属 / 性能服务 / 极寒寒潮快照）                                                                                           | ✓      |
-| 21a | `npm run test:perf-services`         | 高性能服务体系 32 项：`PerfService` 零分配采样 + `FrameScheduler` 阶段 / 优先级 / 软帧预算 / 防饿死（纯逻辑）                                                                          | ✓      |
-| 21b | `npm run test:weather`               | 四季天候 / 寒冷：确定性派生 / 变暗因子 / 闪电 / 指数逼近 / 惩罚与冻伤节拍 / ColdSystem 开关                                                                                            | ✓      |
-| 21c | `npm run test:cold-wave`             | 极寒寒潮：seed 确定性 / 四阶段强度曲线 / 事件边沿 / 总闸 / 强制钩子 / wave 惩罚与冻伤单调性                                                                                            | ✓      |
-| 22  | `npm run test:worker-pool`           | Worker 池 ACK / busy 计数 / 运行时配置同步                                                                                                                                             | ✓      |
-| 23  | `npm run test:unstuck`               | AABB 脱困纯逻辑回归                                                                                                                                                                    | ✓      |
-| 24  | `npm run test:edits`                 | 世界编辑差分回归                                                                                                                                                                       | ✓      |
-| 25  | `npm run test:terrain-system`        | 方块扩充（矿产 178~180 + 簇花 189 + 极寒冰 198~200，总数 172）+ 阶段管线 + 20 群系配置表（含花之森林 / 冰川）+ 堆肥桶 / 肥料 / 煤矿石掉落 + 新矿脉与紫水晶晶洞 + 繁殖与植物特性 130 组 | ✓      |
-| 26  | `npm run test:feel`                  | 手感：跳跃输入缓冲（按下沿 / 120ms 窗口 / 消费 / 按住）+ 挖掘裂痕阶段                                                                                                                  | ✓      |
-| 27  | `npm run test:botany`                | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 34 组                                                                                                                                        | ✓      |
-| 28  | `npm run test:plant-energy`          | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 / 季节天气 / 土壤养分 54 组                                                                                                         | ✓      |
-| 29  | `npm run test:botany-rules`          | 生态扩展点：规则注册表 / 权限 / 植物 / 规则 / 生成选种 / 竞争与季节物候 / 凋落物闭环                                                                                                   | ✓      |
-| 29a | `npm run test:litter`                | 凋落物循环：沉积合并与上限 / 按拍分解 / 定向推进 / `enrichSoil` 回田 / 不可变性                                                                                                        | ✓      |
-| 29b | `npm run test:wind`                  | 风场 / 授粉 / 花卉标记：方向季节方位、强度与阵风范围、WindSystem、Botany 注入、规则上下文 28 项                                                                                        | ✓      |
-| 29c | `npm run test:bee`                   | 蜜蜂：模型 / 飞行物理 / 访花授粉 / 行为树 / 种群上限与夜晚清退 23 项                                                                                                                   | ✓      |
-| 29d | `npm run test:ids`                   | 方块 id 预算守卫：内置 172 / 最大 200、插件 22 / 最大 197、剩余预算 55 项                                                                                                              | ✓      |
-| 30  | `npm run test:crafting:vitest`       | 合成系统 Vitest                                                                                                                                                                        | —      |
-| 31  | `npm run test:equipment`             | 装备（武器 / 工具 / 护甲）回归                                                                                                                                                         | ✓      |
-| 32  | `npm run test:smelting`              | 远端熔炉烧炼 37 项                                                                                                                                                                     | ✓      |
-| 33  | `npm run test:smoke`                 | Chromium 实景（桌面 + 移动端）125 项                                                                                                                                                   | —      |
-| 34  | `npm run test:options`               | 设置页与选项持久化 / 行为回归 67 项                                                                                                                                                    | —      |
-| 35  | `npm run test:mobile`                | 移动端组合：网格 / 旋转引导 / 手感 / 裂纹覆盖层                                                                                                                                        | ✓      |
-| 36  | `npm run test:visual`                | 像素级视觉回归（昼夜 / 火光 / 方块墙 / 移动端 UI 21 项）                                                                                                                               | —      |
-| 15a | `npm run test:retention`             | 区块驻留三层策略与配置竞态                                                                                                                                                             | ✓      |
-| 16a | `node test/content-update-check.cjs` | 生物 / 弓箭 / 砂岩家族内容回归                                                                                                                                                         | ✓      |
-| 37  | `npm run test:crossbreed`            | 植物杂交品系 17 项                                                                                                                                                                     | ✓      |
-| 38  | `npm run test:hooks`                 | A2-5 玩家扩展点回归                                                                                                                                                                    | ✓      |
-| 39  | `npm run test:structure`             | 静态结构：模板纯度 / 确定性 / 跨区块连续 / 群系与出生点守卫 / Worker 一致性 21 项                                                                                                      | ✓      |
-| 40  | `npm run test:photo`                 | 摄影模式纯逻辑：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 真实 Esc 与伪 pause 边沿区分 50 项                                                                                             | ✓      |
-| 41  | `node test/3d-experiments-check.cjs` | 3D 实验：密度地形确定性 / 8 位光照打包往返 / 材质包路径·首帧·ZIP 过滤后条目上限 23 项（`verify` 内联；独立入口 `npm run test:experiments3d` 会先重建快照）                             | ✓      |
-| —   | `npm run test:jei:vitest`            | JEI 只读索引（倒排表 / 材料组展开 / 搜索）10 项；独立入口，暂未挂 `verify`                                                                                                             | —      |
+| #   | 命令                           | 内容                                                                                                                                                                                   | 运行器 |
+| --- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 1   | `npm run check:version`        | `package.json` / `src/core/version.ts` / README 版本号一致                                                                                                                             | —      |
+| 2   | `npm run test:permtable`       | 权限表与 `CraftAPI` 写入口一致性机械校验                                                                                                                                               | —      |
+| 3   | `npm run wasm:check`           | 内联 WASM 二进制完整性（构建产物校验）                                                                                                                                                 | —      |
+| 4   | `npm run lint`                 | Biome 静态门禁（语法硬错误 / no-explicit-any / 未使用变量）                                                                                                                            | —      |
+| 5   | `npm run typecheck`            | `tsgo --noEmit`（strict）                                                                                                                                                              | —      |
+| 6   | `npm run build`                | 单文件 `dist/index.html`                                                                                                                                                               | —      |
+| 8   | `npm run test:perf`            | 火焰系统 tick 成本基准（`fireSpread` 开 / 关对照，超阈值即失败）                                                                                                                       | ✓      |
+| 9   | `npm run test:drop`            | 可见掉落物：确定性散开 / 拾取半径与延迟 / 同类合并 / 超时与掉出世界 / 入水终端下沉与出水重力 / 暂停不推进 age                                                                          | ✓      |
+| 10  | `npm run test:ai:vitest`       | 实体 AI Vitest：NodeStatus / Blackboard / TickContext 确定性 RNG、复合节点与装饰器、BehaviorTree JSON 编译、AIService 生命周期                                                         | —      |
+| 11  | `npm run test:wasm`            | WASM 层：ABI 与导出契约 / 逐位等价 / 运行时生命周期 / 权限裁剪                                                                                                                         | ✓      |
+| 12  | `npm run test:plugin-v2`       | 插件体系 v2：semver / manifest / 依赖 / 热重载 / 上下文 / 权限裁剪                                                                                                                     | ✓      |
+| 13  | `npm run test:plugin-carrier`  | 插件载体：js / wasm:module / wasm:host + ABI 校验 / 事件桥接                                                                                                                           | ✓      |
+| 14  | `npm run test:review-fixes`    | 代码审查修复回归（M/L 项，纯逻辑）                                                                                                                                                     | ✓      |
+| 15  | `npm run test:logic`           | 纯逻辑主干：生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                                   | ✓      |
+| 16  | `npm run test:logic:vitest`    | 生存状态机 + 地形基础 Vitest                                                                                                                                                           | —      |
+| 17  | `npm run test:vitest`          | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting（173 项）                                                                                | —      |
+| 18  | `npm run test:light`           | 天空光 / 方块光 23 项                                                                                                                                                                  | ✓      |
+| 19  | `npm run test:mesher`          | 网格快照保真、Greedy 等价与收益、slab / candle 盒几何、N4 未知来源液面                                                                                                                 | ✓      |
+| 20  | `npm run test:services`        | 服务容器 / 事件 / 插件 / 存档校验 59 项（含可选生态 / 熔炉字段与坏档隔离）                                                                                                             | ✓      |
+| 21  | `npm run test:diagnostics`     | 运行时诊断 49 组（健康快照 + 异常注入，含植物能量 / 摄影相机归属 / 性能服务 / 极寒寒潮快照）                                                                                           | ✓      |
+| 21a | `npm run test:perf-services`   | 高性能服务体系 32 项：`PerfService` 零分配采样 + `FrameScheduler` 阶段 / 优先级 / 软帧预算 / 防饿死（纯逻辑）                                                                          | ✓      |
+| 21b | `npm run test:weather`         | 四季天候 / 寒冷：确定性派生 / 变暗因子 / 闪电 / 指数逼近 / 惩罚与冻伤节拍 / ColdSystem 开关                                                                                            | ✓      |
+| 21c | `npm run test:cold-wave`       | 极寒寒潮：seed 确定性 / 四阶段强度曲线 / 事件边沿 / 总闸 / 强制钩子 / wave 惩罚与冻伤单调性                                                                                            | ✓      |
+| 22  | `npm run test:worker-pool`     | Worker 池 ACK / busy 计数 / 运行时配置同步                                                                                                                                             | ✓      |
+| 23  | `npm run test:unstuck`         | AABB 脱困纯逻辑回归                                                                                                                                                                    | ✓      |
+| 24  | `npm run test:edits`           | 世界编辑差分回归                                                                                                                                                                       | ✓      |
+| 25  | `npm run test:terrain-system`  | 方块扩充（矿产 178~180 + 簇花 189 + 极寒冰 198~200，总数 172）+ 阶段管线 + 20 群系配置表（含花之森林 / 冰川）+ 堆肥桶 / 肥料 / 煤矿石掉落 + 新矿脉与紫水晶晶洞 + 繁殖与植物特性 130 组 | ✓      |
+| 26  | `npm run test:feel`            | 手感：跳跃输入缓冲（按下沿 / 120ms 窗口 / 消费 / 按住）+ 挖掘裂痕阶段                                                                                                                  | ✓      |
+| 27  | `npm run test:botany`          | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 34 组                                                                                                                                        | ✓      |
+| 28  | `npm run test:plant-energy`    | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 / 季节天气 / 土壤养分 54 组                                                                                                         | ✓      |
+| 29  | `npm run test:botany-rules`    | 生态扩展点：规则注册表 / 权限 / 植物 / 规则 / 生成选种 / 竞争与季节物候 / 凋落物闭环                                                                                                   | ✓      |
+| 29a | `npm run test:litter`          | 凋落物循环：沉积合并与上限 / 按拍分解 / 定向推进 / `enrichSoil` 回田 / 不可变性                                                                                                        | ✓      |
+| 29b | `npm run test:wind`            | 风场 / 授粉 / 花卉标记：方向季节方位、强度与阵风范围、WindSystem、Botany 注入、规则上下文 28 项                                                                                        | ✓      |
+| 29c | `npm run test:bee`             | 蜜蜂：模型 / 飞行物理 / 访花授粉 / 行为树 / 种群上限与夜晚清退 23 项                                                                                                                   | ✓      |
+| 29d | `npm run test:ids`             | 方块 id 预算守卫：内置 172 / 最大 200、插件 22 / 最大 197、剩余预算 55 项                                                                                                              | ✓      |
+| 30  | `npm run test:crafting:vitest` | 合成系统 Vitest                                                                                                                                                                        | —      |
+| 31  | `npm run test:equipment`       | 装备（武器 / 工具 / 护甲）回归                                                                                                                                                         | ✓      |
+| 32  | `npm run test:smelting`        | 远端熔炉烧炼 37 项                                                                                                                                                                     | ✓      |
+| 33  | `npm run test:smoke`           | Chromium 实景（桌面 + 移动端）125 项                                                                                                                                                   | —      |
+| 34  | `npm run test:options`         | 设置页与选项持久化 / 行为回归 67 项                                                                                                                                                    | —      |
+| 35  | `npm run test:mobile`          | 移动端组合：网格 / 旋转引导 / 手感 / 裂纹覆盖层                                                                                                                                        | ✓      |
+| 36  | `npm run test:visual`          | 像素级视觉回归（昼夜 / 火光 / 方块墙 / 移动端 UI 21 项）                                                                                                                               | —      |
+| 15a | `npm run test:retention`       | 区块驻留三层策略与配置竞态                                                                                                                                                             | ✓      |
+| 16a | `npm run test:content`         | 生物 / 弓箭 / 砂岩家族内容回归                                                                                                                                                         | ✓      |
+| 37  | `npm run test:crossbreed`      | 植物杂交品系 17 项                                                                                                                                                                     | ✓      |
+| 38  | `npm run test:hooks`           | A2-5 玩家扩展点回归                                                                                                                                                                    | ✓      |
+| 39  | `npm run test:structure`       | 静态结构：模板纯度 / 确定性 / 跨区块连续 / 群系与出生点守卫 / Worker 一致性 21 项                                                                                                      | ✓      |
+| 40  | `npm run test:photo`           | 摄影模式纯逻辑：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 真实 Esc 与伪 pause 边沿区分 50 项                                                                                             | ✓      |
+| 41  | `npm run test:experiments3d`   | 3D 实验：密度地形确定性 / 8 位光照打包往返 / 材质包路径·首帧·ZIP 过滤后条目上限 23 项（`verify` / CI 同一入口，Vitest 直吃 TS 源码）                                                   | ✓      |
+| —   | `npm run test:jei:vitest`      | JEI 只读索引（倒排表 / 材料组展开 / 搜索）10 项；独立入口，暂未挂 `verify`                                                                                                             | —      |
 
 ## 七个分组
 
@@ -116,7 +116,7 @@ light / mesher / section / services / diagnostics / terrain-system / botany 等 
   入水终端下沉 `-waterSink` 与水平 `exp(-8*dt)` 衰减、出水恢复重力，以及
   `DropManager.update(dt, pos, false)` 不推进 age（暂停期间掉落物不过期）。
 - **terrain-system**：方块是否末位追加（id 45~147，92~97 保留给插件；火光地基
-  174~177）、`TERRAIN_STAGES` 顺序契约、`BIOME_PROFILES` 是否覆盖 19 个群系
+  174~177）、`TERRAIN_STAGES` 顺序契约、`BIOME_PROFILES` 是否覆盖 20 个群系
   （原 7 + 恶地 / 沼泥 / 干草原 / 樱花林等）并驱动地表 / 装饰 / 树种 / 水下植物，
   以及黏土（浅海床）、灰化土（针叶林地表）、仙人掌（沙漠 / 恶地）、甘蔗（临水浅岸）、
   新花卉（草甸 / 森林 / 针叶林）、白桦 / 云杉 / 金合欢 / 樱花（对应群系）、
@@ -176,7 +176,7 @@ light / mesher / section / services / diagnostics / terrain-system / botany 等 
   覆盖 `chooseNoiseBackend` 的更快 / 更慢 / 相等 / 阈值边界与非法输入回退 JS，
   `resolveWasmMode` 的 `0 > force > experimental > 自适应` 优先级，以及 `NOISE_BENCH_SAMPLE`
   逐值等于生成器真实调用组合。脚本用 Node 直接执行
-  `test/wasm-backend-choice-check.cjs`。
+  `test/wasm-backend-choice.test.ts`。
 - **test:mesh-typed-arrays**（`npm run test:mesh-typed-arrays`，**不挂 `verify`**）：`packMesh`
   对预分配 typed array 只打包 `GeoArrays.used` 标出的前缀，尾部容量不入几何，且与 `number[]`
   版本逐字节一致；防止几何输出护栏被 typed-array 化破坏。
@@ -219,7 +219,7 @@ light / mesher / section / services / diagnostics / terrain-system / botany 等 
 
 确定性硬规则只约束**掉落判定**（`dropHash(seed, source, index)`，禁止新增 `Math.random()`）；
 既有实体 AI 游荡 / 生成坐标的 `Math.random()` 属技术债，不作为回归断言目标。
-新增自然方块时，在 `terrain-system-check.cjs` 断言「固定种子 + 固定半径内一定出现」，
+新增自然方块时，在 `terrain-system.test.ts` 断言「固定种子 + 固定半径内一定出现」，
 不要放宽成「偶尔出现」。数值集中在 `src/core/tuning.ts`。
 
 ## 浏览器环境
