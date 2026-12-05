@@ -1,0 +1,18 @@
+# Rust 插件 V2 · Cargo workspace（v1.6.3 实验性特性）
+#
+# 两个 crate 各自产出一个独立 .wasm，对应现有插件体系的两种 WASM 载体：
+#   calc → wasm:module：零 import 纯计算模块（可由 C / Zig / AssemblyScript 平替）
+#   host → wasm:host ：受控 env.* 宿主导入插件，订阅 worldgen:column
+#
+# 编译：cargo build --release --target wasm32-unknown-unknown
+# 由 scripts/build-rust-plugin-v2.mjs 统一驱动、校验并 base64 内联。
+[workspace]
+resolver = "2"
+members = ["calc", "host"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

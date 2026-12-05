@@ -56,6 +56,12 @@ export const SUITES = [
   { id: 'wasm-install-decision', group: 'kernel', cmd: 'npm run test:wasm-install-decision', label: 'WASM 安装决策' },
   { id: 'plugin-v2', group: 'kernel', cmd: 'npm run test:plugin-v2', label: '插件体系 v2' },
   { id: 'plugin-carrier', group: 'kernel', cmd: 'npm run test:plugin-carrier', label: '插件载体 / ABI' },
+  {
+    id: 'plugin-rust-v2',
+    group: 'kernel',
+    cmd: 'npm run test:plugin-rust-v2',
+    label: 'Rust 插件 V2（实验性，两载体 + 服务清单）',
+  },
   { id: 'review-fixes', group: 'kernel', cmd: 'npm run test:review-fixes', label: '代码审查修复回归' },
   { id: 'perf-services', group: 'kernel', cmd: 'npm run test:perf-services', label: '逐系统采样与帧预算调度' },
   { id: 'mesh-typed-arrays', group: 'kernel', cmd: 'npm run test:mesh-typed-arrays', label: '网格 TypedArray 快照' },

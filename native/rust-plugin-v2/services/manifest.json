@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "comment": "编译层服务注册清单：WASM 模块提供的服务在编译期静态声明，宿主组装根按此接线进 ServiceContainer；运行时不做动态注册（无对应 ABI）。",
+  "services": [
+    {
+      "id": "rust-v2:ore-field",
+      "provider": "mc-rust-v2-calc",
+      "moduleId": "rust-v2:calc",
+      "carrier": "wasm:module",
+      "description": "确定性矿脉场计算（Rust → wasm:module，零 import）",
+      "methods": [
+        { "name": "hash2", "export": "mc_hash2", "args": 3 },
+        { "name": "oreVein", "export": "mc_ore_vein", "args": 4 },
+        { "name": "oreDepth", "export": "mc_ore_depth", "args": 3 },
+        { "name": "fingerprint", "export": "mc_rust_fingerprint", "args": 0 }
+      ]
+    }
+  ]
+}
