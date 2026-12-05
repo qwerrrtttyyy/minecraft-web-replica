@@ -20,7 +20,7 @@ describe('structure', () => {
     const assert = await import('node:assert');
     const { DefaultGenerator, blockIdSource } = await import('../src/world/generator');
     const { BlockRegistry, registerBuiltinBlocks } = await import('../src/world/blocks');
-    const { CHUNK_SIZE: CS, WORLD_HEIGHT: H, SEA_LEVEL } = await import('../src/core/types');
+    const { CHUNK_SIZE: CS, WORLD_HEIGHT: H } = await import('../src/core/types');
     const {
       STRUCTURE_KINDS,
       STRUCTURE_PALETTES,
@@ -30,13 +30,10 @@ describe('structure', () => {
       STRUCTURE_DEPTH,
       MINE_PALETTE,
       DUNGEON_PALETTE,
-      SHIPWRECK_PALETTE,
-      OCEAN_RUINS_PALETTE,
       paletteFor,
       buildStructure,
       STRUCTURE_BLOCK_NAMES,
     } = await import('../src/world/structures');
-    const { MARINE_BIOMES } = await import('../src/world/generator');
 
     let passed = 0;
     const ok = (name, cond, extra = '') => {
@@ -95,32 +92,23 @@ describe('structure', () => {
 
     // 1) 模板种类与常量
     ok(
-      '五种结构种类顺序固定（深邃之海追加沉船 / 海底遗迹）',
-      assert.deepStrictEqual(STRUCTURE_KINDS, ['village_house', 'mineshaft', 'dungeon', 'shipwreck', 'ocean_ruins']) ===
-        undefined,
+      '三种结构种类顺序固定',
+      assert.deepStrictEqual(STRUCTURE_KINDS, ['village_house', 'mineshaft', 'dungeon']) === undefined,
     );
     ok(
       '网格 / 概率 / salt / 深度常量固定',
       STRUCTURE_CELL.village_house === 64 &&
         STRUCTURE_CELL.mineshaft === 96 &&
         STRUCTURE_CELL.dungeon === 80 &&
-        STRUCTURE_CELL.shipwreck === 96 &&
-        STRUCTURE_CELL.ocean_ruins === 112 &&
         STRUCTURE_CHANCE.village_house === 0.32 &&
         STRUCTURE_CHANCE.mineshaft === 0.24 &&
         STRUCTURE_CHANCE.dungeon === 0.28 &&
-        STRUCTURE_CHANCE.shipwreck === 0.3 &&
-        STRUCTURE_CHANCE.ocean_ruins === 0.28 &&
         STRUCTURE_SALT.village_house === 0x1d01 &&
         STRUCTURE_SALT.mineshaft === 0x1d02 &&
         STRUCTURE_SALT.dungeon === 0x1d03 &&
-        STRUCTURE_SALT.shipwreck === 0x1d04 &&
-        STRUCTURE_SALT.ocean_ruins === 0x1d05 &&
         STRUCTURE_DEPTH.village_house === 0 &&
         STRUCTURE_DEPTH.mineshaft === 12 &&
-        STRUCTURE_DEPTH.dungeon === 9 &&
-        STRUCTURE_DEPTH.shipwreck === 0 &&
-        STRUCTURE_DEPTH.ocean_ruins === 0,
+        STRUCTURE_DEPTH.dungeon === 9,
     );
 
     // 2) 群系配色覆盖与回退
@@ -144,27 +132,10 @@ describe('structure', () => {
         DUNGEON_PALETTE.wall === 'mossy_cobblestone' &&
         DUNGEON_PALETTE.floor === 'stone_bricks',
     );
-    ok(
-      '深邃之海配色：沉船用杉木船壳，遗迹用海晶砖系',
-      SHIPWRECK_PALETTE.wall === 'spruce_planks' &&
-        SHIPWRECK_PALETTE.roof === 'oak_log' &&
-        SHIPWRECK_PALETTE.light === 'sea_lantern' &&
-        OCEAN_RUINS_PALETTE.wall === 'prismarine_bricks' &&
-        OCEAN_RUINS_PALETTE.floor === 'dark_prismarine' &&
-        OCEAN_RUINS_PALETTE.accent === 'mossy_prismarine',
-    );
 
     // 3) 模板边界、确定性与名称集合一致
     {
-      const palettes = [
-        ...new Set([
-          ...Object.values(STRUCTURE_PALETTES),
-          MINE_PALETTE,
-          DUNGEON_PALETTE,
-          SHIPWRECK_PALETTE,
-          OCEAN_RUINS_PALETTE,
-        ]),
-      ];
+      const palettes = [...new Set([...Object.values(STRUCTURE_PALETTES), MINE_PALETTE, DUNGEON_PALETTE])];
       for (const kind of STRUCTURE_KINDS) {
         const bad = [];
         for (const palette of palettes) {
@@ -295,11 +266,8 @@ describe('structure', () => {
                 const wx = cx * CS + lx;
                 const wz = cz * CS + lz;
                 const biome = a.gen.biomeAt(wx, wz);
-                // 深邃之海：水下结构（沉船 / 遗迹）合法出现在海洋群系的水体内；
-                // 海洋群系里 SEA_LEVEL 以上的结构方块仍判非法（浮冰上方不该有船板）。
-                const marine = biome === 'ocean' || MARINE_BIOMES.includes(biome);
-                if (marine && y > SEA_LEVEL) badBiome.push(`${wx},${y},${wz}:${biome}:above-sea`);
-                if (!marine && Math.hypot(wx, wz) <= 16) badSpawn.push(`${wx},${y},${wz}:${name}`);
+                if (biome === 'ocean' || biome === 'beach') badBiome.push(`${wx},${y},${wz}:${biome}`);
+                if (Math.hypot(wx, wz) <= 16) badSpawn.push(`${wx},${y},${wz}:${name}`);
               }
             }
           }

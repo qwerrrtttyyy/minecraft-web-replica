@@ -383,7 +383,7 @@ ChunkManager.update()
 把网格展开成「通道 × 面方向 × 平面坐标 × 格坐标」的集合逐格比对，实测亮度差 `0.0e+0`。
 
 合并面的局部 UV 为 `0..w / 0..h`，由 `tiledAtlas.ts` 的 `onBeforeCompile` 注入
-`fract(vMapUv)` 平铺 —— 图集为 32×32 格，不做平铺会采样到相邻贴图。
+`fract(vMapUv)` 平铺 —— 图集为 64×64 格，不做平铺会采样到相邻贴图。
 
 ### 8.3.1 平滑光照（v1.5.1）
 
@@ -518,7 +518,7 @@ Worker 都确认当前 `revision` 后才为 true。运行时注册方块 / 纹�
 | `structures` | 村庄小屋 / 废弃矿井 / 地牢（按世界网格哈希放置）                              | 跨区块裁剪与树木同样确定；模板按世界网格哈希固定   |
 
 地表 / 填充 / 装饰 / 浅滩黏土 / 仙人掌 / 甘蔗 / 树种 / 水下植物 / 睡莲 / 南瓜由
-`BIOME_PROFILES`（24 个群系）统一描述，构造时解析为方块 id；`TERRAIN_STAGES` 与实例
+`BIOME_PROFILES`（20 个群系）统一描述，构造时解析为方块 id；`TERRAIN_STAGES` 与实例
 `stageNames` 是对外可读的契约，`test/terrain-system.test.ts` 直接断言阶段顺序与
 配置表驱动的自然生成位置。
 
@@ -587,7 +587,7 @@ Worker 都确认当前 `revision` 后才为 true。运行时注册方块 / 纹�
 [PROJECT-EXPERIENCE.md](PROJECT-EXPERIENCE.md)）只约束**掉落判定**；既有实体 AI
 的游荡 / 生成坐标 `Math.random()` 属既有技术债，本轮不动、不承诺跨会话复现。
 
-**图集 append-only 纪律**：图集为 32×32=1024 槽，新 painter 必须在全部既有
+**图集 append-only 纪律**：图集为 64×64=4096 槽（默认，构造参数可配置），新 painter 必须在全部既有
 painter **之后**追加注册，既有 tile 索引（0..63 及其后各段）保持不变，否则旧存档
 `edits` 指向的方块几何会错位。新物品纹理与方块纹理一样末位追加；方块 id 同样只追加
 （内容体系本轮不新增方块；合并 v1.7.0 内容植物扩充后总数为 152——原 141 基线 + 11 种新方块，内置 id 到 177）。

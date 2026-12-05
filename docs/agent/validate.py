@@ -546,8 +546,8 @@ CHECKS = [
     ),
     (
         "protocol",
-        "N04：信封协议版本 2 且包含 CLIENT_EDIT / PROGRESS",
-        lambda: "PROTOCOL_VERSION = 2" in read("src/services/replay/protocol.ts")
+        "N04：信封协议版本 3（16 位 id）且包含 CLIENT_EDIT / PROGRESS",
+        lambda: "PROTOCOL_VERSION = 3" in read("src/services/replay/protocol.ts")
         and all(s in read("src/services/replay/protocol.ts")
                 for s in ("CLIENT_EDIT", "PROGRESS")),
     ),

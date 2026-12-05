@@ -2,6 +2,18 @@
 
 export type BlockId = number;
 
+/**
+ * 方块 id 硬上限（16 位数据平面）。
+ * 区块体素存储用 Uint16Array，id 取值范围 0..65535（0 恒为空气）。
+ * 8 位时代（0..255）是它的真子集：旧存档/旧协议的 id 数值与语义完全不变。
+ */
+export const MAX_BLOCK_ID = 0xffff;
+/**
+ * 规划软上限：真正稀缺的是图集 4096 槽与 defs 数组稀疏度，
+ * 2048~65535 留给未来大版本，避免一次性把 id 空间用光。
+ */
+export const ID_PLANNING_CEILING = 2047;
+
 /** 游戏模式：创造（无限方块、瞬间破坏） / 生存（生命、饥饿、掉落、怪物） */
 export type GameMode = 'creative' | 'survival';
 

@@ -223,7 +223,8 @@ describe('EditLog', () => {
       { seq: 0, k: '1,40,1', id: STONE, source: 'persist' },
       { seq: 1.5, k: '1,40,1', id: STONE, source: 'persist' },
       { seq: 2, k: '', id: STONE, source: 'persist' },
-      { seq: 3, k: '1,40,1', id: 300, source: 'persist' },
+      // 16 位迁移后 id=300 合法；用真正越界的 65536 维持「非法条目丢弃」意图
+      { seq: 3, k: '1,40,1', id: 65536, source: 'persist' },
       { seq: 4, k: '1,40,1', id: -1, source: 'persist' },
       { seq: 5, k: '1,40,1', id: STONE, source: 'persist' },
     ];

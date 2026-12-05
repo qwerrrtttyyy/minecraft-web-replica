@@ -1,12 +1,12 @@
 /**
- * 静态结构模板（纯数据）：村庄小屋 / 废弃矿井 / 地牢 / 沉船 / 海底遗迹。
+ * 静态结构模板（纯数据）：村庄小屋 / 废弃矿井 / 地牢。
  *
  * 本模块只描述形状、方块名、配色与放置参数，不 import three / World / DOM，
  * 也不产生随机性。DefaultGenerator 在构造时把方块名解析为 id，Worker 通过
  * blockIdSource(config.ids) 复刻同一份生成器即可逐位得到相同的结构。
  */
 
-export type StructureKind = 'village_house' | 'mineshaft' | 'dungeon' | 'shipwreck' | 'ocean_ruins';
+export type StructureKind = 'village_house' | 'mineshaft' | 'dungeon';
 
 export interface StructureBlock {
   dx: number;
@@ -31,13 +31,7 @@ export interface StructureTemplate {
   blocks: readonly StructureBlock[];
 }
 
-export const STRUCTURE_KINDS: readonly StructureKind[] = [
-  'village_house',
-  'mineshaft',
-  'dungeon',
-  'shipwreck',
-  'ocean_ruins',
-];
+export const STRUCTURE_KINDS: readonly StructureKind[] = ['village_house', 'mineshaft', 'dungeon'];
 
 const OAK: StructurePalette = {
   wall: 'oak_planks',
@@ -125,50 +119,25 @@ export const DUNGEON_PALETTE: StructurePalette = {
   light: 'lantern',
 };
 
-/** 深邃之海：沉船——浸水的杉木船壳，龙骨用橡木原木，宝物直接嵌在船舱里 */
-export const SHIPWRECK_PALETTE: StructurePalette = {
-  wall: 'spruce_planks',
-  floor: 'spruce_planks',
-  roof: 'oak_log',
-  accent: 'bone_block',
-  light: 'sea_lantern',
-};
-/** 深邃之海：海底遗迹——海晶砖系残垣，中央气泡柱直通海面供氧 */
-export const OCEAN_RUINS_PALETTE: StructurePalette = {
-  wall: 'prismarine_bricks',
-  floor: 'dark_prismarine',
-  roof: 'prismarine',
-  accent: 'mossy_prismarine',
-  light: 'sea_lantern',
-};
-
 export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   village_house: 64,
   mineshaft: 96,
   dungeon: 80,
-  shipwreck: 96,
-  ocean_ruins: 112,
 };
 export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   village_house: 0.32,
   mineshaft: 0.24,
   dungeon: 0.28,
-  shipwreck: 0.3,
-  ocean_ruins: 0.28,
 };
 export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   village_house: 0x1d01,
   mineshaft: 0x1d02,
   dungeon: 0x1d03,
-  shipwreck: 0x1d04,
-  ocean_ruins: 0x1d05,
 };
 export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   village_house: 0,
   mineshaft: 12,
   dungeon: 9,
-  shipwreck: 0,
-  ocean_ruins: 0,
 };
 
 /** 无表群系（含插件新群系）回退橡木，不因缺色板跳过结构 */
@@ -237,105 +206,6 @@ export function buildStructure(kind: StructureKind, palette: StructurePalette): 
     return { kind, width: 11, height: 5, depth: 13, blocks };
   }
 
-  if (kind === 'shipwreck') {
-    // 7×14 浸水沉船：龙骨 + 破洞船壳 + 断桅；宝物（海绵 / 珊瑚 / 海带块）嵌在舱内。
-    // 形状刻意不对称：船艉（z 大端）保存较完整，船艏（z 小端）破损更重。
-    const hull = palette.wall;
-    for (let dz = 0; dz < 14; dz++) {
-      // 龙骨：中轴整条橡木
-      put(3, 0, dz, palette.roof);
-      // 船底板：破洞按 (dz+dx) 周期跳格，船艏更烂
-      for (let dx = 0; dx < 7; dx++) {
-        if (dx === 3) continue;
-        const broken = (dx + dz) % (dz < 5 ? 3 : 4) === 0;
-        if (!broken) put(dx, 0, dz, hull);
-      }
-      // 船壳侧板：两层高，周期缺口；船艉段加内衬
-      for (let dy = 1; dy <= 2; dy++) {
-        for (const dx of [0, 6]) {
-          if ((dx + dz + dy) % 3 === 0) continue;
-          put(dx, dy, dz, hull);
-        }
-        if (dz >= 8) {
-          for (let dx = 1; dx < 6; dx++) {
-            if ((dx + dz) % 4 === 0) continue;
-            put(dx, dy, dz, hull);
-          }
-        }
-      }
-    }
-    // 船艉封板（z=13）与艉楼
-    for (let dy = 1; dy <= 2; dy++) {
-      for (let dx = 1; dx < 6; dx++) {
-        if ((dx + dy) % 3 === 0) continue;
-        put(dx, dy, 13, hull);
-      }
-    }
-    put(3, 3, 13, hull);
-    // 船艏收尖（z=0）：只剩两列
-    put(2, 1, 0, hull);
-    put(4, 1, 0, hull);
-    // 断桅：两截原木
-    put(3, 1, 6, palette.roof);
-    put(3, 2, 7, palette.roof);
-    // 舱内宝物与光源
-    put(1, 1, 4, 'sponge');
-    put(5, 1, 4, 'wet_sponge');
-    put(2, 1, 8, 'kelp_block');
-    put(4, 1, 9, 'tube_coral');
-    put(5, 1, 10, 'bone_block');
-    put(3, 1, 11, palette.light);
-    return { kind, width: 7, height: 5, depth: 14, blocks };
-  }
-
-  if (kind === 'ocean_ruins') {
-    // 9×9 海底遗迹：海晶砖残垣 + 骨块断柱 + 中央气泡柱（供氧通道起点，
-    // 生成器会把柱体向上延伸到海面）。
-    for (let dz = 0; dz < 9; dz++) {
-      for (let dx = 0; dx < 9; dx++) {
-        const border = dx === 0 || dx === 8 || dz === 0 || dz === 8;
-        put(dx, 0, dz, border ? palette.roof : palette.floor);
-      }
-    }
-    // 残垣：两层高，城垛式缺口感 + 苔变
-    for (let dy = 1; dy <= 2; dy++) {
-      for (let dx = 0; dx < 9; dx++) {
-        for (const dz of [0, 8]) {
-          if ((dx + dy * 2) % 4 === 0) continue;
-          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
-        }
-      }
-      for (let dz = 1; dz < 8; dz++) {
-        for (const dx of [0, 8]) {
-          if ((dz + dy * 2) % 4 === 0) continue;
-          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
-        }
-      }
-    }
-    // 四角骨块断柱：高低错落
-    put(0, 1, 0, 'bone_block');
-    put(0, 2, 0, 'bone_block');
-    put(8, 1, 0, 'bone_block');
-    put(0, 1, 8, 'bone_block');
-    put(8, 1, 8, 'bone_block');
-    put(8, 2, 8, 'bone_block');
-    // 海晶柱门柱（北侧入口）
-    put(3, 1, 0, 'prismarine_pillar');
-    put(5, 1, 0, 'prismarine_pillar');
-    // 中央供氧柱起点（生成器向上延伸到海面）
-    put(4, 1, 4, 'bubble_column');
-    put(4, 2, 4, 'bubble_column');
-    // 嵌入地面的海晶灯照明 + 宝物
-    put(4, 0, 2, palette.light);
-    put(4, 0, 6, palette.light);
-    put(2, 1, 2, 'sponge');
-    put(6, 1, 6, 'wet_sponge');
-    put(6, 1, 2, 'brain_coral');
-    put(2, 1, 6, 'fire_coral');
-    put(6, 1, 4, 'kelp_block');
-    return { kind, width: 9, height: 4, depth: 9, blocks };
-  }
-
   for (let dz = 0; dz < 9; dz++) {
     for (let dx = 0; dx < 9; dx++) put(dx, 0, dz, palette.floor);
   }
@@ -363,14 +233,8 @@ export function buildStructure(kind: StructureKind, palette: StructurePalette): 
 /** 所有模板实际会发出的方块名，由模板推导，避免第二份手写清单漂移 */
 export const STRUCTURE_BLOCK_NAMES: ReadonlySet<string> = new Set(
   STRUCTURE_KINDS.flatMap((kind) =>
-    [
-      ...new Set([
-        ...Object.values(STRUCTURE_PALETTES),
-        MINE_PALETTE,
-        DUNGEON_PALETTE,
-        SHIPWRECK_PALETTE,
-        OCEAN_RUINS_PALETTE,
-      ]),
-    ].flatMap((palette) => buildStructure(kind, palette).blocks.map((b) => b.block)),
+    [...new Set([...Object.values(STRUCTURE_PALETTES), MINE_PALETTE, DUNGEON_PALETTE])].flatMap((palette) =>
+      buildStructure(kind, palette).blocks.map((b) => b.block),
+    ),
   ),
 );

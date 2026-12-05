@@ -32,7 +32,7 @@
 物理碰撞、实体 AI、触控适配、存档与扩展 API。构建产物是**单个自包含 HTML**，
 离线、无外部资源、`file://` 双击即可运行；所有纹理均为代码逐像素绘制，不含任何原版资源。
 
-> 当前正式版：v1 ｜ 当前非正式版：1.6.2-alpha.1（双轨版本号，规则见下方「版本规范」）
+> 当前正式版：v1 ｜ 当前非正式版：1.6.1-alpha.2（双轨版本号，规则见下方「版本规范」）
 
 **v1.6.0-beta.5「愿春风永续」内容更新（预发布）**：把「风」提升为与天气同级的确定性环境轴——
 风向 / 持续强度 / 阵风三轴驱动所有十字面植物，花海沿风向低头、花粉成带漂移；新增 8 种花卉
@@ -47,7 +47,7 @@
 
 > **更新历史**：本 README 只描述项目**当前状态**，不收录版本沿革；完整更新历史见 [CHANGELOG.md](CHANGELOG.md)。
 
-> **当前进行中**：花之森林（第 19 群系：花丘地形 / 密集花海 / 可采集簇花 id 189）与静态结构（村庄小屋 / 废弃矿井 / 地牢，第 5 生成阶段）已合入；「愿春风永续」叠加风场、8 种新花卉与蜜蜂；「极寒寒潮」新增冰川群系（第 20 个）与极寒冰（id 198~200）；「深邃之海」重构海洋（海沟深度场 + 4 个海洋细分群系 + 珊瑚礁 / 海晶 / 沉船遗迹 + 鱼群与气泡柱供氧，id 201~229）；v2 路线图的护甲插件与联机协作草案继续推进。
+> **当前进行中**：花之森林（第 19 群系：花丘地形 / 密集花海 / 可采集簇花 id 189）与静态结构（村庄小屋 / 废弃矿井 / 地牢，第 5 生成阶段）已合入；「愿春风永续」叠加风场、8 种新花卉与蜜蜂；「极寒寒潮」新增第 20 群系冰川与极寒冰（id 198~200）；v2 路线图的护甲插件与联机协作草案继续推进。
 
 ## 实验性内容
 
@@ -174,7 +174,7 @@ npm run lint     # Biome 代码质量门禁（构建 / CI 前置）
 
 ## 方块与美术
 
-在原有 26 种基础方块之后追加的建材 / 光源 / 植物一批（id 27 起，全部末位追加，旧存档 `edits` 差分保持有效；当前内置方块共 **201** 种，最大 id 229）：
+在原有 26 种基础方块之后追加的建材 / 光源 / 植物一批（id 27 起，全部末位追加，旧存档 `edits` 差分保持有效；当前内置方块共 **172** 种，最大 id 200）：
 
 | 类别 | 方块                                                                                                                                      |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -195,24 +195,8 @@ npm run lint     # Biome 代码质量门禁（构建 / CI 前置）
 | 地表 / 建材 | 黏土、灰化土、花岗岩、仙人掌             | 黏土在浅海海床；灰化土是针叶林地表；花岗岩为地下岩脉；仙人掌在沙漠沙面成列 1~3 格 |
 | 植物        | 甘蔗、蕨                                 | 甘蔗在临水浅岸（1~2 格高）；蕨是草甸 / 森林 / 针叶林装饰                          |
 
-图集为 **32×32（1024 槽）**，内置纹理 + 22 种插件植物 + 物品后仍有富余，`registerTile()` 可继续扩展。
+图集为 **64×64（4096 槽，默认，构造参数可配置）**，内置纹理 + 22 种插件植物 + 物品后仍有富余，`registerTile()` 可继续扩展；内缩像素恒定，UV 数值随 GRID 变化但渲染像素不变。
 方块 id append-only，`test:terrain-system` 会机械校验既有 id 不变。
-
-### 深邃之海（id 201~229）
-
-「深邃之海」把海洋从单一群系重构为纵向分层的生态：海沟深度场把部分海床压到 y≈9，
-天空光在水柱里逐格衰减，深海是真正的黑暗——海晶灯（光 15）与发光藻（光 7）是导航光源。
-
-| 类别     | 内容                                                                                                                               |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 海洋群系 | 深海海沟 `deep_ocean`（海沟石 / 深海泥海床）、暖海珊瑚礁 `coral_reef`、海带森林 `kelp_forest`、冰冻海洋 `frozen_ocean`（海面浮冰） |
-| 珊瑚     | 5 色珊瑚块 + 5 色珊瑚扇（水生十字装饰），珊瑚礁浅滩撒贝砂                                                                          |
-| 海晶系   | 海晶石 / 海晶砖 / 暗海晶 / 海晶柱 / 苔海晶 + 海晶灯（遗迹建材与主光源）                                                            |
-| 深海杂项 | 海绵 / 湿海绵 / 骨块 / 海带块（燃料）/ 高海草 / 薄冰 / 贝砂 / 海星 / 海胆                                                          |
-| 生物     | 鳕鱼 / 鲑鱼 / 热带鱼（水域 3~5 只小群巡游）、河豚（靠近膨胀，接触中毒）                                                            |
-| 海底结构 | 沉船（浸水杉木船壳，嵌海绵 / 珊瑚宝物）、海底遗迹（海晶砖残垣 + 骨块断柱）                                                         |
-| 氧气玩法 | 遗迹中央气泡柱直通海面：柱内快速回氧 + 上浮气流，是深海探索的供氧点                                                                |
-| 食物链   | 生鱼微量充饥，熔炉 / 营火可烤成熟鱼（烤鳕鱼 5 / 烤鲑鱼 6 饥饿值）                                                                  |
 
 > 说明：天空光 / 方块光传播已在本版本接入 Worker + Greedy 管线（见下节）；逐方块色差
 > （`colorVariance`）与 Greedy 合并天然冲突，留待后续用逐顶点色实现。
@@ -374,7 +358,7 @@ src/
 
 - **域扭曲**：先用低频噪声扰动采样坐标，消除值噪声的轴对齐方格感。
 - **大陆 / 海洋 + 脊线山脉 + 河道**：大陆度控制海陆，`ridged fBm` 生成连续山脊，`|n|≈0` 等值线切出蜿蜒河谷；河谷按「距海平面高度」平滑淡出，在海岸自然收口，不会在海床上拉出深沟；高度范围约 4~66，海平面 30。
-- **温度 × 湿度群系**：共 24 个（`ocean` 及其 4 个海洋细分群系——海沟 / 珊瑚礁 / 海带森林 / 冰冻海洋，`beach / desert / plains / forest / taiga / alpine` 与竹林 / 白桦林 / 樱花林 / 黑森林 / 丛林 / 恶地 / 蘑菇洞窟 / 热带草原 / 积雪针叶林 / 积雪冻原 / 沼泽 / 花丘 / 冰川）。边界用噪声抖动打散；雪线、陡坡露石、沙滩与水下沙层由群系 + 坡度共同决定。
+- **温度 × 湿度群系**：共 20 个（`ocean / beach / desert / plains / forest / taiga / alpine` 与竹林 / 白桦林 / 樱花林 / 黑森林 / 丛林 / 恶地 / 蘑菇洞窟 / 热带草原 / 积雪针叶林 / 积雪冻原 / 沼泽 / 花之森林 / 冰川）。边界用噪声抖动打散；雪线、陡坡露石、沙滩与水下沙层由群系 + 坡度共同决定。
 - **出生点保底陆地**：原点附近把低洼地形平滑抬到「海平面 + 3」，抬升半径带噪声扰动，岛岸不是正圆；40 个 seed 实测全部落在陆地。
 - **渐隐洞穴**：脊线隧道 + 团块洞穴两种 3D 噪声，按「距地表深度」渐隐；**水下地层完全不挖**，避免形成被海水压住的空气袋（地表塌陷坑 / 水下空洞都已排除）。
 - **分层矿脉**：煤（y≤52）/ 铁（≤40）/ 金（≤26）/ 钻石（≤16）/ 深层萤石晶洞；
@@ -478,7 +462,7 @@ CraftAPI.entities.spawn('pig', 5, 40, 5);
 CraftAPI.setGenerator({ seed: 1, generateChunk(cx, cz, data) {...}, surfaceHeight(x, z) {...} });
 
 // 5. 世界 / 玩家 / 时间脚本
-CraftAPI.world.biomeAt(120, -40);    // 群系 id，共 24 个，见 BIOME_PROFILES
+CraftAPI.world.biomeAt(120, -40);    // 群系 id，共 20 个，见 BIOME_PROFILES
 CraftAPI.world.terrain(120, -40);    // { x, z, height, biome, temperature, humidity, slope }
 CraftAPI.world.setBlock(0, 45, 0, CraftAPI.blocks.byNameGet('glowstone').id);
 CraftAPI.player.teleport(0, 50, 0);
@@ -573,37 +557,36 @@ CraftAPI.events.scope('demo:ns'); // 返回 EventChannel，dispose() 一键清�
 npm run verify
 ```
 
-| 命令                          | 内容                                                                                                                                                                                              |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run check:version`       | `package.json` / `version.ts` 一致 + README 含当前版本 + 源码唯一版本源扫描                                                                                                                       |
-| `npm run typecheck` / `build` | TypeScript strict + 单文件 `dist/index.html`                                                                                                                                                      |
-| `npm run lint`                | Biome 静态检查（recommended 规则集，91 文件 ≈100ms）；`lint:fix` 自动修复                                                                                                                         |
-| `npm run check` / `check:fix` | lint + format + import 排序一站式；`format` 仅格式化（可选）                                                                                                                                      |
-| `npm run test:logic`          | 生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                                                          |
-| `npm run test:vitest`         | Vitest 全量（直接消费 `src` TS）：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / jei                                                                          |
-| `npm run test:light`          | 天空光 / 方块光 21 项                                                                                                                                                                             |
-| `npm run test:mesher`         | 网格快照保真、Greedy 面覆盖与光照逐格等价、quad 下降比例、slab / candle 盒几何、N4 未知来源液面                                                                                                   |
-| `npm run test:perf`           | 火焰系统每拍成本守卫（`fireSpread` 开 / 关对照，超 5 ms/拍即失败）                                                                                                                                |
-| `npm run test:services`       | 服务容器 / 事件 / 插件 / 存档 59 项                                                                                                                                                               |
-| `npm run test:diagnostics`    | 运行时诊断 40 组（健康快照 + 异常注入，含摄影相机归属）                                                                                                                                           |
-| `npm run test:worker-pool`    | Worker 池构造失败整体回退的注入式回归                                                                                                                                                             |
-| `npm run test:edits`          | 编辑差分数值分桶：负坐标 / 跨区块边界 / 覆盖 / 存档导出                                                                                                                                           |
-| `npm run test:terrain-system` | 方块扩充（id 45~147 + 火光地基 174~177 + 矿产扩充 178~180 + 簇花 189 + 极寒冰 198~200 + 深邃之海 201~229，总数 201）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 24 群系、新矿脉与紫水晶晶洞、139 组 |
-| `npm run test:wind`           | 风场 / 授粉 / 花卉标记：方向季节方位、强度与阵风范围、WindSystem、Botany 注入、规则上下文 28 项                                                                                                   |
-| `npm run test:bee`            | 蜜蜂：模型 / 飞行物理 / 访花授粉 / 行为树 / 种群上限与夜晚清退 23 项                                                                                                                              |
-| `npm run test:ids`            | 方块 id 预算守卫：内置 201 / 最大 229、插件 22 / 最大 197、剩余预算 26 项                                                                                                                         |
-| `npm run test:ocean`          | 深邃之海：id 段完整性与光源 / 水生属性、4 海洋群系与浮冰珊瑚海带实证、鱼群数值与食物链、海底结构与气泡柱供氧 30 项                                                                                |
-| `npm run test:cold-wave`      | 极寒寒潮：确定性四阶段 / 强度曲线 / 事件边沿 / 生存联动 31 组                                                                                                                                     |
-| `npm run test:botany`         | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 / 攀爬 / 发光植物 34 组                                                                                                                                 |
-| `npm run test:plant-energy`   | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 54 组                                                                                                                                          |
-| `npm run test:crafting`       | 合成系统 99 项：配方表 / 有序与无序匹配 / 偏移摆放 / 材料组 / 背包取放闭环                                                                                                                        |
-| `npm run test:smelting`       | 远端熔炉烧炼纯逻辑 35 项（配方 / 燃料 / `putFuelFrom` / tick / 序列化）                                                                                                                           |
-| `npm run test:smoke`          | Chromium 实景（桌面 + 移动端），产物写 `test/artifacts/`                                                                                                                                          |
-| `npm run test:photo`          | 摄影模式纯逻辑与源码契约 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                                                                |
-| `npm run test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包路径·首帧·ZIP 过滤上限（独立入口，先重建快照）                                                                                                     |
-| `npm run test:jei:vitest`     | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索）；独立入口，暂未挂 `verify`                                                                                                                       |
-| `npm run test:mobile`         | 移动端组合：mesher + 旋转引导 / 手感 / 裂纹覆盖层                                                                                                                                                 |
-| `npm run test:visual`         | 像素级视觉回归：昼夜 / 火光 / 方块墙 / 天穹                                                                                                                                                       |
+| 命令                          | 内容                                                                                                                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run check:version`       | `package.json` / `version.ts` 一致 + README 含当前版本 + 源码唯一版本源扫描                                                                                                    |
+| `npm run typecheck` / `build` | TypeScript strict + 单文件 `dist/index.html`                                                                                                                                   |
+| `npm run lint`                | Biome 静态检查（recommended 规则集，91 文件 ≈100ms）；`lint:fix` 自动修复                                                                                                      |
+| `npm run check` / `check:fix` | lint + format + import 排序一站式；`format` 仅格式化（可选）                                                                                                                   |
+| `npm run test:logic`          | 生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                                       |
+| `npm run test:vitest`         | Vitest 全量（直接消费 `src` TS）：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / jei                                                       |
+| `npm run test:light`          | 天空光 / 方块光 21 项                                                                                                                                                          |
+| `npm run test:mesher`         | 网格快照保真、Greedy 面覆盖与光照逐格等价、quad 下降比例、slab / candle 盒几何、N4 未知来源液面                                                                                |
+| `npm run test:perf`           | 火焰系统每拍成本守卫（`fireSpread` 开 / 关对照，超 5 ms/拍即失败）                                                                                                             |
+| `npm run test:services`       | 服务容器 / 事件 / 插件 / 存档 59 项                                                                                                                                            |
+| `npm run test:diagnostics`    | 运行时诊断 40 组（健康快照 + 异常注入，含摄影相机归属）                                                                                                                        |
+| `npm run test:worker-pool`    | Worker 池构造失败整体回退的注入式回归                                                                                                                                          |
+| `npm run test:edits`          | 编辑差分数值分桶：负坐标 / 跨区块边界 / 覆盖 / 存档导出                                                                                                                        |
+| `npm run test:terrain-system` | 方块扩充（id 45~147 + 火光地基 174~177 + 矿产扩充 178~180 + 簇花 189 + 极寒冰 198~200，总数 172）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 20 群系、新矿脉与紫水晶晶洞、130 组 |
+| `npm run test:wind`           | 风场 / 授粉 / 花卉标记：方向季节方位、强度与阵风范围、WindSystem、Botany 注入、规则上下文 28 项                                                                                |
+| `npm run test:bee`            | 蜜蜂：模型 / 飞行物理 / 访花授粉 / 行为树 / 种群上限与夜晚清退 23 项                                                                                                           |
+| `npm run test:ids`            | 方块 id 预算守卫：内置 172 / 最大 200、插件 22 / 最大 197、剩余预算 55 项                                                                                                      |
+| `npm run test:cold-wave`      | 极寒寒潮：确定性四阶段 / 强度曲线 / 事件边沿 / 生存联动 31 组                                                                                                                  |
+| `npm run test:botany`         | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 / 攀爬 / 发光植物 34 组                                                                                                              |
+| `npm run test:plant-energy`   | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 54 组                                                                                                                       |
+| `npm run test:crafting`       | 合成系统 99 项：配方表 / 有序与无序匹配 / 偏移摆放 / 材料组 / 背包取放闭环                                                                                                     |
+| `npm run test:smelting`       | 远端熔炉烧炼纯逻辑 35 项（配方 / 燃料 / `putFuelFrom` / tick / 序列化）                                                                                                        |
+| `npm run test:smoke`          | Chromium 实景（桌面 + 移动端），产物写 `test/artifacts/`                                                                                                                       |
+| `npm run test:photo`          | 摄影模式纯逻辑与源码契约 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                                             |
+| `npm run test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包路径·首帧·ZIP 过滤上限（独立入口，Vitest 直吃 TS 源码）                                                                         |
+| `npm run test:jei:vitest`     | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索）；独立入口，暂未挂 `verify`                                                                                                    |
+| `npm run test:mobile`         | 移动端组合：mesher + 旋转引导 / 手感 / 裂纹覆盖层                                                                                                                              |
+| `npm run test:visual`         | 像素级视觉回归：昼夜 / 火光 / 方块墙 / 天穹                                                                                                                                    |
 
 Linux 无 GPU 环境跑浏览器组（只需包住 `browser` 组，整组共用一个 Xvfb 会话）：
 

@@ -11,10 +11,11 @@
  *   crc32（IEEE 802.3，反射多项式 0xEDB88320）覆盖从 'M' 到最后一个 record 的全部字节。
  *
  * 记录缓冲区布局：Int32Array，stride = 20 字节 = 5 个 i32
- *   [seq, x, y, z, idFlags]，其中 idFlags = id | (bit8 置位表示 system 瞬时写入，不入存档)。
+ *   [seq, x, y, z, idFlags]，其中 idFlags = id(低16位) | (bit16 置位表示 system 瞬时写入，不入存档)。
+ * 16 位 id 迁移：id 占 bit0~15，system 标志上移到 bit16，避免与 id 重叠。
  */
 
-export const NET_CODEC_ABI = 1;
+export const NET_CODEC_ABI = 1; // 字节格式未变（idFlags 仍是 varint u32），仅上层位语义从 bit8 上移到 bit16
 export const NET_RECORD_STRIDE = 20;
 export const NET_FRAME_MIN = 8;
 /** 每帧固定开销上界：头 3 + count varint 最多 5 + crc 4 */

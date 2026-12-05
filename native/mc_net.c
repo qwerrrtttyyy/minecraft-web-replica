@@ -12,7 +12,7 @@
  *  3. 不做帧内随机访问之外的事：编码 = 单遍扫描，解码 = 单遍扫描 + CRC 校验。
  *
  * 记录布局（TS 侧 Int32Array 视图，小端）：
- *   seq:i32, x:i32, y:i32, z:i32, idFlags:i32   —— 共 20 字节，idFlags = id | (flags << 8)
+ *   seq:i32, x:i32, y:i32, z:i32, idFlags:i32   —— 共 20 字节，idFlags = id(低16位) | (system 标志 << 16)
  *
  * 帧格式（版本 1）：
  *   'M' 'N' | version:u8(=1) | count:varint | record* | crc32:u32-le

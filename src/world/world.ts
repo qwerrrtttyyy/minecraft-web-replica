@@ -36,7 +36,7 @@ interface BlockEdit {
 }
 
 export class Chunk {
-  readonly data = new Uint8Array(CS * CS * H);
+  readonly data = new Uint16Array(CS * CS * H);
   /** 天空光（0~15），由 LightEngine 维护 */
   readonly sky = new Uint8Array(CS * CS * H);
   /** 方块光（0~15），由 LightEngine 维护 */
@@ -194,7 +194,7 @@ export class World {
    * Worker 生成路径：接收已算好的地形 data（Worker 只算 data，光照仍在这里初始化），
    * 其余收尾与 ensureChunk 完全一致。已存在同 key 区块时忽略并返回 false。
    */
-  acceptGeneratedChunk(cx: number, cz: number, data: Uint8Array): boolean {
+  acceptGeneratedChunk(cx: number, cz: number, data: Uint16Array): boolean {
     const key = chunkKey(cx, cz);
     if (this.chunks.has(key)) return false;
     const chunk = new Chunk(cx, cz);

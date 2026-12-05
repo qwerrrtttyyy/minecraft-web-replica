@@ -1,4 +1,4 @@
-import { type BlockId, blockKey, CHUNK_SIZE, clamp, mulberry32, WORLD_HEIGHT } from '../core/types';
+import { type BlockId, blockKey, CHUNK_SIZE, clamp, MAX_BLOCK_ID, mulberry32, WORLD_HEIGHT } from '../core/types';
 import type { EventService } from '../services/events';
 import { AIR, type BlockRegistry } from './blocks';
 import { DEFAULT_PLANT_ENV, modifiers, type PlantEnv, scaledChance } from './ecology';
@@ -649,7 +649,7 @@ export class Botany {
       if (!Array.isArray(entry) || entry.length !== 6) continue;
       const [x, y, z, id, energy, bloomed] = entry;
       if (![x, y, z, id].every(Number.isInteger)) continue;
-      if (y < 1 || y >= H || id <= 0 || id > 255) continue;
+      if (y < 1 || y >= H || id <= 0 || id > MAX_BLOCK_ID) continue;
       if (!Number.isFinite(energy) || energy < 0 || energy > MAX_PLANT_ENERGY) continue;
       if (bloomed !== 0 && bloomed !== 1) continue;
       if (this.world.getBlock(x, y, z) !== id) continue;

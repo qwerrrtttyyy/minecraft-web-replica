@@ -1,4 +1,4 @@
-import { type BlockId, type GameMode, WORLD_HEIGHT } from '../core/types';
+import { type BlockId, type GameMode, MAX_BLOCK_ID, WORLD_HEIGHT } from '../core/types';
 import { isKnownMaterial } from '../player/smelting';
 import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } from '../player/survival';
 import { isPlainRecord } from '../services/plugins/saveBag';
@@ -8,10 +8,12 @@ import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
  * 存档系统（扩展点：CraftAPI.setSaveProvider 可替换为云端/IndexedDB 实现）。
  * 默认使用 localStorage，只保存世界差分、玩家与生存状态，体积极小。
  * v2 增加游戏模式、生命/饥饿/饱和度/背包；读取到 v1 旧档时自动升级并进入创造模式。
+ * v3 = 16 位方块 id 迁移：8 位 id（0~255）是 16 位的真子集，数值与语义不变，
+ * 升级只打版本标记、不改写任何 id；version 位用于未来 id 重映射时分流入不同迁移链。
  */
 
 export interface SaveData {
-  version: 2;
+  version: 2 | 3;
   seed: number;
   mode: GameMode;
   edits: [string, BlockId][];
@@ -78,7 +80,7 @@ const MAX_COORD = 1e7;
 /** 纵向留一点余量，避免边界存档被误判 */
 const inWorldY = (v: unknown): v is number => inRange(v, -64, WORLD_HEIGHT + 64);
 
-/** 编辑差分 key 必须是整数坐标；方块 id 0~255（0 表示挖掉） */
+/** 编辑差分 key 必须是整数坐标；方块 id 0~MAX_BLOCK_ID（0 表示挖掉） */
 const EDIT_KEY_RE = /^-?\d+,-?\d+,-?\d+$/;
 /** 背包 key：i:物品名 / b:方块 id */
 const ITEM_KEY_RE = /^i:[A-Za-z0-9_.:-]+$/;
@@ -94,7 +96,7 @@ const isStack = (v: unknown): boolean => {
   if (v === null) return true;
   if (!v || typeof v !== 'object') return false;
   const s = v as Record<string, unknown>;
-  if (s.kind === 'block') return intIn(s.id, 0, 255);
+  if (s.kind === 'block') return intIn(s.id, 0, MAX_BLOCK_ID);
   if (s.kind === 'item') return typeof s.id === 'string' && ITEM_KEY_RE.test(`i:${s.id}`);
   return false;
 };
@@ -114,10 +116,10 @@ const isBotanySave = (v: unknown): boolean => {
   if ((b.v !== 1 && b.v !== 2) || !Array.isArray(b.plants) || !Array.isArray(b.soil)) return false;
   for (const p of b.plants) {
     if (!Array.isArray(p) || p.length !== 6) return false;
-    // x / z 支持负数（世界允许负坐标），y 限定在有效高度内，id 1..255
+    // x / z 支持负数（世界允许负坐标），y 限定在有效高度内，id 1..MAX_BLOCK_ID
     if (!p.slice(0, 4).every((n) => Number.isInteger(n))) return false;
     if ((p[1] as number) < 1 || (p[1] as number) > 79) return false;
-    if ((p[3] as number) <= 0 || (p[3] as number) > 255) return false;
+    if ((p[3] as number) <= 0 || (p[3] as number) > MAX_BLOCK_ID) return false;
     if (!finite(p[4]) || (p[4] as number) < 0 || (p[4] as number) > 100) return false;
     if (p[5] !== 0 && p[5] !== 1) return false;
   }
@@ -181,13 +183,13 @@ const isFurnaceSave = (v: unknown): boolean => {
 export function validateSave(data: unknown): data is SaveData {
   if (!data || typeof data !== 'object') return false;
   const d = data as Partial<SaveData>;
-  if (d.version !== 2 || !finite(d.seed)) return false;
+  if ((d.version !== 2 && d.version !== 3) || !finite(d.seed)) return false;
   if (d.mode !== 'survival' && d.mode !== 'creative') return false;
   if (!Array.isArray(d.edits)) return false;
   for (const e of d.edits) {
     if (!Array.isArray(e) || e.length !== 2) return false;
     if (typeof e[0] !== 'string' || !EDIT_KEY_RE.test(e[0])) return false;
-    if (!intIn(e[1], 0, 255)) return false;
+    if (!intIn(e[1], 0, MAX_BLOCK_ID)) return false;
   }
   const p = d.player;
   if (
@@ -218,7 +220,7 @@ export function validateSave(data: unknown): data is SaveData {
     if (!Array.isArray(e) || e.length !== 2 || typeof e[0] !== 'string') return false;
     if (!ITEM_KEY_RE.test(e[0]) && !BLOCK_KEY_RE.test(e[0])) return false;
     if (!intIn(e[1], 1, 999)) return false;
-    if (BLOCK_KEY_RE.test(e[0]) && !intIn(Number(e[0].slice(2)), 1, 255)) return false;
+    if (BLOCK_KEY_RE.test(e[0]) && !intIn(Number(e[0].slice(2)), 1, MAX_BLOCK_ID)) return false;
   }
   if (
     !finite(d.dayTime) ||
@@ -279,15 +281,16 @@ export async function loadSaveResult(provider: ISaveProvider): Promise<SaveLoadR
 
 /**
  * 旧档升级 + 全量 schema 校验（LocalStorageProvider / IndexedDBProvider / 文件导入共用）。
- * v1 旧档自动升级为 v2 并进入创造模式；坏档一律返回 null（当作无存档）。
+ * v1 旧档自动升级为 v3 并进入创造模式；v2 旧档仅打版本标记升 v3（id 数值原样保留）。
+ * 坏档一律返回 null（当作无存档）。
  */
 export function normalizeSave(raw: unknown): SaveData | null {
   if (!raw || typeof raw !== 'object') return null;
-  const parsed = raw as SaveData | LegacySave;
+  let parsed = raw as SaveData | LegacySave;
   if (typeof parsed.seed !== 'number') return null;
   if (parsed.version === 1) {
     const upgraded: SaveData = {
-      version: 2,
+      version: 3,
       seed: parsed.seed,
       mode: 'creative',
       edits: parsed.edits ?? [],
@@ -302,7 +305,7 @@ export function normalizeSave(raw: unknown): SaveData | null {
         spawn: { x: parsed.player.x, y: parsed.player.y, z: parsed.player.z },
       },
       dayTime: parsed.dayTime ?? 0.32,
-      // 旧档快捷栏长度不定，补齐到 9 格以通过 v2 schema 校验
+      // 旧档快捷栏长度不定，补齐到 9 格以通过 v3 schema 校验
       hotbar: Array.from({ length: 9 }, (_, i) => {
         const id = (parsed.hotbar ?? [])[i];
         return typeof id === 'number' ? { kind: 'block' as const, id } : null;
@@ -313,7 +316,13 @@ export function normalizeSave(raw: unknown): SaveData | null {
     };
     return validateSave(upgraded) ? upgraded : null;
   }
-  if (parsed.version !== 2) return null;
+  // v2 → v3：8 位 id 是 16 位的真子集，数值与语义不变，仅打版本标记。
+  // 保留版本位是为了未来若需重映射插件 id 时有分流依据。
+  // 升级后继续走下方补默认值逻辑（dayCount / botany 等可选字段）。
+  if (parsed.version === 2) {
+    parsed = { ...parsed, version: 3 } as SaveData;
+  }
+  if (parsed.version !== 3) return null;
   // 全量 schema 校验：坏档一律当作无存档，避免启动中途抛错卡死
   if (!validateSave(parsed)) return null;
   // v1.6：旧档缺生态字段时补默认值，不影响既有存档

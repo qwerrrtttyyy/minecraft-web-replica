@@ -768,6 +768,33 @@ describe('存档校验', () => {
     expect(validateSave(validSave())).toBe(true);
   });
 
+  it('16 位迁移：validateSave 接受 id>255 的 edits（旧 Uint8 会判坏档）', () => {
+    const d = validSave();
+    d.edits = [
+      ['1,2,3', 300],
+      ['4,5,6', 65535],
+    ];
+    expect(validateSave(d), 'edits 含 id=300/65535 应通过').toBe(true);
+  });
+
+  it('16 位迁移：v2 旧档升 v3 时 id 数值原样保留、版本位升级', () => {
+    const v2 = validSave(); // version: 2
+    v2.edits = [['1,2,3', 200]];
+    const up = normalizeSave(v2)!;
+    expect(up.version).toBe(3);
+    expect(up.edits).toEqual([['1,2,3', 200]]);
+    expect(validateSave(up)).toBe(true);
+  });
+
+  it('16 位迁移：v3 档 id>255 往返不丢失', () => {
+    const d = validSave();
+    d.version = 3;
+    d.edits = [['1,2,3', 400]];
+    const rt = normalizeSave(d)!;
+    expect(rt.version).toBe(3);
+    expect(rt.edits[0][1]).toBe(400);
+  });
+
   it('validateSave 接受含可选生态字段的新档', () => {
     const d = validSave();
     d.dayCount = 5;
@@ -973,7 +1000,8 @@ describe('存档校验', () => {
         d.edits = [['1,2', 3]];
       },
       (d) => {
-        d.edits = [['1,2,3', 256]];
+        // 16 位迁移后 256 合法，改用真正越界的 65536
+        d.edits = [['1,2,3', 65536]];
       },
       (d) => {
         d.edits = [['1.5,2,3', 3]];
@@ -982,7 +1010,8 @@ describe('存档校验', () => {
         d.dayTime = 1.5;
       },
       (d) => {
-        d.survival.inventory = [['b:999', 1]];
+        // 16 位迁移后 b:999 合法，改用真正越界的 b:65536
+        d.survival.inventory = [['b:65536', 1]];
       },
       (d) => {
         d.survival.inventory = [['i:apple', 0]];
@@ -1077,7 +1106,7 @@ describe('存档校验', () => {
     store['minecraft-ts-save-v1'] = JSON.stringify(legacy);
     const loaded = await new LocalStorageProvider().load();
     expect(loaded, '旧档应能加载').toBeTruthy();
-    expect(loaded!.version).toBe(2);
+    expect(loaded!.version).toBe(3);
     expect(loaded!.mode).toBe('creative');
     expect(loaded!.hotbar.length).toBe(9);
     expect(validateSave(loaded)).toBe(true);

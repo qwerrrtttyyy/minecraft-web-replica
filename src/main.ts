@@ -5,7 +5,6 @@ import { AIService } from './ai/AIService';
 import {
   beeBehavior,
   creeperBehavior,
-  fishBehavior,
   pigBehavior,
   sheepBehavior,
   skeletonBehavior,
@@ -26,7 +25,6 @@ import {
   qualityScale,
   type RandomTickSpeed,
 } from './core/options';
-import { NEW_MOBS } from './core/tuning';
 import { type BlockId, blockKey, clamp, type GameMode } from './core/types';
 import { RELEASE, VERSION } from './core/version';
 import { type DiagnosticReport, type DiagnosticSnapshot, DiagnosticsRunner } from './diagnostics/RuntimeDiagnostics';
@@ -343,11 +341,6 @@ async function boot() {
   aiService.registerType('squid', squidBehavior as any);
   // 愿春风永续：蜜蜂访花行为树
   aiService.registerType('bee', beeBehavior as any);
-  // 深邃之海：鱼类巡游行为树（速度取各自 NEW_MOBS 数值）
-  aiService.registerType('cod', fishBehavior(NEW_MOBS.cod.speed) as any);
-  aiService.registerType('salmon', fishBehavior(NEW_MOBS.salmon.speed) as any);
-  aiService.registerType('tropical_fish', fishBehavior(NEW_MOBS.tropical_fish.speed) as any);
-  aiService.registerType('pufferfish', fishBehavior(NEW_MOBS.pufferfish.speed) as any);
 
   // ---- 生存状态 ----
   const survival = new SurvivalState(events, registry, extensions);
@@ -657,7 +650,7 @@ async function boot() {
     return Object.keys(data).length > 0 ? data : undefined;
   };
   const collectSave = (): SaveData => ({
-    version: 2,
+    version: 3,
     seed,
     mode: survival.mode,
     edits: [...world.edits.entries()],

@@ -189,7 +189,11 @@ export class FrameScheduler implements Disposable {
     this.frame++;
     const budget = this.budgetMs;
     const enforce = budget > 0;
-    const measure = enforce || this.perf !== null;
+    // 优化 C5：观测关闭且无预算门控时跳过每系统 2 次 now() 采样。
+    // enforce>0 时 spent 仍必须计时（软预算依赖它），不能省。
+    // perf.enabled=false 时 PerfService.record 本身也是空转，没必要取时间戳。
+    const perfActive = this.perf !== null && this.perf.enabled;
+    const measure = enforce || perfActive;
     let spent = 0;
     let throttled = false;
 
@@ -218,7 +222,7 @@ export class FrameScheduler implements Disposable {
       }
       if (measure) {
         const cost = now() - t0;
-        if (this.perf) this.perf.record(slot.name, cost);
+        if (perfActive) this.perf!.record(slot.name, cost);
         spent += cost;
       }
       slot.lastRunFrame = this.frame;

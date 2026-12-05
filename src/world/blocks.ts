@@ -1,4 +1,4 @@
-import type { BlockId } from '../core/types';
+import { type BlockId, MAX_BLOCK_ID } from '../core/types';
 
 /** 方块音效材质（扩展点：新方块可声明自己的音效类别） */
 export type SoundMaterial = 'stone' | 'dirt' | 'wood' | 'sand' | 'glass' | 'cloth' | 'liquid' | 'plant';
@@ -136,8 +136,8 @@ export class BlockRegistry {
     if (!BLOCK_SHAPES.has(input.shape)) throw new Error(`非法的方块形状: ${input.shape}`);
     if (this.byName.has(input.name)) throw new Error(`方块名重复: ${input.name}`);
     const id = input.id ?? this.nextId;
-    // 区块数据用 Uint8Array 存储，id 超过 255 会被静默截断成别的方块
-    if (id < 1 || id > 255) throw new Error(`方块 id 超出 1~255: ${id}`);
+    // 区块数据用 Uint16Array 存储，id 超过 65535 会被静默截断成别的方块
+    if (id < 1 || id > MAX_BLOCK_ID) throw new Error(`方块 id 超出 1~${MAX_BLOCK_ID}: ${id}`);
     if (this.byId.has(id)) throw new Error(`方块 id 重复: ${id}`);
     const def: BlockDefinition = { ...input, id, drops: input.drops ?? [{ name: 'self' }] };
     this.byId.set(id, def);
@@ -973,124 +973,4 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   );
   cube('packed_ice', '压实冰', {}, { id: 199, sound: 'glass', hardness: 0.8 });
   cube('blue_ice', '蓝冰', {}, { id: 200, sound: 'glass', hardness: 1.2 });
-  // ---- 深邃之海（id 201~202 末位追加，旧存档 edits 差分保持有效） ----
-  // 海沟石 / 深海泥：深海海床材质；201~229 为「深邃之海」预留段，珊瑚 / 海晶系顺延追加
-  cube('trench_stone', '海沟石', {}, { id: 201, sound: 'stone', hardness: 1.8 });
-  cube('deep_mud', '深海泥', {}, { id: 202, sound: 'dirt', hardness: 0.6 });
-  // ---- 深邃之海主体（id 203~229 末位追加，旧存档 edits 差分保持有效） ----
-  // 珊瑚块：暖海珊瑚礁的主体色块，水陆皆可放置
-  cube('tube_coral', '管珊瑚块', {}, { id: 203, sound: 'stone', hardness: 1.5 });
-  cube('brain_coral', '脑珊瑚块', {}, { id: 204, sound: 'stone', hardness: 1.5 });
-  cube('bubble_coral', '泡珊瑚块', {}, { id: 205, sound: 'stone', hardness: 1.5 });
-  cube('fire_coral', '火珊瑚块', {}, { id: 206, sound: 'stone', hardness: 1.5 });
-  cube('horn_coral', '角珊瑚块', {}, { id: 207, sound: 'stone', hardness: 1.5 });
-  // 珊瑚扇：海底十字装饰，占据水格（waterPlant）
-  const coralFanBlock = (name: string, label: string, id: number) =>
-    reg.register({
-      name,
-      label,
-      shape: 'cross',
-      solid: false,
-      opaque: false,
-      liquid: false,
-      transparentPass: false,
-      lightEmission: 0,
-      hardness: 0,
-      sound: 'plant',
-      waterPlant: true,
-      tiles: { top: name, bottom: name, side: name },
-      crossHeight: 0.7,
-      drops: [{ name }],
-    });
-  coralFanBlock('tube_coral_fan', '管珊瑚扇', 208);
-  coralFanBlock('brain_coral_fan', '脑珊瑚扇', 209);
-  coralFanBlock('bubble_coral_fan', '泡珊瑚扇', 210);
-  coralFanBlock('fire_coral_fan', '火珊瑚扇', 211);
-  coralFanBlock('horn_coral_fan', '角珊瑚扇', 212);
-  // 海晶系：海底遗迹建材，海晶灯是深海主光源
-  cube('prismarine', '海晶石', {}, { id: 213, sound: 'stone', hardness: 1.5 });
-  cube('prismarine_bricks', '海晶砖', {}, { id: 214, sound: 'stone', hardness: 2 });
-  cube('dark_prismarine', '暗海晶', {}, { id: 215, sound: 'stone', hardness: 2 });
-  cube('prismarine_pillar', '海晶柱', {}, { id: 216, sound: 'stone', hardness: 1.8 });
-  cube('mossy_prismarine', '苔海晶', {}, { id: 217, sound: 'stone', hardness: 1.5 });
-  cube('sea_lantern', '海晶灯', {}, { id: 218, lightEmission: 15, sound: 'glass', hardness: 0.4 });
-  // 功能与深海装饰
-  cube('sponge', '海绵', {}, { id: 219, sound: 'cloth', hardness: 0.6 });
-  cube('wet_sponge', '湿海绵', {}, { id: 220, sound: 'cloth', hardness: 0.6 });
-  cube('bone_block', '骨块', {}, { id: 221, sound: 'stone', hardness: 2 });
-  cube('kelp_block', '海带块', {}, { id: 222, sound: 'plant', hardness: 0.5 });
-  reg.register({
-    name: 'bubble_column',
-    label: '气泡柱',
-    shape: 'cross',
-    solid: false,
-    opaque: false,
-    liquid: false,
-    transparentPass: false,
-    lightEmission: 0,
-    hardness: 0.3,
-    sound: 'liquid',
-    waterPlant: true,
-    tiles: { top: 'bubble_column', bottom: 'bubble_column', side: 'bubble_column' },
-    crossHeight: 1,
-    drops: [],
-  });
-  reg.register({
-    name: 'glow_algae',
-    label: '发光藻',
-    shape: 'cross',
-    solid: false,
-    opaque: false,
-    liquid: false,
-    transparentPass: false,
-    lightEmission: 7,
-    hardness: 0,
-    sound: 'plant',
-    waterPlant: true,
-    tiles: { top: 'glow_algae', bottom: 'glow_algae', side: 'glow_algae' },
-    crossHeight: 0.6,
-    drops: [{ name: 'self' }],
-  });
-  reg.register({
-    name: 'tall_seagrass',
-    label: '高海草',
-    shape: 'cross',
-    solid: false,
-    opaque: false,
-    liquid: false,
-    transparentPass: false,
-    lightEmission: 0,
-    hardness: 0,
-    sound: 'plant',
-    waterPlant: true,
-    tiles: { top: 'tall_seagrass', bottom: 'tall_seagrass', side: 'tall_seagrass' },
-    crossHeight: 1,
-    drops: [{ name: 'seagrass' }],
-  });
-  cube(
-    'thin_ice',
-    '薄冰',
-    {},
-    { id: 226, opaque: false, cullSame: true, transparentPass: true, sound: 'glass', hardness: 0.2, drops: [] },
-  );
-  cube('shell_sand', '贝砂', {}, { id: 227, sound: 'sand', hardness: 0.5 });
-  const seaDeco = (name: string, label: string, id: number) =>
-    reg.register({
-      name,
-      label,
-      shape: 'cross',
-      solid: false,
-      opaque: false,
-      liquid: false,
-      transparentPass: false,
-      lightEmission: 0,
-      hardness: 0,
-      sound: 'plant',
-      waterPlant: true,
-      tiles: { top: name, bottom: name, side: name },
-      crossHeight: 0.5,
-      drops: [{ name }],
-    });
-  seaDeco('starfish', '海星', 228);
-  seaDeco('sea_urchin', '海胆', 229);
 }

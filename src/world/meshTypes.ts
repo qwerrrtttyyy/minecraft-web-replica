@@ -88,9 +88,9 @@ export interface MeshSource {
 }
 
 /** 单区块方块数据快照：1 格 halo，索引 ((y*W + lz+1)*W + lx+1)，W = CS+2 */
-/** 可复用的快照缓冲（三块同尺寸 Uint8Array，主线程池化用） */
+/** 可复用的快照缓冲（data 为 Uint16Array 方块 id，sky/block 为 Uint8Array 光照；主线程池化用） */
 export interface SnapshotBuffers {
-  data: Uint8Array;
+  data: Uint16Array;
   sky: Uint8Array;
   block: Uint8Array;
 }
@@ -100,7 +100,7 @@ export interface MeshSnapshot {
   cz: number;
   /** 快照覆盖的第一个世界 y（= sy*16 - 1，上下各 1 格 halo） */
   y0: number;
-  data: Uint8Array;
+  data: Uint16Array;
   sky: Uint8Array;
   block: Uint8Array;
   /**
@@ -325,7 +325,7 @@ export interface GenResult {
   cx: number;
   cz: number;
   generation: number;
-  data: Uint8Array;
+  data: Uint16Array;
 }
 
 export type WorkerResponse =

@@ -163,6 +163,9 @@ const cornerBlock = new Int32Array(4);
 /** 输出到顶点的每角点光照（0~1）：已归一化 */
 const quadSky = new Float32Array(4);
 const quadBlock = new Float32Array(4);
+/** M1：greedy 合并 mask 复用（每层 L 开头清零，跨调用安全；meshChunk 同步不可重入）。
+ *  初值 CS*CS 覆盖生产 section 高度；更大 yCount 时按需扩容。 */
+let greedyMask = new Int32Array(CS * CS);
 
 /** 把同一个光照值填满 4 个顶点（合并面 / 交叉面片用） */
 const fillUniform = (arr: Float32Array, v: number) => {
@@ -621,9 +624,13 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       }
 
   // B) 普通立方体：按 (face, layer) 建 mask 并贪心合并
-  //    key = (blockId | ao<<8) + 1，0 表示该格无可见/可合并面。
+  //    key = (blockId | ao<<16 | sky<<18 | blk<<22) + 1，0 表示该格无可见/可合并面。
+  //    id 占低 16 位（16 位迁移），ao/sky/blk 上移到 16/18/22 位避免与 id 重叠。
+  //    最大 key = 0x03FFFFFF+1 < 2^31，仍落在 Int32Array 安全范围；+1 的 0 哨兵语义不变。
   //    同一 face 下 tile 与 shade 完全由 (blockId, face) 决定，无需进 key。
-  let mask = new Int32Array(1);
+  // M1：mask 提到模块级 scratch（meshChunk 同步不可重入）；每层 L 开头 mask.fill(0,0,stride)
+  // 会清零，跨调用复用无残留。仅当 stride 增长时才扩容一次并写回模块级，后续调用直接复用。
+  let mask = greedyMask;
   for (const fg of FACE_GEOMS) {
     const { face, uAxis, vAxis, uDir, vDir, origin, nx, ny, nz } = fg;
     // 竖向轴的尺寸取当前 section 的高度，其余两轴仍是 16
@@ -642,7 +649,11 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     const dvX = vAxis === 0 ? vDir : 0,
       dvY = vAxis === 1 ? vDir : 0,
       dvZ = vAxis === 2 ? vDir : 0;
-    if (mask.length < stride) mask = new Int32Array(stride);
+    // M1：stride 可能随 yCount 变化（生产 16 / 测试可达 1280），不够才扩容并写回模块级。
+    if (mask.length < stride) {
+      mask = new Int32Array(stride);
+      greedyMask = mask;
+    }
 
     for (let L = 0; L < dimD; L++) {
       mask.fill(0, 0, stride);
@@ -689,7 +700,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
           // 合并结果与逐面输出严格等价。
           const sky = cornerSky[0];
           const blk = cornerBlock[0];
-          mask[V * dimU + U] = (id | (ao[0] << 8) | (sky << 10) | (blk << 14)) + 1;
+          mask[V * dimU + U] = (id | (ao[0] << 16) | (sky << 18) | (blk << 22)) + 1;
         }
       }
 
@@ -711,11 +722,11 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
           for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) mask[(V + j) * dimU + U + i] = 0;
 
           const k = key - 1;
-          const id = k & 255;
-          const ao = (k >> 8) & 3;
+          const id = k & 0xffff;
+          const ao = (k >> 16) & 3;
           // 合并面四角光照一致（入 mask 前已校验），所以 4 个顶点共用一份光
-          fillUniform(quadSky, ((k >> 10) & 15) / 15);
-          fillUniform(quadBlock, ((k >> 14) & 15) / 15);
+          fillUniform(quadSky, ((k >> 18) & 15) / 15);
+          fillUniform(quadBlock, ((k >> 22) & 15) / 15);
           const def = src.def(id);
           const tile = src.uv(tileFor(def, face));
           const g = passFor(def);

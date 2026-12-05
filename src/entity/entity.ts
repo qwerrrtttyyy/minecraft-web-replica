@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AIService } from '../ai/AIService';
-import { ANIMALS, BEES, BREED, FISH, NEW_MOBS, POPULATION } from '../core/tuning';
+import { ANIMALS, BEES, BREED, NEW_MOBS, POPULATION } from '../core/tuning';
 import type { Particles } from '../gfx/particles';
 import { moveBody, type PhysicsBody } from '../player/physics';
 import type { EventService } from '../services/events';
@@ -13,18 +13,14 @@ import { canBreed, isBreedFood, pickMate } from './breeding';
 import {
   buildBee,
   buildChicken,
-  buildCod,
   buildCow,
   buildCreeper,
   buildPig,
-  buildPufferfish,
   buildRabbit,
-  buildSalmon,
   buildSheep,
   buildSkeleton,
   buildSpider,
   buildSquid,
-  buildTropicalFish,
   buildZombie,
   type MobModel,
 } from './models';
@@ -82,10 +78,6 @@ export interface EntityContext {
 
 let NEXT_ID = 1;
 
-/** 深邃之海：鱼类实体 id（NEW_MOBS 权重抽取与种群统计都用这张小表） */
-const FISH_TYPES = ['cod', 'salmon', 'tropical_fish', 'pufferfish'] as const;
-type FishType = (typeof FISH_TYPES)[number];
-
 /** 球面滚动轴：模块级复用 Vector3，避免每帧分配 */
 const ROLL_AXIS = new THREE.Vector3();
 
@@ -111,8 +103,6 @@ export class Entity implements PhysicsBody {
   private hurtFlash = 0;
   /** 拾取冷却：spawn 后延迟，防「刚投出即被捡回」 */
   pickupCooldown = 0;
-  /** 河豚膨胀度 0~1：玩家靠近时升高、远离回落；接触伤害只在膨胀后结算（深邃之海） */
-  puff = 0;
   /** 篮球自旋角速度（仅 bounce 物理使用），投掷 / 拍打注入，受空气阻力与摩擦衰减 */
   spin = { x: 0, y: 0, z: 0 };
   private state: 'idle' | 'walk' = 'idle';
@@ -203,24 +193,9 @@ export class Entity implements PhysicsBody {
       this.loveTimer = Math.max(0, this.loveTimer - dt);
       this.cooldown = Math.max(0, this.cooldown - dt);
     }
-    // 河豚（深邃之海）：玩家靠近时膨胀并造成接触伤害；远离缓慢回落
-    if (this.type.id === 'pufferfish' && ctx && !ctx.playerDead) {
-      const pdx = ctx.playerPos.x - this.pos.x;
-      const pdy = Math.abs(ctx.playerPos.y - this.pos.y);
-      const pdz = ctx.playerPos.z - this.pos.z;
-      const near = pdx * pdx + pdz * pdz < 2.2 * 2.2 && pdy < 1.6;
-      const puffStep = Math.min(1, dt * (near ? 4 : 1.5));
-      this.puff += ((near ? 1 : 0) - this.puff) * puffStep;
-      if (near && this.puff > 0.5 && this.attackCooldown <= 0) {
-        this.attackCooldown = 1.05;
-        ctx.hurtPlayer(this.type.damage ?? 2, '河豚的毒素', 'attack');
-      }
-    }
-
     // 受击闪光的目标必须按体型基准缩放：写死 1 会让幼崽挨一下就变大。
     // 先推进 age 再算目标，成长跨过 growTime 的这一帧缩放就会跟上去。
-    // 河豚膨胀叠加在体型上：完全膨胀时放大到 1.6 倍。
-    const scaleTarget = this.scaleBase * (this.hurtFlash > 0 ? 1.14 : 1) * (1 + 0.6 * this.puff);
+    const scaleTarget = this.scaleBase * (this.hurtFlash > 0 ? 1.14 : 1);
     const scaleNow = this.model.group.scale.x;
     if (Math.abs(scaleNow - scaleTarget) > 1e-4) {
       const diff = scaleTarget - scaleNow;
@@ -644,60 +619,6 @@ export class EntityManager {
       dayOnly: true,
       drops: [{ name: 'item:honeycomb', min: 1, max: 2 }],
     });
-    // ---- 深邃之海：4 种水生鱼（数值来自 tuning.ts 的 NEW_MOBS / FISH）----
-    const cod = NEW_MOBS.cod;
-    this.registerType({
-      id: 'cod',
-      label: '鳕鱼',
-      width: cod.width,
-      height: cod.height,
-      speed: cod.speed,
-      build: buildCod,
-      health: cod.health,
-      aquatic: cod.aquatic,
-      weight: cod.weight,
-      drops: cod.drops.map((d) => ({ ...d })),
-    });
-    const salmon = NEW_MOBS.salmon;
-    this.registerType({
-      id: 'salmon',
-      label: '鲑鱼',
-      width: salmon.width,
-      height: salmon.height,
-      speed: salmon.speed,
-      build: buildSalmon,
-      health: salmon.health,
-      aquatic: salmon.aquatic,
-      weight: salmon.weight,
-      drops: salmon.drops.map((d) => ({ ...d })),
-    });
-    const tropical = NEW_MOBS.tropical_fish;
-    this.registerType({
-      id: 'tropical_fish',
-      label: '热带鱼',
-      width: tropical.width,
-      height: tropical.height,
-      speed: tropical.speed,
-      build: buildTropicalFish,
-      health: tropical.health,
-      aquatic: tropical.aquatic,
-      weight: tropical.weight,
-      drops: tropical.drops.map((d) => ({ ...d })),
-    });
-    const puffer = NEW_MOBS.pufferfish;
-    this.registerType({
-      id: 'pufferfish',
-      label: '河豚',
-      width: puffer.width,
-      height: puffer.height,
-      speed: puffer.speed,
-      build: buildPufferfish,
-      health: puffer.health,
-      aquatic: puffer.aquatic,
-      weight: puffer.weight,
-      damage: puffer.damage,
-      drops: puffer.drops.map((d) => ({ ...d })),
-    });
   }
 
   registerType(type: EntityType) {
@@ -871,55 +792,6 @@ export class EntityManager {
   }
 
   /**
-   * 在近岸水域按同种小群生成鱼（深邃之海）。
-   * 落点要求海平面下至少 3 格连续水体，避免把鱼刷进浮冰 / 浅滩；
-   * 一群 FISH.schoolMin~schoolMax 只，全部鱼类共享 FISH.cap 上限。
-   */
-  private trySpawnFish(playerPos: THREE.Vector3): boolean {
-    if (!this.allowSpawn || this.entities.length >= POPULATION.cap) return false;
-    const fishCount = this.entities.filter((e) => FISH_TYPES.includes(e.type.id as FishType)).length;
-    if (fishCount >= FISH.cap) return false;
-    const table = FISH_TYPES.map((id) => ({
-      id,
-      weight: (NEW_MOBS as Record<string, { weight?: number }>)[id].weight ?? 1,
-    }));
-    const total = table.reduce((s, t) => s + t.weight, 0);
-    const isWater = (id: number) => id !== 0 && this.world.registry.get(id).liquid;
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const ang = Math.random() * Math.PI * 2;
-      const dist = FISH.distMin + Math.random() * (FISH.distMax - FISH.distMin);
-      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
-      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
-      const h = this.world.surfaceHeight(x, z);
-      if (!isWater(this.world.getBlock(x, h + 1, z)) || !isWater(this.world.getBlock(x, h + 3, z))) continue;
-      // 按权重抽一种鱼
-      let r = Math.random() * total;
-      let typeId: FishType = FISH_TYPES[0];
-      for (const t of table) {
-        r -= t.weight;
-        if (r < 0) {
-          typeId = t.id;
-          break;
-        }
-      }
-      const school = FISH.schoolMin + ((Math.random() * (FISH.schoolMax - FISH.schoolMin + 1)) | 0);
-      const n = Math.min(school, FISH.cap - fishCount);
-      let spawned = 0;
-      for (let k = 0; k < n; k++) {
-        // 同群个体在落点附近小半径内各自找水格，形成松散鱼群
-        const fx = x + ((Math.random() * 5) | 0) - 2;
-        const fz = z + ((Math.random() * 5) | 0) - 2;
-        const fh = this.world.surfaceHeight(fx, fz);
-        if (!isWater(this.world.getBlock(fx, fh + 1, fz))) continue;
-        this.spawn(typeId, fx + 0.5, fh + 1.2 + Math.random() * 1.6, fz + 0.5);
-        spawned++;
-      }
-      if (spawned > 0) return true;
-    }
-    return false;
-  }
-
-  /**
    * 在玩家附近的花朵旁刷新蜜蜂（愿春风永续）。
    * 只在白天 / 非雨天调用；同屏上限 BEES.cap，落点必须是花且下方有支撑。
    */
@@ -984,8 +856,6 @@ export class EntityManager {
       const hostileType = wantHostile ? hostilePool[(Math.random() * hostilePool.length) | 0] : undefined;
       this.trySpawnNear(playerPos, hostileType);
       if (!hostileType && Math.random() < 0.3) this.trySpawnSquid(playerPos);
-      // 深邃之海：水域鱼群，独立于地面被动动物配额（鱼类共享 FISH.cap）
-      if (Math.random() < 0.45) this.trySpawnFish(playerPos);
     }
   }
 

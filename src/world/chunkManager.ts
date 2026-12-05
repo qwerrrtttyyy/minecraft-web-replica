@@ -512,7 +512,7 @@ export class ChunkManager implements System {
       };
     }
     // 各通道统一安装图集平铺（会串联 water 已有的 onBeforeCompile）
-    for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch]);
+    for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch], this.atlas.tileUvSize);
 
     if (options.forceMainThread) {
       this.mode = 'main';
@@ -851,7 +851,7 @@ export class ChunkManager implements System {
 
   private recycleSnapshots(buffers: ArrayBuffer[] | undefined): void {
     if (!buffers || buffers.length < 3 || this.snapshotPool.length >= 12) return;
-    const data = new Uint8Array(buffers[0]);
+    const data = new Uint16Array(buffers[0]);
     const sky = new Uint8Array(buffers[1]);
     const block = new Uint8Array(buffers[2]);
     // 尺寸不符（配置变更 / 旧版本回传）就不回收，宁可丢给 GC

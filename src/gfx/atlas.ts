@@ -10,21 +10,26 @@ import { FACES } from '../world/faces';
 
 const TILE = 16;
 /**
- * 32×32 = 1024 槽：内置方块 + 22 种插件植物 + 物品 + 运行时 registerTile 都有富余。
- * v1.7.0 起从 16×16 扩容：评估报告指出 256 槽是内容扩张的硬天花板，
- * 8 种新花卉 + 蜂巢 / 蜂蜜恰好把旧图集用满。UV 尺寸由 GRID 推导，shader 走 uniform，
- * 扩容不需要改顶点布局。
+ * 图集网格：默认 64×64 = 4096 槽（v1.7 为 32×32=1024，更早 16×16=256）。
+ * 每次扩容都证明"上一版是硬天花板"的判断不成立；UV 尺寸由 GRID 推导、shader 走 uniform，
+ * 顶点布局不变。构造参数可切回 32 供 A/B 对比。
  */
-const GRID = 32;
-const SIZE = TILE * GRID;
-
-/**
- * tile 边缘内缩（占 tile 比例）：防止图集渗色。
- * 全部 tile 共用同一个内缩，因此 tile 的 UV 尺寸也是常量。
- */
-export const TILE_INSET = 0.02 / TILE;
-/** 单个 tile 的 UV 尺寸 [du, dv]，全图集一致 —— 顶点只需存 tile 起点 */
-export const TILE_UV_SIZE: readonly [number, number] = [1 / GRID - TILE_INSET * 2, 1 / GRID - TILE_INSET * 2];
+export const DEFAULT_GRID = 64;
+/** 硬上限：保守移动端 WebGL MAX_TEXTURE_SIZE≥2048，1024² 纹理安全 */
+export const MAX_GRID = 64;
+/** 内缩像素恒定（0.64px）：扩容前后渲染像素逐点一致的关键 */
+const INSET_PX = 0.64;
+/** 给定 GRID 的 UV 内缩（占整图比例）；TILE_INSET 随 GRID 换算，像素恒定 */
+export const tileInsetFor = (grid: number) => INSET_PX / (TILE * grid);
+/** 给定 GRID 的单 tile UV 尺寸 [du, dv]，全图集一致 */
+export const tileUvSizeFor = (grid: number): readonly [number, number] => {
+  const d = 1 / grid - tileInsetFor(grid) * 2;
+  return [d, d];
+};
+/** 兼容旧导出：默认档（64）内缩 */
+export const TILE_INSET = tileInsetFor(DEFAULT_GRID);
+/** 兼容旧导出：默认档（64）tile UV 尺寸 —— 顶点只需存 tile 起点 */
+export const TILE_UV_SIZE: readonly [number, number] = tileUvSizeFor(DEFAULT_GRID);
 
 /** 像素画布 */
 class Px {
@@ -2091,8 +2096,8 @@ function builtinPainters(): Record<string, Painter> {
 /**
  * 新增的两个方块侧面纹理。
  * 定义在此处、并在构造函数中放到全部既有纹理之后注册，是为了让既有 64 张 tile
- * 的图集索引保持 0..63 完全不变。图集为 32×32=1024 格、UV 按 GRID 动态计算，
- * 新增两张不会触发扩容，也不影响任何既有纹理的渲染。
+ * 的图集索引保持 0..63 完全不变。图集为 64×64=4096 格（默认，构造参数可配置）、UV 按 GRID 动态计算，
+ * 新增两张不会触发扩容，也不影响任何既有纹理的渲染（内缩像素恒定，UV 数值变化不影响采样像素）。
  */
 
 /** 南瓜侧面：橙色底 + 纵向棱纹 + 顶部短梗，呼应 pumpkin_face / pumpkin_top */
@@ -2772,872 +2777,560 @@ const drawIsoBox = (
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 };
 
+/** 图集构造参数；grid 默认 DEFAULT_GRID(64)，builtins=false 供容量测试构造空图集 */
+export interface AtlasOptions {
+  grid?: number;
+  builtins?: boolean;
+}
+
 export class TextureAtlas {
   readonly texture: THREE.CanvasTexture;
+  /** 实际网格边长（槽位 = grid²） */
+  readonly grid: number;
+  /** 画布边长像素 = TILE * grid */
+  readonly size: number;
+  /** 单 tile 的 UV 尺寸，随 grid 推导（tiled shader uniform 消费） */
+  readonly tileUvSize: readonly [number, number];
+  /** 内缩占整图比例 = INSET_PX / size（像素恒定） */
+  private readonly inset: number;
   private painters = new Map<string, Painter>();
   private indices = new Map<string, number>();
   private canvas: HTMLCanvasElement;
   private tileCache = new Map<string, HTMLCanvasElement>();
   private avgCache = new Map<string, [number, number, number]>();
 
-  constructor() {
+  constructor(options: AtlasOptions = {}) {
+    const grid = options.grid ?? DEFAULT_GRID;
+    if (!Number.isInteger(grid) || grid < 1 || (grid & (grid - 1)) !== 0 || grid > MAX_GRID) {
+      throw new Error(`图集 GRID 必须是 1..${MAX_GRID} 的 2 的幂: ${grid}`);
+    }
+    this.grid = grid;
+    this.size = TILE * grid;
+    this.inset = tileInsetFor(grid);
+    this.tileUvSize = tileUvSizeFor(grid);
     const builtins = builtinPainters();
-    for (const [name, fn] of Object.entries(builtins)) this.painters.set(name, fn);
-    this.painters.set('white_wool', woolPainter(0xe9ecec));
-    this.painters.set('red_wool', woolPainter(0xa12722));
-    this.painters.set('blue_wool', woolPainter(0x35399d));
-    this.painters.set('yellow_wool', woolPainter(0xf0af15));
-    this.painters.set('orange_wool', woolPainter(0xd97b1f));
-    this.painters.set('green_wool', woolPainter(0x3f7a2f));
-    this.painters.set('purple_wool', woolPainter(0x7a3f9e));
-    this.painters.set('black_wool', woolPainter(0x24242a));
-    // 新增：放在全部既有纹理之后注册，既有 64 张 tile 的索引保持不变
-    this.painters.set('pumpkin_side', pumpkinSidePainter);
-    this.painters.set('bookshelf_side', bookshelfSidePainter);
-    this.painters.set('stick', stickPainter);
-    // v1.6：肥料 / 骨粉物品纹理，追加在末尾以保持既有 tile 索引不变
-    this.painters.set('fertilizer', fertilizerPainter);
-    this.painters.set('bone_meal', boneMealPainter);
-    this.painters.set('composter_side', composterSidePainter);
-    this.painters.set('composter_top', composterTopPainter(false));
-    this.painters.set('composter_ready_top', composterTopPainter(true));
-    this.painters.set('composter_bottom', composterSidePainter);
-    // v1.7：内容植物产出物品纹理，追加在末尾以保持既有 tile 索引不变
-    this.painters.set('cotton', (p, rng) => {
-      p.clear();
-      // 三团棉絮 + 两粒深色棉籽
-      for (const [cx, cy, r] of [
-        [6, 9, 2.2],
-        [10, 8, 2.4],
-        [8, 12, 2.0],
-      ] as const) {
-        for (let y = 0; y < 16; y++) {
-          for (let x = 0; x < 16; x++) {
-            const dx = x - cx,
-              dy = y - cy;
-            if (dx * dx + dy * dy > r * r) continue;
-            p.set(x, y, jitter(dx * dx + dy * dy > 1 ? 0xf0f0e8 : 0xffffff, rng, 4));
+    if (options.builtins !== false) {
+      for (const [name, fn] of Object.entries(builtins)) this.painters.set(name, fn);
+      this.painters.set('white_wool', woolPainter(0xe9ecec));
+      this.painters.set('red_wool', woolPainter(0xa12722));
+      this.painters.set('blue_wool', woolPainter(0x35399d));
+      this.painters.set('yellow_wool', woolPainter(0xf0af15));
+      this.painters.set('orange_wool', woolPainter(0xd97b1f));
+      this.painters.set('green_wool', woolPainter(0x3f7a2f));
+      this.painters.set('purple_wool', woolPainter(0x7a3f9e));
+      this.painters.set('black_wool', woolPainter(0x24242a));
+      // 新增：放在全部既有纹理之后注册，既有 64 张 tile 的索引保持不变
+      this.painters.set('pumpkin_side', pumpkinSidePainter);
+      this.painters.set('bookshelf_side', bookshelfSidePainter);
+      this.painters.set('stick', stickPainter);
+      // v1.6：肥料 / 骨粉物品纹理，追加在末尾以保持既有 tile 索引不变
+      this.painters.set('fertilizer', fertilizerPainter);
+      this.painters.set('bone_meal', boneMealPainter);
+      this.painters.set('composter_side', composterSidePainter);
+      this.painters.set('composter_top', composterTopPainter(false));
+      this.painters.set('composter_ready_top', composterTopPainter(true));
+      this.painters.set('composter_bottom', composterSidePainter);
+      // v1.7：内容植物产出物品纹理，追加在末尾以保持既有 tile 索引不变
+      this.painters.set('cotton', (p, rng) => {
+        p.clear();
+        // 三团棉絮 + 两粒深色棉籽
+        for (const [cx, cy, r] of [
+          [6, 9, 2.2],
+          [10, 8, 2.4],
+          [8, 12, 2.0],
+        ] as const) {
+          for (let y = 0; y < 16; y++) {
+            for (let x = 0; x < 16; x++) {
+              const dx = x - cx,
+                dy = y - cy;
+              if (dx * dx + dy * dy > r * r) continue;
+              p.set(x, y, jitter(dx * dx + dy * dy > 1 ? 0xf0f0e8 : 0xffffff, rng, 4));
+            }
           }
         }
-      }
-      p.set(7, 9, 0x8a6a3a);
-      p.set(10, 11, 0x8a6a3a);
-    });
-    this.painters.set('rice', (p, rng) => {
-      p.clear();
-      // 一小把稻米粒：米白色椭圆粒叠放
-      for (const [x, y] of [
-        [6, 7],
-        [9, 6],
-        [7, 10],
-        [10, 9],
-        [5, 11],
-        [8, 12],
-        [11, 11],
-      ]) {
-        p.set(x, y, jitter(0xf4f0e0, rng, 4));
-        p.set(x + 1, y, jitter(0xe0d8c0, rng, 4));
-      }
-      p.set(7, 8, 0xc0b898);
-      p.set(10, 10, 0xc0b898);
-    });
-    this.painters.set('grapes', (p, rng) => {
-      p.clear();
-      // 紫葡萄串：上宽下窄的三角簇 + 顶部短梗与叶
-      stem(p, 8, 1, 3, 0x4a6a2a);
-      p.set(10, 2, 0x5aa236);
-      for (const [x, y] of [
-        [6, 5],
-        [9, 5],
-        [5, 8],
-        [8, 8],
-        [11, 8],
-        [6, 11],
-        [9, 11],
-        [8, 13],
-      ]) {
-        const c = jitter(0x8a3ac8, rng, 12);
-        p.set(x, y, c);
-        p.set(x + 1, y, c);
-        p.set(x, y + 1, jitter(0x6a2a9a, rng, 10));
-      }
-      p.set(6, 5, 0xb06ae8);
-      p.set(9, 5, 0xb06ae8);
-    });
-    this.painters.set('chili', (p, rng) => {
-      p.clear();
-      // 一枚弯月形红辣椒 + 绿蒂
-      for (let y = 4; y <= 13; y++) {
-        const x0 = y < 8 ? 8 : 7 - ((y - 8) >> 1);
-        p.set(x0, y, jitter(0xd03828, rng, 10));
-        p.set(x0 + 1, y, jitter(0xf06a4a, rng, 10));
-        p.set(x0 + 2, y, jitter(0xa82818, rng, 8));
-      }
-      p.set(9, 4, 0x4a7a2a);
-      p.set(10, 3, 0x5a8a3a);
-      p.set(8, 13, 0xf8a080);
-    });
-    this.painters.set('glow_spore', (p, rng) => {
-      p.clear();
-      // 发光孢子团：青绿光斑 + 中心亮点，呼应荧光植物配色
-      for (let y = 3; y <= 13; y++) {
-        for (let x = 3; x <= 12; x++) {
-          const dx = x - 7.5,
-            dy = y - 8;
-          if (dx * dx + dy * dy > 14) continue;
-          const d = dx * dx + dy * dy;
-          p.set(x, y, jitter(d > 7 ? 0x3f8f6a : d > 2.5 ? 0x6ad0a8 : 0x9ff0d8, rng, 10));
-        }
-      }
-      p.set(7, 8, 0xd8ffe8);
-      p.set(8, 8, 0xd8ffe8);
-    });
-    // C01：新物品纹理，全部追加在既有 painter 之后，既有 tile 索引保持不变
-    this.painters.set('coal', coalPainter);
-    this.painters.set('leather', leatherPainter);
-    this.painters.set('beef', beefPainter);
-    this.painters.set('feather', featherPainter);
-    this.painters.set('egg', eggPainter);
-    this.painters.set('rabbit_meat', rabbitMeatPainter);
-    // ---- 矿物→材料→熔炼闭环物品纹理：追加在末尾，既有 tile 索引不变 ----
-    // 原矿：不规则的粗矿团块
-    const rawOrePainter =
-      (base: number, dark: number, light: number) =>
-      (p: { clear(): void; set(x: number, y: number, c: number): void }, rng: () => number) => {
+        p.set(7, 9, 0x8a6a3a);
+        p.set(10, 11, 0x8a6a3a);
+      });
+      this.painters.set('rice', (p, rng) => {
         p.clear();
-        for (let y = 4; y < 13; y++) {
-          for (let x = 3; x < 13; x++) {
-            const dx = x - 8,
+        // 一小把稻米粒：米白色椭圆粒叠放
+        for (const [x, y] of [
+          [6, 7],
+          [9, 6],
+          [7, 10],
+          [10, 9],
+          [5, 11],
+          [8, 12],
+          [11, 11],
+        ]) {
+          p.set(x, y, jitter(0xf4f0e0, rng, 4));
+          p.set(x + 1, y, jitter(0xe0d8c0, rng, 4));
+        }
+        p.set(7, 8, 0xc0b898);
+        p.set(10, 10, 0xc0b898);
+      });
+      this.painters.set('grapes', (p, rng) => {
+        p.clear();
+        // 紫葡萄串：上宽下窄的三角簇 + 顶部短梗与叶
+        stem(p, 8, 1, 3, 0x4a6a2a);
+        p.set(10, 2, 0x5aa236);
+        for (const [x, y] of [
+          [6, 5],
+          [9, 5],
+          [5, 8],
+          [8, 8],
+          [11, 8],
+          [6, 11],
+          [9, 11],
+          [8, 13],
+        ]) {
+          const c = jitter(0x8a3ac8, rng, 12);
+          p.set(x, y, c);
+          p.set(x + 1, y, c);
+          p.set(x, y + 1, jitter(0x6a2a9a, rng, 10));
+        }
+        p.set(6, 5, 0xb06ae8);
+        p.set(9, 5, 0xb06ae8);
+      });
+      this.painters.set('chili', (p, rng) => {
+        p.clear();
+        // 一枚弯月形红辣椒 + 绿蒂
+        for (let y = 4; y <= 13; y++) {
+          const x0 = y < 8 ? 8 : 7 - ((y - 8) >> 1);
+          p.set(x0, y, jitter(0xd03828, rng, 10));
+          p.set(x0 + 1, y, jitter(0xf06a4a, rng, 10));
+          p.set(x0 + 2, y, jitter(0xa82818, rng, 8));
+        }
+        p.set(9, 4, 0x4a7a2a);
+        p.set(10, 3, 0x5a8a3a);
+        p.set(8, 13, 0xf8a080);
+      });
+      this.painters.set('glow_spore', (p, rng) => {
+        p.clear();
+        // 发光孢子团：青绿光斑 + 中心亮点，呼应荧光植物配色
+        for (let y = 3; y <= 13; y++) {
+          for (let x = 3; x <= 12; x++) {
+            const dx = x - 7.5,
               dy = y - 8;
-            if (dx * dx + dy * dy * 1.6 > 22) continue;
-            p.set(x, y, jitter(base, rng, 14));
+            if (dx * dx + dy * dy > 14) continue;
+            const d = dx * dx + dy * dy;
+            p.set(x, y, jitter(d > 7 ? 0x3f8f6a : d > 2.5 ? 0x6ad0a8 : 0x9ff0d8, rng, 10));
+          }
+        }
+        p.set(7, 8, 0xd8ffe8);
+        p.set(8, 8, 0xd8ffe8);
+      });
+      // C01：新物品纹理，全部追加在既有 painter 之后，既有 tile 索引保持不变
+      this.painters.set('coal', coalPainter);
+      this.painters.set('leather', leatherPainter);
+      this.painters.set('beef', beefPainter);
+      this.painters.set('feather', featherPainter);
+      this.painters.set('egg', eggPainter);
+      this.painters.set('rabbit_meat', rabbitMeatPainter);
+      // ---- 矿物→材料→熔炼闭环物品纹理：追加在末尾，既有 tile 索引不变 ----
+      // 原矿：不规则的粗矿团块
+      const rawOrePainter =
+        (base: number, dark: number, light: number) =>
+        (p: { clear(): void; set(x: number, y: number, c: number): void }, rng: () => number) => {
+          p.clear();
+          for (let y = 4; y < 13; y++) {
+            for (let x = 3; x < 13; x++) {
+              const dx = x - 8,
+                dy = y - 8;
+              if (dx * dx + dy * dy * 1.6 > 22) continue;
+              p.set(x, y, jitter(base, rng, 14));
+            }
+          }
+          for (const [x, y] of [
+            [5, 6],
+            [9, 5],
+            [7, 9],
+            [10, 10],
+          ] as const) {
+            p.set(x, y, light);
+            p.set(x, y + 1, dark);
+          }
+        };
+      this.painters.set('raw_iron', rawOrePainter(0xc79c7c, 0x8a6a52, 0xe8cdb8));
+      this.painters.set('raw_gold', rawOrePainter(0xd9b53c, 0x93722a, 0xf5e37a));
+      this.painters.set('raw_copper', rawOrePainter(0xa85b3d, 0x6e3a26, 0xd88a64));
+      // 锭：平行四边形金属条
+      const ingotPainter =
+        (base: number, dark: number, light: number) =>
+        (p: { clear(): void; set(x: number, y: number, c: number): void }, rng: () => number) => {
+          p.clear();
+          for (let y = 6; y < 11; y++) {
+            const in0 = y - 6,
+              off = 2 - in0;
+            for (let x = 3 + off; x < 13 + off; x++) {
+              p.set(x, y, jitter(x === 3 + off || y === 10 ? dark : base, rng, 8));
+            }
+          }
+          for (let x = 5; x < 11; x++) p.set(x, 7, light);
+          p.set(3, 10, dark);
+          p.set(4, 10, dark);
+        };
+      this.painters.set('iron_ingot', ingotPainter(0xd8bfa8, 0x9c8472, 0xf2e2d4));
+      this.painters.set('gold_ingot', ingotPainter(0xe8c23c, 0xa8871e, 0xf8e88a));
+      this.painters.set('copper_ingot', ingotPainter(0xc46a45, 0x8a4426, 0xe8a37e));
+      // 钻石：青色菱形宝石
+      this.painters.set('diamond', (p, rng) => {
+        p.clear();
+        for (let y = 3; y < 13; y++) {
+          const w = y < 8 ? y - 3 : 12 - y;
+          for (let x = 8 - w; x <= 8 + w; x++) {
+            p.set(x, y, jitter(x <= 8 - w + 1 || y > 10 ? 0x2fb8a8 : 0x4aedd9, rng, 10));
+          }
+        }
+        p.set(7, 5, 0xbdf8f0);
+        p.set(8, 5, 0xbdf8f0);
+      });
+      // 青金石：深蓝石块 + 亮蓝斑点
+      this.painters.set('lapis', (p, rng) => {
+        p.clear();
+        for (let y = 3; y < 13; y++) {
+          for (let x = 3; x < 13; x++) {
+            if ((x === 3 || x === 12) && (y === 3 || y === 12)) continue;
+            p.set(x, y, jitter(0x1e4bd8, rng, 16));
+          }
+        }
+        for (const [x, y] of [
+          [5, 5],
+          [9, 6],
+          [6, 9],
+          [10, 10],
+          [8, 4],
+        ] as const) {
+          p.set(x, y, 0x6a9af0);
+        }
+      });
+      // 红石粉：散落的红色粉末堆
+      this.painters.set('redstone', (p, rng) => {
+        p.clear();
+        for (let i = 0; i < 40; i++) {
+          const x = 3 + ((rng() * 10) | 0);
+          const y = 6 + ((rng() * 7) | 0);
+          p.set(x, y, jitter(0xd41c1c, rng, 18));
+        }
+        for (let x = 5; x < 11; x++) p.set(x, 11, 0x8e1010);
+      });
+      // 绿宝石：绿色长六边形宝石
+      this.painters.set('emerald', (p, rng) => {
+        p.clear();
+        for (let y = 3; y < 13; y++) {
+          const w = y < 5 || y > 10 ? 2 : 4;
+          for (let x = 8 - w; x <= 8 + w; x++) {
+            p.set(x, y, jitter(x <= 8 - w + 1 ? 0x0fa84a : 0x17dd62, rng, 10));
+          }
+        }
+        p.set(7, 4, 0xa8f8c8);
+        p.set(7, 5, 0xa8f8c8);
+      });
+      // 木炭：与煤炭同形但带木纹焦痕
+      this.painters.set('charcoal', (p, rng) => {
+        p.clear();
+        for (let y = 3; y < 13; y++) {
+          for (let x = 3; x < 13; x++) {
+            if ((x === 3 || x === 12) && (y === 3 || y === 12)) continue;
+            p.set(x, y, jitter(0x1c1a16, rng, 10));
           }
         }
         for (const [x, y] of [
           [5, 6],
-          [9, 5],
-          [7, 9],
-          [10, 10],
+          [9, 8],
+          [6, 10],
         ] as const) {
-          p.set(x, y, light);
-          p.set(x, y + 1, dark);
+          p.set(x, y, 0x4a3c2c);
+          p.set(x + 1, y, 0x6a563c);
         }
-      };
-    this.painters.set('raw_iron', rawOrePainter(0xc79c7c, 0x8a6a52, 0xe8cdb8));
-    this.painters.set('raw_gold', rawOrePainter(0xd9b53c, 0x93722a, 0xf5e37a));
-    this.painters.set('raw_copper', rawOrePainter(0xa85b3d, 0x6e3a26, 0xd88a64));
-    // 锭：平行四边形金属条
-    const ingotPainter =
-      (base: number, dark: number, light: number) =>
-      (p: { clear(): void; set(x: number, y: number, c: number): void }, rng: () => number) => {
+      });
+      // 熟肉：棕色肉块 + 深色烤纹
+      const cookedMeatPainter = (
+        p: { clear(): void; set(x: number, y: number, c: number): void },
+        rng: () => number,
+      ) => {
         p.clear();
-        for (let y = 6; y < 11; y++) {
-          const in0 = y - 6,
-            off = 2 - in0;
-          for (let x = 3 + off; x < 13 + off; x++) {
-            p.set(x, y, jitter(x === 3 + off || y === 10 ? dark : base, rng, 8));
+        for (let y = 3; y < 13; y++) {
+          for (let x = 3; x < 13; x++) {
+            const edge = x === 3 || x === 12 || y === 3 || y === 12;
+            p.set(x, y, jitter(edge ? 0x5c3818 : 0x9c6430, rng, 10));
           }
         }
-        for (let x = 5; x < 11; x++) p.set(x, 7, light);
-        p.set(3, 10, dark);
-        p.set(4, 10, dark);
+        for (const [x, y] of [
+          [5, 5],
+          [6, 5],
+          [9, 8],
+          [10, 9],
+          [7, 10],
+        ] as const) {
+          p.set(x, y, 0x6a4420);
+        }
       };
-    this.painters.set('iron_ingot', ingotPainter(0xd8bfa8, 0x9c8472, 0xf2e2d4));
-    this.painters.set('gold_ingot', ingotPainter(0xe8c23c, 0xa8871e, 0xf8e88a));
-    this.painters.set('copper_ingot', ingotPainter(0xc46a45, 0x8a4426, 0xe8a37e));
-    // 钻石：青色菱形宝石
-    this.painters.set('diamond', (p, rng) => {
-      p.clear();
-      for (let y = 3; y < 13; y++) {
-        const w = y < 8 ? y - 3 : 12 - y;
-        for (let x = 8 - w; x <= 8 + w; x++) {
-          p.set(x, y, jitter(x <= 8 - w + 1 || y > 10 ? 0x2fb8a8 : 0x4aedd9, rng, 10));
-        }
-      }
-      p.set(7, 5, 0xbdf8f0);
-      p.set(8, 5, 0xbdf8f0);
-    });
-    // 青金石：深蓝石块 + 亮蓝斑点
-    this.painters.set('lapis', (p, rng) => {
-      p.clear();
-      for (let y = 3; y < 13; y++) {
-        for (let x = 3; x < 13; x++) {
-          if ((x === 3 || x === 12) && (y === 3 || y === 12)) continue;
-          p.set(x, y, jitter(0x1e4bd8, rng, 16));
-        }
-      }
-      for (const [x, y] of [
-        [5, 5],
-        [9, 6],
-        [6, 9],
-        [10, 10],
-        [8, 4],
-      ] as const) {
-        p.set(x, y, 0x6a9af0);
-      }
-    });
-    // 红石粉：散落的红色粉末堆
-    this.painters.set('redstone', (p, rng) => {
-      p.clear();
-      for (let i = 0; i < 40; i++) {
-        const x = 3 + ((rng() * 10) | 0);
-        const y = 6 + ((rng() * 7) | 0);
-        p.set(x, y, jitter(0xd41c1c, rng, 18));
-      }
-      for (let x = 5; x < 11; x++) p.set(x, 11, 0x8e1010);
-    });
-    // 绿宝石：绿色长六边形宝石
-    this.painters.set('emerald', (p, rng) => {
-      p.clear();
-      for (let y = 3; y < 13; y++) {
-        const w = y < 5 || y > 10 ? 2 : 4;
-        for (let x = 8 - w; x <= 8 + w; x++) {
-          p.set(x, y, jitter(x <= 8 - w + 1 ? 0x0fa84a : 0x17dd62, rng, 10));
-        }
-      }
-      p.set(7, 4, 0xa8f8c8);
-      p.set(7, 5, 0xa8f8c8);
-    });
-    // 木炭：与煤炭同形但带木纹焦痕
-    this.painters.set('charcoal', (p, rng) => {
-      p.clear();
-      for (let y = 3; y < 13; y++) {
-        for (let x = 3; x < 13; x++) {
-          if ((x === 3 || x === 12) && (y === 3 || y === 12)) continue;
-          p.set(x, y, jitter(0x1c1a16, rng, 10));
-        }
-      }
-      for (const [x, y] of [
-        [5, 6],
-        [9, 8],
-        [6, 10],
-      ] as const) {
-        p.set(x, y, 0x4a3c2c);
-        p.set(x + 1, y, 0x6a563c);
-      }
-    });
-    // 熟肉：棕色肉块 + 深色烤纹
-    const cookedMeatPainter = (p: { clear(): void; set(x: number, y: number, c: number): void }, rng: () => number) => {
-      p.clear();
-      for (let y = 3; y < 13; y++) {
-        for (let x = 3; x < 13; x++) {
-          const edge = x === 3 || x === 12 || y === 3 || y === 12;
-          p.set(x, y, jitter(edge ? 0x5c3818 : 0x9c6430, rng, 10));
-        }
-      }
-      for (const [x, y] of [
-        [5, 5],
-        [6, 5],
-        [9, 8],
-        [10, 9],
-        [7, 10],
-      ] as const) {
-        p.set(x, y, 0x6a4420);
-      }
-    };
-    this.painters.set('cooked_porkchop', cookedMeatPainter);
-    this.painters.set('cooked_beef', cookedMeatPainter);
-    // v1.7：重点株特化产物纹理，追加在末尾以保持既有 tile 索引不变
-    this.painters.set('garlic', (p, rng) => {
-      p.clear();
-      // 一整头蒜：球形蒜瓣 + 顶部短茎
-      for (let y = 5; y <= 13; y++) {
-        for (let x = 4; x <= 11; x++) {
-          const dx = x - 7.5,
-            dy = y - 9.5;
-          if (dx * dx + dy * dy * 1.3 > 12) continue;
-          p.set(x, y, jitter(dx * dx + dy * dy > 6 ? 0xe8e0c8 : 0xfaf6e8, rng, 5));
-        }
-      }
-      for (const [x, y] of [
-        [6, 3],
-        [7, 2],
-        [8, 3],
-        [7, 4],
-      ])
-        p.set(x, y, jitter(0xb8c48a, rng, 8));
-      // 蒜瓣分界线
-      p.set(7, 8, 0xd8cfb4);
-      p.set(8, 9, 0xd8cfb4);
-      p.set(7, 11, 0xd8cfb4);
-    });
-    this.painters.set('rose_hips', (p, rng) => {
-      p.clear();
-      // 三枚橙红色玫瑰果，各带残留花萼
-      for (const [cx, cy, r] of [
-        [5, 9, 1.8],
-        [10, 7, 2.0],
-        [8, 12, 1.6],
-      ] as const) {
-        for (let y = 0; y < 16; y++) {
-          for (let x = 0; x < 16; x++) {
-            const dx = x - cx,
-              dy = y - cy;
-            if (dx * dx + dy * dy > r * r) continue;
-            p.set(x, y, jitter(dx * dx + dy * dy > 1 ? 0xd06828 : 0xf08838, rng, 10));
+      this.painters.set('cooked_porkchop', cookedMeatPainter);
+      this.painters.set('cooked_beef', cookedMeatPainter);
+      // v1.7：重点株特化产物纹理，追加在末尾以保持既有 tile 索引不变
+      this.painters.set('garlic', (p, rng) => {
+        p.clear();
+        // 一整头蒜：球形蒜瓣 + 顶部短茎
+        for (let y = 5; y <= 13; y++) {
+          for (let x = 4; x <= 11; x++) {
+            const dx = x - 7.5,
+              dy = y - 9.5;
+            if (dx * dx + dy * dy * 1.3 > 12) continue;
+            p.set(x, y, jitter(dx * dx + dy * dy > 6 ? 0xe8e0c8 : 0xfaf6e8, rng, 5));
           }
         }
-        p.set(cx, cy - r - 1, 0x4a7a2a);
-      }
-    });
-    this.painters.set('garlic_rice', (p, rng) => {
-      p.clear();
-      // 碗装蒜香米饭：白米饭堆 + 金色蒜粒点缀
-      for (let y = 6; y <= 13; y++) {
-        for (let x = 3; x <= 12; x++) {
-          const dy = y - 10;
-          if (((x - 7.5) * (x - 7.5)) / 36 + (dy * dy) / 16 > 1) continue;
-          p.set(x, y, jitter(0xf4f0e0, rng, 5));
+        for (const [x, y] of [
+          [6, 3],
+          [7, 2],
+          [8, 3],
+          [7, 4],
+        ])
+          p.set(x, y, jitter(0xb8c48a, rng, 8));
+        // 蒜瓣分界线
+        p.set(7, 8, 0xd8cfb4);
+        p.set(8, 9, 0xd8cfb4);
+        p.set(7, 11, 0xd8cfb4);
+      });
+      this.painters.set('rose_hips', (p, rng) => {
+        p.clear();
+        // 三枚橙红色玫瑰果，各带残留花萼
+        for (const [cx, cy, r] of [
+          [5, 9, 1.8],
+          [10, 7, 2.0],
+          [8, 12, 1.6],
+        ] as const) {
+          for (let y = 0; y < 16; y++) {
+            for (let x = 0; x < 16; x++) {
+              const dx = x - cx,
+                dy = y - cy;
+              if (dx * dx + dy * dy > r * r) continue;
+              p.set(x, y, jitter(dx * dx + dy * dy > 1 ? 0xd06828 : 0xf08838, rng, 10));
+            }
+          }
+          p.set(cx, cy - r - 1, 0x4a7a2a);
         }
-      }
-      for (const [x, y] of [
-        [5, 9],
-        [8, 8],
-        [10, 10],
-        [6, 11],
-        [9, 12],
-      ]) {
-        p.set(x, y, jitter(0xd8b860, rng, 12));
-      }
-    });
-    this.painters.set('rose_tea', (p, rng) => {
-      p.clear();
-      // 茶杯：杯体 + 玫瑰红色茶水与杯柄
-      for (let y = 6; y <= 13; y++) {
-        for (let x = 4; x <= 10; x++) {
-          p.set(x, y, jitter(y > 6 ? 0xe8e8f0 : 0xd0d0dc, rng, 4));
+      });
+      this.painters.set('garlic_rice', (p, rng) => {
+        p.clear();
+        // 碗装蒜香米饭：白米饭堆 + 金色蒜粒点缀
+        for (let y = 6; y <= 13; y++) {
+          for (let x = 3; x <= 12; x++) {
+            const dy = y - 10;
+            if (((x - 7.5) * (x - 7.5)) / 36 + (dy * dy) / 16 > 1) continue;
+            p.set(x, y, jitter(0xf4f0e0, rng, 5));
+          }
         }
-      }
-      for (let x = 5; x <= 9; x++) p.set(x, 7, jitter(0xc04858, rng, 10));
-      p.set(11, 8, 0xe8e8f0);
-      p.set(11, 9, 0xe8e8f0);
-      p.set(10, 9, 0xd0d0dc);
-      // 杯口飘出的热气与一朵小花瓣
-      p.set(7, 3, 0xf0d8dc);
-      p.set(6, 2, 0xc04858);
-      p.set(8, 4, 0xf0f0f8);
-    });
-    // ---- 铜与宝石工艺扩展：新纹理全部追加在末尾，既有 tile 索引不变 ----
-    const contentPlank =
-      (base: number, seam: number, highlight: number, joints: number[]): Painter =>
-      (p, rng) => {
-        fillNoise(p, rng, base, 7);
-        for (const y of [3, 7, 11, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(seam, rng, 4));
-        for (let r = 0; r < 4; r++) {
-          for (let y = r * 4; y < r * 4 + 3; y++) p.set(joints[r], y, seam);
+        for (const [x, y] of [
+          [5, 9],
+          [8, 8],
+          [10, 10],
+          [6, 11],
+          [9, 12],
+        ]) {
+          p.set(x, y, jitter(0xd8b860, rng, 12));
         }
-        for (let i = 0; i < 10; i++) {
-          const y = (rng() * TILE) | 0;
-          const x = (rng() * 12) | 0;
-          const len = 3 + ((rng() * 4) | 0);
-          for (let k = 0; k < len; k++) if (y % 4 !== 3) p.set(x + k, y, jitter(highlight, rng, 5));
+      });
+      this.painters.set('rose_tea', (p, rng) => {
+        p.clear();
+        // 茶杯：杯体 + 玫瑰红色茶水与杯柄
+        for (let y = 6; y <= 13; y++) {
+          for (let x = 4; x <= 10; x++) {
+            p.set(x, y, jitter(y > 6 ? 0xe8e8f0 : 0xd0d0dc, rng, 4));
+          }
         }
-      };
-    this.painters.set('copper_block', (p, rng) => {
-      fillNoise(p, rng, 0xb87333, 8);
-      // 铜板拼接：暗缝 + 左上高光 + 右下阴影
-      for (const y of [0, 5, 10, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x7a4526, rng, 5));
-      for (const x of [0, 5, 10, 15]) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x7a4526, rng, 5));
-      for (let by = 0; by < 3; by++) {
-        for (let bx = 0; bx < 3; bx++) {
-          const x0 = bx * 5 + 1,
-            y0 = by * 5 + 1;
-          rect(p, x0, y0, 2, 2, 0xe8a37e);
-          rect(p, x0 + 2, y0 + 2, 2, 2, 0x8a4a26);
+        for (let x = 5; x <= 9; x++) p.set(x, 7, jitter(0xc04858, rng, 10));
+        p.set(11, 8, 0xe8e8f0);
+        p.set(11, 9, 0xe8e8f0);
+        p.set(10, 9, 0xd0d0dc);
+        // 杯口飘出的热气与一朵小花瓣
+        p.set(7, 3, 0xf0d8dc);
+        p.set(6, 2, 0xc04858);
+        p.set(8, 4, 0xf0f0f8);
+      });
+      // ---- 铜与宝石工艺扩展：新纹理全部追加在末尾，既有 tile 索引不变 ----
+      const contentPlank =
+        (base: number, seam: number, highlight: number, joints: number[]): Painter =>
+        (p, rng) => {
+          fillNoise(p, rng, base, 7);
+          for (const y of [3, 7, 11, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(seam, rng, 4));
+          for (let r = 0; r < 4; r++) {
+            for (let y = r * 4; y < r * 4 + 3; y++) p.set(joints[r], y, seam);
+          }
+          for (let i = 0; i < 10; i++) {
+            const y = (rng() * TILE) | 0;
+            const x = (rng() * 12) | 0;
+            const len = 3 + ((rng() * 4) | 0);
+            for (let k = 0; k < len; k++) if (y % 4 !== 3) p.set(x + k, y, jitter(highlight, rng, 5));
+          }
+        };
+      this.painters.set('copper_block', (p, rng) => {
+        fillNoise(p, rng, 0xb87333, 8);
+        // 铜板拼接：暗缝 + 左上高光 + 右下阴影
+        for (const y of [0, 5, 10, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x7a4526, rng, 5));
+        for (const x of [0, 5, 10, 15]) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x7a4526, rng, 5));
+        for (let by = 0; by < 3; by++) {
+          for (let bx = 0; bx < 3; bx++) {
+            const x0 = bx * 5 + 1,
+              y0 = by * 5 + 1;
+            rect(p, x0, y0, 2, 2, 0xe8a37e);
+            rect(p, x0 + 2, y0 + 2, 2, 2, 0x8a4a26);
+          }
         }
-      }
-    });
-    this.painters.set('acacia_planks', contentPlank(0xa86a3a, 0x6b4426, 0xc68a52, [5, 12, 3, 9]));
-    this.painters.set('cherry_planks', contentPlank(0xd8b0a8, 0x9a7068, 0xf0d0cc, [4, 11, 2, 9]));
-    this.painters.set('acacia_sapling', saplingPainter(0x5f7a34, 0x7a9746, 0x6e6e6a));
-    this.painters.set('cherry_sapling', saplingPainter(0xe8a0b8, 0xf6c8d8, 0x5a3f34));
-    this.painters.set('copper_hoe', (p, rng) => {
-      p.clear();
-      // 斜置木柄 + 铜制锄板
-      for (let i = 0; i < 9; i++) {
-        const x = 3 + i,
-          y = 13 - i;
-        p.set(x, y, jitter(0x8a5a2e, rng, 6));
-        p.set(x + 1, y, 0x6b4426);
-      }
-      rect(p, 9, 2, 6, 2, 0xc46a45);
-      rect(p, 9, 4, 4, 2, 0xe8a37e);
-      p.set(14, 2, 0x8a4426);
-      p.set(14, 3, 0x8a4426);
-    });
+      });
+      this.painters.set('acacia_planks', contentPlank(0xa86a3a, 0x6b4426, 0xc68a52, [5, 12, 3, 9]));
+      this.painters.set('cherry_planks', contentPlank(0xd8b0a8, 0x9a7068, 0xf0d0cc, [4, 11, 2, 9]));
+      this.painters.set('acacia_sapling', saplingPainter(0x5f7a34, 0x7a9746, 0x6e6e6a));
+      this.painters.set('cherry_sapling', saplingPainter(0xe8a0b8, 0xf6c8d8, 0x5a3f34));
+      this.painters.set('copper_hoe', (p, rng) => {
+        p.clear();
+        // 斜置木柄 + 铜制锄板
+        for (let i = 0; i < 9; i++) {
+          const x = 3 + i,
+            y = 13 - i;
+          p.set(x, y, jitter(0x8a5a2e, rng, 6));
+          p.set(x + 1, y, 0x6b4426);
+        }
+        rect(p, 9, 2, 6, 2, 0xc46a45);
+        rect(p, 9, 4, 4, 2, 0xe8a37e);
+        p.set(14, 2, 0x8a4426);
+        p.set(14, 3, 0x8a4426);
+      });
 
-    // 生物 / 弓箭内容更新：追加在全部既有纹理之后，保持既有 tile 索引不变
-    this.painters.set('gunpowder', gunpowderPainter);
-    this.painters.set('string', stringPainter);
-    this.painters.set('ink_sac', inkSacPainter);
-    this.painters.set('flint', flintPainter);
-    this.painters.set('bow', bowPainter);
-    this.painters.set('arrow', arrowPainter);
-    this.painters.set('smooth_sandstone', smoothSandstonePainter);
-    this.painters.set('cut_sandstone', cutSandstonePainter);
-    this.painters.set('chiseled_sandstone', chiseledSandstonePainter);
-    this.painters.set('red_sandstone', redSandstonePainter);
-    // 火光地基（PR1）：追加在全部既有纹理之后，既有 tile 索引保持不变
-    this.painters.set('campfire_top', campfireTopPainter);
-    this.painters.set('campfire_bottom', campfireBottomPainter);
-    this.painters.set('campfire_side', campfireSidePainter);
-    this.painters.set('lantern_top', lanternTopPainter);
-    this.painters.set('lantern_bottom', lanternBottomPainter);
-    this.painters.set('lantern_side', lanternSidePainter);
-    this.painters.set('candle', candlePainter);
-    this.painters.set('fire', firePainter);
-    // 熔炉两张补齐：blocks.ts 早已引用，此前缺失会回退到 slot 0
-    this.painters.set('furnace_top', furnaceTopPainter);
-    this.painters.set('furnace_side', furnaceSidePainter);
-    // 熟食三张（PR4）：追加在全部既有纹理之后，既有 tile 索引保持不变
-    this.painters.set('cooked_beef', cookedBeefPainter);
-    this.painters.set('cooked_porkchop', cookedPorkchopPainter);
-    this.painters.set('cooked_rabbit', cookedRabbitPainter);
-    // ---- 矿产扩充纹理（8 张）：全部追加在末尾，既有 tile 索引保持不变 ----
-    // 矿石方块：石头底纹 + 彩色矿斑（stoneBase 为 builtinPainters 局部函数，此处用模块级 helper 复刻）
-    const oreBase: Painter = (p, rng) => {
-      fillNoise(p, rng, 0x7c7f82, 9);
-      blob(p, rng, 0x6a6d70, 7, 9);
-      blob(p, rng, 0x8c8f92, 4, 5);
-    };
-    this.painters.set('silver_ore', (p, rng) => {
-      oreBase(p, rng);
-      blob(p, rng, 0xb9bec6, 6, 5);
-      blob(p, rng, 0xe3e8ef, 4, 3);
-    });
-    this.painters.set('tin_ore', (p, rng) => {
-      oreBase(p, rng);
-      blob(p, rng, 0x8f9aa8, 6, 5);
-      blob(p, rng, 0xc3cdd9, 4, 3);
-    });
-    this.painters.set('amethyst_ore', (p, rng) => {
-      oreBase(p, rng);
-      blob(p, rng, 0x7b4bbd, 6, 5);
-      blob(p, rng, 0xc08bf0, 4, 3);
-    });
-    // 原矿 / 锭物品：复用构造函数内的 rawOrePainter / ingotPainter
-    this.painters.set('raw_silver', rawOrePainter(0xb9bec6, 0x7d848e, 0xeef2f7));
-    this.painters.set('raw_tin', rawOrePainter(0xa9b4c0, 0x707c8a, 0xdfe8f0));
-    this.painters.set('silver_ingot', ingotPainter(0xcdd2d9, 0x9098a3, 0xf4f7fa));
-    this.painters.set('tin_ingot', ingotPainter(0xbcc6d1, 0x838f9d, 0xe8eff6));
-    // 紫水晶宝石：紫色菱形（仿 diamond painter）
-    this.painters.set('amethyst', (p, rng) => {
-      p.clear();
-      for (let y = 3; y < 13; y++) {
-        const w = y < 8 ? y - 3 : 12 - y;
-        for (let x = 8 - w; x <= 8 + w; x++) {
-          p.set(x, y, jitter(x <= 8 - w + 1 || y > 10 ? 0x7b3fbf : 0xb57be8, rng, 10));
-        }
-      }
-      p.set(7, 5, 0xe6c4ff);
-      p.set(8, 5, 0xe6c4ff);
-    });
-    // 花之森林签名纹理（末位追加，既有 tile 索引不变）：一簇多色小花
-    this.painters.set('bloom_cluster', (p, rng) => {
-      p.clear();
-      // 绿色茎叶：几根从底部散开的细茎 + 散落叶片
-      for (const x0 of [5, 7, 9, 11]) {
-        const top = 6 + ((rng() * 4) | 0);
-        for (let y = top; y < TILE; y++) {
-          const x = x0 + Math.round(Math.sin((15 - y) * 0.4 + x0) * 0.8);
-          p.set(x, y, jitter(y === top ? 0x66a84d : 0x4c8a3f, rng, 10));
-        }
-      }
-      blob(p, rng, 0x66a84d, 6, 3);
-      // 3~5 朵半径 2~3 的小花：粉 / 黄 / 白，花心用橙黄点缀
-      const palette = [0xf48fb8, 0xffd65c, 0xf7f4ea];
-      const count = 3 + ((rng() * 3) | 0);
-      for (let i = 0; i < count; i++) {
-        const cx = 3 + ((rng() * 10) | 0);
-        const cy = 3 + ((rng() * 8) | 0);
-        const color = palette[(rng() * palette.length) | 0];
-        const r = 2 + ((rng() * 2) | 0);
-        for (let y = cy - r; y <= cy + r; y++) {
-          for (let x = cx - r; x <= cx + r; x++) {
-            const dx = x - cx;
-            const dy = y - cy;
-            if (dx * dx + dy * dy > r * r + 0.5) continue;
-            p.set(x, y, jitter(color, rng, 10));
-          }
-        }
-        p.set(cx, cy, jitter(0xffb03a, rng, 10));
-      }
-      shadeEdges(p, 0.86);
-    });
-    // 1.6.1-alpha.1 极寒内容：霜冰 / 压实冰 / 蓝冰，追加在末尾以保持既有 tile 索引不变
-    this.painters.set('frost_ice', (p, rng) => {
-      fillNoise(p, rng, 0xbfe6f5, 10);
-      blob(p, rng, 0x9fd0ea, 6, 4);
-      blob(p, rng, 0xe2f6ff, 5, 3);
-      for (let i = 0; i < 3; i++) {
-        let x = 2 + ((rng() * 12) | 0);
-        let y = 2 + ((rng() * 10) | 0);
-        for (let k = 0; k < 5; k++) {
-          p.set(x, y, jitter(0xf4fbff, rng, 5));
-          x += ((rng() * 3) | 0) - 1;
-          y += 1;
-        }
-      }
-      shadeEdges(p, 0.9);
-    });
-    this.painters.set('packed_ice', (p, rng) => {
-      fillNoise(p, rng, 0x9dc8dd, 9);
-      for (let y = 0; y < TILE; y += 4) {
-        for (let x = 0; x < TILE; x++) if (rng() < 0.7) p.set(x, y, jitter(0x7faec4, rng, 5));
-      }
-      shadeEdges(p, 0.88);
-    });
-    this.painters.set('blue_ice', (p, rng) => {
-      fillNoise(p, rng, 0x5f9fc4, 12);
-      blob(p, rng, 0x3f7fa8, 7, 5);
-      blob(p, rng, 0x8fc6e0, 5, 3);
-      shadeEdges(p, 0.85);
-    });
-    // 1.7.0-alpha.1 深邃之海：海床 / 珊瑚 / 海晶系等，追加在末尾以保持既有 tile 索引不变
-    const coralFan = (base: number, tip: number) => (p: Px, rng: () => number) => {
-      p.clear();
-      // 扇形枝桠：从底部节点向上分叉的三根枝条
-      for (const dx of [-3, 0, 3]) {
-        let x = 8 + dx;
-        let y = 13;
-        for (let k = 0; k < 11; k++) {
-          p.set(x, y, jitter(base, rng, 12));
-          if (k > 6) p.set(x + 1, y, jitter(tip, rng, 10));
-          x += dx === 0 ? ((rng() * 3) | 0) - 1 : dx > 0 ? (rng() < 0.7 ? 1 : 0) : rng() < 0.7 ? -1 : 0;
-          y -= 1;
-          if (y < 1) break;
-        }
-      }
-      p.set(8, 14, 0x8a6d4a); // 底部固着节点
-    };
-    this.painters.set('trench_stone', (p, rng) => {
-      fillNoise(p, rng, 0x3e4a52, 7);
-      blob(p, rng, 0x33404a, 7, 5);
-      blob(p, rng, 0x4a585f, 6, 4);
-      // 深海沉积层理与细裂缝
-      for (const y of [5, 11]) {
-        for (let x = 0; x < TILE; x++) if (rng() < 0.5) p.set(x, y, jitter(0x2c3842, rng, 4));
-      }
-      for (let i = 0; i < 6; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x51636b, rng, 5));
-    });
-    this.painters.set('deep_mud', (p, rng) => {
-      fillNoise(p, rng, 0x3a3f4f, 6);
-      blob(p, rng, 0x333848, 8, 5);
-      blob(p, rng, 0x444a5c, 6, 4);
-      // 湿泥的高光点
-      for (let i = 0; i < 5; i++) p.set(1 + ((rng() * 14) | 0), 1 + ((rng() * 14) | 0), jitter(0x4e5568, rng, 5));
-    });
-    const coralCube = (base: number, dark: number, tip: number) => (p: Px, rng: () => number) => {
-      fillNoise(p, rng, base, 8);
-      blob(p, rng, dark, 7, 5);
-      // 珊瑚虫孔：成排小凹点
-      for (let k = 0; k < 10; k++) {
-        const x = 1 + ((rng() * 14) | 0);
-        const y = 1 + ((rng() * 14) | 0);
-        p.set(x, y, tip);
-        p.set(x, y + 1, jitter(dark, rng, 5));
-      }
-      shadeEdges(p, 0.9);
-    };
-    this.painters.set('tube_coral', coralCube(0x0f5ea8, 0x0a4880, 0x63c8e8));
-    this.painters.set('brain_coral', coralCube(0xd875a4, 0xa94e78, 0xf2b9d3));
-    this.painters.set('bubble_coral', coralCube(0x9a5bc4, 0x7140a0, 0xd7a6ef));
-    this.painters.set('fire_coral', coralCube(0xc23a3a, 0x8f2626, 0xf2907c));
-    this.painters.set('horn_coral', coralCube(0xd1b23f, 0x9f852a, 0xf2e58e));
-    this.painters.set('tube_coral_fan', coralFan(0x1a6fc0, 0x9fd8ef));
-    this.painters.set('brain_coral_fan', coralFan(0xe084b0, 0xf7cddd));
-    this.painters.set('bubble_coral_fan', coralFan(0xa665cf, 0xdfb3f2));
-    this.painters.set('fire_coral_fan', coralFan(0xd04545, 0xf4a293));
-    this.painters.set('horn_coral_fan', coralFan(0xddc14e, 0xf5ec9e));
-    this.painters.set('prismarine', (p, rng) => {
-      fillNoise(p, rng, 0x5e9c86, 8);
-      // 海晶石纹：深浅交错的板块
-      blob(p, rng, 0x4b8a74, 7, 5);
-      blob(p, rng, 0x74b29a, 6, 4);
-      for (let k = 0; k < 12; k++) {
-        const x = (rng() * TILE) | 0;
-        const y = (rng() * TILE) | 0;
-        p.set(x, y, jitter(0x3d7462, rng, 5));
-        p.set(x + 1, y, jitter(0x6ea892, rng, 5));
-      }
-      shadeEdges(p, 0.9);
-    });
-    this.painters.set('prismarine_bricks', (p, rng) => {
-      fillNoise(p, rng, 0x63a48d, 6);
-      // 砖缝：2×2 大砖布局
-      for (const y of [0, 7, 8, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x3f7462, rng, 4));
-      for (const y of [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14]) {
-        p.set(7, y, jitter(0x457a66, rng, 4));
-        p.set(15, y, jitter(0x457a66, rng, 4));
-        p.set(0, y, jitter(0x6fab95, rng, 5));
-      }
-      shadeEdges(p, 0.9);
-    });
-    this.painters.set('dark_prismarine', (p, rng) => {
-      fillNoise(p, rng, 0x2f5446, 6);
-      for (const y of [0, 7, 8, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x1f3d31, rng, 4));
-      for (const y of [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14]) {
-        p.set(7, y, jitter(0x24453a, rng, 4));
-        p.set(15, y, jitter(0x24453a, rng, 4));
-      }
-      for (let k = 0; k < 8; k++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x4a7c66, rng, 6));
-      shadeEdges(p, 0.9);
-    });
-    this.painters.set('prismarine_pillar', (p, rng) => {
-      fillNoise(p, rng, 0x66a890, 6);
-      // 竖向棱纹
-      for (const x of [1, 6, 9, 14]) {
-        for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x4c8a72, rng, 5));
-      }
-      for (const x of [3, 12]) {
-        for (let y = 0; y < TILE; y++) if (rng() < 0.6) p.set(x, y, jitter(0x7cbca3, rng, 5));
-      }
-      shadeEdges(p, 0.92);
-    });
-    this.painters.set('mossy_prismarine', (p, rng) => {
-      fillNoise(p, rng, 0x56876f, 8);
-      blob(p, rng, 0x436a58, 7, 5);
-      // 苔斑：湿绿小簇
-      for (let k = 0; k < 7; k++) {
-        const x = 1 + ((rng() * 13) | 0);
-        const y = 1 + ((rng() * 13) | 0);
-        const c = jitter(0x6f9e4c, rng, 8);
-        p.set(x, y, c);
-        p.set(x + 1, y, jitter(0x7bae57, rng, 8));
-        p.set(x, y + 1, jitter(0x628e42, rng, 8));
-      }
-      shadeEdges(p, 0.9);
-    });
-    this.painters.set('sea_lantern', (p, rng) => {
-      fillNoise(p, rng, 0xb8dcc2, 6);
-      // 海晶灯芯：发光核心 + 边框暗棱
-      blob(p, rng, 0xd9f2e2, 6, 4);
-      for (const y of [0, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x5e8a76, rng, 4));
-      for (const x of [0, 15]) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x5e8a76, rng, 4));
-      for (let k = 0; k < 6; k++) p.set(2 + ((rng() * 12) | 0), 2 + ((rng() * 12) | 0), 0xf4fff8);
-      shadeEdges(p, 0.95);
-    });
-    this.painters.set('sponge', (p, rng) => {
-      fillNoise(p, rng, 0xc7b544, 8);
-      // 海绵孔：密集暗色凹点
-      for (let k = 0; k < 26; k++) {
-        const x = 1 + ((rng() * 14) | 0);
-        const y = 1 + ((rng() * 14) | 0);
-        p.set(x, y, jitter(0x8f7f2a, rng, 6));
-        if (rng() < 0.5) p.set(x + 1, y, jitter(0x9a8a32, rng, 6));
-      }
-      shadeEdges(p, 0.92);
-    });
-    this.painters.set('wet_sponge', (p, rng) => {
-      fillNoise(p, rng, 0xa3a04a, 8);
-      for (let k = 0; k < 26; k++) {
-        const x = 1 + ((rng() * 14) | 0);
-        const y = 1 + ((rng() * 14) | 0);
-        p.set(x, y, jitter(0x5f7a56, rng, 6));
-        if (rng() < 0.5) p.set(x + 1, y, jitter(0x6f8a60, rng, 6));
-      }
-      // 湿润高光
-      for (let k = 0; k < 4; k++) p.set(1 + ((rng() * 14) | 0), 1 + ((rng() * 14) | 0), 0x7fa06e);
-      shadeEdges(p, 0.92);
-    });
-    this.painters.set('bone_block', (p, rng) => {
-      fillNoise(p, rng, 0xc9c1a3, 5);
-      // 骨节：竖向分节与暗缝
-      for (const y of [3, 4, 9, 10, 15]) {
-        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x948c6f, rng, 4));
-      }
-      for (const x of [4, 11]) {
-        for (let y = 0; y < TILE; y++) if (rng() < 0.4) p.set(x, y, jitter(0xb5ad8e, rng, 5));
-      }
-      shadeEdges(p, 0.92);
-    });
-    this.painters.set('kelp_block', (p, rng) => {
-      fillNoise(p, rng, 0x3e5c30, 7);
-      // 压实海带束：交叠叶条
-      for (let k = 0; k < 14; k++) {
-        let x = (rng() * TILE) | 0;
-        const y = (rng() * TILE) | 0;
-        const len = 3 + ((rng() * 5) | 0);
-        for (let s = 0; s < len; s++) {
-          p.set(x, y, jitter(0x517d3c, rng, 7));
-          x += ((rng() * 3) | 0) - 1;
-        }
-      }
-      shadeEdges(p, 0.9);
-    });
-    this.painters.set('bubble_column', (p, rng) => {
-      p.clear();
-      // 水柱体：竖向气泡串
-      for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x3f6fd0, rng, 8), 190);
-      for (const bx of [3, 8, 12]) {
-        let y = 14 - ((rng() * 3) | 0);
-        while (y > 0) {
-          p.set(bx + (((rng() * 2) | 0) - 1), y, 0xd8ecff, 235);
-          y -= 2 + ((rng() * 2) | 0);
-        }
-      }
-    });
-    this.painters.set('glow_algae', (p, rng) => {
-      p.clear();
-      // 发光藻丝：贴地蔓生的亮青丝带
-      for (const dx of [2, 5, 9, 12]) {
-        let y = 13;
-        for (let k = 0; k < 5 + ((rng() * 4) | 0); k++) {
-          p.set(dx + (((rng() * 2) | 0) - 1), y, jitter(0x7df2cf, rng, 10));
-          y -= 1;
-          if (y < 2) break;
-        }
-      }
-      for (let k = 0; k < 5; k++) p.set(1 + ((rng() * 14) | 0), 12 + ((rng() * 3) | 0), jitter(0xa5ffe4, rng, 8));
-    });
-    this.painters.set('tall_seagrass', (p, rng) => {
-      p.clear();
-      // 高海草：更长的叶带
-      for (const dx of [3, 5, 8, 10, 12]) {
-        let x = dx;
-        for (let y = 15; y > 1; y--) {
-          p.set(x, y, jitter(0x3f8f52, rng, 9));
-          if (rng() < 0.3) x += rng() < 0.5 ? -1 : 1;
-          if (x < 0) x = 0;
-          if (x > 15) x = 15;
-        }
-      }
-    });
-    this.painters.set('thin_ice', (p, rng) => {
-      p.clear();
-      // 薄冰：更透、裂纹更多
-      for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0xaad4ee, rng, 8), 150);
-      for (let k = 0; k < 7; k++) {
-        let x = (rng() * 14) | 0;
-        let y = (rng() * 14) | 0;
-        for (let s = 0; s < 6; s++) {
-          p.set(x, y, 0xdff2ff, 225);
-          x += ((rng() * 3) | 0) - 1;
-          y += ((rng() * 3) | 0) - 1;
-        }
-      }
-    });
-    this.painters.set('shell_sand', (p, rng) => {
-      fillNoise(p, rng, 0xd9cba6, 6);
-      blob(p, rng, 0xcbbc94, 6, 4);
-      // 贝壳碎：白 / 粉小片
-      const shells = [0xf2ede2, 0xeec2cd, 0xdfe8f2];
-      for (let k = 0; k < 9; k++) {
-        const x = 1 + ((rng() * 13) | 0);
-        const y = 1 + ((rng() * 13) | 0);
-        const c = shells[(rng() * shells.length) | 0];
-        p.set(x, y, c);
-        p.set(x + 1, y, jitter(c, rng, 5));
-      }
-      shadeEdges(p, 0.94);
-    });
-    this.painters.set('starfish', (p, rng) => {
-      p.clear();
-      // 海星：五角星身 + 中心亮点
-      const cx = 8;
-      const cy = 8;
-      for (let a = 0; a < 5; a++) {
-        const ang = (a * 72 - 90) * (Math.PI / 180);
-        for (let r = 1; r <= 6; r++) {
-          const x = Math.round(cx + Math.cos(ang) * r);
-          const y = Math.round(cy + Math.sin(ang) * r);
-          p.set(x, y, jitter(0xe08a4a, rng, 8));
-          if (r <= 3) {
-            p.set(x + 1, y, jitter(0xd0763a, rng, 8));
-            p.set(x, y + 1, jitter(0xd0763a, rng, 8));
-          }
-        }
-      }
-      p.set(cx, cy, 0xf2b97e);
-    });
-    this.painters.set('sea_urchin', (p, rng) => {
-      p.clear();
-      // 海胆：深色球体 + 放射尖刺
-      blob(p, rng, 0x4a3550, 5, 4);
-      for (let a = 0; a < 10; a++) {
-        const ang = a * 36 * (Math.PI / 180);
-        let x = 8 + Math.cos(ang) * 2;
-        let y = 8 + Math.sin(ang) * 2;
-        for (let r = 0; r < 4; r++) {
-          p.set(Math.round(x), Math.round(y), jitter(0x2e2138, rng, 6));
-          x += Math.cos(ang);
-          y += Math.sin(ang);
-        }
-      }
-      p.set(8, 8, 0x6a4f78);
-    });
-    // ---- 深邃之海：鱼肉物品图标，追加在末尾保持既有 tile 索引不变 ----
-    // 鱼形图标工厂：横向鱼身 + 分叉尾 + 眼点；熟鱼加烤纹
-    const fishIconPainter =
-      (body: number, belly: number, fin: number, cooked = false): Painter =>
-      (p, rng) => {
-        p.clear();
-        const bodyC = (x: number, y: number) => p.set(x, y, jitter(body, rng, 6));
-        // 鱼身（横向纺锤，2~12 列）
-        for (let x = 2; x <= 12; x++) {
-          const half = x <= 4 || x >= 10 ? 1 : 2;
-          for (let y = 8 - half; y <= 8 + half; y++) bodyC(x, y);
-        }
-        // 腹部
-        for (let x = 4; x <= 11; x++) p.set(x, 10, jitter(belly, rng, 5));
-        // 分叉尾
-        for (const dy of [-2, -1, 0, 1, 2]) p.set(13, 8 + dy, jitter(fin, rng, 6));
-        p.set(14, 6, jitter(fin, rng, 6));
-        p.set(14, 10, jitter(fin, rng, 6));
-        p.set(15, 5, jitter(fin, rng, 6));
-        p.set(15, 11, jitter(fin, rng, 6));
-        // 背鳍
-        for (const x of [6, 7, 8]) p.set(x, 5, jitter(fin, rng, 6));
-        // 眼点
-        p.set(3, 7, 0xf4f0ea);
-        p.set(3, 8, 0x141414);
-        if (cooked) {
-          // 烤纹：两道焦色斜杠
-          for (const [x0, y0] of [
-            [5, 6],
-            [9, 6],
-          ] as const) {
-            for (let k = 0; k < 5; k++) p.set(x0 + k, y0 + k > 11 ? 11 : y0 + k, jitter(0x6a4a2a, rng, 5));
-          }
-        }
+      // 生物 / 弓箭内容更新：追加在全部既有纹理之后，保持既有 tile 索引不变
+      this.painters.set('gunpowder', gunpowderPainter);
+      this.painters.set('string', stringPainter);
+      this.painters.set('ink_sac', inkSacPainter);
+      this.painters.set('flint', flintPainter);
+      this.painters.set('bow', bowPainter);
+      this.painters.set('arrow', arrowPainter);
+      this.painters.set('smooth_sandstone', smoothSandstonePainter);
+      this.painters.set('cut_sandstone', cutSandstonePainter);
+      this.painters.set('chiseled_sandstone', chiseledSandstonePainter);
+      this.painters.set('red_sandstone', redSandstonePainter);
+      // 火光地基（PR1）：追加在全部既有纹理之后，既有 tile 索引保持不变
+      this.painters.set('campfire_top', campfireTopPainter);
+      this.painters.set('campfire_bottom', campfireBottomPainter);
+      this.painters.set('campfire_side', campfireSidePainter);
+      this.painters.set('lantern_top', lanternTopPainter);
+      this.painters.set('lantern_bottom', lanternBottomPainter);
+      this.painters.set('lantern_side', lanternSidePainter);
+      this.painters.set('candle', candlePainter);
+      this.painters.set('fire', firePainter);
+      // 熔炉两张补齐：blocks.ts 早已引用，此前缺失会回退到 slot 0
+      this.painters.set('furnace_top', furnaceTopPainter);
+      this.painters.set('furnace_side', furnaceSidePainter);
+      // 熟食三张（PR4）：追加在全部既有纹理之后，既有 tile 索引保持不变
+      this.painters.set('cooked_beef', cookedBeefPainter);
+      this.painters.set('cooked_porkchop', cookedPorkchopPainter);
+      this.painters.set('cooked_rabbit', cookedRabbitPainter);
+      // ---- 矿产扩充纹理（8 张）：全部追加在末尾，既有 tile 索引保持不变 ----
+      // 矿石方块：石头底纹 + 彩色矿斑（stoneBase 为 builtinPainters 局部函数，此处用模块级 helper 复刻）
+      const oreBase: Painter = (p, rng) => {
+        fillNoise(p, rng, 0x7c7f82, 9);
+        blob(p, rng, 0x6a6d70, 7, 9);
+        blob(p, rng, 0x8c8f92, 4, 5);
       };
-    this.painters.set('cod', fishIconPainter(0x8a9a6a, 0xc9cba0, 0x5f7a4a));
-    this.painters.set('salmon', fishIconPainter(0xa04a3e, 0xd8b09a, 0x7c352c));
-    this.painters.set('tropical_fish', fishIconPainter(0xe88835, 0xf2c14e, 0xc25a1e));
-    this.painters.set('pufferfish', (p, rng) => {
-      p.clear();
-      // 河豚图标：圆球 + 短刺
-      for (let y = 4; y <= 12; y++) {
-        for (let x = 4; x <= 12; x++) {
-          if ((x === 4 || x === 12) && (y === 4 || y === 12)) continue;
-          p.set(x, y, jitter(0xd8b04a, rng, 7));
+      this.painters.set('silver_ore', (p, rng) => {
+        oreBase(p, rng);
+        blob(p, rng, 0xb9bec6, 6, 5);
+        blob(p, rng, 0xe3e8ef, 4, 3);
+      });
+      this.painters.set('tin_ore', (p, rng) => {
+        oreBase(p, rng);
+        blob(p, rng, 0x8f9aa8, 6, 5);
+        blob(p, rng, 0xc3cdd9, 4, 3);
+      });
+      this.painters.set('amethyst_ore', (p, rng) => {
+        oreBase(p, rng);
+        blob(p, rng, 0x7b4bbd, 6, 5);
+        blob(p, rng, 0xc08bf0, 4, 3);
+      });
+      // 原矿 / 锭物品：复用构造函数内的 rawOrePainter / ingotPainter
+      this.painters.set('raw_silver', rawOrePainter(0xb9bec6, 0x7d848e, 0xeef2f7));
+      this.painters.set('raw_tin', rawOrePainter(0xa9b4c0, 0x707c8a, 0xdfe8f0));
+      this.painters.set('silver_ingot', ingotPainter(0xcdd2d9, 0x9098a3, 0xf4f7fa));
+      this.painters.set('tin_ingot', ingotPainter(0xbcc6d1, 0x838f9d, 0xe8eff6));
+      // 紫水晶宝石：紫色菱形（仿 diamond painter）
+      this.painters.set('amethyst', (p, rng) => {
+        p.clear();
+        for (let y = 3; y < 13; y++) {
+          const w = y < 8 ? y - 3 : 12 - y;
+          for (let x = 8 - w; x <= 8 + w; x++) {
+            p.set(x, y, jitter(x <= 8 - w + 1 || y > 10 ? 0x7b3fbf : 0xb57be8, rng, 10));
+          }
         }
-      }
-      for (const [sx, sy] of [
-        [3, 8],
-        [13, 8],
-        [8, 3],
-        [8, 13],
-        [5, 5],
-        [11, 5],
-        [5, 11],
-        [11, 11],
-      ] as const) {
-        p.set(sx, sy, jitter(0x8a6a2a, rng, 5));
-      }
-      p.set(6, 7, 0xf4f0ea);
-      p.set(6, 8, 0x141414);
-      p.set(10, 7, 0xf4f0ea);
-      p.set(10, 8, 0x141414);
-    });
-    this.painters.set('cooked_cod', fishIconPainter(0x9aa87e, 0xd8d8b0, 0x6a7a4a, true));
-    this.painters.set('cooked_salmon', fishIconPainter(0xc0704f, 0xe8c0a0, 0x9a5038, true));
+        p.set(7, 5, 0xe6c4ff);
+        p.set(8, 5, 0xe6c4ff);
+      });
+      // 花之森林签名纹理（末位追加，既有 tile 索引不变）：一簇多色小花
+      this.painters.set('bloom_cluster', (p, rng) => {
+        p.clear();
+        // 绿色茎叶：几根从底部散开的细茎 + 散落叶片
+        for (const x0 of [5, 7, 9, 11]) {
+          const top = 6 + ((rng() * 4) | 0);
+          for (let y = top; y < TILE; y++) {
+            const x = x0 + Math.round(Math.sin((15 - y) * 0.4 + x0) * 0.8);
+            p.set(x, y, jitter(y === top ? 0x66a84d : 0x4c8a3f, rng, 10));
+          }
+        }
+        blob(p, rng, 0x66a84d, 6, 3);
+        // 3~5 朵半径 2~3 的小花：粉 / 黄 / 白，花心用橙黄点缀
+        const palette = [0xf48fb8, 0xffd65c, 0xf7f4ea];
+        const count = 3 + ((rng() * 3) | 0);
+        for (let i = 0; i < count; i++) {
+          const cx = 3 + ((rng() * 10) | 0);
+          const cy = 3 + ((rng() * 8) | 0);
+          const color = palette[(rng() * palette.length) | 0];
+          const r = 2 + ((rng() * 2) | 0);
+          for (let y = cy - r; y <= cy + r; y++) {
+            for (let x = cx - r; x <= cx + r; x++) {
+              const dx = x - cx;
+              const dy = y - cy;
+              if (dx * dx + dy * dy > r * r + 0.5) continue;
+              p.set(x, y, jitter(color, rng, 10));
+            }
+          }
+          p.set(cx, cy, jitter(0xffb03a, rng, 10));
+        }
+        shadeEdges(p, 0.86);
+      });
+      // 1.6.1-alpha.1 极寒内容：霜冰 / 压实冰 / 蓝冰，追加在末尾以保持既有 tile 索引不变
+      this.painters.set('frost_ice', (p, rng) => {
+        fillNoise(p, rng, 0xbfe6f5, 10);
+        blob(p, rng, 0x9fd0ea, 6, 4);
+        blob(p, rng, 0xe2f6ff, 5, 3);
+        for (let i = 0; i < 3; i++) {
+          let x = 2 + ((rng() * 12) | 0);
+          let y = 2 + ((rng() * 10) | 0);
+          for (let k = 0; k < 5; k++) {
+            p.set(x, y, jitter(0xf4fbff, rng, 5));
+            x += ((rng() * 3) | 0) - 1;
+            y += 1;
+          }
+        }
+        shadeEdges(p, 0.9);
+      });
+      this.painters.set('packed_ice', (p, rng) => {
+        fillNoise(p, rng, 0x9dc8dd, 9);
+        for (let y = 0; y < TILE; y += 4) {
+          for (let x = 0; x < TILE; x++) if (rng() < 0.7) p.set(x, y, jitter(0x7faec4, rng, 5));
+        }
+        shadeEdges(p, 0.88);
+      });
+      this.painters.set('blue_ice', (p, rng) => {
+        fillNoise(p, rng, 0x5f9fc4, 12);
+        blob(p, rng, 0x3f7fa8, 7, 5);
+        blob(p, rng, 0x8fc6e0, 5, 3);
+        shadeEdges(p, 0.85);
+      });
+    }
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 
     this.canvas = document.createElement('canvas');
-    this.canvas.width = SIZE;
-    this.canvas.height = SIZE;
+    this.canvas.width = this.size;
+    this.canvas.height = this.size;
     this.paintAll();
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.magFilter = THREE.NearestFilter;
@@ -3648,7 +3341,7 @@ export class TextureAtlas {
 
   private paintAll() {
     const ctx = this.canvas.getContext('2d')!;
-    ctx.clearRect(0, 0, SIZE, SIZE);
+    ctx.clearRect(0, 0, this.size, this.size);
     for (const name of this.painters.keys()) this.paintOne(name);
     this.tileCache.clear();
     this.avgCache.clear();
@@ -3667,7 +3360,7 @@ export class TextureAtlas {
     const p = new Px();
     painter(p, mulberry32(hashStr(name)));
     const img = new ImageData(p.data, TILE, TILE);
-    ctx.putImageData(img, (idx % GRID) * TILE, ((idx / GRID) | 0) * TILE);
+    ctx.putImageData(img, (idx % this.grid) * TILE, ((idx / this.grid) | 0) * TILE);
     this.tileCache.delete(name);
     this.avgCache.delete(name);
   }
@@ -3678,8 +3371,8 @@ export class TextureAtlas {
     painter: (setPixel: (x: number, y: number, hexColor: number, alpha?: number) => void, rng: () => number) => void,
   ) {
     if (!this.painters.has(name)) {
-      if (this.indices.size >= GRID * GRID) {
-        throw new Error(`纹理图集已满（${GRID * GRID} 格），无法注册 ${name}`);
+      if (this.indices.size >= this.grid * this.grid) {
+        throw new Error(`纹理图集已满（${this.grid * this.grid} 格），无法注册 ${name}`);
       }
       this.indices.set(name, this.indices.size);
     }
@@ -3695,9 +3388,9 @@ export class TextureAtlas {
   /** 带半像素内缩的 UV，防止图集渗色 */
   uv(name: string): [number, number, number, number] {
     const idx = this.indices.get(name) ?? 0;
-    const u0 = (idx % GRID) / GRID + TILE_INSET;
-    const v0 = 1 - (((idx / GRID) | 0) + 1) / GRID + TILE_INSET;
-    return [u0, v0, u0 + TILE_UV_SIZE[0], v0 + TILE_UV_SIZE[1]];
+    const u0 = (idx % this.grid) / this.grid + this.inset;
+    const v0 = 1 - (((idx / this.grid) | 0) + 1) / this.grid + this.inset;
+    return [u0, v0, u0 + this.tileUvSize[0], v0 + this.tileUvSize[1]];
   }
 
   tileNames(): string[] {
@@ -3708,7 +3401,7 @@ export class TextureAtlas {
     const idx = this.indices.get(name);
     if (idx === undefined) return null;
     const ctx = this.canvas.getContext('2d')!;
-    return ctx.getImageData((idx % GRID) * TILE, ((idx / GRID) | 0) * TILE, TILE, TILE);
+    return ctx.getImageData((idx % this.grid) * TILE, ((idx / this.grid) | 0) * TILE, TILE, TILE);
   }
 
   applyTileImages(images: ReadonlyMap<string, ImageData>): number {
@@ -3717,7 +3410,7 @@ export class TextureAtlas {
     for (const [name, image] of images) {
       const idx = this.indices.get(name);
       if (idx === undefined || image.width !== TILE || image.height !== TILE) continue;
-      ctx.putImageData(image, (idx % GRID) * TILE, ((idx / GRID) | 0) * TILE);
+      ctx.putImageData(image, (idx % this.grid) * TILE, ((idx / this.grid) | 0) * TILE);
       applied++;
     }
     if (applied > 0) {
@@ -3741,7 +3434,7 @@ export class TextureAtlas {
     c.height = TILE;
     const ctx = c.getContext('2d')!;
     const idx = this.indices.get(name) ?? 0;
-    ctx.drawImage(this.canvas, (idx % GRID) * TILE, ((idx / GRID) | 0) * TILE, TILE, TILE, 0, 0, TILE, TILE);
+    ctx.drawImage(this.canvas, (idx % this.grid) * TILE, ((idx / this.grid) | 0) * TILE, TILE, TILE, 0, 0, TILE, TILE);
     this.tileCache.set(name, c);
     return c;
   }

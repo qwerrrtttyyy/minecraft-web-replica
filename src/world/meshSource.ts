@@ -99,7 +99,7 @@ export function buildMeshSnapshot(world: World, cx: number, cz: number, sy = 0, 
   const SH = SECTION_HEIGHT + 2;
   const size = W * SH * W;
   // 池化复用：调用方交回上一轮 Worker 用过的同一批内存，稳态零分配
-  const data = reuse?.data ?? new Uint8Array(size);
+  const data = reuse?.data ?? new Uint16Array(size);
   const sky = reuse?.sky ?? new Uint8Array(size);
   const block = reuse?.block ?? new Uint8Array(size);
   if (reuse) {
@@ -126,7 +126,8 @@ export function buildMeshSnapshot(world: World, cx: number, cz: number, sy = 0, 
   const allKnown = !!chunk && chunk.generated && nb.every((c) => c !== null);
   const known: Uint8Array | null = allKnown ? null : new Uint8Array(W * SH * W);
 
-  const copy = (dst: Uint8Array, arr: (c: Chunk) => Uint8Array, trackKnown = false) => {
+  // 泛型保证 dst 与来源数组同类型：data 走 Uint16Array，sky/block 仍走 Uint8Array
+  const copy = <T extends Uint8Array | Uint16Array>(dst: T, arr: (c: Chunk) => T, trackKnown = false) => {
     // 只在写 data 时同步记录来源可信度；缺失邻居保持 0，不被当作已知空气
     const mark = (i: number) => {
       if (known && trackKnown) known[i] = 1;
