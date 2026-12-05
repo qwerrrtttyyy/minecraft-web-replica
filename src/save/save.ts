@@ -140,7 +140,8 @@ const isBotanySave = (v: unknown): boolean => {
  *
  * 材料名只校验形状，不校验「是否已注册」——mod 材料的注册表是运行时状态，
  * 把未注册材料判成坏档会让整份存档被隔离（含该材料的玩家直接丢档）。
- * 未注册材料由 normalizeSave 里的 sanitizeFurnaceSlots 降级为空槽处理。
+ * 未注册材料由注册完成后的 Smelting.degradeUnknownSlots 降级为空槽处理
+ * （导入存档路径注册表已完整，可直接用 sanitizeFurnaceSlots）。
  */
 const isFurnaceSave = (v: unknown): boolean => {
   if (!v || typeof v !== 'object') return false;
