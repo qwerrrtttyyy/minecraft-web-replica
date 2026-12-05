@@ -8,6 +8,7 @@
 | 文档                                               | 管什么                                                                             |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | [ARCHITECTURE.md](ARCHITECTURE.md)                 | 分层设计、三大服务契约、插件生命周期、网格化 / 地形管线、缺陷修复原理              |
+| [MOD-SYSTEM.md](MOD-SYSTEM.md)                     | mod 系统：七项已定决策、启动时序契约、失败降级、id / 图集天花板与后续阶段          |
 | [PROJECT-EXPERIENCE.md](PROJECT-EXPERIENCE.md)     | 改代码前必读：硬规则索引与常见排查指针                                             |
 | [TESTING.md](TESTING.md)                           | 测试体系、Vitest 入口、各测试组职责与断言数                                        |
 | [EXPERIMENTS.md](EXPERIMENTS.md)                   | 3D 优化的受控实验：设置 / 原始数据 / 结论与复现                                    |
