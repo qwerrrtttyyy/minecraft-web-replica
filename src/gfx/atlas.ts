@@ -3293,6 +3293,345 @@ export class TextureAtlas {
       blob(p, rng, 0x8fc6e0, 5, 3);
       shadeEdges(p, 0.85);
     });
+    // 1.7.0-alpha.1 深邃之海：海床 / 珊瑚 / 海晶系等，追加在末尾以保持既有 tile 索引不变
+    const coralFan = (base: number, tip: number) => (p: Px, rng: () => number) => {
+      p.clear();
+      // 扇形枝桠：从底部节点向上分叉的三根枝条
+      for (const dx of [-3, 0, 3]) {
+        let x = 8 + dx;
+        let y = 13;
+        for (let k = 0; k < 11; k++) {
+          p.set(x, y, jitter(base, rng, 12));
+          if (k > 6) p.set(x + 1, y, jitter(tip, rng, 10));
+          x += dx === 0 ? ((rng() * 3) | 0) - 1 : dx > 0 ? (rng() < 0.7 ? 1 : 0) : rng() < 0.7 ? -1 : 0;
+          y -= 1;
+          if (y < 1) break;
+        }
+      }
+      p.set(8, 14, 0x8a6d4a); // 底部固着节点
+    };
+    this.painters.set('trench_stone', (p, rng) => {
+      fillNoise(p, rng, 0x3e4a52, 7);
+      blob(p, rng, 0x33404a, 7, 5);
+      blob(p, rng, 0x4a585f, 6, 4);
+      // 深海沉积层理与细裂缝
+      for (const y of [5, 11]) {
+        for (let x = 0; x < TILE; x++) if (rng() < 0.5) p.set(x, y, jitter(0x2c3842, rng, 4));
+      }
+      for (let i = 0; i < 6; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x51636b, rng, 5));
+    });
+    this.painters.set('deep_mud', (p, rng) => {
+      fillNoise(p, rng, 0x3a3f4f, 6);
+      blob(p, rng, 0x333848, 8, 5);
+      blob(p, rng, 0x444a5c, 6, 4);
+      // 湿泥的高光点
+      for (let i = 0; i < 5; i++) p.set(1 + ((rng() * 14) | 0), 1 + ((rng() * 14) | 0), jitter(0x4e5568, rng, 5));
+    });
+    const coralCube = (base: number, dark: number, tip: number) => (p: Px, rng: () => number) => {
+      fillNoise(p, rng, base, 8);
+      blob(p, rng, dark, 7, 5);
+      // 珊瑚虫孔：成排小凹点
+      for (let k = 0; k < 10; k++) {
+        const x = 1 + ((rng() * 14) | 0);
+        const y = 1 + ((rng() * 14) | 0);
+        p.set(x, y, tip);
+        p.set(x, y + 1, jitter(dark, rng, 5));
+      }
+      shadeEdges(p, 0.9);
+    };
+    this.painters.set('tube_coral', coralCube(0x0f5ea8, 0x0a4880, 0x63c8e8));
+    this.painters.set('brain_coral', coralCube(0xd875a4, 0xa94e78, 0xf2b9d3));
+    this.painters.set('bubble_coral', coralCube(0x9a5bc4, 0x7140a0, 0xd7a6ef));
+    this.painters.set('fire_coral', coralCube(0xc23a3a, 0x8f2626, 0xf2907c));
+    this.painters.set('horn_coral', coralCube(0xd1b23f, 0x9f852a, 0xf2e58e));
+    this.painters.set('tube_coral_fan', coralFan(0x1a6fc0, 0x9fd8ef));
+    this.painters.set('brain_coral_fan', coralFan(0xe084b0, 0xf7cddd));
+    this.painters.set('bubble_coral_fan', coralFan(0xa665cf, 0xdfb3f2));
+    this.painters.set('fire_coral_fan', coralFan(0xd04545, 0xf4a293));
+    this.painters.set('horn_coral_fan', coralFan(0xddc14e, 0xf5ec9e));
+    this.painters.set('prismarine', (p, rng) => {
+      fillNoise(p, rng, 0x5e9c86, 8);
+      // 海晶石纹：深浅交错的板块
+      blob(p, rng, 0x4b8a74, 7, 5);
+      blob(p, rng, 0x74b29a, 6, 4);
+      for (let k = 0; k < 12; k++) {
+        const x = (rng() * TILE) | 0;
+        const y = (rng() * TILE) | 0;
+        p.set(x, y, jitter(0x3d7462, rng, 5));
+        p.set(x + 1, y, jitter(0x6ea892, rng, 5));
+      }
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('prismarine_bricks', (p, rng) => {
+      fillNoise(p, rng, 0x63a48d, 6);
+      // 砖缝：2×2 大砖布局
+      for (const y of [0, 7, 8, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x3f7462, rng, 4));
+      for (const y of [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14]) {
+        p.set(7, y, jitter(0x457a66, rng, 4));
+        p.set(15, y, jitter(0x457a66, rng, 4));
+        p.set(0, y, jitter(0x6fab95, rng, 5));
+      }
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('dark_prismarine', (p, rng) => {
+      fillNoise(p, rng, 0x2f5446, 6);
+      for (const y of [0, 7, 8, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x1f3d31, rng, 4));
+      for (const y of [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14]) {
+        p.set(7, y, jitter(0x24453a, rng, 4));
+        p.set(15, y, jitter(0x24453a, rng, 4));
+      }
+      for (let k = 0; k < 8; k++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x4a7c66, rng, 6));
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('prismarine_pillar', (p, rng) => {
+      fillNoise(p, rng, 0x66a890, 6);
+      // 竖向棱纹
+      for (const x of [1, 6, 9, 14]) {
+        for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x4c8a72, rng, 5));
+      }
+      for (const x of [3, 12]) {
+        for (let y = 0; y < TILE; y++) if (rng() < 0.6) p.set(x, y, jitter(0x7cbca3, rng, 5));
+      }
+      shadeEdges(p, 0.92);
+    });
+    this.painters.set('mossy_prismarine', (p, rng) => {
+      fillNoise(p, rng, 0x56876f, 8);
+      blob(p, rng, 0x436a58, 7, 5);
+      // 苔斑：湿绿小簇
+      for (let k = 0; k < 7; k++) {
+        const x = 1 + ((rng() * 13) | 0);
+        const y = 1 + ((rng() * 13) | 0);
+        const c = jitter(0x6f9e4c, rng, 8);
+        p.set(x, y, c);
+        p.set(x + 1, y, jitter(0x7bae57, rng, 8));
+        p.set(x, y + 1, jitter(0x628e42, rng, 8));
+      }
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('sea_lantern', (p, rng) => {
+      fillNoise(p, rng, 0xb8dcc2, 6);
+      // 海晶灯芯：发光核心 + 边框暗棱
+      blob(p, rng, 0xd9f2e2, 6, 4);
+      for (const y of [0, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x5e8a76, rng, 4));
+      for (const x of [0, 15]) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x5e8a76, rng, 4));
+      for (let k = 0; k < 6; k++) p.set(2 + ((rng() * 12) | 0), 2 + ((rng() * 12) | 0), 0xf4fff8);
+      shadeEdges(p, 0.95);
+    });
+    this.painters.set('sponge', (p, rng) => {
+      fillNoise(p, rng, 0xc7b544, 8);
+      // 海绵孔：密集暗色凹点
+      for (let k = 0; k < 26; k++) {
+        const x = 1 + ((rng() * 14) | 0);
+        const y = 1 + ((rng() * 14) | 0);
+        p.set(x, y, jitter(0x8f7f2a, rng, 6));
+        if (rng() < 0.5) p.set(x + 1, y, jitter(0x9a8a32, rng, 6));
+      }
+      shadeEdges(p, 0.92);
+    });
+    this.painters.set('wet_sponge', (p, rng) => {
+      fillNoise(p, rng, 0xa3a04a, 8);
+      for (let k = 0; k < 26; k++) {
+        const x = 1 + ((rng() * 14) | 0);
+        const y = 1 + ((rng() * 14) | 0);
+        p.set(x, y, jitter(0x5f7a56, rng, 6));
+        if (rng() < 0.5) p.set(x + 1, y, jitter(0x6f8a60, rng, 6));
+      }
+      // 湿润高光
+      for (let k = 0; k < 4; k++) p.set(1 + ((rng() * 14) | 0), 1 + ((rng() * 14) | 0), 0x7fa06e);
+      shadeEdges(p, 0.92);
+    });
+    this.painters.set('bone_block', (p, rng) => {
+      fillNoise(p, rng, 0xc9c1a3, 5);
+      // 骨节：竖向分节与暗缝
+      for (const y of [3, 4, 9, 10, 15]) {
+        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x948c6f, rng, 4));
+      }
+      for (const x of [4, 11]) {
+        for (let y = 0; y < TILE; y++) if (rng() < 0.4) p.set(x, y, jitter(0xb5ad8e, rng, 5));
+      }
+      shadeEdges(p, 0.92);
+    });
+    this.painters.set('kelp_block', (p, rng) => {
+      fillNoise(p, rng, 0x3e5c30, 7);
+      // 压实海带束：交叠叶条
+      for (let k = 0; k < 14; k++) {
+        let x = (rng() * TILE) | 0;
+        const y = (rng() * TILE) | 0;
+        const len = 3 + ((rng() * 5) | 0);
+        for (let s = 0; s < len; s++) {
+          p.set(x, y, jitter(0x517d3c, rng, 7));
+          x += ((rng() * 3) | 0) - 1;
+        }
+      }
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('bubble_column', (p, rng) => {
+      p.clear();
+      // 水柱体：竖向气泡串
+      for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x3f6fd0, rng, 8), 190);
+      for (const bx of [3, 8, 12]) {
+        let y = 14 - ((rng() * 3) | 0);
+        while (y > 0) {
+          p.set(bx + (((rng() * 2) | 0) - 1), y, 0xd8ecff, 235);
+          y -= 2 + ((rng() * 2) | 0);
+        }
+      }
+    });
+    this.painters.set('glow_algae', (p, rng) => {
+      p.clear();
+      // 发光藻丝：贴地蔓生的亮青丝带
+      for (const dx of [2, 5, 9, 12]) {
+        let y = 13;
+        for (let k = 0; k < 5 + ((rng() * 4) | 0); k++) {
+          p.set(dx + (((rng() * 2) | 0) - 1), y, jitter(0x7df2cf, rng, 10));
+          y -= 1;
+          if (y < 2) break;
+        }
+      }
+      for (let k = 0; k < 5; k++) p.set(1 + ((rng() * 14) | 0), 12 + ((rng() * 3) | 0), jitter(0xa5ffe4, rng, 8));
+    });
+    this.painters.set('tall_seagrass', (p, rng) => {
+      p.clear();
+      // 高海草：更长的叶带
+      for (const dx of [3, 5, 8, 10, 12]) {
+        let x = dx;
+        for (let y = 15; y > 1; y--) {
+          p.set(x, y, jitter(0x3f8f52, rng, 9));
+          if (rng() < 0.3) x += rng() < 0.5 ? -1 : 1;
+          if (x < 0) x = 0;
+          if (x > 15) x = 15;
+        }
+      }
+    });
+    this.painters.set('thin_ice', (p, rng) => {
+      p.clear();
+      // 薄冰：更透、裂纹更多
+      for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0xaad4ee, rng, 8), 150);
+      for (let k = 0; k < 7; k++) {
+        let x = (rng() * 14) | 0;
+        let y = (rng() * 14) | 0;
+        for (let s = 0; s < 6; s++) {
+          p.set(x, y, 0xdff2ff, 225);
+          x += ((rng() * 3) | 0) - 1;
+          y += ((rng() * 3) | 0) - 1;
+        }
+      }
+    });
+    this.painters.set('shell_sand', (p, rng) => {
+      fillNoise(p, rng, 0xd9cba6, 6);
+      blob(p, rng, 0xcbbc94, 6, 4);
+      // 贝壳碎：白 / 粉小片
+      const shells = [0xf2ede2, 0xeec2cd, 0xdfe8f2];
+      for (let k = 0; k < 9; k++) {
+        const x = 1 + ((rng() * 13) | 0);
+        const y = 1 + ((rng() * 13) | 0);
+        const c = shells[(rng() * shells.length) | 0];
+        p.set(x, y, c);
+        p.set(x + 1, y, jitter(c, rng, 5));
+      }
+      shadeEdges(p, 0.94);
+    });
+    this.painters.set('starfish', (p, rng) => {
+      p.clear();
+      // 海星：五角星身 + 中心亮点
+      const cx = 8;
+      const cy = 8;
+      for (let a = 0; a < 5; a++) {
+        const ang = (a * 72 - 90) * (Math.PI / 180);
+        for (let r = 1; r <= 6; r++) {
+          const x = Math.round(cx + Math.cos(ang) * r);
+          const y = Math.round(cy + Math.sin(ang) * r);
+          p.set(x, y, jitter(0xe08a4a, rng, 8));
+          if (r <= 3) {
+            p.set(x + 1, y, jitter(0xd0763a, rng, 8));
+            p.set(x, y + 1, jitter(0xd0763a, rng, 8));
+          }
+        }
+      }
+      p.set(cx, cy, 0xf2b97e);
+    });
+    this.painters.set('sea_urchin', (p, rng) => {
+      p.clear();
+      // 海胆：深色球体 + 放射尖刺
+      blob(p, rng, 0x4a3550, 5, 4);
+      for (let a = 0; a < 10; a++) {
+        const ang = a * 36 * (Math.PI / 180);
+        let x = 8 + Math.cos(ang) * 2;
+        let y = 8 + Math.sin(ang) * 2;
+        for (let r = 0; r < 4; r++) {
+          p.set(Math.round(x), Math.round(y), jitter(0x2e2138, rng, 6));
+          x += Math.cos(ang);
+          y += Math.sin(ang);
+        }
+      }
+      p.set(8, 8, 0x6a4f78);
+    });
+    // ---- 深邃之海：鱼肉物品图标，追加在末尾保持既有 tile 索引不变 ----
+    // 鱼形图标工厂：横向鱼身 + 分叉尾 + 眼点；熟鱼加烤纹
+    const fishIconPainter =
+      (body: number, belly: number, fin: number, cooked = false): Painter =>
+      (p, rng) => {
+        p.clear();
+        const bodyC = (x: number, y: number) => p.set(x, y, jitter(body, rng, 6));
+        // 鱼身（横向纺锤，2~12 列）
+        for (let x = 2; x <= 12; x++) {
+          const half = x <= 4 || x >= 10 ? 1 : 2;
+          for (let y = 8 - half; y <= 8 + half; y++) bodyC(x, y);
+        }
+        // 腹部
+        for (let x = 4; x <= 11; x++) p.set(x, 10, jitter(belly, rng, 5));
+        // 分叉尾
+        for (const dy of [-2, -1, 0, 1, 2]) p.set(13, 8 + dy, jitter(fin, rng, 6));
+        p.set(14, 6, jitter(fin, rng, 6));
+        p.set(14, 10, jitter(fin, rng, 6));
+        p.set(15, 5, jitter(fin, rng, 6));
+        p.set(15, 11, jitter(fin, rng, 6));
+        // 背鳍
+        for (const x of [6, 7, 8]) p.set(x, 5, jitter(fin, rng, 6));
+        // 眼点
+        p.set(3, 7, 0xf4f0ea);
+        p.set(3, 8, 0x141414);
+        if (cooked) {
+          // 烤纹：两道焦色斜杠
+          for (const [x0, y0] of [
+            [5, 6],
+            [9, 6],
+          ] as const) {
+            for (let k = 0; k < 5; k++) p.set(x0 + k, y0 + k > 11 ? 11 : y0 + k, jitter(0x6a4a2a, rng, 5));
+          }
+        }
+      };
+    this.painters.set('cod', fishIconPainter(0x8a9a6a, 0xc9cba0, 0x5f7a4a));
+    this.painters.set('salmon', fishIconPainter(0xa04a3e, 0xd8b09a, 0x7c352c));
+    this.painters.set('tropical_fish', fishIconPainter(0xe88835, 0xf2c14e, 0xc25a1e));
+    this.painters.set('pufferfish', (p, rng) => {
+      p.clear();
+      // 河豚图标：圆球 + 短刺
+      for (let y = 4; y <= 12; y++) {
+        for (let x = 4; x <= 12; x++) {
+          if ((x === 4 || x === 12) && (y === 4 || y === 12)) continue;
+          p.set(x, y, jitter(0xd8b04a, rng, 7));
+        }
+      }
+      for (const [sx, sy] of [
+        [3, 8],
+        [13, 8],
+        [8, 3],
+        [8, 13],
+        [5, 5],
+        [11, 5],
+        [5, 11],
+        [11, 11],
+      ] as const) {
+        p.set(sx, sy, jitter(0x8a6a2a, rng, 5));
+      }
+      p.set(6, 7, 0xf4f0ea);
+      p.set(6, 8, 0x141414);
+      p.set(10, 7, 0xf4f0ea);
+      p.set(10, 8, 0x141414);
+    });
+    this.painters.set('cooked_cod', fishIconPainter(0x9aa87e, 0xd8d8b0, 0x6a7a4a, true));
+    this.painters.set('cooked_salmon', fishIconPainter(0xc0704f, 0xe8c0a0, 0x9a5038, true));
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

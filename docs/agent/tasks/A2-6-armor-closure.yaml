@@ -11,7 +11,8 @@ touch:
     - src/plugins/builtin/armor.ts
     - src/plugins/builtin/armorPanel.ts
     - src/player/equipmentState.ts
-    - test/armor-check.cjs
+    - test/armor.test.ts
+    - docs/agent/validate.py
     - docs/agent/tasks/A2-6-armor-closure.yaml
     - docs/TESTING.md
   deny:

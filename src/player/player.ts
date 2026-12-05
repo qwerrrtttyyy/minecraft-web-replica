@@ -67,6 +67,8 @@ export class Player implements System, PhysicsBody {
   sprinting = false;
   inWater = false;
   eyeInWater = false;
+  /** 深邃之海：玩家处于气泡柱内（供氧 + 上浮气流） */
+  inBubbleColumn = false;
   autoJump: boolean;
   /** 设置页「视角摇晃」：走路摆动与受击 / 爆炸抖动 */
   viewBob = true;
@@ -384,6 +386,8 @@ export class Player implements System, PhysicsBody {
     // 海草 / 海带占据水格，玩家穿过时仍要按入水处理（浮力、氧气、水下雾）
     this.inWater = feetDef.liquid || feetDef.waterPlant === true;
     this.eyeInWater = eyeDef.liquid || eyeDef.waterPlant === true;
+    // 深邃之海：气泡柱——供氧点，玩家在柱内被向上推
+    this.inBubbleColumn = feetDef.name === 'bubble_column' || eyeDef.name === 'bubble_column';
     // 入水即视为安全落地：否则高台跳水后游上岸，旧 fallVy 会在岸边结算伤害
     if (this.inWater) this.fallVy = 0;
 
@@ -412,6 +416,15 @@ export class Player implements System, PhysicsBody {
     } else if (this.inWater) {
       this.vel.y -= 6 * dt;
       this.vel.y *= Math.exp(-2.2 * dt);
+      if (this.inBubbleColumn) {
+        // 气泡柱上升流：抵消沉降并向上推，可把玩家一路送回海面
+        this.vel.y += 16 * dt;
+        this.vel.y = Math.min(this.vel.y, 4.2);
+        // 气泡反馈：随上升流散出细小气泡
+        if (Math.random() < dt * 14) {
+          this.particles.burst(this.pos.x, this.pos.y + 0.6, this.pos.z, [0.72, 0.87, 1], 2, 0.22, 1.2, 0.7);
+        }
+      }
       if (input.jump) this.vel.y = Math.min(this.vel.y + 26 * dt, 3.4);
       this.vel.y = Math.max(this.vel.y, -4);
     } else {
@@ -516,6 +529,7 @@ export class Player implements System, PhysicsBody {
       sprinting: this.sprinting,
       mining: this.miningProgress !== null,
       underwater: this.eyeInWater,
+      inBubbleColumn: this.inBubbleColumn,
     });
 
     this.updateCamera(dt, hSpeed);

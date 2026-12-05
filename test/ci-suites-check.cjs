@@ -16,6 +16,7 @@ const REQUIRED = [
   'npm run test:options-closure',
   'npm run test:gen-hash',
   'npm run test:cold-wave',
+  'npm run test:experiments3d',
 ];
 
 let failed = 0;

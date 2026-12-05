@@ -48,17 +48,17 @@ jobs:
       # 核验拆成阶段步骤：任一段失败时 GitHub 直接显示失败阶段名，
       # 不必再翻日志猜「exit code 1」出自哪条命令。顺序与 `npm run verify` 完全一致。
       - name: 阶段 1/7 · 版本与静态门禁
-        run: xvfb-run -a -s "-screen 0 1280x760x24" npm run check:version && npm run test:permtable && npm run wasm:check
+        run: xvfb-run -a -s "-screen 0 1280x760x24" npm run check:version && npm run check:docs && npm run test:ci-suites && npm run test:options-preload && npm run test:biome-guard && npm run test:snapshot-retired && npm run test:permtable && npm run wasm:check
       - name: 阶段 2/7 · Lint 与类型检查
         run: npm run lint && npm run check && npm run typecheck
       - name: 阶段 3/7 · 构建单文件产物
         run: npm run build
-      - name: 阶段 4/7 · 快照重建与核心逻辑
+      - name: 阶段 4/7 · 核心逻辑与插件回归
         run: npm run test:perf && npm run test:drop && npm run test:ai:vitest && npm run test:wasm && npm run test:plugin-v2 && npm run test:plugin-carrier && npm run test:review-fixes && npm run test:ids && npm run test:gen-hash
       - name: 阶段 5/7 · 逻辑回归与服务层
-        run: npm run test:logic && npm run test:logic:vitest && npm run test:vitest && npm run test:light && npm run test:mesher && npm run test:mesher-hotspot && npm run test:section && npm run test:services && npm run test:diagnostics && npm run test:weather && npm run test:worker-pool && npm run test:unstuck && npm run test:edits && npm run test:save-v3 && npm run test:retention && npm run test:terrain-system && node test/3d-experiments-check.cjs && npm run test:structure && npm run test:photo
-      - name: 阶段 6/7 · 玩法系统（植物 / 合成 / 装备 / 熔炉）
-        run: npm run test:feel && npm run test:botany && npm run test:plant-energy && npm run test:crossbreed && npm run test:botany-rules && npm run test:crafting:vitest && npm run test:equipment && npm run test:hooks && npm run test:smelting && npm run test:litter && npm run test:wind && npm run test:bee && npm run test:cold-wave
+        # 阶段 5 以 test:coverage 等价执行 test:vitest 同集（vitest run --coverage）：
+        # 同一批用例，额外采集 src 覆盖率并落 coverage/lcov.info，供下方产物步骤上传。
+        run: npm run test:logic && npm run test:logic:vitest && npm run test:coverage && npm run test:light && npm run test:mesher && npm run test:mesher-hotspot && npm run test:section && npm run test:services && npm run test:diagnostics && npm run test:weather && npm run test:worker-pool && npm run test:unstuck && npm run test:edits && npm run test:save-v3 && npm run test:storage-access && npm run test:registry-namespace && npm run test:content-registries && npm run test:retention && npm run test:terrain-system && npm run test:experiments3d && npm run test:structure && npm run test:photo
       - name: 阶段 7/7 · 浏览器实景（Xvfb + Mesa llvmpipe）
         # 整条测试链必须在同一个 xvfb-run 会话内：若只包住第一条命令，
         # 后续 test:options/mobile/visual 会丢失 $DISPLAY 并以 Missing X server 失败。
@@ -69,3 +69,11 @@ jobs:
         with:
           name: test-artifacts
           path: test/artifacts
+      # R4 覆盖率第一阶段：同集执行已产出 coverage/lcov.info，作为产物可下载；
+      # 阈值门禁待基线稳定后分目录引入，届时在本步骤前追加判定。
+      - name: 上传覆盖率 lcov 报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage

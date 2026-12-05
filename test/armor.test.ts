@@ -4,7 +4,15 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+
+import { EventBus } from '../src/core/events';
+import type { EquipmentSave } from '../src/player/equipmentState';
+import { SurvivalState } from '../src/player/survival';
+import { armorPlugin } from '../src/plugins/builtin/armor';
+import type { PluginContext } from '../src/services/plugins';
+import { EXTENSION_POINTS, ExtensionRegistry, type UseItemPayload } from '../src/services/plugins/extensions';
+import { createPluginStorage, MemoryPluginStorageProvider, type PluginStorage } from '../src/services/plugins/storage';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 void __dirname;
@@ -123,4 +131,184 @@ describe('armor', () => {
 
     if (typeof failures !== 'undefined' && failures > 0) throw new Error(`${failures} assertions failed`);
   }, 120000);
+});
+
+// ==================== A2-6 穿戴闭环（真插件接入，非内联模拟） ====================
+
+describe('armor closure（A2-6）', () => {
+  interface World {
+    events: EventBus;
+    ext: ExtensionRegistry;
+    survival: SurvivalState;
+    storage: PluginStorage;
+    ctx: PluginContext;
+  }
+
+  /** 构造真实的 armor 插件 + 最小化宿主（EventBus / 扩展注册表 / 生存状态 / 内存存储） */
+  function makeWorld(): World {
+    const events = new EventBus();
+    const registry = { get: (id: number) => ({ id, name: id === 5 ? 'dirt' : 'air' }) } as never;
+    const ext = new ExtensionRegistry();
+    const survival = new SurvivalState(events, registry, ext);
+    survival.mode = 'survival';
+    const storage = createPluginStorage(new MemoryPluginStorageProvider(), 'test:core:armor');
+    const deps = { survival };
+    const ctx = {
+      events,
+      extensions: ext,
+      storage,
+      services: { require: () => deps },
+      onDispose: () => {},
+    } as unknown as PluginContext;
+    armorPlugin.setup?.(ctx);
+    return { events, ext, survival, storage, ctx };
+  }
+
+  /** 模拟右键：经 player:use-item 管道分发（与 player.ts resolveUseItem 同语义） */
+  const useItem = (w: World, id: string): UseItemPayload =>
+    w.ext.reduce<UseItemPayload>(EXTENSION_POINTS.PLAYER_USE_ITEM, {
+      stack: { kind: 'item', id },
+      key: `i:${id}`,
+      handled: false,
+    }).payload;
+
+  /** 模拟存档袋收账：返回本插件写入袋的装备数据 */
+  const collectBag = (w: World): EquipmentSave => {
+    const payload = { data: {} as Record<string, unknown> };
+    w.ext.emit(EXTENSION_POINTS.SAVE_COLLECT, payload);
+    return payload.data['core:armor'] as EquipmentSave;
+  };
+
+  it('右键穿戴：扣背包、填甲槽、截断默认流程；同槽互换旧甲退回背包；非盔甲不接管', () => {
+    const w = makeWorld();
+    const changes: Array<{ slot: string | null; id: string | null; durability: number }> = [];
+    w.events.on('equipment:change', (p) => changes.push({ ...p }));
+
+    w.survival.addItem('iron_chestplate');
+    const first = useItem(w, 'iron_chestplate');
+    expect(first.handled).toBe(true);
+    expect(w.survival.countKey('i:iron_chestplate')).toBe(0);
+
+    w.survival.addItem('diamond_chestplate');
+    const second = useItem(w, 'diamond_chestplate');
+    expect(second.handled).toBe(true);
+    expect(w.survival.countKey('i:iron_chestplate')).toBe(1); // 旧铁甲退回背包
+    expect(w.survival.countKey('i:diamond_chestplate')).toBe(0);
+
+    // 非盔甲物品（剑）不接管，handled 保持 false，交还默认放置 / 进食流程
+    w.survival.addItem('iron_sword');
+    expect(useItem(w, 'iron_sword').handled).toBe(false);
+
+    // 同槽互换会先发一条 id: null 的 change（unequip 既有语义），再发新甲入槽
+    const chestEquips = changes.filter((c) => c.slot === 'chest');
+    expect(chestEquips.map((c) => c.id)).toEqual(['iron_chestplate', null, 'diamond_chestplate']);
+  });
+
+  it('减伤只作用攻击 / 爆炸：摔落、冻伤等环境伤害原值落账', () => {
+    const w = makeWorld();
+    w.survival.addItem('diamond_chestplate'); // 8 点护甲
+    useItem(w, 'diamond_chestplate');
+    w.survival.damage(10, '怪物', false, 'attack');
+    expect(w.survival.health).toBeCloseTo(20 - 10 * 0.68, 5); // 8 点 × 4% = 32% 减伤
+
+    const w2 = makeWorld();
+    w2.survival.addItem('diamond_chestplate');
+    useItem(w2, 'diamond_chestplate');
+    w2.survival.damage(10, '摔落', false, 'fall');
+    expect(w2.survival.health).toBe(10);
+    w2.survival.damage(2, '冻伤', false, 'freeze');
+    expect(w2.survival.health).toBe(8);
+  });
+
+  it('受击每槽扣 max(1, floor(原伤害/4))：20 点攻击扣 5 耐久（按减伤前口径）', () => {
+    const w = makeWorld();
+    const changes: Array<{ slot: string | null; durability: number }> = [];
+    w.events.on('equipment:change', (p) => changes.push({ slot: p.slot, id: p.id, durability: p.durability }));
+    w.survival.addItem('iron_chestplate'); // 耐久 240
+    useItem(w, 'iron_chestplate');
+    w.survival.damage(20, '怪物', false, 'attack');
+    const chest = changes.filter((c) => c.slot === 'chest');
+    expect(chest.at(-1)?.durability).toBe(240 - 5);
+    // 减伤后落账口径：6 点护甲 → 20 × 0.76
+    expect(w.survival.health).toBeCloseTo(20 - 20 * 0.76, 5);
+  });
+
+  it('坏甲离槽且同 id 新甲不继承旧耐久（背包条目销毁）', async () => {
+    const w = makeWorld();
+    const broken: Array<{ id: string; source: string }> = [];
+    w.events.on('equipment:broken', (p) => broken.push({ ...p }));
+    // 旧全局存储里只剩余 1 点耐久的铁胸甲，迁移后穿上
+    w.storage.set('equipment', { slots: { chest: ['iron_chestplate', 1] }, durability: [] });
+    w.ext.emit(EXTENSION_POINTS.SAVE_RESTORE, { data: {} });
+    // 10 点攻击：耐久 1 - max(1, floor(10/4)) = -1 → 坏甲离槽
+    w.survival.damage(10, '怪物', false, 'attack');
+    expect(broken).toEqual([{ id: 'iron_chestplate', source: 'armor' }]);
+    const save = collectBag(w);
+    expect(save.slots.chest).toBeUndefined();
+    // 重新拾取同 id：新甲从满耐久起计，不继承坏甲的 1 点残留
+    w.survival.addItem('iron_chestplate');
+    const p = useItem(w, 'iron_chestplate');
+    expect(p.handled).toBe(true);
+    const save2 = collectBag(w);
+    expect(save2.slots.chest?.[1]).toBe(240);
+  });
+
+  it('keepInventory=false 死亡清空甲槽；true 时保留（用不碎甲的致死伤害区分）', () => {
+    const drop = () => {
+      const w = makeWorld();
+      w.survival.addItem('iron_chestplate');
+      useItem(w, 'iron_chestplate');
+      return w;
+    };
+    // 40 点攻击：减伤后 30.4 点足以致死，但每槽仅扣 floor(40/4)=10 耐久，甲未碎
+    const lost = drop();
+    lost.survival.keepInventory = false;
+    lost.survival.damage(40, '怪物', false, 'attack');
+    expect(lost.survival.dead).toBe(true);
+    expect(collectBag(lost).slots).toEqual({});
+
+    const kept = drop();
+    kept.survival.keepInventory = true;
+    kept.survival.damage(40, '怪物', false, 'attack');
+    expect(kept.survival.dead).toBe(true);
+    expect(collectBag(kept).slots.chest?.[0]).toBe('iron_chestplate');
+    expect(collectBag(kept).slots.chest?.[1]).toBe(240 - 10);
+  });
+
+  it('袋存档往返对称；换到无装备的新世界时甲槽清空不残留（串档修复）', () => {
+    const w = makeWorld();
+    w.survival.addItem('iron_chestplate');
+    useItem(w, 'iron_chestplate');
+    w.survival.damage(20, '怪物', false, 'attack'); // 240 → 235
+    const save = collectBag(w);
+    expect(save.slots.chest?.[0]).toBe('iron_chestplate');
+    expect(save.slots.chest?.[1]).toBe(235);
+
+    // 同袋恢复 → 再收账，状态一致
+    w.ext.emit(EXTENSION_POINTS.SAVE_RESTORE, { data: { 'core:armor': save } });
+    expect(collectBag(w).slots.chest?.[1]).toBe(235);
+
+    // 新世界（袋里无本插件键）→ 清空，不残留上个世界的装备
+    w.ext.emit(EXTENSION_POINTS.SAVE_RESTORE, { data: {} });
+    expect(collectBag(w).slots).toEqual({});
+  });
+
+  it('旧 ctx.storage 一次性迁移进世界袋并删除源键', () => {
+    const w = makeWorld();
+    w.storage.set('equipment', { slots: { chest: ['iron_chestplate', 100] }, durability: [] });
+    w.ext.emit(EXTENSION_POINTS.SAVE_RESTORE, { data: {} });
+    expect(w.storage.get('equipment')).toBeUndefined(); // 迁移后源键删除
+    const save = collectBag(w);
+    expect(save.slots.chest).toEqual(['iron_chestplate', 100]);
+  });
+
+  it('停用（unregisterOwner）后伤害路径与未安装完全一致', () => {
+    const w = makeWorld();
+    w.survival.addItem('diamond_chestplate');
+    useItem(w, 'diamond_chestplate');
+    w.ext.unregisterOwner('core:armor');
+    w.survival.damage(10, '怪物', false, 'attack');
+    expect(w.survival.health).toBe(10);
+    w.ext.dispose();
+  });
 });

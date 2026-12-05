@@ -77,7 +77,7 @@ export interface BlockDefinition {
 /**
  * 注册入参。两种路径按 `name` 是否含 `:` 分流：
  * - 内置方块（裸名 `stone`）：可显式传 `id`，不传则用注册表自增位；
- * - mod 方块（`<modid>:<name>`）：**禁止传 `id`**，由注册表从 201 起按调用顺序分配。
+ * - mod 方块（`<modid>:<name>`）：**禁止传 `id`**，由注册表从 230 起按调用顺序分配。
  */
 export type BlockInput = Omit<BlockDefinition, 'id' | 'drops'> & {
   id?: BlockId;
@@ -86,11 +86,11 @@ export type BlockInput = Omit<BlockDefinition, 'id' | 'drops'> & {
 
 export const AIR: BlockId = 0;
 
-/** mod 方块自动分配的起始 id：内置 1..200 已固定占用 */
-export const MOD_BLOCK_ID_START = 201;
+/** mod 方块自动分配的起始 id：内置 1..229 已固定占用（深邃之海段 201~229） */
+export const MOD_BLOCK_ID_START = 230;
 /** 方块 id 上限：区块数据用 Uint8Array 存储，超过 255 会被静默截断 */
 export const MAX_BLOCK_ID = 255;
-/** mod 方块槽位总数（201~255 共 55 个） */
+/** mod 方块槽位总数（230~255 共 26 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -165,7 +165,7 @@ export class BlockRegistry {
 
   /**
    * 注册方块。按名字分流：
-   * - 含 `:` → mod 方块，id 由 `allocateModId` 从 201 起按注册顺序分配（传 id 直接抛错）；
+   * - 含 `:` → mod 方块，id 由 `allocateModId` 从 230 起按注册顺序分配（传 id 直接抛错）；
    * - 不含 `:` → 内置方块，沿用显式 id / `nextId` 自增的旧语义。
    */
   register(input: BlockInput): BlockDefinition {
@@ -196,7 +196,7 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 201 起找第一个空位。
+   * mod 方块 id 分配器：从 230 起找第一个空位。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x100`
    * 位打包，两端分配结果必须一致。
    */
@@ -1030,4 +1030,124 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   );
   cube('packed_ice', '压实冰', {}, { id: 199, sound: 'glass', hardness: 0.8 });
   cube('blue_ice', '蓝冰', {}, { id: 200, sound: 'glass', hardness: 1.2 });
+  // ---- 深邃之海（id 201~202 末位追加，旧存档 edits 差分保持有效） ----
+  // 海沟石 / 深海泥：深海海床材质；201~229 为「深邃之海」预留段，珊瑚 / 海晶系顺延追加
+  cube('trench_stone', '海沟石', {}, { id: 201, sound: 'stone', hardness: 1.8 });
+  cube('deep_mud', '深海泥', {}, { id: 202, sound: 'dirt', hardness: 0.6 });
+  // ---- 深邃之海主体（id 203~229 末位追加，旧存档 edits 差分保持有效） ----
+  // 珊瑚块：暖海珊瑚礁的主体色块，水陆皆可放置
+  cube('tube_coral', '管珊瑚块', {}, { id: 203, sound: 'stone', hardness: 1.5 });
+  cube('brain_coral', '脑珊瑚块', {}, { id: 204, sound: 'stone', hardness: 1.5 });
+  cube('bubble_coral', '泡珊瑚块', {}, { id: 205, sound: 'stone', hardness: 1.5 });
+  cube('fire_coral', '火珊瑚块', {}, { id: 206, sound: 'stone', hardness: 1.5 });
+  cube('horn_coral', '角珊瑚块', {}, { id: 207, sound: 'stone', hardness: 1.5 });
+  // 珊瑚扇：海底十字装饰，占据水格（waterPlant）
+  const coralFanBlock = (name: string, label: string, id: number) =>
+    reg.register({
+      name,
+      label,
+      shape: 'cross',
+      solid: false,
+      opaque: false,
+      liquid: false,
+      transparentPass: false,
+      lightEmission: 0,
+      hardness: 0,
+      sound: 'plant',
+      waterPlant: true,
+      tiles: { top: name, bottom: name, side: name },
+      crossHeight: 0.7,
+      drops: [{ name }],
+    });
+  coralFanBlock('tube_coral_fan', '管珊瑚扇', 208);
+  coralFanBlock('brain_coral_fan', '脑珊瑚扇', 209);
+  coralFanBlock('bubble_coral_fan', '泡珊瑚扇', 210);
+  coralFanBlock('fire_coral_fan', '火珊瑚扇', 211);
+  coralFanBlock('horn_coral_fan', '角珊瑚扇', 212);
+  // 海晶系：海底遗迹建材，海晶灯是深海主光源
+  cube('prismarine', '海晶石', {}, { id: 213, sound: 'stone', hardness: 1.5 });
+  cube('prismarine_bricks', '海晶砖', {}, { id: 214, sound: 'stone', hardness: 2 });
+  cube('dark_prismarine', '暗海晶', {}, { id: 215, sound: 'stone', hardness: 2 });
+  cube('prismarine_pillar', '海晶柱', {}, { id: 216, sound: 'stone', hardness: 1.8 });
+  cube('mossy_prismarine', '苔海晶', {}, { id: 217, sound: 'stone', hardness: 1.5 });
+  cube('sea_lantern', '海晶灯', {}, { id: 218, lightEmission: 15, sound: 'glass', hardness: 0.4 });
+  // 功能与深海装饰
+  cube('sponge', '海绵', {}, { id: 219, sound: 'cloth', hardness: 0.6 });
+  cube('wet_sponge', '湿海绵', {}, { id: 220, sound: 'cloth', hardness: 0.6 });
+  cube('bone_block', '骨块', {}, { id: 221, sound: 'stone', hardness: 2 });
+  cube('kelp_block', '海带块', {}, { id: 222, sound: 'plant', hardness: 0.5 });
+  reg.register({
+    name: 'bubble_column',
+    label: '气泡柱',
+    shape: 'cross',
+    solid: false,
+    opaque: false,
+    liquid: false,
+    transparentPass: false,
+    lightEmission: 0,
+    hardness: 0.3,
+    sound: 'liquid',
+    waterPlant: true,
+    tiles: { top: 'bubble_column', bottom: 'bubble_column', side: 'bubble_column' },
+    crossHeight: 1,
+    drops: [],
+  });
+  reg.register({
+    name: 'glow_algae',
+    label: '发光藻',
+    shape: 'cross',
+    solid: false,
+    opaque: false,
+    liquid: false,
+    transparentPass: false,
+    lightEmission: 7,
+    hardness: 0,
+    sound: 'plant',
+    waterPlant: true,
+    tiles: { top: 'glow_algae', bottom: 'glow_algae', side: 'glow_algae' },
+    crossHeight: 0.6,
+    drops: [{ name: 'self' }],
+  });
+  reg.register({
+    name: 'tall_seagrass',
+    label: '高海草',
+    shape: 'cross',
+    solid: false,
+    opaque: false,
+    liquid: false,
+    transparentPass: false,
+    lightEmission: 0,
+    hardness: 0,
+    sound: 'plant',
+    waterPlant: true,
+    tiles: { top: 'tall_seagrass', bottom: 'tall_seagrass', side: 'tall_seagrass' },
+    crossHeight: 1,
+    drops: [{ name: 'seagrass' }],
+  });
+  cube(
+    'thin_ice',
+    '薄冰',
+    {},
+    { id: 226, opaque: false, cullSame: true, transparentPass: true, sound: 'glass', hardness: 0.2, drops: [] },
+  );
+  cube('shell_sand', '贝砂', {}, { id: 227, sound: 'sand', hardness: 0.5 });
+  const seaDeco = (name: string, label: string, id: number) =>
+    reg.register({
+      name,
+      label,
+      shape: 'cross',
+      solid: false,
+      opaque: false,
+      liquid: false,
+      transparentPass: false,
+      lightEmission: 0,
+      hardness: 0,
+      sound: 'plant',
+      waterPlant: true,
+      tiles: { top: name, bottom: name, side: name },
+      crossHeight: 0.5,
+      drops: [{ name }],
+    });
+  seaDeco('starfish', '海星', 228);
+  seaDeco('sea_urchin', '海胆', 229);
 }

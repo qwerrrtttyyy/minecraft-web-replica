@@ -30,6 +30,9 @@ export const SMELT_RECIPES: Record<string, string> = {
   beef: 'cooked_beef',
   cobblestone: 'stone',
   rabbit_meat: 'cooked_rabbit',
+  // 深邃之海：鱼肉可烤；海带块作燃料（压实海藻，燃烧效率高于单株）
+  cod: 'cooked_cod',
+  salmon: 'cooked_salmon',
 };
 
 /** 燃料表：燃料可烧炼的物品件数（原版比例） */
@@ -48,6 +51,7 @@ export const FUEL_UNITS: Record<string, number> = {
   crafting_table: 1.5,
   bookshelf: 1.5,
   stick: 0.5,
+  kelp_block: 2,
 };
 
 /** 熔炼条目：`id` 是输入材料名，`output` 是产物材料名 */
