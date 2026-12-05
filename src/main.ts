@@ -63,6 +63,7 @@ import {
   loadSaveResult,
   normalizeSave,
   pickSaveFile,
+  sanitizeFurnaceSlots,
   type SaveData,
 } from './save/save';
 import { createServices, TOKENS } from './services';
@@ -171,11 +172,6 @@ async function boot() {
   const loadRes = await loadSaveResult(provider);
   if (loadRes.status === 'ok') {
     saved = loadRes.data;
-    // 降级痕迹（例如熔炉槽里的 mod 材料未注册）不阻断载档，但要让人看见
-    if (loadRes.warnings?.length) {
-      console.warn('[save] 载档降级：', loadRes.warnings);
-      loadWarning = `存档部分内容已降级（${loadRes.warnings.length} 处，多为未安装的 mod 材料）`;
-    }
   } else if (loadRes.status === 'legacy') {
     // 版本过旧 ≠ 损坏：档本身可能是好的，只是格式升级后不再兼容。
     // 单独用 legacy 后缀备份 + 单独文案，避免玩家以为存档坏了。
@@ -190,6 +186,20 @@ async function boot() {
   } else if (loadRes.status === 'transient-error') {
     saveBlocked = true;
     loadWarning = '存档读取失败，自动保存已暂停以保护旧档（可稍后刷新重试）';
+  }
+  // 导入存档路径的降级提示要跨 reload 交接：导入后立刻刷新页面，toast 来不及看
+  const pendingSaveWarnings = sessionStorage.getItem('mc-ts-save-warnings');
+  if (pendingSaveWarnings) {
+    sessionStorage.removeItem('mc-ts-save-warnings');
+    try {
+      const list = JSON.parse(pendingSaveWarnings) as unknown;
+      if (Array.isArray(list) && list.length > 0) {
+        console.warn('[save] 导入时降级：', list);
+        loadWarning = `导入的存档有 ${list.length} 处内容已降级（多为未安装的 mod 材料）`;
+      }
+    } catch {
+      /* 交接受损则忽略 */
+    }
   }
   const pendingSeed = sessionStorage.getItem('mc-ts-new-seed');
   const pendingModeRaw = sessionStorage.getItem('mc-ts-new-mode');
@@ -724,9 +734,18 @@ async function boot() {
 
   /** 导入存档（文件 / CraftAPI 同路径）：校验 → 降级未注册熔炉材料 → 落盘 → 重载世界 */
   const applySaveData = async (data: SaveData) => {
-    // normalizeSave 与本地载档同一口径：未注册材料只降级对应槽位，不整档判坏
+    // 只做结构校验；材料合法性在这里可以直接校验——导入是运行时操作，注册表已完整
     const normalized = normalizeSave(data);
     if (!normalized) throw new Error('存档格式校验失败：缺少必要字段或字段类型错误');
+    if (normalized.furnaces) {
+      const warnings: string[] = [];
+      sanitizeFurnaceSlots(normalized.furnaces, warnings);
+      // 紧接着就 reload，提示要交给下一次启动展示
+      if (warnings.length > 0) {
+        console.warn('[save] 导入降级：', warnings);
+        sessionStorage.setItem('mc-ts-save-warnings', JSON.stringify(warnings));
+      }
+    }
     await provider.save(normalized);
     // 导入成功后禁止卸载保存，否则 reload 会把当前状态覆盖到刚导入的存档上
     suppressUnloadSave = true;
@@ -2080,8 +2099,11 @@ async function boot() {
       // 新方块/新纹理会改变网格化的元数据，必须让 Worker 重新加载 config
       chunks.invalidateConfig();
     },
-    // 数据表注册（配方 / 熔炼 / 燃料）后重建 JEI 倒排表；面板未创建时无需处理
-    rebuildContentIndex: () => jeiPanel?.rebuildIndex(),
+    // 数据表注册（配方 / 熔炼 / 燃料）后重建消费方：JEI 倒排表 + 合成面板配方列表
+    rebuildContentIndex: () => {
+      jeiPanel?.rebuildIndex();
+      hud.refreshCrafting();
+    },
     setRenderDistance: (v) => {
       settings.renderDistance = clamp(v, 2, 8);
       chunks.setRenderDistance(settings.renderDistance);
@@ -2180,6 +2202,16 @@ async function boot() {
     console.info(
       `[save] ${stagedResult.unresolved} 个方块因缺少对应 mod 暂未解析，已保留原名等待恢复（已解析 ${stagedResult.resolved} 个）`,
     );
+  }
+
+  // 熔炉槽的材料合法性校验同样必须推迟到这里：载档时 registry 里还没有 mod 条目，
+  // 早一步校验就会把 mod 材料判成未知、清空槽位，并被随后的自动保存固化（丢档）。
+  const furnaceWarnings: string[] = [];
+  const degradedSlots = smelting.degradeUnknownSlots(furnaceWarnings);
+  if (degradedSlots > 0) {
+    console.warn('[save] 熔炉槽降级：', furnaceWarnings);
+    const msg = `熔炉里有 ${degradedSlots} 个槽位的材料未注册，已清空`;
+    loadWarning = loadWarning ? `${loadWarning}；${msg}` : msg;
   }
 
   // ---- 输入边缘事件 ----

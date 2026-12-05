@@ -90,6 +90,32 @@ export const isKnownMaterial = (material: string): boolean => {
   return false;
 };
 
+/** 三槽结构：熔炉运行时 cell 与存档 cell 共用这一段形状 */
+export interface FurnaceSlots {
+  input: Slot | null;
+  fuel: Slot | null;
+  output: Slot | null;
+}
+
+/**
+ * 把未注册材料的槽位降级为空槽，返回降级数量。
+ *
+ * 调用时机是硬约束：**必须等插件注册完成之后**。载档时 registry 里还没有 mod 条目，
+ * 此时调用会把 mod 材料误判成未知并清空，随后的自动保存会把清空固化进存档（丢档）。
+ * 组装根的做法是：载档只做结构校验 → 注册完成 → 再跑一次降级。
+ */
+export function dropUnknownSlots(slots: FurnaceSlots, label: string, warnings: string[] = []): number {
+  let degraded = 0;
+  for (const key of ['input', 'fuel', 'output'] as const) {
+    const slot = slots[key];
+    if (!slot || isKnownMaterial(slot.material)) continue;
+    warnings.push(`${label} 的 ${key} 槽材料未注册：${slot.material}（已降级为空槽）`);
+    slots[key] = null;
+    degraded++;
+  }
+  return degraded;
+}
+
 /** 三槽中的一格：材料名 + 数量；空槽为 null */
 export interface Slot {
   material: string;
@@ -196,6 +222,16 @@ export class Smelting {
     if (cell.input) cell.input.count += n;
     else cell.input = { material, count: n };
     return n;
+  }
+
+  /**
+   * 注册完成后的兜底：丢弃材料仍未注册的槽位（返回降级数量）。
+   * 必须由组装根在插件注册之后调用，不能在载档时调用。
+   */
+  degradeUnknownSlots(warnings: string[] = []): number {
+    let degraded = 0;
+    for (const [key, cell] of this.cells) degraded += dropUnknownSlots(cell, `熔炉 ${key}`, warnings);
+    return degraded;
   }
 
   /** 取走输出槽全部内容进背包；返回是否取到了东西 */

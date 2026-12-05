@@ -137,6 +137,11 @@ export class CraftingPanel {
     this.refresh();
   }
 
+  /** 内容注册后刷新配方列表（面板没开时不动 DOM，避免在空网格上重算匹配） */
+  refreshRecipes() {
+    if (this.isOpen) this.refresh();
+  }
+
   /** 关闭界面：把网格里剩下的材料全部退回背包，避免玩家丢东西 */
   hide() {
     for (const cell of this.cells) {

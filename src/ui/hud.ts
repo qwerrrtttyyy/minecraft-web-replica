@@ -1638,6 +1638,11 @@ export class HUD {
     return this.crafting.isOpen;
   }
 
+  /** 内容注册（mod 配方）后刷新已打开的合成面板 */
+  refreshCrafting() {
+    this.crafting.refreshRecipes();
+  }
+
   // ---------- 营火（直接烤） ----------
 
   /** 打开营火界面 */

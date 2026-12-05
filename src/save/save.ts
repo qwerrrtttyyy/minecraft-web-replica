@@ -169,21 +169,28 @@ const isFurnaceSave = (v: unknown): boolean => {
 };
 
 /**
- * 熔炉槽位降级：材料未注册（mod 未安装 / 已卸载 / 配方被移除）时把该槽置空，
+ * 熔炉槽位降级（存档形状）：材料未注册（mod 未安装 / 已卸载 / 配方被移除）时把该槽置空，
  * 其余内容原样保留——与「缺 mod 方块降级为 air」同一原则：坏的是槽，不是整份存档。
  *
- * 降级会往 warnings 里追加可诊断的痕迹（坐标 + 槽位 + 材料名），
- * 由加载路径汇总成玩家提示 / 日志，避免静默吞掉玩家物品。
+ * **不要在载档时调用**：那一刻 registry 里还没有 mod 条目，会把 mod 材料误判成未知。
+ * 载档路径只做结构校验，降级推迟到插件注册之后（见 Smelting.degradeUnknownSlots）。
+ * 导入存档是运行时操作、注册表已完整，可以直接用这个函数。
+ *
+ * 降级会往 warnings 里追加可诊断的痕迹（坐标 + 槽位 + 材料名），由调用方汇总给玩家。
  */
-export function sanitizeFurnaceSlots(furnaces: { v: 1; cells: FurnaceSaveData[] }, warnings: string[] = []): void {
+export function sanitizeFurnaceSlots(furnaces: { v: 1; cells: FurnaceSaveData[] }, warnings: string[] = []): number {
+  let degraded = 0;
+  // 存档槽是 [材料名, 数量] 元组，与运行时 { material, count } 形状不同，故不复用同一段循环
   for (const cell of furnaces.cells) {
     for (const key of ['input', 'fuel', 'output'] as const) {
       const slot = cell[key];
       if (!slot || isKnownMaterial(slot[0])) continue;
       warnings.push(`熔炉 ${cell.pos.join(',')} 的 ${key} 槽材料未注册：${slot[0]}（已降级为空槽）`);
       cell[key] = null;
+      degraded++;
     }
   }
+  return degraded;
 }
 
 /**
@@ -269,8 +276,7 @@ export function validateSave(data: unknown): data is SaveData {
 }
 
 export type SaveLoadResult =
-  /** warnings：加载期降级 / 修复的可诊断痕迹（非致命，例如熔炉槽材料未注册） */
-  | { status: 'ok'; data: SaveData; warnings?: string[] }
+  | { status: 'ok'; data: SaveData }
   | { status: 'no-save' }
   /** 版本过旧（v1 / v2）：格式本身可能完好，只是不再兼容——与「损坏」分开呈现 */
   | { status: 'legacy'; reason: string }
@@ -310,9 +316,8 @@ function classifySave(raw: unknown): SaveLoadResult {
     const v = (raw as { version: number }).version;
     return { status: 'legacy', reason: `存档版本过旧（v${v}）` };
   }
-  const warnings: string[] = [];
-  const data = normalizeSave(raw, warnings);
-  if (data) return warnings.length ? { status: 'ok', data, warnings } : { status: 'ok', data };
+  const data = normalizeSave(raw);
+  if (data) return { status: 'ok', data };
   return { status: 'corrupt', reason: '存档字段校验失败' };
 }
 
@@ -334,17 +339,17 @@ export async function loadSaveResult(provider: ISaveProvider): Promise<SaveLoadR
  * 旧档判定 + 全量 schema 校验（LocalStorageProvider / IndexedDBProvider / 文件导入共用）。
  * v3 不兼容 v1 / v2：旧档一律返回 null（当作无存档），由调用方按新世界开局。
  */
-export function normalizeSave(raw: unknown, warnings?: string[]): SaveData | null {
+export function normalizeSave(raw: unknown): SaveData | null {
   if (!raw || typeof raw !== 'object') return null;
   const parsed = raw as Partial<SaveData>;
   if (typeof parsed.seed !== 'number') return null;
   if (parsed.version !== 3) return null;
-  // 全量 schema 校验：坏档一律当作无存档，避免启动中途抛错卡死
+  // 全量 schema 校验：坏档一律当作无存档，避免启动中途抛错卡死。
+  // 这里只校验结构，不校验「材料是否已注册」——载档时 mod 还没注册，
+  // 材料合法性由组装根在注册完成后调用 Smelting.degradeUnknownSlots 处理。
   if (!validateSave(parsed)) return null;
   // v1.6：旧档缺生态字段时补默认值，不影响既有存档
   if (parsed.dayCount === undefined) parsed.dayCount = 0;
-  // 熔炉槽里的未注册材料降级为空槽（整档保留），降级痕迹写进 warnings
-  if (parsed.furnaces) sanitizeFurnaceSlots(parsed.furnaces, warnings);
   return parsed;
 }
 
