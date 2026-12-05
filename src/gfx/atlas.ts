@@ -24,9 +24,13 @@ const GRID = DEFAULT_GRID;
 export const ATLAS_CAPACITY = GRID * GRID;
 /**
  * 最低剩余格数：低于此值即视为「图集快满了」，由 `test:texture-spec` 在 CI 里拦住，
- * 而不是等运行时抛「已满」。256 格 = 85 个三面方块，覆盖 mod 方块 id 空间（26 槽）绰绰有余。
+ * 而不是等运行时抛「已满」。
+ *
+ * 取值保持「容量 25%」这条比例语义（1024 格 / 4096）：id 已是 16 位，图集才是真天花板，
+ * 余量必须按「还能再塞一个内容 mod」来定 —— 1024 格 ≈ 341 个三面方块，
+ * 是百方块级 mod（100 × 3 = 300 格）的 3.4 倍。写成 256 只剩 6.25%，守卫等于没守。
  */
-export const ATLAS_MIN_FREE_TILES = 256;
+export const ATLAS_MIN_FREE_TILES = 1024;
 
 /**
  * tile 边缘内缩（**像素**）：防止图集渗色。

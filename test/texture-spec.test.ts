@@ -7,17 +7,19 @@
  * c. 7 种 pattern 都真的落到像素上（颜色出现在输出里，且落在该图案该在的位置）
  * d. `registerTile` 传非法 spec 抛错且不占图集格位
  * e. 命名空间名可注册；同名覆盖不占新格；spec 注册的像素与直接绘制一致
- * f. 图集容量守卫：已用 + 剩余 = 1024，且剩余 ≥ 下限
+ * f. 图集容量守卫：已用 + 剩余 = 4096（64×64），且剩余 ≥ 下限
  *
  * 图集需要 canvas：这里用 jsdom + 假 2D 上下文（与 crack-overlay.test.ts 同法），
  * 只记录 `putImageData` 的像素，不碰 WebGL。
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ATLAS_CAPACITY, ATLAS_MIN_FREE_TILES, TextureAtlas } from '../src/gfx/atlas';
+import { ATLAS_CAPACITY, ATLAS_MIN_FREE_TILES, DEFAULT_GRID, TextureAtlas } from '../src/gfx/atlas';
 import { paintFromSpec, TILE_SPEC_SIZE, type TilePattern, type TileSpec, validateTileSpec } from '../src/gfx/tileSpec';
 
 const TILE = TILE_SPEC_SIZE;
+/** 图集每行格数（容量开方）：16 位迁移后是 64，读回像素必须按它换算 */
+const GRID = DEFAULT_GRID;
 const WHITE = 0xffffff;
 const RED = 0xff0000;
 
@@ -369,7 +371,7 @@ describe('e. 命名空间名与同名覆盖', () => {
 describe('f. 图集容量守卫', () => {
   it('已用 + 剩余 = 容量，且剩余不低于下限', () => {
     const atlas = createAtlas();
-    expect(ATLAS_CAPACITY).toBe(1024);
+    expect(ATLAS_CAPACITY).toBe(4096);
     expect(atlas.tileCount + atlas.freeTiles).toBe(ATLAS_CAPACITY);
     expect(atlas.freeTiles).toBeGreaterThanOrEqual(ATLAS_MIN_FREE_TILES);
     // 内置 + 插件植物已占用的格数：写死一个下界，防止「剩余」被算成虚高
@@ -470,8 +472,8 @@ function createAtlas(): TextureAtlas {
 function atlasTilePixels(atlas: TextureAtlas, name: string): number[] {
   const [u0, v0] = atlas.uv(name);
   // uv 带内缩，取 tile 起点：col = u0 * GRID，row = (1 - v0) * GRID - 1
-  const col = Math.round(u0 * 32);
-  const row = Math.round((1 - v0) * 32) - 1;
+  const col = Math.round(u0 * GRID);
+  const row = Math.round((1 - v0) * GRID) - 1;
   const out: number[] = [];
   for (let y = 0; y < TILE; y++) {
     for (let x = 0; x < TILE; x++) {
