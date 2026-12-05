@@ -51,7 +51,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 24a | `npm run test:save-v3`               | 存档 v3：palette 命名空间往返 / 两阶段解析（stage → commit）/ 缺 mod 降级与恢复 / 覆盖清理 / 旧档 legacy 与坏档 corrupt 分流                                                                     | ✓      |
 | 24b | `npm run test:storage-access`        | 存储访问器守卫：TS 编译器 API 按类型判定 `Chunk` 的 `data` / `sky` / `block` 访问（别名 / 非空断言 / 中括号 / 方法形式全覆盖）+ 逃逸口清单固定                                                   | ✓      |
 | 24c | `npm run test:registry-namespace`    | 方块命名空间解析：mod 名（含 `:`）禁止显式 id / 从 201 起按注册顺序确定性分配 / 格式校验（空段、多冒号、非法字符）/ 55 槽位耗尽 / 重名 / 内置裸名路径不变                                        | ✓      |
-| 24d | `npm run test:content-registries`    | 内容注册表：配方 / 熔炼 / 燃料 / 食物 / 可燃表 `register` 重复报错与显式 override、配方 priority 生效、JEI 索引重建、熔炉未注册材料降级为空槽（整档保留 + 警告）、食物缺键不抛错、注册顺序确定性 | ✓      |
+| 24d | `npm run test:content-registries`    | 内容注册表：配方 / 熔炼 / 燃料 / 食物 / 可燃表 `register` 重复报错与显式 override、配方 priority 生效、JEI 索引重建、五个注册口的权限裁剪、熔炉载档时序（差分过滤 → restore → 注册 → 降级，mod 材料不被清空）与真未知材料降级、食物缺键不抛错、注册顺序确定性 | ✓      |
 | 25  | `npm run test:terrain-system`        | 方块扩充（矿产 178~180 + 簇花 189 + 极寒冰 198~200，总数 172）+ 阶段管线 + 20 群系配置表（含花之森林 / 冰川）+ 堆肥桶 / 肥料 / 煤矿石掉落 + 新矿脉与紫水晶晶洞 + 繁殖与植物特性 130 组           | ✓      |
 | 26  | `npm run test:feel`                  | 手感：跳跃输入缓冲（按下沿 / 120ms 窗口 / 消费 / 按住）+ 挖掘裂痕阶段                                                                                                                            | ✓      |
 | 27  | `npm run test:botany`                | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 34 组                                                                                                                                                  | ✓      |

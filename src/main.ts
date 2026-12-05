@@ -63,8 +63,8 @@ import {
   loadSaveResult,
   normalizeSave,
   pickSaveFile,
-  sanitizeFurnaceSlots,
   type SaveData,
+  sanitizeFurnaceSlots,
 } from './save/save';
 import { createServices, TOKENS } from './services';
 import { PluginSaveBag } from './services/plugins/saveBag';

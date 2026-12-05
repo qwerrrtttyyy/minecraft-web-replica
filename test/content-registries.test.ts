@@ -13,6 +13,7 @@
  * 且不覆盖任何内置条目（避免影响同进程内的其它断言）。
  */
 import { describe, expect, it } from 'vitest';
+import { type APIDeps, createCraftAPI } from '../src/api/CraftAPI';
 import { createRegistry, type RegistryEntry } from '../src/core/registry';
 import { flammableChanceOf, flammableRegistry, foodRegistry, foodValueOf } from '../src/core/tuning';
 import { matchRecipe, type Recipe, recipeRegistry } from '../src/player/crafting';
@@ -20,7 +21,6 @@ import { JEIIndex } from '../src/player/jei';
 import { filterFurnaceSaves, fuelRegistry, isKnownMaterial, Smelting, smeltRegistry } from '../src/player/smelting';
 import { SurvivalState } from '../src/player/survival';
 import { normalizeSave, sanitizeFurnaceSlots } from '../src/save/save';
-import { type APIDeps, createCraftAPI } from '../src/api/CraftAPI';
 import { EventService } from '../src/services/events/index';
 import { scopeAPI } from '../src/services/plugins/PluginService';
 import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
@@ -305,9 +305,7 @@ describe('注册口权限（阻塞 2）', () => {
     expect(() => scoped.registerFood({ id: 'test:perm_food', food: 1, saturation: 0.6 })).toThrow(
       /缺少权限 tuning:register/,
     );
-    expect(() => scoped.registerFlammable({ id: 'test:perm_block', chance: 0.5 })).toThrow(
-      /缺少权限 tuning:register/,
-    );
+    expect(() => scoped.registerFlammable({ id: 'test:perm_block', chance: 0.5 })).toThrow(/缺少权限 tuning:register/);
     expect(recipeRegistry.has('test:perm_recipe')).toBe(false);
     expect(smeltRegistry.has('test:perm_ore')).toBe(false);
     expect(fuelRegistry.has('item:perm_fuel')).toBe(false);
