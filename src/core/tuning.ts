@@ -142,6 +142,13 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   rose_tea: { food: 6, saturation: 3.6 },
   // 愿春风永续：蜂蜜由蜜蜂掉落的蜂巢合成，甜度高于花蜜
   honey: { food: 6, saturation: 3.6 },
+  // 深邃之海：鱼肉（生鱼微量食物，熟鱼接近熟肉档；河豚 / 热带鱼只可微量充饥）
+  cod: { food: 2, saturation: 1.2 },
+  salmon: { food: 2, saturation: 1.2 },
+  tropical_fish: { food: 1, saturation: 0.6 },
+  pufferfish: { food: 1, saturation: 0.6 },
+  cooked_cod: { food: 5, saturation: 3.0 },
+  cooked_salmon: { food: 6, saturation: 3.6 },
 };
 
 /**
@@ -178,6 +185,13 @@ export const NEW_ITEMS: Record<string, { food?: number }> = {
   flint: {},
   bow: {},
   arrow: {},
+  // ---- 深邃之海：鱼肉食物（生鱼可食、熔炉 / 营火可烤成熟鱼）----
+  cod: { food: FOOD_VALUES.cod.food },
+  salmon: { food: FOOD_VALUES.salmon.food },
+  tropical_fish: { food: FOOD_VALUES.tropical_fish.food },
+  pufferfish: { food: FOOD_VALUES.pufferfish.food },
+  cooked_cod: { food: FOOD_VALUES.cooked_cod.food },
+  cooked_salmon: { food: FOOD_VALUES.cooked_salmon.food },
 };
 
 /**
@@ -218,6 +232,63 @@ export const NEW_MOBS = {
     aquatic: true,
     drops: [{ name: 'item:ink_sac', min: 1, max: 2 }],
   },
+  // ---- 深邃之海：4 种水生生物（aquatic 物理，水域群刷）----
+  cod: {
+    width: 0.5,
+    height: 0.35,
+    speed: 1.15,
+    health: 3,
+    weight: 4,
+    aquatic: true,
+    drops: [{ name: 'item:cod', min: 1, max: 1 }],
+  },
+  salmon: {
+    width: 0.55,
+    height: 0.4,
+    speed: 1.25,
+    health: 3,
+    weight: 3,
+    aquatic: true,
+    drops: [{ name: 'item:salmon', min: 1, max: 1 }],
+  },
+  tropical_fish: {
+    width: 0.4,
+    height: 0.3,
+    speed: 1.4,
+    health: 3,
+    weight: 3,
+    aquatic: true,
+    drops: [{ name: 'item:tropical_fish', min: 1, max: 1 }],
+  },
+  // 河豚：平时缓慢巡游，玩家靠近时膨胀并造成接触毒素伤害
+  pufferfish: {
+    width: 0.5,
+    height: 0.45,
+    speed: 0.65,
+    health: 3,
+    weight: 1,
+    aquatic: true,
+    damage: 2,
+    drops: [{ name: 'item:pufferfish', min: 1, max: 1 }],
+  },
+} as const;
+
+/**
+ * 鱼群数值（「深邃之海」内容更新）。
+ * 鱼不进入 ANIMALS 加权表：由 trySpawnFish 在水域按同种小群刷新，
+ * 全部鱼类共享一个种群上限，避免把海洋刷满。
+ */
+export const FISH = {
+  /** 同屏鱼类总上限 */
+  cap: 12,
+  /** 每群数量范围（闭区间） */
+  schoolMin: 3,
+  schoolMax: 5,
+  /** 刷新检查间隔（秒） */
+  spawnInterval: 2.5,
+  /** 生成落点距玩家的距离范围 */
+  distMin: 10,
+  distMax: 28,
 } as const;
 
 /** 远程战斗数值（弓箭）：速度与伤害在单一来源，便于平衡调整 */

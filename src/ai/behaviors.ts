@@ -252,3 +252,21 @@ export const squidBehavior = {
     walkMax: 4,
   },
 } as const;
+
+/**
+ * 鱼类巡游行为树（深邃之海）：纯 Wander，速度按种类在 main 装配时给值。
+ * 水生实体靠 aquatic 物理悬停游动；接触伤害由河豚自身膨胀逻辑结算，不走行为树。
+ */
+export const fishBehavior = (speed: number) =>
+  ({
+    root: {
+      type: 'action',
+      name: 'swim',
+      nodeType: 'Wander',
+      speed,
+      idleMin: 1.2,
+      idleMax: 2.8,
+      walkMin: 2,
+      walkMax: 5,
+    },
+  }) as const;
