@@ -182,10 +182,16 @@ async function boot() {
     // 版本过旧 ≠ 损坏：档本身可能是好的，只是格式升级后不再兼容。
     // 单独用 legacy 后缀备份 + 单独文案，避免玩家以为存档坏了。
     const kept = (await provider.quarantine?.('legacy')) ?? false;
-    loadWarning = kept ? '存档版本过旧，已备份为旧版存档并新建世界' : '存档版本过旧，本次将新建世界（旧档未被删除）';
+    // 隔离失败 = 旧档仍占着原 key：禁止自动保存，否则第一个 autosave 会覆盖唯一的旧档
+    if (!kept) saveBlocked = true;
+    loadWarning = kept
+      ? '存档版本过旧，已备份为旧版存档并新建世界'
+      : '存档版本过旧，本次将新建世界（旧档未被删除，自动保存已暂停）';
   } else if (loadRes.status === 'corrupt') {
     // 坏档先隔离保留，再当新世界开局；绝不静默丢弃旧档
     const kept = (await provider.quarantine?.('corrupt')) ?? false;
+    // 同上：隔离失败时旧档仍在原 key，必须暂停自动保存
+    if (!kept) saveBlocked = true;
     loadWarning = kept
       ? '检测到损坏的存档，已隔离保留为备份，本次将生成新世界'
       : '检测到损坏的存档且隔离失败，本次将生成新世界（旧档未被删除）';
@@ -235,20 +241,25 @@ async function boot() {
   } else {
     seed = saved?.seed ?? randomSeed();
   }
-  if (saved) {
-    if (Array.isArray(saved.hotbar) && saved.hotbar.length === 9) {
-      hotbar.slots = saved.hotbar.map((s) => {
-        if (!s || s.kind === undefined) return null;
-        if (s.kind === 'block' && typeof s.id === 'number' && s.id > 0 && registry.get(s.id).id === s.id) {
-          return { kind: 'block' as const, id: s.id };
-        }
-        if (s.kind === 'item' && typeof s.id === 'string' && ITEMS[s.id]) {
-          return { kind: 'item' as const, id: s.id };
-        }
-        return null;
-      });
-      hotbar.index = clamp(saved.slot ?? 0, 0, 8);
-    }
+  // 插件方块要到 plugins.enable 之后才进 registry：热键栏这里先解析一次，
+  // 载入完成后再用完整注册表复解析（见下方 plugins.enable 之后），
+  // 否则插件方块会被误判成未知并清空（与熔炉槽位降级同理）。
+  const resolveSavedHotbar = (raw: (Stack | null)[]): (Stack | null)[] =>
+    raw.map((s) => {
+      if (!s || s.kind === undefined) return null;
+      if (s.kind === 'block' && typeof s.id === 'number' && s.id > 0 && registry.get(s.id).id === s.id) {
+        return { kind: 'block' as const, id: s.id };
+      }
+      if (s.kind === 'item' && typeof s.id === 'string' && ITEMS[s.id]) {
+        return { kind: 'item' as const, id: s.id };
+      }
+      return null;
+    });
+  const loadedHotbar = saved && Array.isArray(saved.hotbar) && saved.hotbar.length === 9 ? saved.hotbar : null;
+  const loadedHotbarSlot = saved?.slot ?? 0;
+  if (loadedHotbar) {
+    hotbar.slots = resolveSavedHotbar(loadedHotbar);
+    hotbar.index = clamp(loadedHotbarSlot, 0, 8);
   }
   // 设置以本地全局配置为准（设置页自动保存，换世界不丢）；
   // 旧存档里的 settings 仅作为「本机从未保存过设置」时的兜底。
@@ -704,6 +715,7 @@ async function boot() {
       settings: { ...settings },
       // sky.update 即使冻结 dayTime 也会推进 localTime；跨日时存档天数同样取进入前快照
       dayCount: photo?.active && photo.savedDayCount !== null ? photo.savedDayCount : sky.dayCount,
+      playTime: world.playTime,
       botany: botany.serializeEcology(),
       furnaces: { v: 1, cells: smelting.serialize() },
       // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
@@ -1615,6 +1627,8 @@ async function boot() {
       player.pitch = saved.player.pitch;
       player.fly = saved.player.fly && survival.mode === 'creative';
       sky.setTime(saved.dayTime, saved.dayCount ?? 0);
+      // 游玩时钟跨会话延续：流浪商人窗口等派生依赖它，旧档缺省从 0 起步
+      world.playTime = saved.playTime ?? 0;
     } else {
       player.spawn();
       survival.spawn = { x: player.pos.x, y: player.pos.y, z: player.pos.z };
@@ -2268,6 +2282,13 @@ async function boot() {
   // 而第三方插件即使伪造 core: 前缀也无法通过 register() 获得该能力。
   for (const def of builtinPlugins) plugins.registerBuiltin(def);
   await Promise.all(builtinPlugins.map((p) => plugins.enable(p.manifest.id)));
+
+  // 插件方块此时已注册：热键栏按完整注册表复解析一次，
+  // 修复插件方块在载档早解析阶段被判未知而清空的问题。
+  if (loadedHotbar) {
+    hotbar.slots = resolveSavedHotbar(loadedHotbar);
+    hotbar.index = clamp(loadedHotbarSlot, 0, 8);
+  }
 
   // 存档 v3 两阶段解析 · 阶段二：插件方块已注册，把暂存的 palette 解析成数字 id 写进差分。
   // 必须早于任何区块生成（首个 initialLoad 在下面的标题全景预载）：差分只在生成时落到 chunk.data。

@@ -38,6 +38,8 @@ export interface SaveData {
   };
   /** v1.6：累计游戏日（旧档缺省 0） */
   dayCount?: number;
+  /** 累计游玩秒数（暂停 / 菜单不流失，流浪商人窗口等派生用）；旧档缺省 0 */
+  playTime?: number;
   /** v1.6：植物能量 / 土壤养分快照（旧档缺省，植物从初始能量起步）；v2 追加品系表 */
   botany?: PlantSaveV1 | PlantSaveV2;
   /** 熔炉方块实体快照（旧档缺省即无运行中的熔炉） */
@@ -157,7 +159,8 @@ const isFurnaceSave = (v: unknown): boolean => {
     const cell = c as Record<string, unknown>;
     if (!Array.isArray(cell.pos) || cell.pos.length !== 3 || !cell.pos.every((n) => Number.isInteger(n))) return false;
     const y = (cell.pos as number[])[1];
-    if (y < 0 || y > WORLD_HEIGHT) return false;
+    // 合法方块 y 范围是 [0, WORLD_HEIGHT)；y === WORLD_HEIGHT 是越界格
+    if (y < 0 || y >= WORLD_HEIGHT) return false;
     if (!slotOk(cell.input) || !slotOk(cell.fuel) || !slotOk(cell.output)) return false;
     const burn = cell.burn,
       burnMax = cell.burnMax,
@@ -269,6 +272,7 @@ export function validateSave(data: unknown): data is SaveData {
   if (st.invertY !== undefined && typeof st.invertY !== 'boolean') return false;
   // v1.6 生态字段为可选，旧档缺省仍通过
   if (d.dayCount !== undefined && !intIn(d.dayCount, 0, Number.MAX_SAFE_INTEGER)) return false;
+  if (d.playTime !== undefined && (!finite(d.playTime) || d.playTime < 0)) return false;
   if (d.botany !== undefined && !isBotanySave(d.botany)) return false;
   // 熔炉字段为可选，旧档缺省仍通过
   if (d.furnaces !== undefined && !isFurnaceSave(d.furnaces)) return false;
@@ -351,6 +355,7 @@ export function normalizeSave(raw: unknown): SaveData | null {
   if (!validateSave(parsed)) return null;
   // v1.6：旧档缺生态字段时补默认值，不影响既有存档
   if (parsed.dayCount === undefined) parsed.dayCount = 0;
+  if (parsed.playTime === undefined) parsed.playTime = 0;
   return parsed;
 }
 

@@ -73,8 +73,9 @@ export const toolsPlugin: PluginDefinition = {
       const kind = def ? toolKindOf(def.kind) : null;
       const correctTool = rule.tool !== null && kind === rule.tool;
       const speed = correctTool && def?.miningSpeed && def.miningSpeed > 1 ? def.miningSpeed : 1;
-      // 未达标 = 错工具 / 徒手 / 低一档镐；门槛关闭时只保留加速（决策 2）
-      const underTier = rule.harvestTier > 0 && toolTierOf(payload.toolId) < rule.harvestTier;
+      // 未达标 = 错工具 / 徒手 / 低一档镐；门槛关闭时只保留加速（决策 2）。
+      // 必须同时要求对口工具：否则高 Tier 的错工具（铁斧挖铁矿）会绕过门槛拿到掉落。
+      const underTier = rule.harvestTier > 0 && (!correctTool || toolTierOf(payload.toolId) < rule.harvestTier);
       if (underTier && requireCorrectToolEnabled()) {
         return { time: payload.time * 3.3, harvest: false };
       }

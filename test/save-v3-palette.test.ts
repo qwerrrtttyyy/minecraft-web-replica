@@ -199,6 +199,9 @@ describe('save v3 palette', () => {
     expect(ok).not.toBeNull();
     // 索引经 normalize 后仍指向 palette 里的 mod 方块名（不是测试自己构造的数组）
     expect(ok!.palette[ok!.edits[0][1]]).toBe('my_mod:ruby_block');
+    // playTime：可选字段往返；旧档缺省归 0
+    expect(parseSaveFile(JSON.stringify({ ...validSave(), playTime: 123.5 }))!.playTime).toBe(123.5);
+    expect(ok!.playTime).toBe(0);
 
     const reject = (patch: Record<string, unknown>, why: string) => {
       expect(parseSaveFile(JSON.stringify({ ...validSave(), ...patch })), why).toBeNull();
@@ -208,6 +211,19 @@ describe('save v3 palette', () => {
     // 索引越界 / 负数
     reject({ edits: [['10,32,10', 2]] }, 'palette 索引越界应拒绝');
     reject({ edits: [['10,32,10', -1]] }, 'palette 索引为负应拒绝');
+    // 熔炉坐标 y 必须落在 [0, WORLD_HEIGHT)：y === WORLD_HEIGHT 是越界格
+    reject(
+      {
+        furnaces: {
+          v: 1,
+          cells: [{ pos: [0, 80, 0], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }],
+        },
+      },
+      '熔炉 y=WORLD_HEIGHT 应拒绝',
+    );
+    // playTime 必须是非负有限数
+    reject({ playTime: -1 }, 'playTime 为负应拒绝');
+    reject({ playTime: Number.NaN }, 'playTime 非有限数应拒绝');
     // palette 非字符串 / 空串 / 非数组 / 缺失
     reject({ palette: ['stone', 5] }, 'palette 含非字符串应拒绝');
     reject({ palette: ['stone', ''] }, 'palette 含空串应拒绝');
