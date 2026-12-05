@@ -1,0 +1,260 @@
+import type { ResolvedOffer } from '../core/village';
+import type { TextureAtlas } from '../gfx/atlas';
+import type { MaterialId } from '../player/crafting';
+import { ITEMS } from '../player/survival';
+import type { BlockRegistry } from '../world/blocks';
+import type { CraftingHost } from './crafting';
+
+/**
+ * 交易面板（1.6.3-alpha.1「村民与流浪商人」）。
+ *
+ * 报价本身是纯数据（core/village.ts 确定性抽取 + 价格浮动），面板只负责
+ * 「显示 + 结算」：点一条报价即结算一次，背包区实时反映剩余材料。
+ *
+ * 与合成 / 营火面板一样不直接碰 SurvivalState：取放走 CraftingHost。
+ * 结算失败时必须把已取走的材料如数退回，绝不吞玩家物品。
+ */
+
+const h = (tag: string, cls?: string, text?: string): HTMLElement => {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text !== undefined) el.textContent = text;
+  return el;
+};
+
+/** 交易对象种类：决定标题与报价表来源 */
+export type TradeKind = 'villager' | 'trader';
+
+/** 一次成交的事件载荷（与 GameEvents 的 trade:deal 同形） */
+export interface TradeDealPayload {
+  entityId: number;
+  kind: TradeKind;
+  offerId: string;
+  give: { mat: string; count: number };
+  get: { mat: string; count: number };
+}
+
+/** 结算结果：失败时给原因，便于提示文案与测试断言 */
+export type TradeResult =
+  | { ok: true; give: { mat: string; count: number }; get: { mat: string; count: number } }
+  | { ok: false; reason: 'unaffordable' | 'rejected' | 'full' };
+
+/** 结算只需要宿主的取放能力（测试里可用极简假宿主） */
+export type TradeHost = Pick<CraftingHost, 'getMaterials' | 'take' | 'giveBack' | 'produce' | 'canProduce'>;
+
+/**
+ * 结算一条报价：先确认付得起（不预扣），再逐个 take，最后 produce。
+ * take 中途失败（背包被并发改动等）时把已取走的如数 giveBack。
+ * canProduce 返回 false（背包已满）时一物不取。
+ */
+export function settleTrade(host: TradeHost, resolved: ResolvedOffer): TradeResult {
+  const { give, get } = resolved.offer;
+  const cost = resolved.cost;
+  if (host.canProduce && !host.canProduce(get.mat)) return { ok: false, reason: 'rejected' };
+  const have = host.getMaterials().find((m) => m.material === give.mat)?.count ?? 0;
+  if (have < cost) return { ok: false, reason: 'unaffordable' };
+  let taken = 0;
+  while (taken < cost && host.take(give.mat)) taken++;
+  if (taken < cost) {
+    for (let i = 0; i < taken; i++) host.giveBack(give.mat);
+    return { ok: false, reason: 'unaffordable' };
+  }
+  // 产出被拒（堆叠上限截断等）：把已取走的如数退回，绝不吞玩家材料
+  if (!host.produce(get.mat, get.count)) {
+    for (let i = 0; i < taken; i++) host.giveBack(give.mat);
+    return { ok: false, reason: 'full' };
+  }
+  return { ok: true, give: { mat: give.mat, count: cost }, get: { mat: get.mat, count: get.count } };
+}
+
+export class TradePanel {
+  readonly root: HTMLElement;
+  private titleEl!: HTMLElement;
+  private listEl!: HTMLElement;
+  private hintEl!: HTMLElement;
+  private bagEl!: HTMLElement;
+
+  private offers: ResolvedOffer[] = [];
+  private entityId = 0;
+  private kind: TradeKind = 'villager';
+  private hint = '';
+  private iconCache = new Map<string, string>();
+
+  constructor(
+    private host: CraftingHost,
+    private atlas: TextureAtlas,
+    private registry: BlockRegistry,
+    private onClose: () => void,
+    private onDeal: (payload: TradeDealPayload) => void,
+  ) {
+    this.root = h('div', 'overlay trade-overlay');
+    const panel = h('div', 'mc-panel trade-panel');
+
+    const head = h('div', 'crafting-head');
+    this.titleEl = h('div', 'panel-title', '村民');
+    const close = h('button', 'mc-btn-small crafting-close', '✕') as HTMLButtonElement;
+    close.addEventListener('pointerdown', (e) => e.stopPropagation());
+    close.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+    head.append(this.titleEl, close);
+    panel.appendChild(head);
+
+    this.listEl = h('div', 'trade-list');
+    panel.appendChild(this.listEl);
+
+    this.hintEl = h('div', 'trade-hint', '');
+    panel.appendChild(this.hintEl);
+
+    panel.appendChild(h('div', 'crafting-bag-title', '背包'));
+    this.bagEl = h('div', 'crafting-bag');
+    panel.appendChild(this.bagEl);
+
+    panel.appendChild(h('div', 'cooking-note', '交易中无法移动，Esc 关闭'));
+
+    this.root.appendChild(panel);
+    this.root.style.display = 'none';
+  }
+
+  get isOpen() {
+    return this.root.style.display !== 'none';
+  }
+
+  /** 当前交易对象的实体 id（关闭事件载荷用） */
+  get targetId() {
+    return this.entityId;
+  }
+
+  /** 当前交易对象种类 */
+  get targetKind() {
+    return this.kind;
+  }
+
+  show(entityId: number, kind: TradeKind, offers: readonly ResolvedOffer[]) {
+    this.entityId = entityId;
+    this.kind = kind;
+    this.offers = [...offers];
+    this.hint = '';
+    this.titleEl.textContent = kind === 'trader' ? '流浪商人' : '村民';
+    this.root.style.display = '';
+    this.refresh();
+  }
+
+  hide() {
+    this.offers = [];
+    this.hint = '';
+    this.root.style.display = 'none';
+  }
+
+  /** 点击 ✕：面板不自行 hide，交给宿主决定（要发事件 + 恢复游戏） */
+  private close() {
+    this.onClose();
+  }
+
+  private onOfferClick(index: number) {
+    const resolved = this.offers[index];
+    if (!resolved) return;
+    const res = settleTrade(this.host, resolved);
+    if (res.ok) {
+      this.hint = `成交：${this.labelOf(res.give.mat)} ×${res.give.count} 换 ${this.labelOf(res.get.mat)} ×${res.get.count}`;
+      this.onDeal({
+        entityId: this.entityId,
+        kind: this.kind,
+        offerId: resolved.offer.id,
+        give: res.give,
+        get: res.get,
+      });
+    } else if (res.reason === 'rejected') {
+      this.hint = '背包已满，换不下';
+    } else if (res.reason === 'full') {
+      this.hint = '背包放不下所得，未扣材料';
+    } else {
+      this.hint = `材料不足：需要 ${this.labelOf(resolved.offer.give.mat)} ×${resolved.cost}`;
+    }
+    this.refresh();
+  }
+
+  private refresh() {
+    this.hintEl.textContent = this.hint;
+    this.renderList();
+    this.renderBag();
+  }
+
+  private renderList() {
+    this.listEl.innerHTML = '';
+    if (this.offers.length === 0) {
+      this.listEl.appendChild(h('div', 'crafting-bag-empty', '对方今天没有可交易的货'));
+      return;
+    }
+    const have = new Map<string, number>();
+    for (const m of this.host.getMaterials()) have.set(m.material, m.count);
+    this.offers.forEach((resolved, i) => {
+      const row = h('button', 'trade-row') as HTMLButtonElement;
+      row.dataset.offer = resolved.offer.id;
+      if ((have.get(resolved.offer.give.mat) ?? 0) < resolved.cost) row.classList.add('trade-row-poor');
+      row.append(
+        this.sideOf(resolved.offer.give.mat, resolved.cost),
+        h('span', 'trade-arrow', '→'),
+        this.sideOf(resolved.offer.get.mat, resolved.offer.get.count),
+      );
+      row.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onOfferClick(i);
+      });
+      this.listEl.appendChild(row);
+    });
+  }
+
+  /** 报价一侧：图标 + 数量 + 名称 */
+  private sideOf(material: MaterialId, count: number): HTMLElement {
+    const side = h('span', 'trade-side');
+    const img = h('img') as HTMLImageElement;
+    img.src = this.iconOf(material);
+    img.alt = this.labelOf(material);
+    img.draggable = false;
+    side.append(img, h('span', 'trade-count', `×${count}`), h('span', 'trade-label', this.labelOf(material)));
+    return side;
+  }
+
+  private renderBag() {
+    this.bagEl.innerHTML = '';
+    const materials = this.host.getMaterials();
+    if (materials.length === 0) {
+      this.bagEl.appendChild(h('div', 'crafting-bag-empty', '背包里没有可用材料'));
+      return;
+    }
+    for (const m of materials) {
+      const chip = h('div', 'crafting-chip trade-chip');
+      const img = h('img') as HTMLImageElement;
+      img.src = this.iconOf(m.material);
+      img.alt = this.labelOf(m.material);
+      img.draggable = false;
+      chip.append(img, h('span', 'crafting-count', `x${m.count}`));
+      this.bagEl.appendChild(chip);
+    }
+  }
+
+  private iconOf(material: MaterialId): string {
+    const cached = this.iconCache.get(material);
+    if (cached) return cached;
+    let url = '';
+    if (material.startsWith('item:')) {
+      const item = ITEMS[material.slice(5)];
+      if (item) url = this.atlas.itemIcon(item.tile, 48).toDataURL();
+    } else {
+      const def = this.registry.byNameGet(material);
+      if (def) url = this.atlas.icon(def, 48).toDataURL();
+    }
+    this.iconCache.set(material, url);
+    return url;
+  }
+
+  private labelOf(material: MaterialId): string {
+    if (material.startsWith('item:')) {
+      const item = ITEMS[material.slice(5)];
+      return item ? item.label : material;
+    }
+    return this.registry.byNameGet(material)?.label ?? material;
+  }
+}

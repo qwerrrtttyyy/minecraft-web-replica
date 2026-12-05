@@ -4,6 +4,51 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [1.6.3-alpha.1] 村民与村庄 - 2026-12-04
+
+### 内容更新
+
+- **村庄簇化**：新增 `VILLAGE` 结构表（cell 128 / chance 0.85）与纯函数
+  `villageLayout(gx, gz, seed)`——每个候选格按哈希派生中心、栋数（3~6）、环半径
+  （17±2）与逐栋方位 / 门朝向；生成器新增 `villageAt()`（带缓存）与
+  `placeVillage()`，摆放水井（圆石井栏 + 水 + 顶盖）、路灯（圆石柱 + 灯笼）与
+  广场沙砾小径；孤屋概率 0.32 → 0.12（保留散点但降频）。
+- **村民实体**：模型 `buildVillager()`（袍 / 鼻 / 眉 / 双臂合拢姿态）；类型
+  `villager` 为村庄成员（不占普通种群配额、受击逃跑、可交易），绑村补员
+  （单村 6 / 全局 12），落点与归属全部确定性；行为树 `villagerBehavior`
+  白天村内徘徊、夜晚回中心，由 `VillageWander` / `GoHome` 两个新节点驱动。
+- **交易系统**：`TradePanel`（报价行 + 背包区，付不起压暗）+ 纯函数
+  `settleTrade()`（材料不足全额回滚）；事件 `trade:open / trade:close /
+  trade:deal`；村民右键即开（空手 / 持物均可，优先于放置方块）。报价以绿宝石
+  为主、少量以物易物，抽取与价格浮动全部走 `(seed, key)` 哈希。
+- **报价 key 稳定性**：村民按「村庄候选格 + 村内序号」、商人按「到访窗口序号」
+  派生 key，**不使用运行期 entity.id**——重进世界与联机两端看到同一组报价。
+- **流浪商人**：模型 `buildTrader()`（深紫袍 + 兜帽 + 眼罩 + 金腰带）；窗口制
+  刷新（`src/core/trader.ts`：`slot = floor(world.playTime / cooldown)`，出现与落点
+  由 `(seed, slot)` 决定，存在 420s 自行离开）；`TRADER_TRADES` 8 条稀有货；
+  行为为落点附近徘徊（半径 8），同一时刻最多 1 位。
+- **设置**：实验性玩法「村庄与村民」总闸（关闭后不再生成村民 / 商人，
+  交易入口失效；已生成地形不回滚）。职业 / 工作站体系不在本批范围，
+  数据结构已预留 `profession` 扩展位。
+
+### 兼容性
+
+- 结构只在未生成区块生效：新村庄仅出现在新世界 / 新生成区域；老存档已生成区块不变。
+- 村民与商人为会话级实体，不入库、不进联机编辑流。
+- 无新增方块 id（水井 / 路灯复用圆石、水、灯笼与沙砾）。
+
+### 验证
+
+- 新增回归：`test/village.test.ts`（布局 / 旋转 / 生成级 49 项）、
+  `test/villager.test.ts`（模型 / AI / 绑村 / 逃跑 29 项）、
+  `test/trade.test.ts`（结算回滚 / 面板 / 报价 key 58 项）、
+  `test/trader.test.ts`（窗口 / 落点 / 限时到访 27 项）。
+- 全量 `vitest run`：61 文件 / 370 测试通过；`npm run verify` 全链通过
+  （含 typecheck / biome / build / 各专项套件）。
+- 顺手清理 main 既存遗留：#54 迁移 Vitest 后残留的 `test/logic/`、
+  `test/terrain-logic/` 快照目录（被 .gitignore 忽略）删除，`snapshot-retired`
+  守卫转绿；`test:perf` 不再依赖旧快照模块，改为 `test/perf.test.ts`
+  直吃 TS 源码（火焰蔓延每拍基准保留）。
 ## [1.6.2-alpha.1] 深邃之海 - 2026-12-04
 
 ### 内容更新：海洋生态重构

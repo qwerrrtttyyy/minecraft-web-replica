@@ -1198,10 +1198,16 @@ export class ChunkManager implements System {
     this.windGust.value = Math.max(0, Math.min(1, sample.gust));
   }
 
+  /** 是否推进「游玩时间」：由主循环在 playing 帧置真，暂停 / 菜单不推进 */
+  timeAdvances = true;
+
   update(dt: number) {
     if (this.disposed) return;
     this.waterTime.value += dt;
     this.world.time += dt;
+    // 限时刷新增生按「游玩时间」计：暂停（面板 / 菜单）与 loading 期间不推进，
+    // 否则开着交易面板商人寿命照样流失、首访序号随挂机漂移
+    if (this.timeAdvances && !this.loading) this.world.playTime += dt;
     this.drainResults();
     if (this.loading) return;
     // 透明排序开关：关闭瞬间把透明/水网格复位到默认 renderOrder（对照未排序效果），

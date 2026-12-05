@@ -2184,3 +2184,81 @@ img {
   justify-content: center;
   margin-top: 10px;
 }
+
+/* ---- 交易面板（1.6.3-alpha.1 村民与流浪商人） ---- */
+.trade-panel {
+  width: min(460px, 94vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.trade-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.trade-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  background: rgba(20, 20, 24, 0.55);
+  border: 2px solid #4a4a4a;
+  color: #e8e8e8;
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.trade-row:hover {
+  border-color: #ffffa0;
+}
+/* 付不起的报价：整行压暗，仍可点（点了给「材料不足」提示） */
+.trade-row-poor {
+  opacity: 0.55;
+}
+.trade-side {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.trade-side img {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.trade-count {
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 1px 1px 0 #1a1a1a;
+}
+.trade-label {
+  color: #d8d8d8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trade-arrow {
+  color: #ffffa0;
+  font-size: 16px;
+  flex: 0 0 auto;
+}
+.trade-hint {
+  min-height: 16px;
+  font-size: 12px;
+  color: #ffffa0;
+  text-align: center;
+  text-shadow: 1px 1px 0 #1a1a1a;
+}
+/* 背包区只展示、不可点：去掉合成面板的指针与悬停高亮 */
+.trade-chip {
+  cursor: default;
+}
+.trade-chip:hover {
+  border-color: #4a4a4a;
+}

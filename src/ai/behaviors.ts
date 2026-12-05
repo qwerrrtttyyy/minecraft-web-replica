@@ -270,3 +270,52 @@ export const fishBehavior = (speed: number) =>
       walkMax: 5,
     },
   }) as const;
+
+/**
+ * 村民（1.6.3 村民与村庄）：白天在村界内走停，夜晚回村中心。
+ * 受惊逃跑不在行为树里：Entity.update 读 fleeTimer 直接覆盖移动方向
+ * （逃跑必须与受击同帧生效，行为树分帧预算会滞后）。
+ */
+export const villagerBehavior = {
+  root: {
+    type: 'selector',
+    name: 'villager_root',
+    children: [
+      {
+        type: 'sequence',
+        name: 'night_home',
+        children: [
+          { type: 'condition', name: 'is_night', nodeType: 'IsNight' },
+          { type: 'action', name: 'go_home', nodeType: 'GoHome', speed: 1.0, stopDist: 5 },
+        ],
+      },
+      {
+        type: 'action',
+        name: 'village_wander',
+        nodeType: 'VillageWander',
+        speed: 1.0,
+        idleMin: 2,
+        idleMax: 6,
+        walkMin: 2,
+        walkMax: 5,
+      },
+    ],
+  },
+} as const;
+
+/**
+ * 流浪商人：只在到访期间于落点附近徘徊，不夜归、不返村。
+ * 活动半径由实体层写入黑板 home（TRADER.radius），这里不重复写字面量。
+ */
+export const traderBehavior = {
+  root: {
+    type: 'action',
+    name: 'trader_wander',
+    nodeType: 'VillageWander',
+    speed: 1.0,
+    idleMin: 3,
+    idleMax: 7,
+    walkMin: 2,
+    walkMax: 4,
+  },
+} as const;
