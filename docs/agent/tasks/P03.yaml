@@ -23,4 +23,4 @@ touch:
 
 outputs:
   - soil nutrient: 养分懒初始化中性、耗尽阻断生长、两种肥料可测
-  - verify: npm run typecheck && npm run test:snapshot && npm run test:plant-energy && npm run test:botany 全绿
+  - verify: npm run typecheck && npm run test:plant-energy && npm run test:botany 全绿

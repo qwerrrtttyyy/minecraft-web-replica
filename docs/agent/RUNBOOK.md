@@ -52,7 +52,6 @@ npm ci
 npm run check:version
 npm run lint
 npm run typecheck
-npm run test:snapshot
 npm run test:logic
 npm run test:light
 npm run test:mesher
@@ -68,8 +67,7 @@ npm run test:botany-rules
 npm run verify          # 以上全部 + build + 浏览器实景 + 视觉回归
 ```
 
-`test:snapshot` 必须先于全部 require CJS 快照的纯逻辑测试
-（`test:logic / test:light / test:mesher / test:services / test:diagnostics / test:terrain-system / test:drop / test:botany / test:plant-energy / test:botany-rules`）。
+纯逻辑测试已全部迁到 Vitest（直吃 `src` TS），无 CJS 快照前置；`npm run test:vitest` 覆盖全部 `test/*.test.ts`。
 
 浏览器实景在 Linux 无 GPU 环境下：
 
@@ -114,7 +112,7 @@ xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop npm run t
 > 本节同时收录原 [PROJECT-EXPERIENCE.md](../PROJECT-EXPERIENCE.md) 的「常见排查」，
 > 排查口径以这里为准。
 
-- **测试快照过期**：重新 `npm run test:snapshot`；不要提交 `test/logic` / `test/terrain-logic`
+- **测试快照过期**：#54 已淘汰 CJS 快照机制；若看到 `test/logic/` 目录，说明回到了旧版本，应重新迁移而非重建快照
 - **Worker 配置不生效 / 没收到配置**：确认 `invalidateConfig()` 已重建并下发，且 `chunks.configReady`
   为 true；否则检查 `config-ack` 是否被 `drainResults` 消费。也可用 `CraftAPI.diagnostics.run()`
   或 F3 的「运行时诊断」确认 `configReady`

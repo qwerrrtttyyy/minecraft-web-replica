@@ -20,41 +20,39 @@ TypeScript + three.js 的体素 Minecraft 复刻。**运行时唯一依赖是 th
 npm ci
 npm run typecheck        # tsgo --noEmit（strict），必须 0 error
 npm run build            # typecheck + 单文件 dist/index.html
-npm run test:snapshot    # 从当前 TS 源码现场编译 CJS 快照 —— 纯逻辑测试的前置
 npm run verify           # 唯一验收入口（清单驱动）：7 个分组 · verify:list 查看顺序
 npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 ```
 
-| 命令                  | 覆盖内容                                                                                                                                                       |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check:version`       | 双轨版本号格式、`package.json` / `version.ts` / README 三处一致、源码禁硬编码版本字面量                                                                        |
-| `test:snapshot`       | 由 `scripts/build-test-snapshot.mjs` 用项目自己的 `tsc` 编译 `test/logic/`、`test/terrain-logic/`                                                              |
-| `test:logic`          | 生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                       |
-| `test:vitest`         | Vitest 全量（直接消费 `src` TS）：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / jei                                       |
-| `test:light`          | 天空光 / 方块光 23 项                                                                                                                                          |
-| `test:mesher`         | 网格快照保真、Greedy 面覆盖与光照逐格等价、quad 下降比例、slab / candle 盒几何、N4 未知来源液面                                                                |
-| `test:section`        | 16³ section 调度：脏粒度与边界、整列 vs 分段等价、顶点 y 范围、快照池复用                                                                                      |
-| `test:perf`           | 火焰系统每拍成本守卫（`fireSpread` 开 / 关对照，超 5 ms/拍即失败）                                                                                             |
-| `test:services`       | 服务容器 / 事件 / 插件 / 存档 59 项                                                                                                                            |
-| `test:diagnostics`    | 运行时诊断 49 组（健康快照 + 异常注入，含摄影相机归属 / 性能服务）                                                                                             |
-| `test:perf-services`  | 高性能服务体系 32 项：逐系统耗时采样 + 分阶段 / 优先级 / 软帧预算调度（纯逻辑）                                                                                |
-| `test:worker-pool`    | Worker 池构造失败整体回退的注入式回归                                                                                                                          |
-| `test:edits`          | 编辑差分数值分桶：负坐标 / 跨区块边界 / 覆盖 / 存档导出                                                                                                        |
+| 命令                  | 覆盖内容                                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check:version`       | 双轨版本号格式、`package.json` / `version.ts` / README 三处一致、源码禁硬编码版本字面量                                                     |
+| `test:logic`          | 生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                    |
+| `test:vitest`         | Vitest 全量（直接消费 `src` TS）：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / jei                    |
+| `test:light`          | 天空光 / 方块光 23 项                                                                                                                       |
+| `test:mesher`         | 网格快照保真、Greedy 面覆盖与光照逐格等价、quad 下降比例、slab / candle 盒几何、N4 未知来源液面                                             |
+| `test:section`        | 16³ section 调度：脏粒度与边界、整列 vs 分段等价、顶点 y 范围、快照池复用                                                                   |
+| `test:perf`           | 火焰系统每拍成本守卫（`fireSpread` 开 / 关对照，超 5 ms/拍即失败）                                                                          |
+| `test:services`       | 服务容器 / 事件 / 插件 / 存档 59 项                                                                                                         |
+| `test:diagnostics`    | 运行时诊断 49 组（健康快照 + 异常注入，含摄影相机归属 / 性能服务）                                                                          |
+| `test:perf-services`  | 高性能服务体系 32 项：逐系统耗时采样 + 分阶段 / 优先级 / 软帧预算调度（纯逻辑）                                                             |
+| `test:worker-pool`    | Worker 池构造失败整体回退的注入式回归                                                                                                       |
+| `test:edits`          | 编辑差分数值分桶：负坐标 / 跨区块边界 / 覆盖 / 存档导出                                                                                     |
 | `test:terrain-system` | 方块扩充（矿产 178~180 + 簇花 189 + 极寒冰 198~200 + 深邃之海 201~229，总数 201）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 24 群系、新矿脉与紫水晶晶洞、139 组 |
-| `test:photo`          | 摄影模式纯逻辑 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                                       |
-| `test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包首帧与 ZIP 过滤上限                                                                                             |
-| `test:jei:vitest`     | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索），独立入口未挂 `verify`                                                                                        |
-| `test:botany`         | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 / 攀爬 / 发光植物 34 组                                                                                              |
-| `test:wind`           | 风场 / 授粉 / 花卉标记：方向季节方位、强度与阵风范围、WindSystem、Botany 注入、规则上下文 28 项                                                                |
-| `test:bee`            | 蜜蜂：模型 / 飞行物理 / 访花授粉 / 行为树 / 种群上限与夜晚清退 23 项                                                                                           |
-| `test:ids`            | 方块 id 预算守卫：内置 201 / 最大 229、插件 22 / 最大 197、剩余预算 26 项                                                                                      |
-| `test:ocean`          | 深邃之海：id 段 201~229、4 海洋群系实证、鱼群 / 食物链 / 海底结构 / 气泡柱供氧 30 项                                                                           |
-| `test:plant-energy`   | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 54 组                                                                                                       |
-| `test:crafting`       | 合成系统：配方表结构 / 有序与无序匹配 / 3×3 内偏移摆放 / 材料组 / 2×2 与 3×3 尺寸差异 / 背包取放闭环 99 项                                                     |
-| `test:smelting`       | 远端熔炉烧炼纯逻辑 37 项（配方 / 燃料 / `putFuelFrom` / tick / 序列化）                                                                                        |
-| `test:smoke`          | Chromium 实景（桌面 + 移动端）125 项，产物写 `test/artifacts/`                                                                                                 |
-| `test:mobile`         | 移动端组合：mesher + 旋转引导 + 手感 + 裂纹覆盖层                                                                                                              |
-| `test:visual`         | 像素级视觉回归：昼夜 / 火光 / 方块墙 / 天穹                                                                                                                    |
+| `test:photo`          | 摄影模式纯逻辑 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                    |
+| `test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包首帧与 ZIP 过滤上限                                                                          |
+| `test:jei:vitest`     | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索），独立入口未挂 `verify`                                                                     |
+| `test:botany`         | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 / 攀爬 / 发光植物 34 组                                                                           |
+| `test:wind`           | 风场 / 授粉 / 花卉标记：方向季节方位、强度与阵风范围、WindSystem、Botany 注入、规则上下文 28 项                                             |
+| `test:bee`            | 蜜蜂：模型 / 飞行物理 / 访花授粉 / 行为树 / 种群上限与夜晚清退 23 项                                                                        |
+| `test:ids`            | 方块 id 预算守卫：内置 201 / 最大 229、插件 22 / 最大 197、剩余预算 26 项                                                                                       |
+| `test:ocean`          | 深邃之海：id 段 201~229、4 海洋群系实证、鱼群 / 食物链 / 海底结构 / 气泡柱供氧 30 项                                                                            |
+| `test:plant-energy`   | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 54 组                                                                                    |
+| `test:crafting`       | 合成系统：配方表结构 / 有序与无序匹配 / 3×3 内偏移摆放 / 材料组 / 2×2 与 3×3 尺寸差异 / 背包取放闭环 99 项                                  |
+| `test:smelting`       | 远端熔炉烧炼纯逻辑 37 项（配方 / 燃料 / `putFuelFrom` / tick / 序列化）                                                                     |
+| `test:smoke`          | Chromium 实景（桌面 + 移动端）125 项，产物写 `test/artifacts/`                                                                              |
+| `test:mobile`         | 移动端组合：mesher + 旋转引导 + 手感 + 裂纹覆盖层                                                                                           |
+| `test:visual`         | 像素级视觉回归：昼夜 / 火光 / 方块墙 / 天穹                                                                                                 |
 
 花之森林内容更新后：`test:terrain-system` 扩为 128 组（19 群系 + 花丘），新增簇花 `bloom_cluster` 末位 id 189（181~188 为插件植物），内置方块总数 169；1.6.1-alpha.2 极寒寒潮追加冰川（第 20 群系）与极寒冰（id 198~200），内置方块总数 172、最大 id 200。
 1.6.1-alpha.2 极寒寒潮更新后：`test:terrain-system` 扩为 130 组（20 群系，新增冰川），末位追加极寒冰 `frost_ice` / `packed_ice` / `blue_ice`（id **198~200**），内置方块总数 **172**、最大 id **200**。
@@ -63,8 +61,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 「愿春风永续」内容更新后：新增 8 种花卉（插件 id 190~197）、蜜蜂实体与风场系统；
 `test:wind` / `test:bee` / `test:ocean` / `test:ids` 挂入 verify；插件植物共 22 种，当前内置最大 id 229，下一个内置方块从 **230** 起。
 
-**执行顺序**：`test:snapshot` 必须先于全部 `require` 快照的纯逻辑测试
-（`test:logic` / `light` / `mesher` / `services` / `diagnostics` / `terrain-system` 等）。
+**执行顺序**：纯逻辑测试全部由 Vitest 直吃 `src` TS，无快照前置；`npm run test:vitest` 覆盖全部 `test/*.test.ts`，`verify:node` 为本地 Node 侧门禁。
 
 Linux 无 GPU 环境只跑浏览器组：
 
@@ -171,12 +168,11 @@ src/
 
 1. 先读 `docs/PROJECT-EXPERIENCE.md` 了解硬规则与已知坑
 2. 改之前跑 `npm run typecheck`，确认基线干净
-3. 改完后：`npm run test:snapshot` → 相关 `test:*` → `npm run verify` 全绿
+3. 改完后：相关 `test:*` → `npm run verify` 全绿
 4. 提交信息写清"修了什么 / 为什么"，不要只写 `update`
-5. 新增纯逻辑测试入口时，把文件加进 `scripts/build-test-snapshot.mjs` 的 `entries` 数组
+5. 新增纯逻辑测试入口时，直接写 `test/<name>.test.ts`（Vitest 会自动收集），并在 `scripts/test-suites.mjs` 登记
 
-**不要手改、不要提交**：`test/logic/`、`test/terrain-logic/`（脚本现场生成的 CJS 快照，
-已在 `.gitignore`）、`dist/`、`test/artifacts/`。
+**不要提交**：`dist/`、`test/artifacts/`。CJS 快照目录与脚本已随 #54 删除。
 
 ---
 
@@ -212,7 +208,7 @@ src/
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                 | 分层设计、三大服务契约、插件生命周期、网格化管线、地形管线、缺陷修复原理           |
 | [docs/PROJECT-EXPERIENCE.md](docs/PROJECT-EXPERIENCE.md)     | **改代码前必读**：硬规则索引（6 个子页）+ 常见排查指针                             |
 | [docs/experience/*.md](docs/experience/)                     | 硬规则全文：版本发布 / 方块图集 / Worker 快照 / 生态掉落 / 插件存档 / 实验诊断     |
-| [docs/TESTING.md](docs/TESTING.md)                           | 测试体系、快照机制、各测试组职责与断言数                                           |
+| [docs/TESTING.md](docs/TESTING.md)                           | 测试体系、Vitest 入口、各测试组职责与断言数                                        |
 | [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)                   | 3D 优化的受控实验：设置 / 原始数据 / 结论与复现                                    |
 | [docs/releases.md](docs/releases.md)                         | 兼容旧链接的 stub，版本内容统一指向 CHANGELOG.md                                   |
 | [docs/agent/RUNBOOK.md](docs/agent/RUNBOOK.md)               | 运作手册：开发流程、基线命令、运行时诊断、常见问题                                 |

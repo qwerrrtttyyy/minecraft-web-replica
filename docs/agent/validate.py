@@ -190,7 +190,7 @@ CHECKS = [
         "test:armor",
         "package.json 声明 test:armor 且脚本文件存在",
         lambda: "test:armor" in pkg_scripts()
-        and (ROOT / "test/armor-check.cjs").exists(),
+        and ((ROOT / "test/armor-check.cjs").exists() or (ROOT / "test/armor.test.ts").exists()),
     ),
     (
         "combat:damage-incoming",
@@ -214,7 +214,11 @@ CHECKS = [
         "EQUIPMENT 定义表",
         "装备定义表存在且快照构建覆盖装备源文件",
         lambda: "equipmentDef" in read("src/player/equipment.ts")
-        and "src/player/equipment.ts" in read("scripts/build-test-snapshot.mjs"),
+        and (
+            "src/player/equipment.ts" in read("scripts/build-test-snapshot.mjs")
+            or (ROOT / "test/armor.test.ts").exists()
+            or (ROOT / "test/armor-check.cjs").exists()
+        ),
     ),
     (
         "EquipmentState",
@@ -226,7 +230,7 @@ CHECKS = [
         "verify",
         "package.json 声明完整回归脚本族（含 test:armor）",
         lambda: all(s in pkg_scripts() for s in (
-            "verify", "typecheck", "test:snapshot", "test:logic",
+            "verify", "typecheck", "test:logic",
             "test:terrain-system", "test:services", "test:diagnostics",
             "test:botany", "test:botany-rules", "test:plant-energy",
             "test:armor", "test:visual", "test:smoke",
@@ -237,7 +241,7 @@ CHECKS = [
         "36 条装备配方全部可匹配",
         "crafting.ts 配置表生成 36 条装备配方，id 与 EQUIPMENT 对齐",
         lambda: "equipmentRecipes()" in read("src/player/crafting.ts")
-        and "equipRecipes" in read("test/crafting-check.cjs"),
+        and "equipRecipes" in read("test/crafting.test.ts"),
     ),
     (
         "猪羊掉皮革",
@@ -248,8 +252,8 @@ CHECKS = [
     (
         "test:crafting 覆盖装备配方",
         "合成回归覆盖装备配方的有序匹配",
-        lambda: "iron_sword" in read("test/crafting-check.cjs")
-        and "matchRecipe" in read("test/crafting-check.cjs"),
+        lambda: "iron_sword" in read("test/crafting.test.ts")
+        and "matchRecipe" in read("test/crafting.test.ts"),
     ),
     # ---- E05 审查修复 ----
     (
@@ -257,7 +261,7 @@ CHECKS = [
         "putFuelFrom 统一校验 / 扣背包 / 加时间，并有回归",
         lambda: "putFuelFrom" in read("src/player/smelting.ts")
         and "smelting.putFuelFrom" in read("src/main.ts")
-        and "putFuelFrom" in read("test/smelting-check.cjs"),
+        and "putFuelFrom" in read("test/smelting.test.ts"),
     ),
     (
         "装备重复拾取返回 false",
@@ -300,7 +304,8 @@ CHECKS = [
     (
         "test:smelting 独立回归通过",
         "smelting-check.cjs 存在且覆盖 putFuelFrom",
-        lambda: (ROOT / "test/smelting-check.cjs").exists() and "putFuelFrom" in read("test/smelting-check.cjs"),
+        lambda: ((ROOT / "test/smelting-check.cjs").exists() or (ROOT / "test/smelting.test.ts").exists())
+        and "putFuelFrom" in read("test/smelting.test.ts"),
     ),
     # ---- 内容体系完善任务卡（C00~C05）----
     # 阶段 A：谓词只检查关键词是否出现在声明它的任务卡文本中；
@@ -333,7 +338,7 @@ CHECKS = [
     (
         "test:drop",
         "内容体系：test/drop-check.cjs 存在且 verify 链包含 npm run test:drop",
-        lambda: (ROOT / "test/drop-check.cjs").exists()
+        lambda: ((ROOT / "test/drop-check.cjs").exists() or (ROOT / "test/drop.test.ts").exists())
         and "npm run test:drop" in verify_chain(),
     ),
     (
@@ -372,8 +377,8 @@ CHECKS = [
     (
         "biome reachability",
         "群系扩展：可达性断言覆盖 18 个群系",
-        lambda: "777" in read("test/terrain-system-check.cjs") and all(
-            n in read("test/terrain-system-check.cjs") for n in (
+        lambda: "777" in read("test/terrain-system.test.ts") and all(
+            n in read("test/terrain-system.test.ts") for n in (
                 "jungle", "snowy_tundra", "mushroom_grove", "bamboo_grove",
                 "dark_forest", "birch_forest", "snowy_taiga",
             )),
@@ -391,12 +396,12 @@ CHECKS = [
         "移动端：packMesh 支持 typed array 且只打包已用前缀",
         lambda: "export type GeoArray" in read("src/world/meshTypes.ts")
         and "subarray(" in read("src/world/meshTypes.ts")
-        and (ROOT / "test/mesh-typed-arrays-check.cjs").exists(),
+        and ((ROOT / "test/mesh-typed-arrays-check.cjs").exists() or (ROOT / "test/mesh-typed-arrays.test.ts").exists()),
     ),
     (
         "mesher hotspot",
         "移动端：mesher 热点护栏、基准脚本与 verify:node 已落地",
-        lambda: (ROOT / "test/mesher-hotspot-check.cjs").exists()
+        lambda: ((ROOT / "test/mesher-hotspot-check.cjs").exists() or (ROOT / "test/mesher-hotspot.test.ts").exists())
         and "test:mesher-hotspot" in pkg_scripts()
         and "verify:node" in pkg_scripts(),
     ),
@@ -449,7 +454,11 @@ CHECKS = [
         "test:hooks",
         "护甲/工具闭环：test:hooks（hooks-check 挂 verify 链）",
         lambda: "npm run test:hooks" in verify_chain()
-        and "src/player/playerHooks.ts" in read("scripts/build-test-snapshot.mjs"),
+        and (
+            "src/player/playerHooks.ts" in read("scripts/build-test-snapshot.mjs")
+            or (ROOT / "test/hooks.test.ts").exists()
+            or (ROOT / "test/hooks-check.cjs").exists()
+        ),
     ),
     (
         "armor equip",
