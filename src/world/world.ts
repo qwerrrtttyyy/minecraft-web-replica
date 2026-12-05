@@ -138,6 +138,8 @@ export class World {
   readonly light: LightEngine;
   /** 逻辑时间（秒）：由 ChunkManager.update 每帧推进，是区块驻留策略的唯一时钟 */
   time = 0;
+  /** 游玩时间（秒）：仅 playing 帧推进；供限时刷新增生使用，暂停/菜单/挂机不流失 */
+  playTime = 0;
   /** 累计生成次数 / 卸载后再次生成的次数（用于"区块生存"效果基准） */
   generatedCount = 0;
   regeneratedCount = 0;

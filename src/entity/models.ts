@@ -781,6 +781,70 @@ export function buildFish(body: number, belly: number, fin: number, opts: { puff
   };
 }
 
+/**
+ * 村民（1.6.3 村民与村庄）：长袍 + 长鼻 + 合拢双臂 + 胸前绿宝石扣。
+ * 袍色本批固定（实体 build() 无参，群系派生留待后续批次）。
+ */
+export function buildVillager(): MobModel {
+  const group = new THREE.Group();
+  const skin = lambert(0xbd8b68);
+  const robe = lambert(0x6b4a2f);
+  const robeDark = lambert(0x4f3521);
+  const brow = lambert(0x3a2a1c);
+  const eyeM = lambert(0x1f6f4a);
+  const gem = lambert(0x2fd67a);
+
+  const body = box(0.5, 0.75, 0.3, robe);
+  body.position.y = 1.125;
+  // 袍摆：略宽的下摆盖住大腿
+  const skirt = box(0.54, 0.4, 0.34, robeDark);
+  skirt.position.y = 0.62;
+
+  const head = box(0.5, 0.56, 0.5, skin);
+  head.position.y = 1.78;
+  const nose = box(0.12, 0.22, 0.14, skin);
+  nose.position.set(0, 1.68, 0.31);
+  const browMesh = box(0.4, 0.05, 0.02, brow);
+  browMesh.position.set(0, 1.9, 0.26);
+  const eyeL = box(0.1, 0.06, 0.02, eyeM);
+  eyeL.position.set(-0.12, 1.84, 0.26);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.12;
+  const brooch = box(0.08, 0.08, 0.02, gem);
+  brooch.position.set(0, 1.32, 0.16);
+
+  // 双臂向前合拢（村民标志性姿态），只随步伐轻微摆动
+  const arms: THREE.Group[] = [];
+  for (const x of [-0.3, 0.3]) {
+    const arm = limb(0.2, 0.6, 0.2, [robe, robe, robe, skin, robe, robe]);
+    arm.position.set(x, 1.42, 0.02);
+    arm.rotation.x = -0.95;
+    arm.rotation.z = x < 0 ? -0.35 : 0.35;
+    arms.push(arm);
+    group.add(arm);
+  }
+
+  const legs: THREE.Group[] = [];
+  for (const x of [-0.125, 0.125]) {
+    const leg = limb(0.22, 0.75, 0.22, [robeDark, robeDark, robeDark, lambert(0x2a2a2a), robeDark, robeDark]);
+    leg.position.set(x, 0.75, 0);
+    legs.push(leg);
+    group.add(leg);
+  }
+
+  group.add(body, skirt, head, nose, browMesh, eyeL, eyeR, brooch);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.55 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      arms[0].rotation.x = -0.95 + s * 0.15;
+      arms[1].rotation.x = -0.95 - s * 0.15;
+    },
+  };
+}
+
 export function buildCod(): MobModel {
   return buildFish(0x8a9a6a, 0xc9cba0, 0x5f7a4a);
 }
@@ -805,4 +869,72 @@ export function buildTropicalFish(): MobModel {
 
 export function buildPufferfish(): MobModel {
   return buildFish(0xd8b04a, 0xe8d8a0, 0x8a6a2a, { puffer: true });
+}
+
+/**
+ * 流浪商人（1.6.3-alpha.1）：与村民同款盒装比例，靠深紫袍 + 兜帽 + 眼罩 + 金腰带
+ * 拉开剪影差异；手臂自然下垂、随步伐轻摆（不像村民那样合拢）。
+ */
+export function buildTrader(): MobModel {
+  const group = new THREE.Group();
+  const robe = lambert(0x3b2f63);
+  const robeDark = lambert(0x2a2145);
+  const trim = lambert(0xc9a227);
+  const skin = lambert(0xa97a56);
+  const cloth = lambert(0x1a1a1a);
+
+  const body = box(0.5, 0.75, 0.3, robe);
+  body.position.y = 1.125;
+  const skirt = box(0.54, 0.4, 0.34, robeDark);
+  skirt.position.y = 0.62;
+  // 金色腰带：商人身份的视觉记号
+  const belt = box(0.52, 0.1, 0.32, trim);
+  belt.position.y = 0.95;
+
+  const head = box(0.5, 0.56, 0.5, skin);
+  head.position.y = 1.78;
+  const nose = box(0.12, 0.22, 0.14, skin);
+  nose.position.set(0, 1.68, 0.31);
+  // 兜帽：顶部一块 + 一圈帽檐
+  const hoodTop = box(0.56, 0.16, 0.56, robeDark);
+  hoodTop.position.y = 2.06;
+  const hoodBrim = box(0.6, 0.1, 0.6, robe);
+  hoodBrim.position.y = 1.99;
+  // 眼罩：横条黑布，遮掉眼睛（蒙面的行商气质）
+  const blindfold = box(0.42, 0.1, 0.02, cloth);
+  blindfold.position.set(0, 1.85, 0.26);
+  // 斜挎肩带：从右肩到左腰
+  const strap = box(0.1, 0.72, 0.02, trim);
+  strap.position.set(0, 1.15, 0.17);
+  strap.rotation.z = -0.5;
+
+  // 手臂自然下垂，随步伐轻微摆动
+  const arms: THREE.Group[] = [];
+  for (const x of [-0.3, 0.3]) {
+    const arm = limb(0.2, 0.6, 0.2, [robe, robe, robe, skin, robe, robe]);
+    arm.position.set(x, 1.42, 0.02);
+    arm.rotation.z = x < 0 ? 0.08 : -0.08;
+    arms.push(arm);
+    group.add(arm);
+  }
+
+  const legs: THREE.Group[] = [];
+  for (const x of [-0.125, 0.125]) {
+    const leg = limb(0.22, 0.75, 0.22, [robeDark, robeDark, robeDark, lambert(0x1f1f1f), robeDark, robeDark]);
+    leg.position.set(x, 0.75, 0);
+    legs.push(leg);
+    group.add(leg);
+  }
+
+  group.add(body, skirt, belt, head, nose, hoodTop, hoodBrim, blindfold, strap);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.5 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      arms[0].rotation.x = s * 0.2;
+      arms[1].rotation.x = -s * 0.2;
+    },
+  };
 }

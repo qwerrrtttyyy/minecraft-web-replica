@@ -75,6 +75,8 @@ export interface Options {
   weather: boolean;
   /** 实验性玩法：极寒寒潮（关闭后平滑回平静，停暴风雪/冻伤加剧/HUD 预警） */
   coldWave: boolean;
+  /** 实验性玩法：村庄与村民（关闭后不再生成村民 / 流浪商人，交易入口失效；已生成地形不回滚） */
+  villageContent: boolean;
   /** 实验性玩法：透明通道按距离排序（关闭后玻璃/水偶有叠加穿帮） */
   sortTransparent: boolean;
   /** 实验性玩法：JEI 物品管理器（J 键打开物品 / 配方 / 用途索引面板） */
@@ -125,6 +127,7 @@ export const DEFAULT_OPTIONS: Options = {
   requireCorrectTool: true,
   weather: true,
   coldWave: true,
+  villageContent: true,
   sortTransparent: true,
   jei: false,
   dynamicResolution: true,
@@ -207,6 +210,7 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
       requireCorrectTool: bool(o.requireCorrectTool, base.requireCorrectTool),
       weather: bool(o.weather, base.weather),
       coldWave: bool(o.coldWave, base.coldWave),
+      villageContent: bool(o.villageContent, base.villageContent),
       sortTransparent: bool(o.sortTransparent, base.sortTransparent),
       jei: bool(o.jei, base.jei),
       dynamicResolution: bool(o.dynamicResolution, base.dynamicResolution),
@@ -260,6 +264,7 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
     requireCorrectTool: bool(base.requireCorrectTool, DEFAULT_OPTIONS.requireCorrectTool),
     weather: bool(base.weather, DEFAULT_OPTIONS.weather),
     coldWave: bool(base.coldWave, DEFAULT_OPTIONS.coldWave),
+    villageContent: bool(base.villageContent, DEFAULT_OPTIONS.villageContent),
     sortTransparent: bool(base.sortTransparent, DEFAULT_OPTIONS.sortTransparent),
     jei: bool(base.jei, DEFAULT_OPTIONS.jei),
     dynamicResolution: bool(base.dynamicResolution, DEFAULT_OPTIONS.dynamicResolution),

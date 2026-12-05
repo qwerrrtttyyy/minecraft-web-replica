@@ -40,7 +40,7 @@ export interface CraftingHost {
   /** 把 1 个材料退回背包 */
   giveBack(material: MaterialId): void;
   /** 产出进背包 */
-  produce(material: MaterialId, count: number): void;
+  produce(material: MaterialId, count: number): boolean;
   /** 产物能否被背包接受（装备不可堆叠时防止材料被白白消耗）；缺省视为可接受 */
   canProduce?(material: MaterialId): boolean;
   /** 合成成功的反馈（音效 / 提示） */

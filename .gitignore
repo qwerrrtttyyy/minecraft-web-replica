@@ -18,6 +18,7 @@ coverage/
 *.log
 .DS_Store
 .env
+# 仅忽略仓库根的 core dump；写成裸 `core` 会连带忽略 src/core/ 下的新增源码
 /core
 
 # 代理运行时 / 本地工具配置（非项目源码）

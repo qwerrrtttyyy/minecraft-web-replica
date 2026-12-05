@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import type { AIService } from '../ai/AIService';
-import { ANIMALS, BEES, BREED, FISH, NEW_MOBS, POPULATION } from '../core/tuning';
+import { traderSpawnPoint, traderWindow } from '../core/trader';
+import { ANIMALS, BEES, BREED, FISH, NEW_MOBS, POPULATION, TRADER, VILLAGER, VILLAGES } from '../core/tuning';
+import { CHUNK_SIZE } from '../core/types';
+import { villageHash } from '../core/village';
 import type { Particles } from '../gfx/particles';
 import { moveBody, type PhysicsBody } from '../player/physics';
 import type { EventService } from '../services/events';
 import type { DropSpec } from '../world/blocks';
 import { dropHash, rollDrops } from '../world/drops';
 import { isFireNear } from '../world/fire';
+import { VILLAGE } from '../world/structures';
 import type { World } from '../world/world';
 import { airDragFactor, BALL, bounceSpin, bounceVy, magnusAcceleration, rollFriction, spinDecay } from './basketball';
 import { canBreed, isBreedFood, pickMate } from './breeding';
@@ -24,7 +28,9 @@ import {
   buildSkeleton,
   buildSpider,
   buildSquid,
+  buildTrader,
   buildTropicalFish,
+  buildVillager,
   buildZombie,
   type MobModel,
 } from './models';
@@ -65,6 +71,12 @@ export interface EntityType {
   dayOnly?: boolean;
   /** 攻击时自爆（苦力怕）：数值为破坏 / 伤害半径 */
   explodeRadius?: number;
+  /**
+   * 村庄成员（村民 / 流浪商人）：不参与普通种群抽取与配额、受惊逃跑、可交易。
+   * 职业字段 `profession` 本批不启用，仅在数据结构上预留（见 docs/VILLAGE-UPGRADE.md §4.1）。
+   */
+  village?: boolean;
+  profession?: string;
 }
 
 export interface EntityContext {
@@ -113,6 +125,12 @@ export class Entity implements PhysicsBody {
   pickupCooldown = 0;
   /** 河豚膨胀度 0~1：玩家靠近时升高、远离回落；接触伤害只在膨胀后结算（深邃之海） */
   puff = 0;
+  /** 村庄归属（仅 village 类型）：候选格 + 村内序号，报价与落点都按它确定性派生 */
+  village?: { gx: number; gz: number; index: number };
+  /** 受惊剩余秒数（仅 village 类型）：>0 时背向玩家逃跑，覆盖 AI 决策 */
+  fleeTimer = 0;
+  /** 到访序号（仅流浪商人）：报价按它确定性派生，同一次到访内报价不变 */
+  trader?: { serial: number };
   /** 篮球自旋角速度（仅 bounce 物理使用），投掷 / 拍打注入，受空气阻力与摩擦衰减 */
   spin = { x: 0, y: 0, z: 0 };
   private state: 'idle' | 'walk' = 'idle';
@@ -174,6 +192,8 @@ export class Entity implements PhysicsBody {
     // 闪光目标按体型基准缩放：写死 1 会让幼崽挨一下就长成成体尺寸
     this.hurtFlash = this.hurtCooldown;
     this.model.group.scale.setScalar(this.scaleBase * 1.14);
+    // 村民 / 商人被攻击后受惊逃跑（中立生物：不还手）
+    if (this.type.village) this.fleeTimer = VILLAGER.fleeSeconds;
   }
 
   /**
@@ -197,6 +217,7 @@ export class Entity implements PhysicsBody {
     this.hurtCooldown = Math.max(0, this.hurtCooldown - dt);
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    this.fleeTimer = Math.max(0, this.fleeTimer - dt);
     // 繁殖计时只在游玩态推进（标题 / 暂停时 ctx.playing === false）
     if (ctx?.playing !== false) {
       this.age += dt;
@@ -281,6 +302,16 @@ export class Entity implements PhysicsBody {
           }
         }
       }
+    }
+
+    // 受惊逃跑：覆盖 AI / 漫步决策，背向玩家加速离开。
+    // 不走行为树：逃跑必须与受击同帧生效，而 AIService 是分帧预算的。
+    if (this.type.village && this.fleeTimer > 0 && ctx) {
+      const dx = this.pos.x - ctx.playerPos.x;
+      const dz = this.pos.z - ctx.playerPos.z;
+      this.yaw = Math.atan2(-dx, -dz) + (this.id % 2 === 0 ? 0.35 : -0.35);
+      moving = true;
+      speed = this.type.speed * 1.7;
     }
 
     // 非追击状态：随机漫步（仅在无 AI 组件时使用硬编码逻辑）
@@ -471,6 +502,8 @@ export class EntityManager {
   targetPopulation = 7;
   /** 实验性玩法「生物生成」：false 时不再自动补刷生物（已存在的按距离/日照自然清退） */
   allowSpawn = true;
+  /** 实验性玩法「村庄与村民」：false 时不再生成村民 / 流浪商人，交易入口失效（已生成地形不回滚） */
+  villageEnabled = true;
   /** 掉落回调，由主装配接到可见掉落物管理器（带死亡坐标与来源串） */
   onDrop: ((name: string, count: number, x: number, y: number, z: number, source: string) => void) | null = null;
   /** 世界种子：掉落判定必须可复现 */
@@ -698,6 +731,37 @@ export class EntityManager {
       damage: puffer.damage,
       drops: puffer.drops.map((d) => ({ ...d })),
     });
+    // 1.6.3 村民与村庄：绑村生成（不走玩家附近随机刷）、不占普通种群配额、
+    // 受惊逃跑、可交易。职业字段本批不启用，仅在 EntityType 上预留。
+    this.registerType({
+      id: 'villager',
+      label: '村民',
+      width: VILLAGER.width,
+      height: VILLAGER.height,
+      speed: VILLAGER.speed,
+      build: buildVillager,
+      health: VILLAGER.health,
+      village: true,
+    });
+    // 1.6.3 流浪商人：限时到访的游商。同为 village 成员（不占普通种群配额、
+    // 受惊逃跑、可交易），但由 maintainTraders 按游戏内时钟刷新与清退
+    this.registerType({
+      id: 'trader',
+      label: '流浪商人',
+      width: TRADER.width,
+      height: TRADER.height,
+      speed: TRADER.speed,
+      build: buildTrader,
+      health: TRADER.health,
+      village: true,
+    });
+  }
+
+  /** 普通生物配额是否已满（村庄成员不占配额，避免村民挤掉猪羊） */
+  private atCap(): boolean {
+    let n = 0;
+    for (const e of this.entities) if (!e.type.village) n++;
+    return n >= POPULATION.cap;
   }
 
   registerType(type: EntityType) {
@@ -767,7 +831,7 @@ export class EntityManager {
   /** 在玩家附近的草方块上生成生物 */
   trySpawnNear(playerPos: THREE.Vector3, typeId?: string) {
     if (!this.allowSpawn) return false;
-    if (this.entities.length >= POPULATION.cap) return false;
+    if (this.atCap()) return false;
     for (let attempt = 0; attempt < 12; attempt++) {
       const ang = Math.random() * Math.PI * 2;
       const dist = 16 + Math.random() * 22;
@@ -832,7 +896,7 @@ export class EntityManager {
       if (a.loveTimer <= 0 || a.cooldown > 0) continue;
       const mate = pickMate(a, this.entities, BREED.mateRadius);
       if (!mate || !canBreed(a, mate)) continue;
-      if (this.entities.length >= POPULATION.cap) return; // 全局上限：静默拒绝
+      if (this.atCap()) return; // 全局上限：静默拒绝
       if (!this.spawnBaby(a, mate)) continue;
       a.cooldown = mate.cooldown = BREED.cooldown;
       a.loveTimer = mate.loveTimer = 0;
@@ -853,7 +917,7 @@ export class EntityManager {
    * 数量上限 2，避免把水生生物刷满整片海。
    */
   private trySpawnSquid(playerPos: THREE.Vector3): boolean {
-    if (!this.allowSpawn || this.entities.length >= POPULATION.cap) return false;
+    if (!this.allowSpawn || this.atCap()) return false;
     if (this.entities.filter((e) => e.type.id === 'squid').length >= 2) return false;
     for (let attempt = 0; attempt < 12; attempt++) {
       const ang = Math.random() * Math.PI * 2;
@@ -925,7 +989,7 @@ export class EntityManager {
    */
   trySpawnBee(playerPos: THREE.Vector3, flowerAt: (x: number, y: number, z: number) => boolean): boolean {
     if (!this.allowSpawn) return false;
-    if (this.entities.length >= POPULATION.cap) return false;
+    if (this.atCap()) return false;
     if (this.entities.filter((e) => e.type.id === 'bee').length >= BEES.cap) return false;
     for (let attempt = 0; attempt < 14; attempt++) {
       const ang = Math.random() * Math.PI * 2;
@@ -942,6 +1006,104 @@ export class EntityManager {
       }
     }
     return false;
+  }
+
+  /**
+   * 绑村补员（1.6.3）：玩家靠近某村（村界 + VILLAGES.spawnRange）时按 capPerVillage 补足，
+   * 全局上限 capTotal。落点由 villageHash(seed, gx, gz, salt + 100 + i) 派生，
+   * 同一世界永远同一批站位；只在该列区块已生成时落实体，避免实体悬空。
+   * 关闭「村庄与村民」开关时清退全部村庄成员（地形不回滚）。
+   */
+  private maintainVillagers(playerPos: THREE.Vector3): void {
+    const members = this.entities.filter((e) => e.type.village);
+    if (!this.villageEnabled) {
+      for (const e of members) this.despawn(e);
+      return;
+    }
+    const gen = this.world.generator;
+    if (!gen.villageAt) return;
+    if (members.length >= VILLAGES.capTotal) return;
+    const cell = VILLAGE.cell;
+    const pgx = Math.floor(playerPos.x / cell);
+    const pgz = Math.floor(playerPos.z / cell);
+    for (let gz = pgz - 1; gz <= pgz + 1; gz++) {
+      for (let gx = pgx - 1; gx <= pgx + 1; gx++) {
+        const layout = gen.villageAt(gx, gz);
+        if (!layout) continue;
+        if (Math.hypot(playerPos.x - layout.cx, playerPos.z - layout.cz) > layout.radius + VILLAGES.spawnRange)
+          continue;
+        // 序号取首个空位：村民被击杀 / 清退后新成员不复用旧序号，
+        // 否则同村会出现同报价 key、同落点的“双胞胎”
+        const used = new Set<number>();
+        for (const e of this.entities) {
+          if (e.type.id === 'villager' && e.village?.gx === gx && e.village?.gz === gz) {
+            used.add(e.village.index);
+          }
+        }
+        for (let i = 0; i < VILLAGES.capPerVillage; i++) {
+          if (used.has(i)) continue;
+          if (this.entities.filter((e) => e.type.village).length >= VILLAGES.capTotal) return;
+          // 同一 index 最多试 4 个确定性落点（全部无效则本轮跳过，下轮重试）
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const k = i + attempt * 31;
+            const ang = villageHash(this.seed, gx, gz, VILLAGE.salt + 100 + k) * Math.PI * 2;
+            const r = 3 + villageHash(this.seed, gx, gz, VILLAGE.salt + 120 + k) * (layout.radius - 6);
+            const x = Math.floor(layout.cx + Math.cos(ang) * r);
+            const z = Math.floor(layout.cz + Math.sin(ang) * r);
+            if (!this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE))?.generated) continue;
+            const h = this.world.surfaceHeight(x, z);
+            if (h <= 1 || h >= 250) continue;
+            const top = this.world.getBlock(x, h, z);
+            if (this.world.getBlock(x, h + 1, z) !== 0 || this.world.registry.get(top).liquid) continue;
+            const e = this.spawn('villager', x + 0.5, h + 1.05, z + 0.5);
+            if (!e) continue;
+            e.village = { gx, gz, index: i };
+            // AI 需要村中心与村界：写进黑板，VillageWander / GoHome 据此约束
+            e.aiComponent?.blackboard.set('home', { x: layout.cx, z: layout.cz, radius: layout.radius });
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * 流浪商人的限时到访（1.6.3-alpha.1）。
+   *
+   * 窗口由 (seed, slot) 决定，slot = floor(world.playTime / cooldown)；同一窗口内
+   * 「是否出现」与「落点」恒定，到 lifetime 结束自行离开。因此重进世界 / 联机
+   * 两端看到的是同一位商人，报价 key（traderOfferKey(seed, serial)）也不漂移。
+   */
+  private traderCheckAt = 0;
+
+  private maintainTraders(playerPos: THREE.Vector3): void {
+    // 限时刷新按「游玩时间」计：暂停（面板 / 菜单）与 loading 不流失
+    const now = this.world.playTime;
+    // 到期离开：以到访窗口时刻为准，不因玩家离开而续命
+    for (const e of [...this.entities]) {
+      if (e.type.id !== 'trader' || !e.trader) continue;
+      if (now >= e.trader.serial * TRADER.cooldown + TRADER.lifetime) this.despawn(e);
+    }
+    if (!this.villageEnabled) return;
+    if (now < this.traderCheckAt + TRADER.checkInterval) return;
+    this.traderCheckAt = now;
+    const current = this.entities.filter((e) => e.type.id === 'trader').length;
+    if (current >= TRADER.max) return;
+    const win = traderWindow(this.seed, now);
+    if (!win.appears || now >= win.end) return;
+    const p = traderSpawnPoint(this.seed, win.slot, playerPos.x, playerPos.z);
+    const x = Math.floor(p.x);
+    const z = Math.floor(p.z);
+    if (!this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE))?.generated) return;
+    const h = this.world.surfaceHeight(x, z);
+    if (h <= 1 || h >= 250) return;
+    const top = this.world.getBlock(x, h, z);
+    if (this.world.getBlock(x, h + 1, z) !== 0 || this.world.registry.get(top).liquid) return;
+    const e = this.spawn('trader', x + 0.5, h + 1.05, z + 0.5);
+    if (!e) return;
+    e.trader = { serial: win.slot };
+    // 只在落点附近徘徊（半径取 TRADER.radius），不追人、不夜归
+    e.aiComponent?.blackboard.set('home', { x: x + 0.5, z: z + 0.5, radius: TRADER.radius });
   }
 
   /** 维持种群：夜晚在生存模式额外生成敌对生物，白天清退 */
@@ -975,7 +1137,12 @@ export class EntityManager {
       this.trySpawnBee(playerPos, opts.flowerAt);
     }
 
-    const ground = this.entities.filter((e) => !e.type.flying).length;
+    // 村民绑村补员（与玩家附近随机刷无关，不占上方配额）
+    this.maintainVillagers(playerPos);
+    // 流浪商人限时到访：按游戏内时钟开关窗口，不占普通种群配额
+    this.maintainTraders(playerPos);
+
+    const ground = this.entities.filter((e) => !e.type.flying && !e.type.village).length;
     const target = opts.survival && night ? 9 : 6;
     if (ground < target) {
       const wantHostile = opts.survival && night && zombies < 4 && Math.random() < 0.6;
