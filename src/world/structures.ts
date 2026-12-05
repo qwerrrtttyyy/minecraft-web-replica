@@ -9,7 +9,7 @@
  */
 import { villageHash } from '../core/village';
 
-export type StructureKind = 'village_house' | 'mineshaft' | 'dungeon' | 'shipwreck' | 'ocean_ruins';
+export type StructureKind = 'village_house' | 'mineshaft' | 'dungeon' | 'shipwreck' | 'ocean_ruins' | 'tropical_ruin';
 /** 村庄设施部件：不走 STRUCTURE_KINDS 的网格判定，由村庄布局直接摆放 */
 export type StructurePartKind = StructureKind | 'village_well' | 'village_lamp';
 
@@ -42,6 +42,7 @@ export const STRUCTURE_KINDS: readonly StructureKind[] = [
   'dungeon',
   'shipwreck',
   'ocean_ruins',
+  'tropical_ruin',
 ];
 
 const OAK: StructurePalette = {
@@ -113,6 +114,21 @@ export const STRUCTURE_PALETTES: Readonly<Record<string, StructurePalette>> = {
   cherry: CHERRY,
   desert: SANDSTONE,
   mesa: SANDSTONE,
+  // ---- 热带风光：棕榈木 + 茅草的海滩小屋 / 红树林木屋 ----
+  palm_beach: {
+    wall: 'palm_planks',
+    floor: 'palm_planks',
+    roof: 'thatch',
+    accent: 'glass',
+    light: 'palm_lantern',
+  },
+  mangrove: {
+    wall: 'mangrove_log',
+    floor: 'palm_planks',
+    roof: 'thatch',
+    accent: 'glass',
+    light: 'palm_lantern',
+  },
 };
 
 export const MINE_PALETTE: StructurePalette = {
@@ -147,12 +163,22 @@ export const OCEAN_RUINS_PALETTE: StructurePalette = {
   light: 'sea_lantern',
 };
 
+/** 热带风光：火山岛遗留遗迹——火山岩残垣 + 熔岩壳发光缝 */
+export const TROPIC_RUIN_PALETTE: StructurePalette = {
+  wall: 'volcanic_rock',
+  floor: 'black_sand',
+  roof: 'volcanic_rock',
+  accent: 'magma_crust',
+  light: 'palm_lantern',
+};
+
 export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   village_house: 64,
   mineshaft: 96,
   dungeon: 80,
   shipwreck: 96,
   ocean_ruins: 112,
+  tropical_ruin: 96,
 };
 export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   // 村庄簇上线后孤屋降频：多栋成村由 VILLAGE 网格负责，孤屋只做点缀
@@ -161,6 +187,7 @@ export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   dungeon: 0.28,
   shipwreck: 0.3,
   ocean_ruins: 0.28,
+  tropical_ruin: 0.3,
 };
 export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   village_house: 0x1d01,
@@ -168,6 +195,7 @@ export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   dungeon: 0x1d03,
   shipwreck: 0x1d04,
   ocean_ruins: 0x1d05,
+  tropical_ruin: 0x1d06,
 };
 export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   village_house: 0,
@@ -175,6 +203,7 @@ export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   dungeon: 9,
   shipwreck: 0,
   ocean_ruins: 0,
+  tropical_ruin: 0,
 };
 
 /** 无表群系（含插件新群系）回退橡木，不因缺色板跳过结构 */
@@ -342,6 +371,41 @@ export function buildStructure(kind: StructureKind, palette: StructurePalette): 
     return { kind, width: 9, height: 4, depth: 9, blocks };
   }
 
+  if (kind === 'tropical_ruin') {
+    // 7×7 火山岛遗留遗迹：火山岩残垣 + 熔岩壳发光缝 + 黑沙台面。
+    // 形状刻意残破：墙体按周期缺口跳格，东南角整段坍塌。
+    for (let dz = 0; dz < 7; dz++) {
+      for (let dx = 0; dx < 7; dx++) {
+        put(dx, 0, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.floor);
+      }
+    }
+    for (let dy = 1; dy <= 2; dy++) {
+      for (let dx = 0; dx < 7; dx++) {
+        for (const dz of [0, 6]) {
+          if (dx >= 4 && dz === 6) continue; // 东南角坍塌
+          if ((dx + dy * 2) % 4 === 0) continue;
+          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
+        }
+      }
+      for (let dz = 1; dz < 7; dz++) {
+        for (const dx of [0, 6]) {
+          if ((dz + dy * 2) % 4 === 0) continue;
+          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
+        }
+      }
+    }
+    // 断柱与祭坛：两根火山岩残柱 + 嵌入台面的照明
+    put(1, 1, 1, palette.wall);
+    put(1, 2, 1, palette.wall);
+    put(5, 1, 5, palette.wall);
+    put(3, 1, 3, 'conch');
+    put(2, 1, 4, 'star_sand');
+    put(4, 1, 2, 'driftwood');
+    put(1, 1, 5, palette.light);
+    put(5, 1, 1, palette.light);
+    return { kind, width: 7, height: 3, depth: 7, blocks };
+  }
+
   for (let dz = 0; dz < 9; dz++) {
     for (let dx = 0; dx < 9; dx++) put(dx, 0, dz, palette.floor);
   }
@@ -376,6 +440,7 @@ export const STRUCTURE_BLOCK_NAMES: ReadonlySet<string> = new Set([
         DUNGEON_PALETTE,
         SHIPWRECK_PALETTE,
         OCEAN_RUINS_PALETTE,
+        TROPIC_RUIN_PALETTE,
       ]),
     ].flatMap((palette) => buildStructure(kind, palette).blocks.map((b) => b.block)),
   ),

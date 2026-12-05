@@ -95,9 +95,15 @@ describe('structure', () => {
 
     // 1) 模板种类与常量
     ok(
-      '五种结构种类顺序固定（深邃之海追加沉船 / 海底遗迹）',
-      assert.deepStrictEqual(STRUCTURE_KINDS, ['village_house', 'mineshaft', 'dungeon', 'shipwreck', 'ocean_ruins']) ===
-        undefined,
+      '六种结构种类顺序固定（深邃之海追加沉船 / 海底遗迹，热带风光追加火山遗迹）',
+      assert.deepStrictEqual(STRUCTURE_KINDS, [
+        'village_house',
+        'mineshaft',
+        'dungeon',
+        'shipwreck',
+        'ocean_ruins',
+        'tropical_ruin',
+      ]) === undefined,
     );
     ok(
       '网格 / 概率 / salt / 深度常量固定',
@@ -125,8 +131,8 @@ describe('structure', () => {
 
     // 2) 群系配色覆盖与回退
     ok(
-      '配色表覆盖 17 个陆地群系且排除 ocean / beach',
-      Object.keys(STRUCTURE_PALETTES).length === 17 &&
+      '配色表覆盖 19 个陆地群系且排除 ocean / beach',
+      Object.keys(STRUCTURE_PALETTES).length === 19 &&
         LAND_BIOMES.every((b) => !!STRUCTURE_PALETTES[b]) &&
         !STRUCTURE_PALETTES.ocean &&
         !STRUCTURE_PALETTES.beach,

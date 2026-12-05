@@ -115,6 +115,13 @@ export interface GameEvents {
   'cold:wave:start': { day: number; intensity: number };
   /** 寒潮结束：回到平静 */
   'cold:wave:end': { day: number; intensity: number };
+  // ---- 热浪（热带风光） ----
+  /** 热浪预警：即将来袭（可用来提前提示玩家备好水源 / 阴凉） */
+  'heat:wave:warning': { day: number; intensity: number };
+  /** 热浪来袭：进入热浪阶段 */
+  'heat:wave:start': { day: number; intensity: number };
+  /** 热浪结束：回到平静 */
+  'heat:wave:end': { day: number; intensity: number };
   // ---- 内容更新：弓箭 ----
   /** 玩家射出箭矢（发射点，非落点） */
   'bow:shoot': { x: number; y: number; z: number };

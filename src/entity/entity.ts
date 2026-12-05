@@ -1,7 +1,19 @@
 import * as THREE from 'three';
 import type { AIService } from '../ai/AIService';
 import { traderSpawnPoint, traderWindow } from '../core/trader';
-import { ANIMALS, BEES, BREED, FISH, NEW_MOBS, POPULATION, TRADER, VILLAGER, VILLAGES } from '../core/tuning';
+import {
+  ANIMALS,
+  BEES,
+  BREED,
+  CRAB,
+  FISH,
+  NEW_MOBS,
+  PARROT,
+  POPULATION,
+  TRADER,
+  VILLAGER,
+  VILLAGES,
+} from '../core/tuning';
 import { CHUNK_SIZE } from '../core/types';
 import { villageHash } from '../core/village';
 import type { Particles } from '../gfx/particles';
@@ -19,7 +31,9 @@ import {
   buildChicken,
   buildCod,
   buildCow,
+  buildCrab,
   buildCreeper,
+  buildParrot,
   buildPig,
   buildPufferfish,
   buildRabbit,
@@ -97,6 +111,9 @@ let NEXT_ID = 1;
 /** 深邃之海：鱼类实体 id（NEW_MOBS 权重抽取与种群统计都用这张小表） */
 const FISH_TYPES = ['cod', 'salmon', 'tropical_fish', 'pufferfish'] as const;
 type FishType = (typeof FISH_TYPES)[number];
+
+/** 热带风光：专属生物只在热带群系刷新（biomeAt 由组装根注入 generator.columnInfo） */
+const TROPIC_BIOMES: readonly string[] = ['palm_beach', 'mangrove', 'volcano'];
 
 /** 球面滚动轴：模块级复用 Vector3，避免每帧分配 */
 const ROLL_AXIS = new THREE.Vector3();
@@ -755,6 +772,29 @@ export class EntityManager {
       health: TRADER.health,
       village: true,
     });
+    // ---- 热带风光：沙滩蟹（地面漫步）与棕榈林鹦鹉（飞行日行） ----
+    this.registerType({
+      id: 'crab',
+      label: '沙滩蟹',
+      width: CRAB.width,
+      height: CRAB.height,
+      speed: CRAB.speed,
+      build: buildCrab,
+      health: CRAB.health,
+      drops: [{ name: 'item:crab_leg', min: 1, max: 1 }],
+    });
+    this.registerType({
+      id: 'parrot',
+      label: '鹦鹉',
+      width: PARROT.width,
+      height: PARROT.height,
+      speed: PARROT.speed,
+      build: buildParrot,
+      health: PARROT.health,
+      flying: true,
+      dayOnly: true,
+      drops: [{ name: 'item:feather', min: 1, max: 2 }],
+    });
   }
 
   /** 普通生物配额是否已满（村庄成员不占配额，避免村民挤掉猪羊） */
@@ -1106,6 +1146,52 @@ export class EntityManager {
     e.aiComponent?.blackboard.set('home', { x: x + 0.5, z: z + 0.5, radius: TRADER.radius });
   }
 
+  /**
+   * 热带风光：在热带群系（palm_beach / mangrove / volcano）的地表刷新沙滩蟹。
+   * 只在白天调用；同屏上限 CRAB.cap，落点必须是非水体地面。
+   */
+  private trySpawnCrab(playerPos: THREE.Vector3, biomeAt: (x: number, z: number) => string): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.length >= POPULATION.cap) return false;
+    if (this.entities.filter((e) => e.type.id === 'crab').length >= CRAB.cap) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 10 + Math.random() * 18;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      if (!TROPIC_BIOMES.includes(biomeAt(x, z))) continue;
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= 1) continue;
+      if (!this.world.isSolidAt(x, h, z)) continue;
+      if (this.world.registry.get(this.world.getBlock(x, h + 1, z)).liquid) continue;
+      this.spawn('crab', x + 0.5, h + 1, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 热带风光：在热带群系的上空刷新鹦鹉（飞行，镜像蜜蜂的白天刷新框架）。
+   * 落点取地表上方 2~5 格的空气位，避免贴地卡进树冠。
+   */
+  private trySpawnParrot(playerPos: THREE.Vector3, biomeAt: (x: number, z: number) => string): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.length >= POPULATION.cap) return false;
+    if (this.entities.filter((e) => e.type.id === 'parrot').length >= PARROT.cap) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 8 + Math.random() * 16;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      if (!TROPIC_BIOMES.includes(biomeAt(x, z))) continue;
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= 1) continue;
+      this.spawn('parrot', x + 0.5, h + 2 + Math.random() * 3, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
   /** 维持种群：夜晚在生存模式额外生成敌对生物，白天清退 */
   maintainPopulation(
     dt: number,
@@ -1115,6 +1201,8 @@ export class EntityManager {
       daylight: number;
       flowerAt?: (x: number, y: number, z: number) => boolean;
       wet?: boolean;
+      /** 热带风光：按列查群系（palm_beach / mangrove / volcano 的专属生物刷新用） */
+      biomeAt?: (x: number, z: number) => string;
     },
   ) {
     this.daylight = opts.daylight;
@@ -1135,6 +1223,11 @@ export class EntityManager {
     // 白天在花朵附近补蜜蜂；蜜蜂不计入被动动物目标数，避免挤占猪羊配额
     if (opts.daylight > 0.6 && !opts.wet && opts.flowerAt) {
       this.trySpawnBee(playerPos, opts.flowerAt);
+    }
+    // 热带风光：白天在热带群系补蟹（地面）与鹦鹉（飞行），鹦鹉夜晚由 dayOnly 清退
+    if (opts.daylight > 0.6 && !opts.wet && opts.biomeAt) {
+      this.trySpawnCrab(playerPos, opts.biomeAt);
+      this.trySpawnParrot(playerPos, opts.biomeAt);
     }
 
     // 村民绑村补员（与玩家附近随机刷无关，不占上方配额）

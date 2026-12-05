@@ -41,9 +41,17 @@ function builtinRegistry(): BlockRegistry {
   return reg;
 }
 
+/**
+ * 纯分配语义测试用：热带风光用满 230~255 后，带内置的注册表上 mod 分配直接抛错；
+ * 分配器自身的顺序 / 上限 / 确定性语义改在「无内置」的注册表上验证（空表 230~255 全空闲）。
+ */
+function emptyRegistry(): BlockRegistry {
+  return new BlockRegistry();
+}
+
 describe('block-registry-namespace', () => {
   it('a. mod 方块不传 id：从 230 起按注册顺序递增', () => {
-    const reg = builtinRegistry();
+    const reg = emptyRegistry();
     const first = reg.register(modBlock('my_mod:ruby_block'));
     const second = reg.register(modBlock('my_mod:sapphire_block'));
     const third = reg.register(modBlock('other_mod:tin_block'));
@@ -59,7 +67,7 @@ describe('block-registry-namespace', () => {
   });
 
   it('b. mod 方块传了 id：抛错并提示由注册表分配', () => {
-    const reg = builtinRegistry();
+    const reg = emptyRegistry();
     expect(() => reg.register(modBlock('my_mod:ruby_block', { id: 210 }))).toThrow(
       /mod 方块由注册表分配 id，不要在 manifest 里硬编码: my_mod:ruby_block（收到 id=210）/,
     );
@@ -83,7 +91,7 @@ describe('block-registry-namespace', () => {
   });
 
   it('d. 名字格式非法：空 modid / 空 name / 多个冒号 / 非法字符', () => {
-    const reg = builtinRegistry();
+    const reg = emptyRegistry();
     expect(() => reg.register(modBlock(':ruby'))).toThrow(/modid 段不能为空/);
     expect(() => reg.register(modBlock('my_mod:'))).toThrow(/name 段不能为空/);
     expect(() => reg.register(modBlock('a:b:c'))).toThrow(/冒号只能出现一次/);
@@ -111,7 +119,7 @@ describe('block-registry-namespace', () => {
   });
 
   it('f. 两个 mod 用相同 `<modid>:<name>`：重名抛错', () => {
-    const reg = builtinRegistry();
+    const reg = emptyRegistry();
     reg.register(modBlock('my_mod:ruby_block'));
     expect(() => reg.register(modBlock('my_mod:ruby_block'))).toThrow(/方块名重复: my_mod:ruby_block/);
     // 不同命名空间同名 local 段是合法的
@@ -121,12 +129,18 @@ describe('block-registry-namespace', () => {
   it('g. 确定性：同一组注册顺序跑两次，分配结果完全一致', () => {
     const order = ['alpha_mod:ore', 'beta_mod:ore', 'alpha_mod:block', 'gamma_mod:flower', 'beta_mod:block'];
     const runOnce = () => {
-      const reg = builtinRegistry();
+      const reg = emptyRegistry();
       return order.map((name) => [name, reg.register(modBlock(name)).id] as const);
     };
     const first = runOnce();
     const second = runOnce();
     expect(second).toEqual(first);
     expect(first.map(([, id]) => id)).toEqual([230, 231, 232, 233, 234]);
+  });
+
+  it('h. 热带内置占用 230~255 后：首个 mod 分配跳过已占 id 落到 256', () => {
+    const reg = builtinRegistry();
+    expect(reg.register(modBlock('my_mod:first_after_tropic')).id).toBe(256);
+    expect(reg.register(modBlock('my_mod:second_after_tropic')).id).toBe(257);
   });
 });

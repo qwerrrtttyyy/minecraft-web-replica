@@ -199,8 +199,8 @@ describe('terrain-system', () => {
       yucca: 'desert',
       desert_marigold: 'desert',
       ghost_flower: 'desert',
-      beach_grass: 'beach',
-      sea_thrift: 'beach',
+      beach_grass: 'beach|palm_beach',
+      sea_thrift: 'beach|palm_beach',
       duckweed: 'floating',
       sea_anemone: 'underwater',
       red_algae: 'underwater',
@@ -221,7 +221,11 @@ describe('terrain-system', () => {
         const bloom = reg.byNameGet('bloom_cluster');
         ok('簇花末位追加为 id 189', !!bloom && bloom.id === 189, bloom ? `${bloom.id}` : 'missing');
         ok('簇花掉落自身', !!bloom && bloom.drops.length === 1 && bloom.drops[0].name === 'self');
-        ok('方块总数由 168 增至 201（簇花 + 极寒冰 + 深邃之海）', reg.all().length === 201, `${reg.all().length}`);
+        ok(
+          '方块总数由 168 增至 227（簇花 + 极寒冰 + 深邃之海 + 热带风光）',
+          reg.all().length === 227,
+          `${reg.all().length}`,
+        );
         const atlasSrc = fs.readFileSync(path.join(__dirname, '../src/gfx/atlas.ts'), 'utf8');
         const ameAt = atlasSrc.indexOf("set('amethyst'");
         const bloomAt = atlasSrc.indexOf("set('bloom_cluster'");
@@ -233,8 +237,8 @@ describe('terrain-system', () => {
         );
       }
       ok(
-        '内置方块总数 201 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29）',
-        all.length === 201,
+        '内置方块总数 227 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26）',
+        all.length === 227,
         `${all.length}`,
       );
       ok(
@@ -294,6 +298,24 @@ describe('terrain-system', () => {
         reg.byNameGet('shell_sand')?.id === 227 &&
           reg.byNameGet('starfish')?.id === 228 &&
           reg.byNameGet('sea_urchin')?.id === 229,
+      );
+      ok(
+        '热带风光段 id 230~255 末位追加用满：棕榈木套件 / 椰子系 / 红树林系 / 火山系 / 沙滩装饰',
+        reg.byNameGet('palm_log')?.id === 230 &&
+          reg.byNameGet('palm_planks')?.id === 231 &&
+          reg.byNameGet('palm_leaves')?.id === 232 &&
+          reg.byNameGet('palm_sapling')?.id === 233 &&
+          reg.byNameGet('thatch')?.id === 235 &&
+          reg.byNameGet('coconut')?.id === 236 &&
+          reg.byNameGet('mangrove_log')?.id === 239 &&
+          reg.byNameGet('black_sand')?.id === 243 &&
+          reg.byNameGet('volcanic_rock')?.id === 244 &&
+          reg.byNameGet('magma_crust')?.id === 247 &&
+          reg.byNameGet('palm_lantern')?.id === 252 &&
+          reg.byNameGet('palm_lantern')?.lightEmission === 14 &&
+          reg.byNameGet('tiki_torch')?.id === 254 &&
+          reg.byNameGet('tiki_torch')?.lightEmission === 14 &&
+          reg.byNameGet('mangrove_sapling')?.id === 255,
       );
       ok('黑色羊毛仍为 id 44（旧存档差分有效）', reg.byNameGet('black_wool').id === 44);
       ok(
@@ -473,6 +495,10 @@ describe('terrain-system', () => {
         'coral_reef',
         'kelp_forest',
         'frozen_ocean',
+        // 1.7.0-alpha.1 热带风光：3 个热带群系（第 25~27 个，末尾追加）
+        'palm_beach',
+        'mangrove',
+        'volcano',
       ];
       const NEW_BIOMES = [
         'jungle',
@@ -484,7 +510,7 @@ describe('terrain-system', () => {
         'snowy_taiga',
         'flower_forest',
       ];
-      ok('群系配置表覆盖全部 24 个群系', biomes.length === 24 && biomes.every((b) => BIOME_PROFILES[b]));
+      ok('群系配置表覆盖全部 27 个群系', biomes.length === 27 && biomes.every((b) => BIOME_PROFILES[b]));
       ok(
         '8 个新群系配置全部存在',
         NEW_BIOMES.every((b) => !!BIOME_PROFILES[b]),
@@ -720,7 +746,7 @@ describe('terrain-system', () => {
       // seed 777 的 ±7 区块（±112）只覆盖 15 个群系，缺 ocean / snowy_tundra / snowy_taiga；
       // 按设计口径先把采样半径扩到 ±12 区块（±192），不调整任何气候阈值或级联条件。
       ok(
-        'seed 777 的 ±12 区块内 24 个群系都有地表实例（x/z=-192..192 step 4）',
+        'seed 777 的 ±12 区块内 27 个群系都有地表实例（x/z=-192..192 step 4）',
         (() => {
           const gen = new DefaultGenerator(777, reg);
           const seen = new Set();
@@ -806,9 +832,16 @@ describe('terrain-system', () => {
                 } else if (name === 'fern') {
                   if (
                     y !== h + 1 ||
-                    !['plains', 'forest', 'taiga', 'jungle', 'dark_forest', 'birch_forest', 'snowy_taiga'].includes(
-                      biome,
-                    )
+                    ![
+                      'plains',
+                      'forest',
+                      'taiga',
+                      'jungle',
+                      'dark_forest',
+                      'birch_forest',
+                      'snowy_taiga',
+                      'mangrove',
+                    ].includes(biome)
                   ) {
                     fail(`蕨不在草甸/森林/针叶林地表 ${wx},${y},${wz} ${biome}`);
                   }
@@ -1090,8 +1123,8 @@ describe('terrain-system', () => {
       const { reg } = make(1);
       const all = reg.all();
       ok(
-        '方块总数增至 201（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29）',
-        all.length === 201,
+        '方块总数增至 227（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26）',
+        all.length === 227,
         `${all.length}`,
       );
       ok(
@@ -1283,8 +1316,8 @@ describe('terrain-system', () => {
         reg.byNameGet('coal_ore').drops[0].max === 2,
     );
     ok(
-      '方块总数 201（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29）',
-      reg.all().length === 201,
+      '方块总数 227（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26）',
+      reg.all().length === 227,
     );
     // 矿产扩充掉落闭环：银 / 锡粗矿、紫水晶宝石
     ok(

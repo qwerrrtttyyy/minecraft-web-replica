@@ -86,7 +86,7 @@ export type BlockInput = Omit<BlockDefinition, 'id' | 'drops'> & {
 
 export const AIR: BlockId = 0;
 
-/** mod 方块自动分配的起始 id：内置 1..229 已固定占用（深邃之海段 201~229） */
+/** mod 方块自动分配的起始 id：内置已追加到 255（热带风光），分配器跳过已占 id 从 256 起分配 */
 export const MOD_BLOCK_ID_START = 230;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
@@ -94,7 +94,7 @@ export const MOD_BLOCK_ID_START = 230;
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（230~65535） */
+/** mod 方块槽位总数（230~65535；230~255 已被热带内置占用，实际空位 256~65535 共 65280） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -414,6 +414,11 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     orchid: 0.7,
     sage: 0.62,
     pitcher_plant: 0.78,
+    // v1.7.0-alpha.1 热带风光
+    palm_sapling: 0.72,
+    mangrove_sapling: 0.72,
+    tropical_grass: 0.88,
+    tiki_torch: 1,
   };
 
   const plant = (name: string, label: string, drops?: DropSpec[], extra: Partial<BlockInput> = {}) =>
@@ -1163,4 +1168,88 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     });
   seaDeco('starfish', '海星', 228);
   seaDeco('sea_urchin', '海胆', 229);
+  // ---- 热带风光（id 230~255 末位追加，旧存档 edits 差分保持有效） ----
+  // 230~255 共 26 个内置 id 被本次更新用满：之后新增内置方块必须先扩 Uint8Array id 上限。
+  // 棕榈木套件：棕榈树的树干 / 板材 / 叶冠 / 树苗 / 全皮原木，茅草块是海滩小屋顶材
+  cube(
+    'palm_log',
+    '棕榈原木',
+    { top: 'palm_log_top', bottom: 'palm_log_top', side: 'palm_log_side' },
+    { sound: 'wood', hardness: 2 },
+  );
+  cube('palm_planks', '棕榈木板', {}, { sound: 'wood', hardness: 2 });
+  cube(
+    'palm_leaves',
+    '棕榈叶',
+    {},
+    {
+      opaque: false,
+      cullSame: true,
+      sound: 'plant',
+      hardness: 0.2,
+      tint: true,
+      drops: [
+        { name: 'coconut', chance: 0.15 },
+        { name: 'palm_sapling', chance: 0.08 },
+        { name: 'palm_leaves', chance: 0.5 },
+      ],
+    },
+  );
+  plant('palm_sapling', '棕榈树苗');
+  cube(
+    'palm_wood',
+    '棕榈木',
+    { top: 'palm_log_side', bottom: 'palm_log_side', side: 'palm_log_side' },
+    { sound: 'wood', hardness: 2 },
+  );
+  cube('thatch', '茅草块', {}, { sound: 'cloth', hardness: 0.5 });
+  // 椰子系：椰子可采食链，椰碗 / 椰棕纤维是下游材料
+  cube('coconut', '椰子', {}, { sound: 'wood', hardness: 0.8 });
+  cube('split_coconut', '椰碗', {}, { sound: 'wood', hardness: 0.6 });
+  cube('coconut_fiber', '椰棕纤维', {}, { sound: 'cloth', hardness: 0.4 });
+  // 红树林系：湿地树木与泥地
+  cube(
+    'mangrove_log',
+    '红树原木',
+    { top: 'mangrove_log_top', bottom: 'mangrove_log_top', side: 'mangrove_log_side' },
+    { sound: 'wood', hardness: 2 },
+  );
+  cube(
+    'mangrove_leaves',
+    '红树树叶',
+    {},
+    {
+      opaque: false,
+      cullSame: true,
+      sound: 'plant',
+      hardness: 0.2,
+      tint: true,
+      drops: [
+        { name: 'mangrove_sapling', chance: 0.1 },
+        { name: 'mangrove_leaves', chance: 0.5 },
+      ],
+    },
+  );
+  cube('mangrove_roots', '红树根', {}, { sound: 'wood', hardness: 1.5 });
+  cube('mangrove_mud', '红树泥', {}, { sound: 'dirt', hardness: 0.5 });
+  // 火山系：黑沙滩面 / 火山岩主体 / 浮石 / 硫磺 / 发光熔岩壳
+  cube('black_sand', '黑沙', {}, { sound: 'sand', hardness: 0.5, falling: true });
+  cube('volcanic_rock', '火山岩', {}, { sound: 'stone', hardness: 2 });
+  cube('volcanic_scoria', '火山浮石', {}, { sound: 'stone', hardness: 0.8 });
+  cube('sulfur_block', '硫磺块', {}, { sound: 'stone', hardness: 1.2 });
+  cube('magma_crust', '熔岩壳', {}, { sound: 'stone', hardness: 1, lightEmission: 3 });
+  // 沙滩装饰与照明：海螺 / 星砂 / 浮木 / 热带草丛 / 棕榈灯 / 喷气口 / 提基火把 / 红树树苗
+  cube('conch', '海螺', {}, { sound: 'stone', hardness: 0.8 });
+  cube('star_sand', '星砂', {}, { sound: 'sand', hardness: 0.5, falling: true });
+  cube('driftwood', '浮木', {}, { sound: 'wood', hardness: 1.6 });
+  plant('tropical_grass', '热带草丛', [{ name: 'self' }], { tint: true });
+  cube('palm_lantern', '棕榈灯', {}, { sound: 'wood', hardness: 0.5, lightEmission: 14 });
+  cube(
+    'volcano_vent',
+    '火山喷气口',
+    {},
+    { sound: 'stone', hardness: 1.5, lightEmission: 6, drops: [{ name: 'volcanic_rock' }] },
+  );
+  plant('tiki_torch', '提基火把', undefined, { lightEmission: 14, hardness: 0.1 });
+  plant('mangrove_sapling', '红树树苗');
 }

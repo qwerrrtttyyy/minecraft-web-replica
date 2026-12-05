@@ -6,7 +6,7 @@
  * - 树苗随机刻后直接用同一份形状写入世界。
  * 两条路径因此不会出现「自然树」和「树苗长出的树」两种树形。
  */
-export type TreeSpecies = 'oak' | 'birch' | 'spruce' | 'acacia' | 'cherry';
+export type TreeSpecies = 'oak' | 'birch' | 'spruce' | 'acacia' | 'cherry' | 'palm' | 'mangrove';
 
 export interface TreeBlock {
   dx: number;
@@ -23,6 +23,10 @@ export const TREE_TRUNK: Readonly<Record<TreeSpecies, readonly [number, number]>
   spruce: [6, 9],
   acacia: [5, 7],
   cherry: [6, 8],
+  // 棕榈：细高裸干，树冠只占顶部两层
+  palm: [5, 7],
+  // 红树：矮主干 + 支柱根，树冠低矮宽平
+  mangrove: [4, 6],
 };
 
 export function treeTrunkHeight(species: TreeSpecies, rng: () => number): number {
@@ -106,6 +110,54 @@ export function buildTree(species: TreeSpecies, rng: () => number, trunk = treeT
       }
     }
     out.push({ dx: 0, dy: trunk + 1, dz: 0, kind: 'leaves' });
+    return out;
+  }
+
+  if (species === 'palm') {
+    // 棕榈：细高裸干 + 顶部散开的羽状叶冠。冠层不铺满圆冠：
+    // 顶端 1 片 + 四条主臂（远端偶尔上翘）+ 随机二级臂，留出「伞骨」轮廓。
+    out.push({ dx: 0, dy: trunk + 1, dz: 0, kind: 'leaves' });
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      out.push({ dx, dy: trunk, dz, kind: 'leaves' });
+      out.push({ dx: dx * 2, dy: trunk, dz: dz * 2, kind: 'leaves' });
+      if (rng() < 0.5) out.push({ dx: dx * 2, dy: trunk + 1, dz: dz * 2, kind: 'leaves' });
+    }
+    for (const [dx, dz] of [
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
+    ] as const) {
+      if (rng() < 0.5) out.push({ dx, dy: trunk, dz, kind: 'leaves' });
+    }
+    return out;
+  }
+
+  if (species === 'mangrove') {
+    // 红树：基部交错支柱根 + 低矮宽冠。支柱根是斜向原木（只落空气位），
+    // 树冠集中在 trunk-1~trunk+1 三层，半径 2→1，整体贴水低平。
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      if (rng() < 0.7) out.push({ dx, dy: 0, dz, kind: 'log' });
+    }
+    for (let dy = trunk - 1; dy <= trunk + 1; dy++) {
+      const rad = dy <= trunk ? 2 : 1;
+      for (let dx = -rad; dx <= rad; dx++) {
+        for (let dz = -rad; dz <= rad; dz++) {
+          if (Math.abs(dx) === rad && Math.abs(dz) === rad && rng() < 0.5) continue;
+          out.push({ dx, dy, dz, kind: 'leaves' });
+        }
+      }
+    }
     return out;
   }
 

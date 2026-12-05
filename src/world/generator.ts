@@ -18,6 +18,7 @@ import {
   STRUCTURE_KINDS,
   STRUCTURE_SALT,
   type StructureTemplate,
+  TROPIC_RUIN_PALETTE,
   VILLAGE,
   type VillageLayout,
   villageLayout,
@@ -83,7 +84,11 @@ export type BiomeId =
   | 'deep_ocean'
   | 'coral_reef'
   | 'kelp_forest'
-  | 'frozen_ocean';
+  // 1.7.0-alpha.1 热带风光：3 个热带群系（末尾追加，既有 24 项顺序不动；存档 / 诊断按字符串记录 biome 名）
+  | 'frozen_ocean'
+  | 'palm_beach'
+  | 'mangrove'
+  | 'volcano';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -155,6 +160,10 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     coral_reef: 0,
     kelp_forest: 0,
     frozen_ocean: 0,
+    // 热带风光：棕榈岛滩疏林、红树林密冠、火山岛无乔木
+    palm_beach: 0.12,
+    mangrove: 0.28,
+    volcano: 0,
   },
   oreRichness: 1,
   densityTerrain: false,
@@ -809,6 +818,48 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     caneChance: 0,
     strata: ['ice', 'frost_ice', 'packed_ice', 'blue_ice'],
   },
+  // ---- 热带风光（3 个新群系，谓词见 base 级联「抢占台账」注释） ----
+  palm_beach: {
+    surface: 'sand',
+    filler: 'sand',
+    // 暖岸疏草 + 星砂贴面，主树是棕榈
+    plants: [
+      { name: 'tropical_grass', weight: 0.03 },
+      { name: 'beach_grass', weight: 0.02 },
+      { name: 'sea_thrift', weight: 0.01 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0.1,
+    trees: [{ species: 'palm', weight: 1 }],
+    shallowPatch: { chance: 0.12, name: 'star_sand' },
+  },
+  mangrove: {
+    surface: 'mangrove_mud',
+    filler: 'mangrove_mud',
+    // 湿地藤蔓与水边浮萍，红树密冠
+    plants: [
+      { name: 'vine', weight: 0.02 },
+      { name: 'tropical_grass', weight: 0.02 },
+      { name: 'fern', weight: 0.01 },
+      { name: 'moss_carpet', weight: 0.02 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0.05,
+    trees: [{ species: 'mangrove', weight: 1 }],
+    floaters: [{ name: 'duckweed', weight: 1 }],
+    lilyChance: 0.06,
+  },
+  volcano: {
+    surface: 'black_sand',
+    filler: 'volcanic_rock',
+    plants: [{ name: 'dead_bush', weight: 0.004 }],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    strata: ['black_sand', 'volcanic_rock', 'volcanic_rock', 'volcanic_scoria'],
+  },
 };
 
 interface ColumnBase {
@@ -1022,6 +1073,10 @@ export class DefaultGenerator implements IWorldGenerator {
       acaciaLeaves: id('acacia_leaves'),
       cherryLog: id('cherry_log'),
       cherryLeaves: id('cherry_leaves'),
+      palmLog: id('palm_log'),
+      palmLeaves: id('palm_leaves'),
+      mangroveLog: id('mangrove_log'),
+      mangroveLeaves: id('mangrove_leaves'),
       bloom_cluster: id('bloom_cluster'),
     };
     // 结构模板按方块名解析；Worker 用同一份全量 id 表复刻，缺方块时该方块静默跳过
@@ -1199,10 +1254,14 @@ export class DefaultGenerator implements IWorldGenerator {
     //   1.6.1-alpha.1 极寒内容：条件刻意收窄，避免扰动既有群系坐标断言。
 
     let biome: BiomeId;
-    if (height < SEA_LEVEL) biome = 'ocean';
+    // 热带风光：棕榈岛滩（抢占 beach 的暖岸格，旧 beach 谓词不动；height >= SEA_LEVEL 保证不抢浅海珊瑚礁格）
+    if (height >= SEA_LEVEL && height <= SEA_LEVEL + 1 && t > 0.66) biome = 'palm_beach';
+    else if (height < SEA_LEVEL) biome = 'ocean';
     else if (height <= SEA_LEVEL + 1) biome = 'beach';
     // 沼泽：高湿（m>0.62）中温（0.3~0.62）低平（海拔 +8 内）
     else if (m > 0.62 && t >= 0.3 && t <= 0.62 && height <= SEA_LEVEL + 8) biome = 'swamp';
+    // 热带风光：红树林湿地（抢占 jungle 的最暖低洼格，旧 jungle 谓词不动）
+    else if (t > 0.68 && m > 0.62 && height <= SEA_LEVEL + 4) biome = 'mangrove';
     else if (alt > 0.55 || (t < 0.2 && height > 50)) biome = 'alpine';
     // 1.6.1-alpha.1 极寒：冰川（抢占最冷域，条件收窄）
     else if (t < 0.08 && height > SEA_LEVEL + 6) biome = 'glacier';
@@ -1212,6 +1271,8 @@ export class DefaultGenerator implements IWorldGenerator {
     else if (t < 0.2 && m >= 0.4 && height <= 50) biome = 'snowy_taiga';
     else if (t < 0.3) biome = 'taiga';
     // 恶地：比沙漠更热更干
+    // 热带风光：火山岛（抢占 mesa / desert 的极端热端格，旧谓词不动）
+    else if (t > 0.82 && m < 0.5) biome = 'volcano';
     else if (t > 0.68 && m < 0.28) biome = 'mesa';
     else if (t > 0.68 && m < 0.45) biome = 'desert';
     // 樱花林：温和至暖 + 高湿度区，优先于高湿群系（湿度阈值靠末端增宽，稀有度归因）
@@ -1586,7 +1647,11 @@ export class DefaultGenerator implements IWorldGenerator {
             ? I.acaciaLog
             : s === 'cherry'
               ? I.cherryLog
-              : I.log;
+              : s === 'palm'
+                ? I.palmLog
+                : s === 'mangrove'
+                  ? I.mangroveLog
+                  : I.log;
     const leafOf = (s: TreeSpecies) =>
       s === 'birch'
         ? I.birchLeaves
@@ -1596,7 +1661,11 @@ export class DefaultGenerator implements IWorldGenerator {
             ? I.acaciaLeaves
             : s === 'cherry'
               ? I.cherryLeaves
-              : I.leaves;
+              : s === 'palm'
+                ? I.palmLeaves
+                : s === 'mangrove'
+                  ? I.mangroveLeaves
+                  : I.leaves;
 
     for (let gz = gz0; gz <= gz1; gz++) {
       for (let gx = gx0; gx <= gx1; gx++) {
@@ -1912,13 +1981,19 @@ export class DefaultGenerator implements IWorldGenerator {
           const originBiome = this.biomeAt(wx, wz);
           if (originBiome === 'ocean' || originBiome === 'beach') continue;
           const originHeight = this.height(wx, wz);
-          if (kind === 'village_house') {
+          if (kind === 'village_house' || kind === 'tropical_ruin') {
             if (originHeight <= SEA_LEVEL || this.slopeAt(wx, wz) > 0.35) continue;
           } else if (originHeight - depth < 5) {
             continue;
           }
           const palette =
-            kind === 'village_house' ? paletteFor(originBiome) : kind === 'mineshaft' ? MINE_PALETTE : DUNGEON_PALETTE;
+            kind === 'village_house'
+              ? paletteFor(originBiome)
+              : kind === 'tropical_ruin'
+                ? TROPIC_RUIN_PALETTE
+                : kind === 'mineshaft'
+                  ? MINE_PALETTE
+                  : DUNGEON_PALETTE;
           const shape = buildStructure(kind, palette);
           const baseY = originHeight - depth;
           // 群系 / 出生点按整座结构判定一次：逐格跳过会让跨区块结构在群系边界
@@ -1937,7 +2012,7 @@ export class DefaultGenerator implements IWorldGenerator {
           }
           if (unsuitable) continue;
 
-          if (kind === 'village_house') {
+          if (kind === 'village_house' || kind === 'tropical_ruin') {
             // 按原点高度整平地基：低处补地板下的实心，高处削到基面 -1
             this.flattenFootprint(ctx, data, shape, wx, wz, baseY, this.ids[palette.floor]);
           } else {

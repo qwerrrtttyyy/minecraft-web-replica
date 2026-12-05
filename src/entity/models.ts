@@ -657,6 +657,110 @@ export function buildBee(): MobModel {
   };
 }
 
+/** 沙滩蟹（热带风光）：红色圆壳 + 双钳 + 六短腿，钳子随行走轻微开合 */
+export function buildCrab(): MobModel {
+  const group = new THREE.Group();
+  const shell = lambert(0xc4453a);
+  const shellLight = lambert(0xe0604e);
+  const claw = lambert(0xd4544a);
+  const eyeM = lambert(0x141414);
+  // 圆壳：扁宽盒体贴地
+  const body = box(0.5, 0.22, 0.42, shell);
+  body.position.y = 0.24;
+  const top = box(0.4, 0.1, 0.32, shellLight);
+  top.position.set(0, 0.36, 0.02);
+  // 双钳：身体前侧两个小盒
+  const clawL = box(0.16, 0.12, 0.2, claw);
+  clawL.position.set(-0.32, 0.22, 0.2);
+  const clawR = box(0.16, 0.12, 0.2, claw);
+  clawR.position.set(0.32, 0.22, 0.2);
+  // 眼柄：两根细柱 + 眼点
+  const eyeStalkL = box(0.05, 0.14, 0.05, claw);
+  eyeStalkL.position.set(-0.1, 0.44, 0.16);
+  const eyeStalkR = box(0.05, 0.14, 0.05, claw);
+  eyeStalkR.position.set(0.1, 0.44, 0.16);
+  const eyeL = box(0.06, 0.06, 0.02, eyeM);
+  eyeL.position.set(-0.1, 0.52, 0.17);
+  const eyeR = box(0.06, 0.06, 0.02, eyeM);
+  eyeR.position.set(0.1, 0.52, 0.17);
+  // 六条短腿
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.24, 0.1],
+    [0.24, 0.1],
+    [-0.26, -0.04],
+    [0.26, -0.04],
+    [-0.22, -0.16],
+    [0.22, -0.16],
+  ] as const) {
+    const leg = limb(0.05, 0.18, 0.05, shell);
+    leg.position.set(x, 0.14, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, top, clawL, clawR, eyeStalkL, eyeStalkR, eyeL, eyeR);
+  return {
+    group,
+    animate(phase, moving) {
+      const open = moving ? Math.sin(phase * 6) * 0.25 : Math.sin(phase * 1.2) * 0.06;
+      clawL.rotation.y = open;
+      clawR.rotation.y = -open;
+      legs.forEach((leg, i) => {
+        leg.rotation.x = moving ? Math.sin(phase * 5 + i) * 0.35 : 0;
+      });
+    },
+  };
+}
+
+/** 鹦鹉（热带风光）：羽色小身体 + 收拢双翼 + 潒，飞行时翅膀扑动（镜像蜜蜂框架） */
+export function buildParrot(): MobModel {
+  const group = new THREE.Group();
+  const feather = lambert(0x2fa84e);
+  const featherLight = lambert(0x5cc97a);
+  const red = lambert(0xd43a3a);
+  const beakM = lambert(0xe8b83a);
+  const eyeM = lambert(0x141414);
+  const wingMat = new THREE.MeshBasicMaterial({
+    color: 0xd43a3a,
+    transparent: true,
+    opacity: 0.85,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  // 身体：略瘦长的盒装，头在前上
+  const body = box(0.3, 0.3, 0.44, feather);
+  body.position.y = 0.5;
+  const belly = box(0.22, 0.2, 0.34, featherLight);
+  belly.position.set(0, 0.4, 0.02);
+  const head = box(0.26, 0.26, 0.24, red);
+  head.position.set(0, 0.68, 0.24);
+  const beak = box(0.1, 0.08, 0.12, beakM);
+  beak.position.set(0, 0.66, 0.4);
+  const eyeL = box(0.06, 0.06, 0.02, eyeM);
+  eyeL.position.set(-0.1, 0.72, 0.37);
+  const eyeR = box(0.06, 0.06, 0.02, eyeM);
+  eyeR.position.set(0.1, 0.72, 0.37);
+  // 尾羽：身后一片红色薄板
+  const tail = box(0.14, 0.03, 0.3, red);
+  tail.position.set(0, 0.46, -0.32);
+  tail.rotation.x = 0.3;
+  // 双翼：红色薄板，飞行时扑动
+  const wingL = box(0.4, 0.02, 0.26, wingMat);
+  wingL.position.set(-0.28, 0.56, 0);
+  const wingR = box(0.4, 0.02, 0.26, wingMat);
+  wingR.position.set(0.28, 0.56, 0);
+  group.add(body, belly, head, beak, eyeL, eyeR, tail, wingL, wingR);
+  return {
+    group,
+    animate(phase, moving) {
+      const flap = Math.sin(phase * 7) * 0.7;
+      wingL.rotation.z = 0.35 + flap;
+      wingR.rotation.z = -0.35 - flap;
+      tail.rotation.x = 0.3 + (moving ? Math.sin(phase * 3.5) * 0.08 : 0);
+    },
+  };
+}
+
 /** 篮球：橙色低多边形球体 + 程序化像素分格线，零外部资源 */
 export function buildBasketball(): MobModel {
   const group = new THREE.Group();
