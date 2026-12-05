@@ -460,40 +460,58 @@ CHECKS = [
             or (ROOT / "test/hooks-check.cjs").exists()
         ),
     ),
+    # A2-6 已落地：以下三项收紧为真实符号检查
     (
         "armor equip",
-        "护甲/工具闭环：armor equip（阶段 A：关键词在 A2-6-armor-closure.yaml 中声明）",
-        lambda: "armor equip" in read("docs/agent/tasks/A2-6-armor-closure.yaml"),
+        "护甲/工具闭环：armor equip（armor.ts 注册 player:use-item 右键穿戴 + armorPanel 面板）",
+        lambda: "PLAYER_USE_ITEM" in read("src/plugins/builtin/armor.ts")
+        and (ROOT / "src/plugins/builtin/armorPanel.ts").exists()
+        and "createArmorPanel" in read("src/plugins/builtin/armor.ts"),
     ),
     (
         "armor survival rules",
-        "护甲/工具闭环：armor survival rules（阶段 A：关键词在 A2-6-armor-closure.yaml 中声明）",
-        lambda: "armor survival rules" in read("docs/agent/tasks/A2-6-armor-closure.yaml"),
+        "护甲/工具闭环：armor survival rules（只对 attack/explosion 减伤，受击每槽扣 max(1, floor(伤害/4))）",
+        lambda: "payload.kind !== 'attack'" in read("src/plugins/builtin/armor.ts")
+        and "kind !== 'attack' && kind !== 'explosion'" in read("src/plugins/builtin/armor.ts")
+        and "Math.max(1, Math.floor" in read("src/plugins/builtin/armor.ts")
+        and "'api:emit'" in read("src/plugins/builtin/armor.ts"),
     ),
     (
         "armor world save",
-        "护甲/工具闭环：armor world save（阶段 A：关键词在 A2-6-armor-closure.yaml 中声明）",
-        lambda: "armor world save" in read("docs/agent/tasks/A2-6-armor-closure.yaml"),
+        "护甲/工具闭环：armor world save（SAVE_COLLECT / SAVE_RESTORE 袋持久化 + 旧 storage 一次性迁移）",
+        lambda: "SAVE_COLLECT" in read("src/plugins/builtin/armor.ts")
+        and "SAVE_RESTORE" in read("src/plugins/builtin/armor.ts")
+        and "ctx.storage.remove" in read("src/plugins/builtin/armor.ts"),
     ),
+    # A2-7 已落地：以下四项收紧为真实符号检查
     (
         "tool rules",
-        "护甲/工具闭环：tool rules（阶段 A：关键词在 A2-7-tools-plugin.yaml 中声明）",
-        lambda: "tool rules" in read("docs/agent/tasks/A2-7-tools-plugin.yaml"),
+        "护甲/工具闭环：tool rules（toolRules.ts 材质推断 + 矿石/黑曜石采集等级表）",
+        lambda: "export function blockToolRule" in read("src/player/toolRules.ts")
+        and "export function toolTierOf" in read("src/player/toolRules.ts")
+        and "obsidian" in read("src/player/toolRules.ts"),
     ),
     (
         "tool harvest gate",
-        "护甲/工具闭环：tool harvest gate（阶段 A：关键词在 A2-7-tools-plugin.yaml 中声明）",
-        lambda: "tool harvest gate" in read("docs/agent/tasks/A2-7-tools-plugin.yaml"),
+        "护甲/工具闭环：tool harvest gate（requireCorrectTool 开关 + 未达标 ×3.3 无掉落）",
+        lambda: "requireCorrectTool" in read("src/core/options.ts")
+        and "PLAYER_MINING" in read("src/plugins/builtin/tools.ts")
+        and "3.3" in read("src/plugins/builtin/tools.ts"),
     ),
     (
         "tool durability",
-        "护甲/工具闭环：tool durability（阶段 A：关键词在 A2-7-tools-plugin.yaml 中声明）",
-        lambda: "tool durability" in read("docs/agent/tasks/A2-7-tools-plugin.yaml"),
+        "护甲/工具闭环：tool durability（剑按档位加伤 + used-tool 扣耐久 + 坏损移除）",
+        lambda: "PLAYER_ATTACK" in read("src/plugins/builtin/tools.ts")
+        and "PLAYER_USED_TOOL" in read("src/plugins/builtin/tools.ts")
+        and "damageHeld" in read("src/plugins/builtin/tools.ts")
+        and "toolsPlugin" in read("src/plugins/builtin/index.ts"),
     ),
     (
         "test:tools",
-        "护甲/工具闭环：test:tools（阶段 A：关键词在 A2-7-tools-plugin.yaml 中声明）",
-        lambda: "test:tools" in read("docs/agent/tasks/A2-7-tools-plugin.yaml"),
+        "护甲/工具闭环：test:tools（test/tools.test.ts 存在且挂入 verify 链）",
+        lambda: "test:tools" in pkg_scripts()
+        and (ROOT / "test/tools.test.ts").exists()
+        and "test:tools" in verify_chain(),
     ),
     (
         "armor smoke",

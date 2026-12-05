@@ -13,8 +13,9 @@ touch:
     - src/plugins/builtin/tools.ts
     - src/plugins/builtin/index.ts
     - src/core/options.ts
-    - scripts/build-test-snapshot.mjs
-    - test/tools-check.cjs
+    - scripts/test-suites.mjs
+    - test/tools.test.ts
+    - docs/agent/validate.py
     - package.json
     - docs/agent/tasks/A2-7-tools-plugin.yaml
     - docs/TESTING.md

@@ -7,7 +7,7 @@
  *
  * 运行：npm run check:docs（verify 的 gate 阶段）
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const read = (p) => readFileSync(p, 'utf8');
 const pkg = JSON.parse(read('package.json'));
@@ -19,6 +19,30 @@ const agents = read('AGENTS.md');
 const testing = read('docs/TESTING.md');
 const changelog = read('CHANGELOG.md');
 const suites = read('scripts/test-suites.mjs');
+const architecture = read('docs/ARCHITECTURE.md');
+const generatorSrc = read('src/world/generator.ts');
+
+/** 群系真源：BiomeId 联合成员数（新增群系只在联合末尾追加，文档计数以它为准） */
+const biomeUnion = generatorSrc.match(/export type BiomeId\s*=\s*([\s\S]*?);/);
+const BIOME_COUNT = biomeUnion ? [...biomeUnion[1].matchAll(/\|\s*'([a-z_]+)'/g)].length : 0;
+
+/** 提取文档中的群系计数声明（两种句式：「群系…共 N 个」与「N 个群系」） */
+const counts = (text, re) => [...text.matchAll(re)].map((m) => Number(m[1] ?? m[2]));
+const readmeBiomeCounts = counts(readme, /群系[^。\n]{0,12}?共 (\d+) 个|(\d+) 个群系/g);
+const archBiomeCounts = counts(architecture, /（(\d+) 个群系）/g);
+const testingBiomeCounts = counts(testing, /覆盖 (\d+) 个群系/g);
+const agentsBiomeCounts = counts(agents, /(\d+) 个群系/g);
+
+/** 活跃文档引用的 test/ 脚本必须真实存在（防 #54 迁移后文档指向已删文件） */
+const docTestRefs = [
+  ['README.md', readme],
+  ['AGENTS.md', agents],
+  ['docs/TESTING.md', testing],
+  ['docs/ARCHITECTURE.md', architecture],
+].flatMap(([doc, text]) =>
+  [...text.matchAll(/test\/[A-Za-z0-9._-]+\.(?:cjs|mjs|ts|js|json)(?![A-Za-z])/g)].map((m) => [doc, m[0]]),
+);
+const missingTestRefs = docTestRefs.filter(([, p]) => !existsSync(p));
 
 /** [说明, 条件, 失败提示] */
 const checks = [
@@ -34,7 +58,41 @@ const checks = [
   ],
   ['README 写明 22 种插件植物', /22 种植物/.test(readme), 'README 应写明「22 种植物」'],
   ['README 写明 16 条生态规则（不含凋落物循环）', /16 条规则/.test(readme), 'README 应写明「16 条规则」'],
-  ['README 写明 24 个群系', /24 个群系|24 群系/.test(readme), 'README 应写明 24 个群系'],
+  [
+    `README 写明 ${BIOME_COUNT} 个群系`,
+    BIOME_COUNT > 0 && new RegExp(`${BIOME_COUNT} 个群系|${BIOME_COUNT} 群系`).test(readme),
+    `README 应写明 ${BIOME_COUNT} 个群系`,
+  ],
+  [
+    'BiomeId 真源可解析（群系计数声明的唯一基准）',
+    BIOME_COUNT > 0,
+    'src/world/generator.ts 的 BiomeId 联合类型解析失败，check-docs 无法推导群系数量',
+  ],
+  [
+    `README 群系计数声明全部等于真源 ${BIOME_COUNT} 个`,
+    readmeBiomeCounts.length > 0 && readmeBiomeCounts.every((n) => n === BIOME_COUNT),
+    `README「群系…共 N 个」声明应全为 ${BIOME_COUNT}，实际 [${readmeBiomeCounts.join(', ')}]——单处正确不得掩盖其他处漂移`,
+  ],
+  [
+    `ARCHITECTURE 群系计数声明全部等于真源 ${BIOME_COUNT} 个`,
+    archBiomeCounts.length > 0 && archBiomeCounts.every((n) => n === BIOME_COUNT),
+    `docs/ARCHITECTURE.md「（N 个群系）」应全为 ${BIOME_COUNT}，实际 [${archBiomeCounts.join(', ')}]`,
+  ],
+  [
+    `TESTING 群系覆盖声明全部等于真源 ${BIOME_COUNT} 个`,
+    testingBiomeCounts.length > 0 && testingBiomeCounts.every((n) => n === BIOME_COUNT),
+    `docs/TESTING.md「覆盖 N 个群系」应全为 ${BIOME_COUNT}，实际 [${testingBiomeCounts.join(', ')}]`,
+  ],
+  [
+    `AGENTS 群系计数声明全部等于真源 ${BIOME_COUNT} 个`,
+    agentsBiomeCounts.length > 0 && agentsBiomeCounts.every((n) => n === BIOME_COUNT),
+    `AGENTS.md「N 个群系」应全为 ${BIOME_COUNT}，实际 [${agentsBiomeCounts.join(', ')}]`,
+  ],
+  [
+    '活跃文档引用的 test/ 脚本全部存在',
+    missingTestRefs.length === 0,
+    `文档指向不存在的测试脚本：${missingTestRefs.map(([d, p]) => `${d} → ${p}`).join('；')}`,
+  ],
   ['README 写明内置方块 201 种', /\*\*201\*\*|201 种|共 201/.test(readme), 'README 应写明内置方块 201 种'],
   ['README 写明最大方块 id 229', /最大 id 229/.test(readme), 'README 应写明最大 id 229'],
   ['README 已登记 test:wind', readme.includes('test:wind'), 'README 测试表应包含 test:wind'],

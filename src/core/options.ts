@@ -69,6 +69,8 @@ export interface Options {
   blockGravity: boolean;
   /** 实验性玩法：火焰蔓延（关闭后火源不再引燃，已有火焰自然燃尽） */
   fireSpread: boolean;
+  /** 实验性玩法：工具采集等级门槛（并启后未达标工具挖矿耗时 ×3.3 且无掉落，默认开） */
+  requireCorrectTool: boolean;
   /** 实验性玩法：天气与季节（关闭后平滑回晴，停降水/变暗/雷暴/寒冷） */
   weather: boolean;
   /** 实验性玩法：极寒寒潮（关闭后平滑回平静，停暴风雪/冻伤加剧/HUD 预警） */
@@ -120,6 +122,7 @@ export const DEFAULT_OPTIONS: Options = {
   showClouds: true,
   blockGravity: true,
   fireSpread: true,
+  requireCorrectTool: true,
   weather: true,
   coldWave: true,
   sortTransparent: true,
@@ -201,6 +204,7 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
       showClouds: bool(o.showClouds, base.showClouds),
       blockGravity: bool(o.blockGravity, base.blockGravity),
       fireSpread: bool(o.fireSpread, base.fireSpread),
+      requireCorrectTool: bool(o.requireCorrectTool, base.requireCorrectTool),
       weather: bool(o.weather, base.weather),
       coldWave: bool(o.coldWave, base.coldWave),
       sortTransparent: bool(o.sortTransparent, base.sortTransparent),
@@ -253,6 +257,7 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
     showClouds: bool(base.showClouds, DEFAULT_OPTIONS.showClouds),
     blockGravity: bool(base.blockGravity, DEFAULT_OPTIONS.blockGravity),
     fireSpread: bool(base.fireSpread, DEFAULT_OPTIONS.fireSpread),
+    requireCorrectTool: bool(base.requireCorrectTool, DEFAULT_OPTIONS.requireCorrectTool),
     weather: bool(base.weather, DEFAULT_OPTIONS.weather),
     coldWave: bool(base.coldWave, DEFAULT_OPTIONS.coldWave),
     sortTransparent: bool(base.sortTransparent, DEFAULT_OPTIONS.sortTransparent),

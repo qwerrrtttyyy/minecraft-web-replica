@@ -1,51 +1,141 @@
+import { equipmentDef } from '../../player/equipment';
 import { EquipmentState } from '../../player/equipmentState';
-import type { PluginDefinition } from '../../services/plugins';
-import { EXTENSION_POINTS } from '../../services/plugins/extensions';
+import { TOKENS } from '../../services';
+import type { PluginContext, PluginDefinition } from '../../services/plugins';
+import {
+  type DamageIncomingPayload,
+  EXTENSION_POINTS,
+  type PluginSavePayload,
+  type UseItemPayload,
+} from '../../services/plugins/extensions';
+import { createArmorBar, createArmorPanel } from './armorPanel';
 
 /**
- * 内置插件：护甲（armor）。
+ * 内置插件：护甲（armor，A2-6 穿戴闭环）。
  *
- * v2.0 路线图「护甲以插件形式实现，不新增 main.ts 事件接线」的落地：
- *  - 经管道扩展点 combat:damage-incoming 做减伤（每护甲点 4%，20 点封顶 80%）；
- *  - 订阅 survival:damage 在受击后扣甲耐久（沿用 WIP 快照 8281895 的 EquipmentState）；
- *  - 装备状态经 ctx.storage 持久化（插件私有，卸载即撤销，核心存档不含装备字段）。
+ * v2.0 路线图「护甲以插件形式实现，不新增 main.ts 事件接线」的完整落地：
+ *  - 右键手持盔甲穿戴（player:use-item 管道）：同槽互换、旧甲带耐久退回背包；
+ *  - 甲槽面板经 PanelHost 挂载（armorPanel.ts），点击卸下；HUD 锚点画护甲条；
+ *  - 减伤只作用于攻击 / 爆炸（combat:damage-incoming 管道，每点 4%、20 点封顶 80%）；
+ *    冻伤 / 摔落 / 溺水 / 饥饿等环境伤害一律不参与（旧口径的 freeze 单一特例收紧为白名单）；
+ *  - 受击后每个甲槽扣 max(1, floor(原伤害 / 4)) 点耐久（原伤害取管道入参），坏甲自动离槽；
+ *  - keepInventory=false 死亡清空甲槽（与背包清空同口径）；
+ *  - 持久化改走 SaveData.plugins 袋（save:collect / save:restore）：装备随世界走，
+ *    旧 ctx.storage('equipment') 一次性迁移后删除，核心存档仍不含装备字段。
+ *
+ * permissions 的 api:emit：EquipmentState 的 equipment:change / equipment:broken
+ * 从本插件命名空间通道派发（插件通道默认拒绝 emit，见 PluginService.runEnable）。
  * 卸载本插件后伤害路径与未安装时完全一致（核心不注册任何 combat 处理器）。
  */
+const BAG_KEY = 'core:armor';
+const LEGACY_STORAGE_KEY = 'equipment';
+
 export const armorPlugin: PluginDefinition = {
   manifest: {
     id: 'core:armor',
-    version: '1.0.0',
-    description: '护甲系统：4 甲槽穿戴、按护甲点减伤、受击扣甲耐久',
-    permissions: [],
+    version: '1.1.0',
+    description: '护甲系统：右键穿戴 / 甲槽面板 / 护甲条 / 按点减伤 / 受击扣耐久 / 按世界存档',
+    permissions: ['api:emit'],
   },
-  setup(ctx) {
+  setup(ctx: PluginContext) {
+    const d = ctx.services.require(TOKENS.BuiltinDeps);
     const equipment = new EquipmentState(ctx.events);
 
-    // 持久化：恢复在 setup 期完成，保存走 storage 的同步写
-    const saved = ctx.storage.get('equipment') as Parameters<EquipmentState['restore']>[0] | undefined;
-    equipment.restore(saved);
-    ctx.onDispose(() => {
-      ctx.storage.set('equipment', equipment.serialize());
+    // ---- 背包变动：盔甲类物品进背包时初始化耐久（幂等，已有则不覆盖） ----
+    ctx.events.on('inventory:change', ({ key, count }) => {
+      if (count <= 0 || !key.startsWith('i:')) return;
+      const id = key.slice(2);
+      if (equipmentDef(id)?.slot) equipment.initDurability(key, id);
     });
-    ctx.events.on('save:done', () => ctx.storage.set('equipment', equipment.serialize()));
 
-    // 减伤：管道语义，读当前护甲点数改写 amount
-    ctx.extensions.register(
-      EXTENSION_POINTS.COMBAT_DAMAGE_INCOMING,
-      'core:armor',
-      (payload: { amount: number; kind?: string }) => {
-        // 冻伤是环境伤害，不是物理打击：护甲不减免，否则靠近营火也会被冻死
-        if (payload.kind === 'freeze') return undefined;
-        const points = Math.min(20, equipment.armorPoints);
-        if (points <= 0) return undefined;
-        return { amount: payload.amount * (1 - 0.04 * points) };
-      },
-    );
-
-    // 受击后每个甲槽扣 1 点耐久（冻伤不扣，环境伤害不该磨损装备）
-    ctx.events.on('survival:damage', ({ kind }) => {
-      if (kind === 'freeze') return;
-      equipment.damageArmor(1);
+    // ---- 持久化：随世界走（SaveData.plugins 袋）+ 一次性迁移旧全局存储 ----
+    ctx.extensions.register<PluginSavePayload>(EXTENSION_POINTS.SAVE_RESTORE, 'core:armor', (payload) => {
+      const fromBag = payload.data[BAG_KEY];
+      if (fromBag !== undefined) {
+        equipment.restore(fromBag as Parameters<EquipmentState['restore']>[0]);
+        return;
+      }
+      // 旧档：装备存在插件私有 storage（跨世界共享），一次性搬进世界袋后删除
+      const legacy = ctx.storage.get(LEGACY_STORAGE_KEY) as Parameters<EquipmentState['restore']>[0] | undefined;
+      equipment.restore(legacy);
+      if (legacy) ctx.storage.remove(LEGACY_STORAGE_KEY);
     });
+    ctx.extensions.register<PluginSavePayload>(EXTENSION_POINTS.SAVE_COLLECT, 'core:armor', (payload) => {
+      payload.data[BAG_KEY] = equipment.serialize();
+    });
+
+    // ---- 右键穿戴（player:use-item 管道；返回 handled 截断默认放置 / 进食流程） ----
+    ctx.extensions.register<UseItemPayload>(EXTENSION_POINTS.PLAYER_USE_ITEM, 'core:armor', (payload) => {
+      if (payload.stack.kind !== 'item' || !d.survival.isSurvival) return undefined;
+      const def = equipmentDef(String(payload.stack.id));
+      if (!def?.slot) return undefined;
+      const stack = { kind: 'item' as const, id: def.id };
+      if (!d.survival.has(stack, 1) || !d.survival.consume(stack, 1)) return undefined;
+      const durability = equipment.initDurability(payload.key, def.id);
+      const previous = equipment.unequip(def.slot); // 同槽互换：先取旧甲再穿新甲
+      equipment.equip(def.slot, def.id, durability);
+      if (previous) {
+        d.survival.addItem(previous.id, 1); // 旧甲带当前耐久退回背包
+        equipment.setDurability(`i:${previous.id}`, previous.durability);
+      }
+      return { handled: true };
+    });
+
+    // ---- 减伤：只对攻击 / 爆炸生效（管道语义，读当前护甲点数改写 amount） ----
+    let lastIncoming = 0; // 减伤前的原始伤害，供受击扣耐久口径使用
+    ctx.extensions.register<DamageIncomingPayload>(EXTENSION_POINTS.COMBAT_DAMAGE_INCOMING, 'core:armor', (payload) => {
+      if (payload.kind !== 'attack' && payload.kind !== 'explosion') return undefined;
+      const points = Math.min(20, equipment.armorPoints);
+      if (points <= 0) return undefined;
+      lastIncoming = payload.amount;
+      return { amount: payload.amount * (1 - 0.04 * points) };
+    });
+
+    // ---- 受击扣甲耐久：每槽 max(1, floor(原伤害 / 4))；原伤害取管道入参 ----
+    ctx.events.on('survival:damage', ({ amount, kind }) => {
+      if (kind !== 'attack' && kind !== 'explosion') return;
+      const original = lastIncoming > 0 ? lastIncoming : amount;
+      lastIncoming = 0;
+      equipment.damageArmor(Math.max(1, Math.floor(original / 4)));
+    });
+
+    // 坏甲离槽时销毁对应背包耐久条目：同 id 的新甲不得继承旧耐久
+    ctx.events.on('equipment:broken', ({ id, source }) => {
+      if (source === 'armor') equipment.setDurability(`i:${id}`, 0);
+    });
+
+    // ---- keepInventory=false 死亡清空甲槽（与背包清空同口径） ----
+    ctx.events.on('survival:death', ({ keepInventory }) => {
+      if (!keepInventory) equipment.clear();
+    });
+
+    // ---- UI：甲槽面板 + HUD 护甲条（Node 无 DOM 时跳过，纯逻辑仍可单测） ----
+    if (typeof document !== 'undefined') {
+      const panel = createArmorPanel({
+        equipment,
+        onUnequip: (slot) => {
+          const eq = equipment.unequip(slot);
+          if (!eq) return;
+          d.survival.addItem(eq.id, 1);
+          equipment.setDurability(`i:${eq.id}`, eq.durability);
+          panel.refresh();
+        },
+      });
+      const unregisterPanel = d.panelHost.register({
+        id: 'armor',
+        label: '护甲',
+        root: panel.root,
+        survivalOnly: true,
+        onShow: () => panel.refresh(),
+      });
+      const bar = createArmorBar(d.panelHost.anchor('above-hotbar-left'));
+      const offBar = ctx.events.on('equipment:change', () => bar.update(Math.min(20, equipment.armorPoints)));
+      bar.update(Math.min(20, equipment.armorPoints));
+      ctx.onDispose(() => {
+        unregisterPanel();
+        offBar();
+        bar.dispose();
+      });
+    }
   },
 };

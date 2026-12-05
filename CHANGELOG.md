@@ -52,6 +52,21 @@
 - 周期性寒潮（确定性四阶段）与生存压力升级；新增冰川群系与 `frost_ice`(198) / `packed_ice`(199) / `blue_ice`(200)。
 - 方块 id 顺延说明：春风花卉占 190~197，极寒冰从 198 起追加；内置总数 172、最大 id 200、群系 20。
 
+### 修复与回归
+
+- **CI 全红修复**：`verify` 阶段 5 仍直调已随 #54 删除的 `test/3d-experiments-check.cjs`，
+  阶段 4 的 `test:perf` 又依赖同批删除的 `test/logic` 快照目录——2026-12-04 12:02（UTC）起
+  主分支每次 CI 均失败。阶段 5 改用 Vitest 版 `npm run test:experiments3d`；`test:perf`
+  原样迁移为 `test/perf.test.ts`（直吃 src TS，断言与输出不变）。
+- **守卫补盲**：`biome-profile-guard` 改用 tsgo（`typescript` 已从依赖移除，fresh install
+  下旧守卫自身失效）；快照淘汰守卫扩展覆盖 `*-check.mjs`（此前只扫 `.cjs`，
+  `perf-check.mjs` 因此漏网），`test:snapshot` 判定改词边界避免误伤带后缀入口。
+- **CI 与 verify 链对齐**：阶段 1 补入 `check:docs` / `test:ci-suites` / `test:options-preload` /
+  `test:biome-guard` / `test:snapshot-retired`，消除「本地 verify 与 CI 执行集不一致」的同类盲区。
+- **文档漂移修正**：README / ARCHITECTURE / TESTING 群系计数 18/19 → 20（对齐
+  `BIOME_PROFILES` 真源 20 键）；9 处指向已删除 `-check.cjs` 的引用改为对应 Vitest 文件；
+  `check-docs` 新增「群系计数全量断言」与「文档引用的测试脚本必须存在」两项守卫。
+
 ### 兼容性
 
 - 仅保证 main 旧档 `edits` 差分有效；未发布的 PR 测试存档 190~192 不做迁移。
