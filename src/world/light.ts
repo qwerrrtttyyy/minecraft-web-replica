@@ -56,6 +56,15 @@ export class LightEngine {
    * 注册表只在启动期写入，缓存一次即可；未知 id（插件后注册）首次访问时再查。
    */
   private costCache = new Uint8Array(256).fill(255);
+  /** 方块 id → lightEmission（0~15）。与 costCache 同理，启动期注册后不再变化 */
+  private emitCache = new Uint8Array(256).fill(255);
+  /**
+   * touched 的「上一条」缓存：BFS 连续更新的格子绝大多数落在同一个区块，
+   * 缓存 key 可以避免每格都构造 chunkKey 字符串；flush 清空 touched 时同步失效。
+   */
+  private touchCx = NaN;
+  private touchCz = NaN;
+  private touchKey = '';
 
   /**
    * M03：逐帧 BFS 时间预算（ms），由构造参数注入（默认 2ms）。
@@ -74,25 +83,54 @@ export class LightEngine {
   initChunk(chunk: Chunk) {
     const x0 = chunk.cx * CS;
     const z0 = chunk.cz * CS;
+    // 运行时 initChunk 只作用于全新区块（sky/block 缓冲为 0）。记录这一点，
+    // 纯地形区块可以把种子扫描截断到「最低露天格」；测试里有对已点亮区块
+    // 重新初始化的情况，此时仍按完整 y 范围扫描，保持旧语义。
+    const fresh = !chunk.lit;
 
     // 1) 天空光列
+    let minLitY = H;
+    // 天空光种子上界：高于「最高地表 / 最高遮蔽起点」的格子全是 15，不可能产生种子。
+    // maxRoof 覆盖树冠 / 悬空结构下方的暗区，maxAttenY 覆盖树叶 / 水柱的竖向衰减。
+    let maxRoof = -1;
+    let maxAttenY = -1;
     for (let lz = 0; lz < CS; lz++) {
       for (let lx = 0; lx < CS; lx++) {
         let level = 15;
+        let lowest = H;
+        let attenuated = false;
         for (let y = H - 1; y >= 0; y--) {
           const cost = this.columnCost(chunk.getBlockId(lx, y, lz));
-          if (cost >= 16) break;
+          if (cost >= 16) {
+            if (y > maxRoof) maxRoof = y;
+            break;
+          }
           level -= cost;
           if (level <= 0) break;
+          if (!attenuated && level < 15) {
+            attenuated = true;
+            if (y > maxAttenY) maxAttenY = y;
+          }
           chunk.setSkyLight(lx, y, lz, level);
+          lowest = y;
         }
+        if (lowest < minLitY) minLitY = lowest;
       }
     }
     chunk.lit = true;
 
     // 2) 天空光种子：只把影子边界放进队列
     //    边界格若外侧没有更暗的已点亮邻居，推入也只会被立即丢弃，这里直接过滤。
-    for (let y = 0; y < H; y++) {
+    //    四个邻居只查一次：边界格逐 y 调用时不再反复 getChunk（字符串 key + Map 哈希）。
+    const nLeft = this.world.getChunk(chunk.cx - 1, chunk.cz);
+    const nRight = this.world.getChunk(chunk.cx + 1, chunk.cz);
+    const nBack = this.world.getChunk(chunk.cx, chunk.cz - 1);
+    const nFront = this.world.getChunk(chunk.cx, chunk.cz + 1);
+    // +1 是必要的：水柱顶格上方那一层仍可能向 level-2 的水面播种。
+    // 高于此层时本块每格都是 15，内部邻居不可能更暗；但这些格子仍可能是
+    // 「把光带进邻块侧面暗区（洞口 / 悬崖下）」的边界种子，所以上面只扫边。
+    const interiorEnd = fresh ? Math.min(H - 1, Math.max(maxAttenY, maxRoof) + 1) : H - 1;
+    for (let y = fresh ? minLitY : 0; y <= interiorEnd; y++) {
       for (let lz = 0; lz < CS; lz++) {
         for (let lx = 0; lx < CS; lx++) {
           const level = chunk.getSkyLight(lx, y, lz);
@@ -104,12 +142,34 @@ export class LightEngine {
           const below = y > 0 ? chunk.getSkyLight(lx, y - 1, lz) : 16;
           let seed =
             left < level - 1 || right < level - 1 || back < level - 1 || front < level - 1 || below < level - 1;
+          // 更暗但不透光的邻居推入队列也会被 BFS 的 opacity>=16 丢弃，这里提前跳过。
+          // 大多数候选是「脚下是石头」的地表列，先查 below 通常一次就能否掉。
+          if (seed) {
+            seed =
+              (below < level - 1 && y > 0 && this.opacity(chunk.getBlockId(lx, y - 1, lz)) < 16) ||
+              (left < level - 1 && lx > 0 && this.opacity(chunk.getBlockId(lx - 1, y, lz)) < 16) ||
+              (right < level - 1 && lx < CS - 1 && this.opacity(chunk.getBlockId(lx + 1, y, lz)) < 16) ||
+              (back < level - 1 && lz > 0 && this.opacity(chunk.getBlockId(lx, y, lz - 1)) < 16) ||
+              (front < level - 1 && lz < CS - 1 && this.opacity(chunk.getBlockId(lx, y, lz + 1)) < 16);
+          }
           // 边界格：只有能照亮外侧已点亮的邻居时才需要作为种子（角格两侧都查）
-          if (!seed && lx === 0) seed = this.borderSkyImproves(x0 - 1, y, z0 + lz, level);
-          if (!seed && lx === CS - 1) seed = this.borderSkyImproves(x0 + CS, y, z0 + lz, level);
-          if (!seed && lz === 0) seed = this.borderSkyImproves(x0 + lx, y, z0 - 1, level);
-          if (!seed && lz === CS - 1) seed = this.borderSkyImproves(x0 + lx, y, z0 + CS, level);
+          if (!seed && lx === 0) seed = this.borderSkyImprovesAt(nLeft, CS - 1, y, lz, level);
+          if (!seed && lx === CS - 1) seed = this.borderSkyImprovesAt(nRight, 0, y, lz, level);
+          if (!seed && lz === 0) seed = this.borderSkyImprovesAt(nBack, lx, y, CS - 1, level);
+          if (!seed && lz === CS - 1) seed = this.borderSkyImprovesAt(nFront, lx, y, 0, level);
           if (seed) this.skyQ.push(x0 + lx, y, z0 + lz, level);
+        }
+      }
+    }
+    if (fresh) {
+      // 高层（> interiorEnd）本块全是 15，只需检查四条边能否照进邻块的暗区。
+      // 角格被两条边各推一次也无妨：重复种子只多一次 BFS 出队，不改变结果。
+      for (let y = interiorEnd + 1; y < H; y++) {
+        for (let i = 0; i < CS; i++) {
+          if (this.borderSkyImprovesAt(nLeft, CS - 1, y, i, 15)) this.skyQ.push(x0, y, z0 + i, 15);
+          if (this.borderSkyImprovesAt(nRight, 0, y, i, 15)) this.skyQ.push(x0 + CS - 1, y, z0 + i, 15);
+          if (this.borderSkyImprovesAt(nBack, i, y, CS - 1, 15)) this.skyQ.push(x0 + i, y, z0, 15);
+          if (this.borderSkyImprovesAt(nFront, i, y, 0, 15)) this.skyQ.push(x0 + i, y, z0 + CS - 1, 15);
         }
       }
     }
@@ -120,7 +180,7 @@ export class LightEngine {
         for (let lx = 0; lx < CS; lx++) {
           const id = chunk.getBlockId(lx, y, lz);
           if (id === AIR) continue;
-          const emission = this.world.registry.get(id).lightEmission;
+          const emission = this.emission(id);
           if (emission > 0) {
             chunk.setBlockLight(lx, y, lz, emission);
             this.blockQ.push(x0 + lx, y, z0 + lz, emission);
@@ -131,7 +191,10 @@ export class LightEngine {
 
     // 4) 邻区块边界种子：让已有光扩散进新区块
     //    只推「确实能提升本块边界格」的源，避免每次初始化都空转 4×80×16 个种子。
-    for (const [dx, dz] of HORIZ) {
+    //    用索引循环，少一次数组解构（HORIZ 只有 4 项，热路径上影响不大）
+    for (let di = 0; di < HORIZ.length; di++) {
+      const dx = HORIZ[di][0];
+      const dz = HORIZ[di][1];
       const n = this.world.getChunk(chunk.cx + dx, chunk.cz + dz);
       if (!n || !n.lit) continue;
       for (let i = 0; i < CS; i++) {
@@ -220,8 +283,18 @@ export class LightEngine {
     this.cacheChunk = undefined;
   }
 
+  /** 把区块记入本轮脏集合；连续同区块调用只构造一次 key / 查一次 Set */
+  private touchChunk(cx: number, cz: number): void {
+    if (cx !== this.touchCx || cz !== this.touchCz) {
+      this.touchCx = cx;
+      this.touchCz = cz;
+      this.touchKey = chunkKey(cx, cz);
+      this.touched.add(this.touchKey);
+    }
+  }
+
   private markTouched(cx: number, cz: number, y: number): void {
-    this.touched.add(chunkKey(cx, cz));
+    this.touchChunk(cx, cz);
     if (y < this.touchedY0) this.touchedY0 = y;
     if (y > this.touchedY1) this.touchedY1 = y;
   }
@@ -252,21 +325,32 @@ export class LightEngine {
     return id === AIR ? 0 : this.opacity(id);
   }
 
+  /** 方块 id → lightEmission；与 opacity 同理走 256 项缓存，避免逐格查注册表 */
+  private emission(id: BlockId): number {
+    if (id === AIR) return 0;
+    if (id >= 0 && id < 256) {
+      const cached = this.emitCache[id];
+      if (cached !== 255) return cached;
+    }
+    const value = this.world.registry.get(id).lightEmission;
+    if (id >= 0 && id < 256) this.emitCache[id] = value;
+    return value;
+  }
+
   private isEmitter(id: BlockId, level: number): boolean {
-    if (id === AIR) return false;
-    return this.world.registry.get(id).lightEmission >= level;
+    return this.emission(id) >= level;
   }
 
   /**
    * 边界种子过滤：外侧格已点亮、可进入且会被 `level` 提升时，才把本格推入队列。
    * 未点亮的区块不参与 BFS（等它初始化时从本块反向播种）。
+   * 邻居 chunk 由调用方预先取好，避免每个边界格重复 getChunk。
    */
-  private borderSkyImproves(wx: number, y: number, wz: number, level: number): boolean {
-    const nc = this.chunkAt(wx >> 4, wz >> 4);
+  private borderSkyImprovesAt(nc: Chunk | undefined, lx: number, y: number, lz: number, level: number): boolean {
     if (!nc || !nc.lit) return false;
-    const cost = this.opacity(nc.getBlockId(wx & 15, y, wz & 15));
+    const cost = this.opacity(nc.getBlockId(lx, y, lz));
     if (cost >= 16) return false;
-    return level - cost > nc.getSkyLight(wx & 15, y, wz & 15);
+    return level - cost > nc.getSkyLight(lx, y, lz);
   }
 
   /**
@@ -277,6 +361,7 @@ export class LightEngine {
     const q = sky ? this.skyQ : this.blockQ;
     let head = sky ? this.skyHead : this.blockHead;
     const start = performance.now();
+    let processed = 0;
     while (head < q.length) {
       const x = q[head++];
       const y = q[head++];
@@ -289,7 +374,11 @@ export class LightEngine {
       if (!sc || !sc.lit) continue;
       const cur = sky ? sc.getSkyLight(x & 15, y, z & 15) : sc.getBlockLight(x & 15, y, z & 15);
       if (cur < level) continue;
-      for (const [dx, dy, dz] of DIRS) {
+      for (let d = 0; d < DIRS.length; d++) {
+        const dir = DIRS[d];
+        const dx = dir[0];
+        const dy = dir[1];
+        const dz = dir[2];
         const nx = x + dx;
         const ny = y + dy;
         const nz = z + dz;
@@ -309,7 +398,9 @@ export class LightEngine {
         this.markTouched(nc.cx, nc.cz, ny);
         q.push(nx, ny, nz, next);
       }
-      if (performance.now() - start >= maxMs) break;
+      // 首个节点后检查一次（预算 0 时仍会及时让出），之后每 32 个节点查一次时钟：
+      // performance.now 本身也有成本，逐节点调用在大 BFS 里会占掉可观比例。
+      if ((++processed === 1 || (processed & 31) === 0) && performance.now() - start >= maxMs) break;
     }
     if (sky) this.skyHead = head;
     else this.blockHead = head;
@@ -351,7 +442,7 @@ export class LightEngine {
     if (level === 0) return;
     if (sky) chunk.setSkyLight(lx, y, lz, 0);
     else chunk.setBlockLight(lx, y, lz, 0);
-    this.touched.add(chunkKey(chunk.cx, chunk.cz));
+    this.touchChunk(chunk.cx, chunk.cz);
 
     const addQ = sky ? this.skyQ : this.blockQ;
     const q = [x, y, z, level];
@@ -361,7 +452,11 @@ export class LightEngine {
       const py = q[head++];
       const pz = q[head++];
       const pl = q[head++];
-      for (const [dx, dy, dz] of DIRS) {
+      for (let d = 0; d < DIRS.length; d++) {
+        const dir = DIRS[d];
+        const dx = dir[0];
+        const dy = dir[1];
+        const dz = dir[2];
         const nx = px + dx;
         const ny = py + dy;
         const nz = pz + dz;
@@ -402,7 +497,7 @@ export class LightEngine {
       const level = chunk.getSkyLight(lx, y, lz);
       if (level === 0) break;
       chunk.setSkyLight(lx, y, lz, 0);
-      this.touched.add(chunkKey(chunk.cx, chunk.cz));
+      this.touchChunk(chunk.cx, chunk.cz);
       q.push(x, y, z, level);
     }
     let head = 0;
@@ -411,7 +506,11 @@ export class LightEngine {
       const py = q[head++];
       const pz = q[head++];
       const pl = q[head++];
-      for (const [dx, dy, dz] of DIRS) {
+      for (let d = 0; d < DIRS.length; d++) {
+        const dir = DIRS[d];
+        const dx = dir[0];
+        const dy = dir[1];
+        const dz = dir[2];
         const nx = px + dx;
         const ny = py + dy;
         const nz = pz + dz;
@@ -456,7 +555,11 @@ export class LightEngine {
   }
 
   private seedNeighbors(x: number, y: number, z: number) {
-    for (const [dx, dy, dz] of DIRS) {
+    for (let d = 0; d < DIRS.length; d++) {
+      const dir = DIRS[d];
+      const dx = dir[0];
+      const dy = dir[1];
+      const dz = dir[2];
       const nx = x + dx;
       const ny = y + dy;
       const nz = z + dz;
@@ -482,6 +585,10 @@ export class LightEngine {
       for (let sy = sy0; sy <= sy1; sy++) this.world.dirty.add(sectionKey(cx, sy, cz));
     }
     this.touched.clear();
+    // touched 清空后 touchChunk 的「连续同区块」缓存也必须失效，
+    // 否则同一区块在下一轮会被误判为已加入而漏标脏。
+    this.touchCx = NaN;
+    this.touchCz = NaN;
     this.touchedY0 = WORLD_HEIGHT;
     this.touchedY1 = -1;
   }

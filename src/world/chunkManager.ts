@@ -107,6 +107,8 @@ const DEFAULT_MAX_RESIDENT = 512;
 const DEFAULT_RETENTION_MARGIN = 8;
 /** 区块最短驻留时间（秒）：缓冲区 LRU 淘汰的前置条件 */
 const DEFAULT_MIN_RESIDENCY_SEC = 10;
+/** 卸载扫描节流（秒）：驻留决策 O(存活区块)，不需要每帧重算 */
+const EVICT_SCAN_INTERVAL_SEC = 0.25;
 
 export interface ChunkManagerOptions {
   /** 强制主线程同步网格化（对照基准 / 调试 / file:// 回退） */
@@ -417,6 +419,8 @@ export class ChunkManager implements System {
   private readonly meshedColumns = new Set<string>();
   /** 自愈扫描节流：每 0.25s 一次，不必每帧翻 512 列 × 5 段 */
   private healAcc = 0;
+  /** 卸载扫描节流：与自愈同频，驻留策略不必每帧重算 */
+  private evictAcc = 0;
   /**
    * 快照缓冲池：Worker 用完把 data/sky/block 原路 transfer 回来，
    * 下一帧派发直接复用。池上限 = 同时在途任务的合理峰值，避免无限增长。
@@ -1388,7 +1392,18 @@ export class ChunkManager implements System {
     }
 
     // 3) 卸载：三层驻留策略（视距必留 / 缓冲区 LRU / 硬外沿必卸）
-    // M02：Map 迭代中删除条目是安全的，无需每帧全量拷贝。
+    // 扫描是 O(驻留区块)，节流到 0.25s 一次；硬外沿有 retentionMargin 圈缓冲，
+    // 玩家移动不会因为这 0.25s 看到缺口。M02：Map 迭代中删除条目是安全的。
+    this.evictAcc += dt;
+    if (this.evictAcc >= EVICT_SCAN_INTERVAL_SEC) {
+      this.evictAcc = 0;
+      this.evictSurplus(cx, cz);
+    }
+  }
+
+  /** 三层驻留策略的实际卸载；只由 update() 的节流扫描调用 */
+  private evictSurplus(cx: number, cz: number): void {
+    const R = this.renderDistance;
     const keepRadius = R + 2;
     const keys = selectEvictions(this.world.chunks, {
       centerX: cx,

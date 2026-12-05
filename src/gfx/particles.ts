@@ -83,6 +83,9 @@ export class Particles implements System {
       }
       return;
     }
+    // 没有活粒子时直接返回：drawRange 已在清空的那一帧写过 0，
+    // 继续 setDrawRange + needsUpdate 会让 three 每帧重传两份 19KB 的动态缓冲。
+    if (this.count === 0) return;
     let i = 0;
     while (i < this.count) {
       this.life[i] -= dt;

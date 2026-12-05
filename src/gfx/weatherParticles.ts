@@ -68,9 +68,12 @@ class PrecipLayer {
   update(dt: number, cam: THREE.Vector3, active: boolean, intensity: number, pushX = 0, pushZ = 0): void {
     const target = active ? Math.floor(this.capacity * Math.min(1, Math.max(0, intensity))) : 0;
     if (target === 0) {
-      this.count = 0;
-      this.points.visible = false;
-      this.geo.setDrawRange(0, 0);
+      // 已隐藏时不再每帧重写 drawRange / visible：停雨时这两个写入没有必要。
+      if (this.count !== 0 || this.points.visible) {
+        this.count = 0;
+        this.points.visible = false;
+        this.geo.setDrawRange(0, 0);
+      }
       return;
     }
     this.points.visible = true;
