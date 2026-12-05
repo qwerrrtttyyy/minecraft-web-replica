@@ -61,6 +61,8 @@ import { filterFurnaceSaves, Smelting } from './player/smelting';
 import { ITEMS, MAX_HEALTH, MAX_HUNGER, parseKey, type Stack, SurvivalState } from './player/survival';
 import { builtinPlugins } from './plugins/builtin';
 import type { BuiltinDeps } from './plugins/builtin/deps';
+// Rust 插件 V2（v1.6.3 实验性）：两种 WASM 载体 + 编译层服务清单，仅实验开关开启时启用
+import { createRustV2Services, rustV2Plugins } from './plugins/rustV2';
 import {
   createDefaultSaveProvider,
   downloadSave,
@@ -306,6 +308,40 @@ async function boot() {
   });
   container.provide(TOKENS.Wasm, wasm);
   wasm.init();
+
+  // ---- Rust 插件 V2（v1.6.3 实验性）----
+  // 两种 WASM 载体（wasm:module 计算 + wasm:host 世界生成）随实验开关整组启用。
+  // 编译层服务清单只 provide 一次（容器禁止重复注册）；插件载体由 PluginService 的实验门控，
+  // 关闭时 unload（同 id 可再次注册），避免非实验模式下 enable 被拒。
+  let rustV2Registered = false;
+  const unregisterRustV2 = () => {
+    for (const def of [...rustV2Plugins].reverse()) {
+      if (plugins.get(def.manifest.id)) plugins.unload(def.manifest.id, true);
+    }
+    rustV2Registered = false;
+  };
+  const syncRustV2 = async (on: boolean): Promise<void> => {
+    try {
+      if (on && !rustV2Registered) {
+        if (!container.has(TOKENS.RustV2Services)) {
+          container.provide(
+            TOKENS.RustV2Services,
+            createRustV2Services((id: string, fn: string, args: readonly number[]) => wasm.callModule(id, fn, args)),
+          );
+        }
+        for (const def of rustV2Plugins) plugins.registerBuiltin(def);
+        rustV2Registered = true;
+        await Promise.all(rustV2Plugins.map((p) => plugins.enable(p.manifest.id)));
+      } else if (!on && rustV2Registered) {
+        unregisterRustV2();
+      }
+    } catch (e) {
+      // 实验性特性：启用失败只告警、回滚注册，不阻断主程序，也不产生 unhandled rejection
+      console.warn('[rust-v2] 实验插件同步失败，已回滚', e);
+      if (rustV2Registered) unregisterRustV2();
+    }
+  };
+
   /** 设置页开关：立即生效；WASM 的噪声后端切换不需要重载，插件载体在下次启用插件时读取最新状态 */
   const setExperimental = (v: boolean) => {
     settings.experimental = v;
@@ -313,6 +349,7 @@ async function boot() {
     // off/force 优先级由运行时结合 wasmParam 统一解析，其余走自适应
     wasm.setEnabled(v);
     plugins.setExperimental(v);
+    void syncRustV2(v);
     hud.toast(v ? '已进入实验性内容：WASM 内核已启用' : '实验性内容已关闭：回到纯 JS 内核');
   };
 
@@ -1431,6 +1468,7 @@ async function boot() {
     // 实验性内容：导入 / 重置也必须推到 WASM 内核与插件载体（优先级由运行时解析）
     wasm.setEnabled(settings.experimental);
     plugins.setExperimental(settings.experimental);
+    void syncRustV2(settings.experimental);
     applyLandscapeMode(settings.landscapeMode, false);
     // 实验性玩法：启动 / 重置 / 导入时统一推送到各子系统
     botany.setTickSpeed(settings.randomTickSpeed);
@@ -2282,6 +2320,10 @@ async function boot() {
   // 而第三方插件即使伪造 core: 前缀也无法通过 register() 获得该能力。
   for (const def of builtinPlugins) plugins.registerBuiltin(def);
   await Promise.all(builtinPlugins.map((p) => plugins.enable(p.manifest.id)));
+
+  // Rust 插件 V2（实验性）：与内置插件同批、在首个区块生成前完成注册/启用，
+  // 保证 worldgen:column 扩展点及时挂上；非实验模式则跳过（载体门控也会拒绝 enable）。
+  await syncRustV2(settings.experimental);
 
   // 插件方块此时已注册：热键栏按完整注册表复解析一次，
   // 修复插件方块在载档早解析阶段被判未知而清空的问题。

@@ -1,0 +1,9 @@
+[package]
+name = "mc-rust-v2-host"
+version = "0.1.0"
+edition = "2021"
+description = "Rust 插件 V2 · wasm:host 宿主导入插件（worldgen:column 矿脉扩展）"
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"

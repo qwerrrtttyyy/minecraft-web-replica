@@ -10,6 +10,17 @@
 深邃之海（1.6.2-alpha.1）、村民与村庄（1.6.3-alpha.1）、mod 内容注册基础设施
 与发布前复核修复。详细内容见下方对应条目。
 
+### 实验性特性
+
+- **Rust 插件 V2**：在既有插件体系 V2 下新增 Rust→WASM 插件（宿主运行时不动，B 路线）。
+  两个 crate 覆盖两种载体——`calc`（`wasm:module`，零 import 确定性矿脉场）与 `host`
+  （`wasm:host`，订阅 `worldgen:column` 写银/锡/紫水晶矿脉）；工具链为 `rustc --target
+  wasm32-unknown-unknown` + C ABI（不用 wasm-bindgen，保持多语言通用）。「用 WASM 注册
+  服务」限定在编译层：`services/manifest.json` 静态声明服务，组装根按清单 provide 进容器，
+  运行时不开放动态注册。复用 `settings.experimental` 开关整组启用/停用，启用失败容错回滚。
+  产物 base64 随源码提交、CI 无需 Rust 工具链；设计见 `docs/RUST_PLUGIN_V2.md`，
+  回归入口 `npm run test:plugin-rust-v2`。
+
 ## [1.6.3-alpha.1] 村民与村庄 - 2026-12-04
 
 ### 内容更新

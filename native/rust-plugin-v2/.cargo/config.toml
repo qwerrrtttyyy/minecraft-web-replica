@@ -1,0 +1,12 @@
+# wasm32-unknown-unknown 链接参数：让 extern "C" 声明落成真正的 WASM import，
+# 并导出 memory（hostABI.ts 的 readUtf8 / writeUtf8 依赖它）。
+#
+# --import-undefined : 未定义的 extern 符号变成 env.* import，而不是链接错误
+# --export-memory   : 导出线性内存（wasm:host 载体要求 memory 导出）
+# -zstack-size      : 收紧栈，保证初始内存只有 1~2 页（MODULE_LIMITS.maxMemoryPages = 16）
+[target.wasm32-unknown-unknown]
+rustflags = [
+  "-C", "link-arg=--import-undefined",
+  "-C", "link-arg=--export-memory",
+  "-C", "link-arg=-zstack-size=65536",
+]
