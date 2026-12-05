@@ -2214,6 +2214,11 @@ async function boot() {
 
   // 熔炉槽的材料合法性校验同样必须推迟到这里：载档时 registry 里还没有 mod 条目，
   // 早一步校验就会把 mod 材料判成未知、清空槽位，并被随后的自动保存固化（丢档）。
+  //
+  // 注册时机约束（改动前必读）：上面 2196-2197 的 plugins.registerBuiltin + enable 是
+  // 唯一在本次降级之前完成 setup 的插件入口，因此「构建期合入的 mod」必须走同一条
+  // builtin 启动注册路径；运行期经 CraftAPI.plugins.enable 启用的 mod 必然晚于这里，
+  // 其配方 / 熔炼材料会被判未知并清空槽位。详见 docs/experience/plugin-save.md。
   const furnaceWarnings: string[] = [];
   const degradedSlots = smelting.degradeUnknownSlots(furnaceWarnings);
   if (degradedSlots > 0) {
