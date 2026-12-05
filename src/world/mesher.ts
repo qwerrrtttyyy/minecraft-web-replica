@@ -621,8 +621,9 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       }
 
   // B) 普通立方体：按 (face, layer) 建 mask 并贪心合并
-  //    key = (blockId | ao<<8) + 1，0 表示该格无可见/可合并面。
-  //    同一 face 下 tile 与 shade 完全由 (blockId, face) 决定，无需进 key。
+  //    key = (id | ao<<16 | sky<<18 | blk<<22) + 1，0 表示该格无可见/可合并面。
+  //    id 占低 16 位（16 位方块 id）；ao 2 位、sky / blk 各 4 位，最高位到 bit25，
+  //    远未触及 Int32 符号位。同一 face 下 tile 与 shade 完全由 (blockId, face) 决定，无需进 key。
   let mask = new Int32Array(1);
   for (const fg of FACE_GEOMS) {
     const { face, uAxis, vAxis, uDir, vDir, origin, nx, ny, nz } = fg;
@@ -689,7 +690,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
           // 合并结果与逐面输出严格等价。
           const sky = cornerSky[0];
           const blk = cornerBlock[0];
-          mask[V * dimU + U] = (id | (ao[0] << 8) | (sky << 10) | (blk << 14)) + 1;
+          mask[V * dimU + U] = (id | (ao[0] << 16) | (sky << 18) | (blk << 22)) + 1;
         }
       }
 
@@ -711,11 +712,11 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
           for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) mask[(V + j) * dimU + U + i] = 0;
 
           const k = key - 1;
-          const id = k & 255;
-          const ao = (k >> 8) & 3;
+          const id = k & 0xffff;
+          const ao = (k >>> 16) & 3;
           // 合并面四角光照一致（入 mask 前已校验），所以 4 个顶点共用一份光
-          fillUniform(quadSky, ((k >> 10) & 15) / 15);
-          fillUniform(quadBlock, ((k >> 14) & 15) / 15);
+          fillUniform(quadSky, ((k >>> 18) & 15) / 15);
+          fillUniform(quadBlock, ((k >>> 22) & 15) / 15);
           const def = src.def(id);
           const tile = src.uv(tileFor(def, face));
           const g = passFor(def);

@@ -36,7 +36,11 @@ interface BlockEdit {
 }
 
 export class Chunk {
-  readonly data = new Uint8Array(CS * CS * H);
+  /**
+   * 方块 id（16 位）：`Uint16Array` 解除 255 上限，内置 1~229 + mod 230~65535 共用同一张表。
+   * 光照仍是 `Uint8Array`（等级 0~15），二者元素宽度不同，索引公式相同。
+   */
+  readonly data = new Uint16Array(CS * CS * H);
   /** 天空光（0~15），由 LightEngine 维护 */
   readonly sky = new Uint8Array(CS * CS * H);
   /** 方块光（0~15），由 LightEngine 维护 */
@@ -88,19 +92,19 @@ export class Chunk {
    * 批量装载方块数据（Worker 生成结果 / 存档恢复）：拷贝入，不保留外部引用。
    * 与 `rawData()` 相对，这是唯一「裸缓冲进入 Chunk」的入口。
    */
-  loadBlocks(buf: Uint8Array): void {
+  loadBlocks(buf: Uint16Array): void {
     this.data.set(buf);
   }
 
   /**
    * 暴露**活的**方块缓冲 —— 全项目唯一的裸缓冲逃逸口，仅限两处仍以
-   * `Uint8Array` 为契约的调用方：世界生成器就地写地形、插件列改写（就地改）。
+   * 裸 typed array 为契约的调用方：世界生成器就地写地形、插件列改写（就地改）。
    * 因为要给的就地写，这里必须返回活缓冲而不是副本（副本会静默丢掉写入）。
    *
    * 换成 chunk 局部 palette + 位压缩时**必改**：把这两个调用方改成写回式 API，
    * 然后删掉本方法。清单见 test/storage-access.test.ts 顶部注释。
    */
-  rawData(): Uint8Array {
+  rawData(): Uint16Array {
     return this.data;
   }
 }
@@ -318,7 +322,7 @@ export class World {
    * Worker 生成路径：接收已算好的地形 data（Worker 只算 data，光照仍在这里初始化），
    * 其余收尾与 ensureChunk 完全一致。已存在同 key 区块时忽略并返回 false。
    */
-  acceptGeneratedChunk(cx: number, cz: number, data: Uint8Array): boolean {
+  acceptGeneratedChunk(cx: number, cz: number, data: Uint16Array): boolean {
     const key = chunkKey(cx, cz);
     if (this.chunks.has(key)) return false;
     const chunk = new Chunk(cx, cz);

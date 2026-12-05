@@ -11,7 +11,7 @@
  *   crc32（IEEE 802.3，反射多项式 0xEDB88320）覆盖从 'M' 到最后一个 record 的全部字节。
  *
  * 记录缓冲区布局：Int32Array，stride = 20 字节 = 5 个 i32
- *   [seq, x, y, z, idFlags]，其中 idFlags = id | (bit8 置位表示 system 瞬时写入，不入存档)。
+ *   [seq, x, y, z, idFlags]，其中 idFlags = id | (bit16 置位表示 system 瞬时写入，不入存档)；id 占低 16 位。
  */
 
 export const NET_CODEC_ABI = 1;

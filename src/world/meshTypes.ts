@@ -88,9 +88,12 @@ export interface MeshSource {
 }
 
 /** 单区块方块数据快照：1 格 halo，索引 ((y*W + lz+1)*W + lx+1)，W = CS+2 */
-/** 可复用的快照缓冲（三块同尺寸 Uint8Array，主线程池化用） */
+/**
+ * 可复用的快照缓冲（主线程池化用）。
+ * `data` 是 16 位方块 id，`sky` / `block` 是 0~15 的光照等级，因此元素宽度不同。
+ */
 export interface SnapshotBuffers {
-  data: Uint8Array;
+  data: Uint16Array;
   sky: Uint8Array;
   block: Uint8Array;
 }
@@ -100,7 +103,8 @@ export interface MeshSnapshot {
   cz: number;
   /** 快照覆盖的第一个世界 y（= sy*16 - 1，上下各 1 格 halo） */
   y0: number;
-  data: Uint8Array;
+  /** 16 位方块 id（元素宽度 2 字节，与 Chunk.data 一致） */
+  data: Uint16Array;
   sky: Uint8Array;
   block: Uint8Array;
   /**
@@ -317,7 +321,7 @@ export interface MeshResult {
   snapshotBuffers: ArrayBuffer[];
 }
 
-/** 生成结果：只回传地形数据（60KB 级），天空光 / 方块光由主线程 initChunk 计算 */
+/** 生成结果：只回传地形数据（120KB 级），天空光 / 方块光由主线程 initChunk 计算 */
 export interface GenResult {
   type: 'genResult';
   channel: 'gen';
@@ -325,7 +329,8 @@ export interface GenResult {
   cx: number;
   cz: number;
   generation: number;
-  data: Uint8Array;
+  /** 16 位方块 id 整列数据（16×16×80 个元素 = 160KB） */
+  data: Uint16Array;
 }
 
 export type WorkerResponse =

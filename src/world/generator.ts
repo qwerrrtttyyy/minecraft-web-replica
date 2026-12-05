@@ -48,7 +48,7 @@ export function blockIdSource(ids: Record<string, BlockId>): BlockIdSource {
  */
 export interface IWorldGenerator {
   readonly seed: number;
-  generateChunk(cx: number, cz: number, data: Uint8Array): void;
+  generateChunk(cx: number, cz: number, data: Uint16Array): void;
   surfaceHeight(x: number, z: number): number;
   biomeAt?(x: number, z: number): BiomeId;
   columnInfo?(x: number, z: number): ColumnInfo;
@@ -1271,12 +1271,12 @@ export class DefaultGenerator implements IWorldGenerator {
 
   // ---------- 区块生成 ----------
 
-  generateChunk(cx: number, cz: number, data: Uint8Array): void {
+  generateChunk(cx: number, cz: number, data: Uint16Array): void {
     const ctx = this.buildContext(cx, cz);
     for (const stage of this.stageNames) this.runStage(stage, ctx, data);
   }
 
-  private runStage(stage: TerrainStage, ctx: GenContext, data: Uint8Array): void {
+  private runStage(stage: TerrainStage, ctx: GenContext, data: Uint16Array): void {
     switch (stage) {
       case 'columns':
         this.stageColumns(ctx, data);
@@ -1342,7 +1342,7 @@ export class DefaultGenerator implements IWorldGenerator {
 
   // ---------- 阶段 1：地形柱 + 水 + 洞穴 ----------
 
-  private stageColumns(ctx: GenContext, data: Uint8Array): void {
+  private stageColumns(ctx: GenContext, data: Uint16Array): void {
     const I = this.ids;
     const { x0, z0, at, idx } = ctx;
     for (let lz = 0; lz < CS; lz++) {
@@ -1458,7 +1458,7 @@ export class DefaultGenerator implements IWorldGenerator {
 
   // ---------- 阶段 2：矿脉 ----------
 
-  private stageOres(ctx: GenContext, data: Uint8Array): void {
+  private stageOres(ctx: GenContext, data: Uint16Array): void {
     const I = this.ids;
     const veins: VeinSpec[] = [
       { id: I.coal, min: 6, max: 52, count: 16, size: 7, salt: 0x11a },
@@ -1518,7 +1518,7 @@ export class DefaultGenerator implements IWorldGenerator {
    * 完全区块局部：中心限制在本区块内，半径不超过 3，跨区块边界不参与，
    * 因而无需邻块扫描且天然满足「生成顺序无关」。只替换石头，不碰地表 / 水 / 基岩。
    */
-  private stageGeodes(ctx: GenContext, data: Uint8Array): void {
+  private stageGeodes(ctx: GenContext, data: Uint16Array): void {
     const I = this.ids;
     if (!I.amethyst || !I.glowstone || this.opt.oreRichness <= 0) return;
     // 逐区块判定：约 12% 的区块藏一座晶洞，保持地下探索的稀有感
@@ -1569,7 +1569,7 @@ export class DefaultGenerator implements IWorldGenerator {
 
   // ---------- 阶段 3：跨区块树木 ----------
 
-  private stageTrees(ctx: GenContext, data: Uint8Array): void {
+  private stageTrees(ctx: GenContext, data: Uint16Array): void {
     const I = this.ids;
     const { x0, z0, idx, groundAt } = ctx;
     // 多扫一个格子：邻区块中心的树冠可能伸进本区块
@@ -1654,7 +1654,7 @@ export class DefaultGenerator implements IWorldGenerator {
 
   // ---------- 阶段 4：地表装饰（按群系配置表） ----------
 
-  private stageDecorate(ctx: GenContext, data: Uint8Array): void {
+  private stageDecorate(ctx: GenContext, data: Uint16Array): void {
     const I = this.ids;
     const { x0, z0, at, idx, groundAt } = ctx;
     for (let lz = 0; lz < CS; lz++) {
@@ -1887,7 +1887,7 @@ export class DefaultGenerator implements IWorldGenerator {
 
   // ---------- 阶段 5：静态结构（世界网格哈希 + 跨区块裁剪） ----------
 
-  private stageStructures(ctx: GenContext, data: Uint8Array): void {
+  private stageStructures(ctx: GenContext, data: Uint16Array): void {
     const { x0, z0, idx } = ctx;
     for (let ki = 0; ki < STRUCTURE_KINDS.length; ki++) {
       const kind = STRUCTURE_KINDS[ki];
@@ -1981,7 +1981,7 @@ export class DefaultGenerator implements IWorldGenerator {
   /** 按 baseY 整平模板占地：低处补地板下的实心，高处削到基面以下（跨区块裁剪） */
   private flattenFootprint(
     ctx: GenContext,
-    data: Uint8Array,
+    data: Uint16Array,
     shape: StructureTemplate,
     wx: number,
     wz: number,
@@ -2009,7 +2009,7 @@ export class DefaultGenerator implements IWorldGenerator {
   /** 把模板方块写入区块（跨区块裁剪；同一 (wx,wz,baseY) 永远写同一份方块） */
   private writeTemplate(
     ctx: GenContext,
-    data: Uint8Array,
+    data: Uint16Array,
     shape: StructureTemplate,
     wx: number,
     wz: number,
@@ -2073,7 +2073,7 @@ export class DefaultGenerator implements IWorldGenerator {
   }
 
   /** 落一座村：广场与小径铺砾石，水井 / 路灯 / 房屋各自整平后写模板 */
-  private placeVillage(layout: VillageLayout, ctx: GenContext, data: Uint8Array): void {
+  private placeVillage(layout: VillageLayout, ctx: GenContext, data: Uint16Array): void {
     const palette = paletteFor(this.biomeAt(layout.cx, layout.cz));
     const gravel = this.ids.gravel;
     const cobble = this.ids.cobblestone;
@@ -2140,7 +2140,7 @@ export class DefaultGenerator implements IWorldGenerator {
     wx: number,
     wz: number,
     ctx: GenContext,
-    data: Uint8Array,
+    data: Uint16Array,
   ): void {
     const { x0, z0, idx } = ctx;
     const seabed = this.base(wx, wz).height;

@@ -88,9 +88,13 @@ export const AIR: BlockId = 0;
 
 /** mod 方块自动分配的起始 id：内置 1..229 已固定占用（深邃之海段 201~229） */
 export const MOD_BLOCK_ID_START = 230;
-/** 方块 id 上限：区块数据用 Uint8Array 存储，超过 255 会被静默截断 */
-export const MAX_BLOCK_ID = 255;
-/** mod 方块槽位总数（230~255 共 26 个） */
+/**
+ * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
+ * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
+ * 不是 id 空间。
+ */
+export const MAX_BLOCK_ID = 65535;
+/** mod 方块槽位总数（230~65535） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -123,6 +127,8 @@ export class BlockRegistry {
   private byId = new Map<BlockId, BlockDefinition>();
   private byName = new Map<string, BlockDefinition>();
   private nextId = 1;
+  /** mod 分配游标（单调递增，见 allocateModId）：id 只增不减，无需每次从 230 重扫 */
+  private nextModId = MOD_BLOCK_ID_START;
   /** 稠密 id → 定义：热路径（物理 / 射线 / 网格配置）避免 Map 查找 */
   private byIdArr: (BlockDefinition | undefined)[] = [];
   /** 预计算标志位，isOpaque/isSolid 只读一个字节 */
@@ -179,7 +185,7 @@ export class BlockRegistry {
       }
     }
     const id = isModBlock ? this.allocateModId(input.name) : (input.id ?? this.nextId);
-    // 区块数据用 Uint8Array 存储，id 超过 255 会被静默截断成别的方块
+    // 区块数据用 Uint16Array 存储，id 超过 65535 会被静默截断成别的方块
     if (id < 1 || id > MAX_BLOCK_ID) throw new Error(`方块 id 超出 1~${MAX_BLOCK_ID}: ${id}`);
     if (this.byId.has(id)) throw new Error(`方块 id 重复: ${id}`);
     const def: BlockDefinition = { ...input, id, drops: input.drops ?? [{ name: 'self' }] };
@@ -196,13 +202,20 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 230 起找第一个空位。
-   * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x100`
-   * 位打包，两端分配结果必须一致。
+   * mod 方块 id 分配器：从 230 起按注册顺序分配。
+   * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
+   * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
+   *
+   * 16 位 id 把槽位从 26 个扩到 65306 个，若每次都从 230 重扫就是 O(n²)（批量注册
+   * 上万方块会卡住）。注册表没有反注册，id 只增不减，因此用游标记住扫描位置即可，
+   * 结果与「每次从 230 重扫第一个空位」完全一致。
    */
   private allocateModId(name: string): BlockId {
-    for (let id = MOD_BLOCK_ID_START; id <= MAX_BLOCK_ID; id++) {
-      if (!this.byId.has(id)) return id;
+    for (let id = this.nextModId; id <= MAX_BLOCK_ID; id++) {
+      if (!this.byId.has(id)) {
+        this.nextModId = id + 1;
+        return id;
+      }
     }
     throw new Error(
       `mod 方块 id 已用尽: ${name} 无法分配（${MOD_BLOCK_ID_START}~${MAX_BLOCK_ID} 共 ${MOD_BLOCK_ID_CAPACITY} 个槽位，mod 方块总数上限 ${MOD_BLOCK_ID_CAPACITY}）`,

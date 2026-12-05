@@ -129,11 +129,11 @@ export interface PluginSavePayload {
   data: Record<string, unknown>;
 }
 
-/** worldgen:column 的载荷：直接暴露区块数据，生成期写入不记存档差分 */
+/** worldgen:column 的载荷：直接暴露区块数据（16 位方块 id），生成期写入不记存档差分 */
 export interface WorldgenColumnPayload {
   readonly cx: number;
   readonly cz: number;
-  readonly data: Uint8Array;
+  readonly data: Uint16Array;
   /** 世界坐标读方块（区块内），越界返回 0 */
   get(x: number, y: number, z: number): number;
   /** 世界坐标写方块（生成期写入：不记编辑、不标脏） */

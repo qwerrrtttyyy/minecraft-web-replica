@@ -512,7 +512,8 @@ export class ChunkManager implements System {
       };
     }
     // 各通道统一安装图集平铺（会串联 water 已有的 onBeforeCompile）
-    for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch]);
+    // tile UV 尺寸取自本张图集实例：GRID 换档后 shader 必须跟着换，不能写死常量
+    for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch], this.atlas.tileUvSize);
 
     if (options.forceMainThread) {
       this.mode = 'main';
@@ -851,13 +852,15 @@ export class ChunkManager implements System {
 
   private recycleSnapshots(buffers: ArrayBuffer[] | undefined): void {
     if (!buffers || buffers.length < 3 || this.snapshotPool.length >= 12) return;
-    const data = new Uint8Array(buffers[0]);
+    const expected = (CHUNK_SIZE + 2) * (SECTION_HEIGHT + 2) * (CHUNK_SIZE + 2);
+    // 尺寸不符（配置变更 / 旧版本 8 位回传）就不回收，宁可丢给 GC。
+    // 先按字节数挡一道：data 是 16 位（2 字节/格），光照是 8 位（1 字节/格），
+    // 这样也避免奇数字节长度喂给 Uint16Array 直接抛 RangeError。
+    if (buffers[0].byteLength !== expected * 2) return;
+    if (buffers[1].byteLength !== expected || buffers[2].byteLength !== expected) return;
+    const data = new Uint16Array(buffers[0]);
     const sky = new Uint8Array(buffers[1]);
     const block = new Uint8Array(buffers[2]);
-    // 尺寸不符（配置变更 / 旧版本回传）就不回收，宁可丢给 GC
-    if (data.length !== sky.length || data.length !== block.length) return;
-    const expected = (CHUNK_SIZE + 2) * (SECTION_HEIGHT + 2) * (CHUNK_SIZE + 2);
-    if (data.length !== expected) return;
     this.snapshotPool.push({ data, sky, block });
   }
 

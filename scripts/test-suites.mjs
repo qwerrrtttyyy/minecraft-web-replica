@@ -97,6 +97,18 @@ export const SUITES = [
   { id: 'retention', group: 'engine', cmd: 'npm run test:retention', label: '区块驻留 / 配置竞态' },
   { id: 'terrain-system', group: 'engine', cmd: 'npm run test:terrain-system', label: '方块表 / 群系 / 矿脉 139 组' },
   { id: 'block-id-budget', group: 'engine', cmd: 'npm run test:ids', label: '方块 id 预算守卫' },
+  {
+    id: 'atlas-equivalence',
+    group: 'engine',
+    cmd: 'npm run test:atlas-equivalence',
+    label: '图集扩容：GRID 32 / 64 逐像素等价',
+  },
+  {
+    id: 'mesher-16bit',
+    group: 'engine',
+    cmd: 'npm run test:mesher-16bit',
+    label: '16 位 id：greedy mask 不截断',
+  },
 
   // ---- 5. 内容 / 摄影 / 3D 实验 ----
   { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },

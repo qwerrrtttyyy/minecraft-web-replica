@@ -3,7 +3,7 @@
  *
  * 背景：存档 v3 的 edits 走 palette 存方块名，数字 id 可跨版本重排；因此 mod 方块
  * 不再硬编码 id，改由注册表从 230 起按注册调用顺序分配。同一构建内顺序稳定，
- * 多人联机的 `id|0x100` 位打包才不会两端错位。
+ * 多人联机的 `id|0x10000` 位打包（id 占低 16 位）才不会两端错位。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -92,7 +92,7 @@ describe('block-registry-namespace', () => {
     expect(reg.get(230).name).toBe('air');
   });
 
-  it('e. 分配超过 255：抛明确错误并提示总数上限', () => {
+  it('e. 分配超过 65535：抛明确错误并提示总数上限', () => {
     const reg = builtinRegistry();
     for (let i = 0; i < MOD_BLOCK_ID_CAPACITY; i++) {
       expect(reg.register(modBlock(`my_mod:block_${i}`)).id).toBe(MOD_BLOCK_ID_START + i);
@@ -100,7 +100,7 @@ describe('block-registry-namespace', () => {
     expect(reg.byNameGet(`my_mod:block_${MOD_BLOCK_ID_CAPACITY - 1}`)!.id).toBe(MAX_BLOCK_ID);
     expect(() => reg.register(modBlock('my_mod:one_too_many'))).toThrow(
       new RegExp(
-        `mod 方块 id 已用尽: my_mod:one_too_many 无法分配（230~255 共 ${MOD_BLOCK_ID_CAPACITY} 个槽位，mod 方块总数上限 ${MOD_BLOCK_ID_CAPACITY}）`,
+        `mod 方块 id 已用尽: my_mod:one_too_many 无法分配（230~65535 共 ${MOD_BLOCK_ID_CAPACITY} 个槽位，mod 方块总数上限 ${MOD_BLOCK_ID_CAPACITY}）`,
       ),
     );
   });
