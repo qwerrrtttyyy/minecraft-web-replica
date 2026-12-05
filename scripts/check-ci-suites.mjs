@@ -110,20 +110,44 @@ export function checkCiSuites({ ymlText, suites = SUITES, manual = MANUAL, scrip
 const readScripts = () => JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).scripts ?? {};
 const readYml = () => readFileSync(path.join(root, YML_FILE), 'utf8');
 
+/** 按分组映射生成一份「完整正确」的合成 yml：自检样本不依赖真实文件。 */
+function syntheticYml(suites) {
+  const byStage = new Map();
+  for (const suite of suites) {
+    const name = scriptOf(suite.cmd);
+    if (!name) continue;
+    const stage = GROUP_STAGE[suite.group];
+    byStage.set(stage, [...(byStage.get(stage) ?? []), name]);
+  }
+  return [...byStage.keys()]
+    .sort((a, b) => a - b)
+    .map((stage) =>
+      [
+        `      - name: 阶段 ${stage}/7 · 自检合成`,
+        `        run: ${byStage
+          .get(stage)
+          .map((n) => `npm run ${n}`)
+          .join(' && ')}`,
+      ].join('\n'),
+    )
+    .join('\n');
+}
+
 /** 删掉整个「阶段 N/7」步骤（name + run 行），模拟合并事故里整段丢失。 */
 function dropStage(ymlText, stage) {
   const lines = ymlText.split('\n');
   const start = lines.findIndex((l) => new RegExp(`^-\\s*name:\\s*阶段 ${stage}/`).test(l.trim()));
-  if (start < 0) throw new Error(`自检构造失败：找不到阶段 ${stage}`);
+  if (start < 0) return null;
   let end = start + 1;
   while (end < lines.length && !/^\s*-\s/.test(lines[end])) end++;
   return [...lines.slice(0, start), ...lines.slice(end)].join('\n');
 }
 
-/** 自检：守卫本身不能静默失效。 */
-function selfTest(scripts) {
-  const yml = readYml();
+/** 自检：守卫本身不能静默失效（样本全部合成，真实 yml 已坏时也能跑完）。 */
+function selfTest(scripts, suites) {
+  const yml = syntheticYml(suites);
   const cases = [
+    { label: '完整 yml 不误报', ymlText: yml, expect: (p) => p.length === 0 },
     {
       label: '整段删除阶段 6 能报出缺失套件',
       ymlText: dropStage(yml, 6),
@@ -134,10 +158,15 @@ function selfTest(scripts) {
       ymlText: yml.replace('npm run test:botany', 'npm run test:botany-typo'),
       expect: (p) => p.some((x) => x.includes('test:botany-typo')),
     },
+    {
+      label: '跨阶段重复执行能报出',
+      ymlText: `${yml}\n      - name: 阶段 2/7 · 自检重复\n        run: npm run test:botany`,
+      expect: (p) => p.some((x) => x.includes('test:botany') && x.includes('重复')),
+    },
   ];
   const failed = [];
   for (const c of cases) {
-    const { problems } = checkCiSuites({ ymlText: c.ymlText, scripts });
+    const { problems } = checkCiSuites({ ymlText: c.ymlText, suites, scripts });
     if (!c.expect(problems)) failed.push(c.label);
   }
   return failed;
@@ -148,13 +177,13 @@ const scripts = readScripts();
 /** 只在作为入口执行时跑检查，被 import 时保持纯函数语义。 */
 function main() {
   console.log('CI 阶段 ↔ 清单一致性守卫');
-  const selfFailed = selfTest(scripts);
+  const selfFailed = selfTest(scripts, SUITES);
   for (const label of selfFailed) console.error(`  ✗ 自检未通过：${label}`);
   if (selfFailed.length) {
     console.error(`FAIL 守卫自检失败（${selfFailed.length} 项）：检查逻辑已失效，先修 scripts/check-ci-suites.mjs`);
     process.exit(1);
   }
-  console.log('  ✓ 自检通过（2 项：缺阶段 / 引用不存在的脚本）');
+  console.log('  ✓ 自检通过（4 项：不误报 / 缺阶段 / 引用不存在的脚本 / 跨阶段重复）');
 
   const { problems, stages } = checkCiSuites({ ymlText: readYml(), scripts });
   const stageIds = [...stages.keys()].sort((a, b) => a - b);
