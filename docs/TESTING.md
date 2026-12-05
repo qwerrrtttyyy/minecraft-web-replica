@@ -114,6 +114,9 @@ light / mesher / section / services / diagnostics / terrain-system / botany 等 
 reporter text-summary + lcov，落 `coverage/lcov.info`）；CI 阶段 5 用它替代 test:vitest 并上传
 coverage-report 产物。第二阶段将按目录（src/core / src/world 优先）引入行覆盖阈值门禁，
 初值从实测基线起步逐步上调，避免历史债务一次性拉红。
+1.6.3 村民与村庄批次新增 `test/village.test.ts` / `test/villager.test.ts` /
+`test/trade.test.ts` / `test/trader.test.ts`，统一由 `test:vitest` 收集；
+`test:perf` 同批脱离旧快照模块，改为 `test/perf.test.ts`（Vitest 直吃 src TS）。
 
 ## 存档 v2 生态回归哨兵
 
