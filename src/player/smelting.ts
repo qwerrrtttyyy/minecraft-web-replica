@@ -33,6 +33,8 @@ export const SMELT_RECIPES: Record<string, string> = {
   // 深邃之海：鱼肉可烤；海带块作燃料（压实海藻，燃烧效率高于单株）
   cod: 'cooked_cod',
   salmon: 'cooked_salmon',
+  // 热带风光：蟹腿可烤
+  crab_leg: 'cooked_crab_leg',
 };
 
 /** 燃料表：燃料可烧炼的物品件数（原版比例） */

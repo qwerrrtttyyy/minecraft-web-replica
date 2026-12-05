@@ -4,8 +4,10 @@ import * as THREE from 'three';
 import { AIService } from './ai/AIService';
 import {
   beeBehavior,
+  crabBehavior,
   creeperBehavior,
   fishBehavior,
+  parrotBehavior,
   pigBehavior,
   sheepBehavior,
   skeletonBehavior,
@@ -91,6 +93,8 @@ import { type ColdWavePhase, ColdWaveSystem } from './world/coldWave';
 import { seasonAt, weatherAt } from './world/ecology';
 import { FireSystem, isHeatBlock } from './world/fire';
 import { DefaultGenerator } from './world/generator';
+import { HeatSystem } from './world/heat';
+import { HeatWaveSystem } from './world/heatWave';
 import { WarmthSystem } from './world/warmth';
 import { type WeatherKind, weatherFactor } from './world/weather';
 import { WeatherSystem } from './world/weatherSystem';
@@ -373,6 +377,8 @@ async function boot() {
   aiService.registerType('squid', squidBehavior as any);
   // 愿春风永续：蜜蜂访花行为树
   aiService.registerType('bee', beeBehavior as any);
+  aiService.registerType('crab', crabBehavior as any);
+  aiService.registerType('parrot', parrotBehavior as any);
   // 深邃之海：鱼类巡游行为树（速度取各自 NEW_MOBS 数值）
   aiService.registerType('cod', fishBehavior(NEW_MOBS.cod.speed) as any);
   aiService.registerType('salmon', fishBehavior(NEW_MOBS.salmon.speed) as any);
@@ -502,6 +508,14 @@ async function boot() {
   coldWave.enabled = settings.weather && settings.coldWave;
   /** 寒潮强度真源：总闸关闭时一律为 0，三处消费（温暖 / 冻伤 / 天候）共用 */
   const coldWaveIntensity = () => (coldWave.enabled ? coldWave.current.intensity : 0);
+  // 热浪系统（热带风光）：镜像寒潮的确定性周期灾害，中暑节拍 / HUD 共用同一份强度
+  const heatWave = new HeatWaveSystem({
+    seed,
+    getTime: () => ({ dayCount: sky.dayCount }),
+    events,
+  });
+  heatWave.enabled = settings.weather && settings.heatWave;
+  const heatWaveIntensity = () => (heatWave.enabled ? heatWave.current.intensity : 0);
 
   // 温暖系统（PR5）：靠近热源积累温暖，提供轻量回血增益与视觉表现。
   // 热源判定在此集中：火 / 营火 / 灯笼 / 蜡烛，或燃烧中的熔炉（不写回 warmth.ts）。
@@ -541,6 +555,23 @@ async function boot() {
       sheltered: isSheltered(),
       enabled: settings.weather,
       wave: coldWaveIntensity(),
+    }),
+    hurt: (amount, cause, kind) => {
+      survival.damage(amount, cause, false, kind);
+    },
+  });
+  // 中暑系统（热带风光）：高温列正午暴晒积累热应激，树荫 / 水中缓解，热浪期加剧。
+  const heat = new HeatSystem({
+    survival,
+    observe: () => ({
+      temperature: generator.columnInfo?.(Math.floor(player.pos.x), Math.floor(player.pos.z))?.temperature ?? 0,
+      daylight: sky.daylight,
+      sheltered: isSheltered(),
+      inWater: registry.get(
+        world.getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 1), Math.floor(player.pos.z)),
+      ).liquid,
+      enabled: settings.weather,
+      wave: heatWaveIntensity(),
     }),
     hurt: (amount, cause, kind) => {
       survival.damage(amount, cause, false, kind);
@@ -636,6 +667,7 @@ async function boot() {
   fire.enabled = settings.fireSpread;
   weather.enabled = settings.weather;
   coldWave.enabled = settings.weather && settings.coldWave;
+  heatWave.enabled = settings.weather && settings.heatWave;
   chunks.transparentSortEnabled = settings.sortTransparent;
 
   const tntList: PrimedTnt[] = [];
@@ -1162,6 +1194,7 @@ async function boot() {
       settings.weather = v;
       weather.enabled = v;
       coldWave.enabled = settings.weather && settings.coldWave;
+      heatWave.enabled = settings.weather && settings.heatWave;
       hud.toast(v ? '天气与季节：开启' : '天气与季节：关闭（天气将转晴，寒潮一并停止）');
       persistOptions(settings);
       markDirty();
@@ -1177,6 +1210,13 @@ async function boot() {
       settings.villageContent = v;
       entities.villageEnabled = v;
       hud.toast(v ? '村庄与村民：开启' : '村庄与村民：关闭（村民与商人将不再出现）');
+      persistOptions(settings);
+      markDirty();
+    },
+    onHeatWave: (v) => {
+      settings.heatWave = v;
+      heatWave.enabled = settings.weather && settings.heatWave;
+      hud.toast(v ? '热浪：开启' : '热浪：关闭（热浪将平息）');
       persistOptions(settings);
       markDirty();
     },
@@ -1443,6 +1483,7 @@ async function boot() {
     weather.enabled = settings.weather;
     coldWave.enabled = settings.weather && settings.coldWave;
     entities.villageEnabled = settings.villageContent;
+    heatWave.enabled = settings.weather && settings.heatWave;
     chunks.transparentSortEnabled = settings.sortTransparent;
     applyVanillaUI(settings.vanillaUI);
   };
@@ -2528,6 +2569,7 @@ async function boot() {
       // 暂停 / 死亡 / 加载时不推进寒潮，避免回到游戏后时间跳变
       if (mode !== 'playing') return;
       coldWave.update(dt);
+      heatWave.update(dt);
     },
   });
   scheduler.add({
@@ -2589,6 +2631,7 @@ async function boot() {
           daylight: sky.daylight,
           flowerAt: (x, y, z) => botany.isFlowerAt(x, y, z),
           wet: weather.current.form !== 'none',
+          biomeAt: (x, z) => generator.columnInfo?.(x, z)?.biome ?? 'ocean',
         });
         // 以下系统会改世界：联机访客跳过本地推进，避免两端各跑一条时间线而分歧
         if (worldSimulationPolicy.simulateWorldSystems) {
@@ -2699,6 +2742,7 @@ async function boot() {
       // 暂停 / 死亡 / 加载时不推进寒冷
       if (mode !== 'playing') return;
       cold.update(dt);
+      heat.update(dt);
     },
   });
   scheduler.add({

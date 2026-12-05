@@ -154,6 +154,8 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   // 愿春风永续：蜂蜜由蜜蜂掉落的蜂巢合成，甜度高于花蜜
   honey: { food: 6, saturation: 3.6 },
   // 深邃之海：鱼肉（生鱼微量食物，熟鱼接近熟肉档；河豚 / 热带鱼只可微量充饥）
+  crab_leg: { food: 3, saturation: 1.8 },
+  cooked_crab_leg: { food: 6, saturation: 3.6 },
   cod: { food: 2, saturation: 1.2 },
   salmon: { food: 2, saturation: 1.2 },
   tropical_fish: { food: 1, saturation: 0.6 },
@@ -333,6 +335,26 @@ export const BEES = {
   pollinateTime: 1.6,
   /** 寻花半径（格） */
   forageRadius: 9,
+} as const;
+
+/** 蟹数值（热带风光）：沙滩被动生物，低矮小体；只在热带群系地表少量刷新 */
+export const CRAB = {
+  /** 同屏蟹上限 */
+  cap: 3,
+  width: 0.6,
+  height: 0.35,
+  speed: 0.9,
+  health: 4,
+} as const;
+
+/** 鹦鹉数值（热带风光）：飞行日行生物，镜像蜜蜂的刷新与夜晚清退框架 */
+export const PARROT = {
+  /** 同屏鹦鹉上限 */
+  cap: 2,
+  width: 0.45,
+  height: 0.4,
+  speed: 1.8,
+  health: 4,
 } as const;
 
 export const RANGED = {
@@ -733,3 +755,35 @@ export const TRADER_TRADES: readonly TradeOffer[] = [
   { id: 'trader_lily', give: { mat: 'item:emerald', count: 1 }, get: { mat: 'lily_of_the_valley', count: 2 } },
   { id: 'trader_diamond', give: { mat: 'item:emerald', count: 6 }, get: { mat: 'item:diamond', count: 1 }, jitter: 1 },
 ];
+
+/**
+ * 中暑数值中心（1.7.0-alpha.1 热带风光）：镜像 COLD 的热端对偶。
+ * - tempThreshold：列温度超过该值才开始积累暴晒惩罚；
+ * - noonPenalty：正午满日晒的基准每秒热应激（按温度超出幅度线性缩放）；
+ * - shelterMultiplier：树荫 / 屋檐下的衰减（复用寒冷侧同款遮蔽判定）；
+ * - damageInterval / damage：中暑节拍与每次伤害。
+ */
+export const HEAT = {
+  tempThreshold: 0.62,
+  noonPenalty: 5,
+  shelterMultiplier: 0.25,
+  damageInterval: 4,
+  damage: 1,
+} as const;
+
+/**
+ * 热浪数值中心（1.7.0-alpha.1 热带风光）：镜像 COLD_WAVE 的周期性热浪。
+ * 字段语义与 COLD_WAVE 一致；penalty 是热浪期每秒额外热应激。
+ */
+export const HEAT_WAVE = {
+  periodDays: 4,
+  startOffsetDays: 2,
+  warningDays: 0.25,
+  activeDays: 0.5,
+  fadingDays: 0.25,
+  minIntensity: 0.6,
+  penalty: 5,
+  damageRateBoost: 1.5,
+  damageBonus: 1,
+  blend: 2,
+} as const;

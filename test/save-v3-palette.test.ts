@@ -152,8 +152,9 @@ describe('save v3 palette', () => {
     expect(entry).toBeDefined();
     expect(palette[entry![1]]).toBe('my_mod:ghost');
 
-    // 装回 mod 后：新世界按同名 palette 解析成功
-    const withMod = makeRegistry();
+    // 装回 mod 后：新世界按同名 palette 解析成功。
+    // 热带风光用满 230~255 后带内置的注册表已无 mod 空位，这里用空注册表注册 mod 方块。
+    const withMod = new BlockRegistry();
     withMod.register({
       name: 'my_mod:ghost',
       label: '幽灵石',

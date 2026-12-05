@@ -77,7 +77,7 @@ export interface BlockDefinition {
 /**
  * 注册入参。两种路径按 `name` 是否含 `:` 分流：
  * - 内置方块（裸名 `stone`）：可显式传 `id`，不传则用注册表自增位；
- * - mod 方块（`<modid>:<name>`）：**禁止传 `id`**，由注册表从 230 起按调用顺序分配。
+ * - mod 方块（`<modid>:<name>`）：**禁止传 `id`**，由注册表从 256 起按调用顺序分配。
  */
 export type BlockInput = Omit<BlockDefinition, 'id' | 'drops'> & {
   id?: BlockId;
@@ -86,15 +86,19 @@ export type BlockInput = Omit<BlockDefinition, 'id' | 'drops'> & {
 
 export const AIR: BlockId = 0;
 
-/** mod 方块自动分配的起始 id：内置 1..229 已固定占用（深邃之海段 201~229） */
-export const MOD_BLOCK_ID_START = 230;
+/**
+ * mod 方块自动分配的起始 id。
+ * 230~255 已被「热带风光」内置方块占满（`palm_log` 230 … `mangrove_sapling` 255），
+ * 「id 只追加」是硬规则，内置段不能后移，因此 mod 起点顺延到 256（容量 65280）。
+ */
+export const MOD_BLOCK_ID_START = 256;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（230~65535） */
+/** mod 方块槽位总数（256~65535，共 65280 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -127,7 +131,7 @@ export class BlockRegistry {
   private byId = new Map<BlockId, BlockDefinition>();
   private byName = new Map<string, BlockDefinition>();
   private nextId = 1;
-  /** mod 分配游标（单调递增，见 allocateModId）：id 只增不减，无需每次从 230 重扫 */
+  /** mod 分配游标（单调递增，见 allocateModId）：id 只增不减，无需每次从 256 重扫 */
   private nextModId = MOD_BLOCK_ID_START;
   /** 稠密 id → 定义：热路径（物理 / 射线 / 网格配置）避免 Map 查找 */
   private byIdArr: (BlockDefinition | undefined)[] = [];
@@ -171,7 +175,7 @@ export class BlockRegistry {
 
   /**
    * 注册方块。按名字分流：
-   * - 含 `:` → mod 方块，id 由 `allocateModId` 从 230 起按注册顺序分配（传 id 直接抛错）；
+   * - 含 `:` → mod 方块，id 由 `allocateModId` 从 256 起按注册顺序分配（传 id 直接抛错）；
    * - 不含 `:` → 内置方块，沿用显式 id / `nextId` 自增的旧语义。
    */
   register(input: BlockInput): BlockDefinition {
@@ -202,13 +206,13 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 230 起按注册顺序分配。
+   * mod 方块 id 分配器：从 256 起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
-   * 16 位 id 把槽位从 26 个扩到 65306 个，若每次都从 230 重扫就是 O(n²)（批量注册
+   * 16 位 id 把槽位扩到 65280 个（256~65535），若每次都从 256 重扫就是 O(n²)（批量注册
    * 上万方块会卡住）。注册表没有反注册，id 只增不减，因此用游标记住扫描位置即可，
-   * 结果与「每次从 230 重扫第一个空位」完全一致。
+   * 结果与「每次从 256 重扫第一个空位」完全一致。
    */
   private allocateModId(name: string): BlockId {
     for (let id = this.nextModId; id <= MAX_BLOCK_ID; id++) {
@@ -414,6 +418,11 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     orchid: 0.7,
     sage: 0.62,
     pitcher_plant: 0.78,
+    // v1.7.0-alpha.1 热带风光
+    palm_sapling: 0.72,
+    mangrove_sapling: 0.72,
+    tropical_grass: 0.88,
+    tiki_torch: 1,
   };
 
   const plant = (name: string, label: string, drops?: DropSpec[], extra: Partial<BlockInput> = {}) =>
@@ -1163,4 +1172,89 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     });
   seaDeco('starfish', '海星', 228);
   seaDeco('sea_urchin', '海胆', 229);
+  // ---- 热带风光（id 230~255 末位追加，旧存档 edits 差分保持有效） ----
+  // 230~255 共 26 个内置 id 被本次更新用满（mod 分配器起点随之后移到 256）：
+  // 之后新增内置方块只能从 256 起，与 mod 分配器共用 16 位 id 空间。
+  // 棕榈木套件：棕榈树的树干 / 板材 / 叶冠 / 树苗 / 全皮原木，茅草块是海滩小屋顶材
+  cube(
+    'palm_log',
+    '棕榈原木',
+    { top: 'palm_log_top', bottom: 'palm_log_top', side: 'palm_log_side' },
+    { sound: 'wood', hardness: 2 },
+  );
+  cube('palm_planks', '棕榈木板', {}, { sound: 'wood', hardness: 2 });
+  cube(
+    'palm_leaves',
+    '棕榈叶',
+    {},
+    {
+      opaque: false,
+      cullSame: true,
+      sound: 'plant',
+      hardness: 0.2,
+      tint: true,
+      drops: [
+        { name: 'coconut', chance: 0.15 },
+        { name: 'palm_sapling', chance: 0.08 },
+        { name: 'palm_leaves', chance: 0.5 },
+      ],
+    },
+  );
+  plant('palm_sapling', '棕榈树苗');
+  cube(
+    'palm_wood',
+    '棕榈木',
+    { top: 'palm_log_side', bottom: 'palm_log_side', side: 'palm_log_side' },
+    { sound: 'wood', hardness: 2 },
+  );
+  cube('thatch', '茅草块', {}, { sound: 'cloth', hardness: 0.5 });
+  // 椰子系：椰子可采食链，椰碗 / 椰棕纤维是下游材料
+  cube('coconut', '椰子', {}, { sound: 'wood', hardness: 0.8 });
+  cube('split_coconut', '椰碗', {}, { sound: 'wood', hardness: 0.6 });
+  cube('coconut_fiber', '椰棕纤维', {}, { sound: 'cloth', hardness: 0.4 });
+  // 红树林系：湿地树木与泥地
+  cube(
+    'mangrove_log',
+    '红树原木',
+    { top: 'mangrove_log_top', bottom: 'mangrove_log_top', side: 'mangrove_log_side' },
+    { sound: 'wood', hardness: 2 },
+  );
+  cube(
+    'mangrove_leaves',
+    '红树树叶',
+    {},
+    {
+      opaque: false,
+      cullSame: true,
+      sound: 'plant',
+      hardness: 0.2,
+      tint: true,
+      drops: [
+        { name: 'mangrove_sapling', chance: 0.1 },
+        { name: 'mangrove_leaves', chance: 0.5 },
+      ],
+    },
+  );
+  cube('mangrove_roots', '红树根', {}, { sound: 'wood', hardness: 1.5 });
+  cube('mangrove_mud', '红树泥', {}, { sound: 'dirt', hardness: 0.5 });
+  // 火山系：黑沙滩面 / 火山岩主体 / 浮石 / 硫磺 / 发光熔岩壳
+  cube('black_sand', '黑沙', {}, { sound: 'sand', hardness: 0.5, falling: true });
+  cube('volcanic_rock', '火山岩', {}, { sound: 'stone', hardness: 2 });
+  cube('volcanic_scoria', '火山浮石', {}, { sound: 'stone', hardness: 0.8 });
+  cube('sulfur_block', '硫磺块', {}, { sound: 'stone', hardness: 1.2 });
+  cube('magma_crust', '熔岩壳', {}, { sound: 'stone', hardness: 1, lightEmission: 3 });
+  // 沙滩装饰与照明：海螺 / 星砂 / 浮木 / 热带草丛 / 棕榈灯 / 喷气口 / 提基火把 / 红树树苗
+  cube('conch', '海螺', {}, { sound: 'stone', hardness: 0.8 });
+  cube('star_sand', '星砂', {}, { sound: 'sand', hardness: 0.5, falling: true });
+  cube('driftwood', '浮木', {}, { sound: 'wood', hardness: 1.6 });
+  plant('tropical_grass', '热带草丛', [{ name: 'self' }], { tint: true });
+  cube('palm_lantern', '棕榈灯', {}, { sound: 'wood', hardness: 0.5, lightEmission: 14 });
+  cube(
+    'volcano_vent',
+    '火山喷气口',
+    {},
+    { sound: 'stone', hardness: 1.5, lightEmission: 6, drops: [{ name: 'volcanic_rock' }] },
+  );
+  plant('tiki_torch', '提基火把', undefined, { lightEmission: 14, hardness: 0.1 });
+  plant('mangrove_sapling', '红树树苗');
 }

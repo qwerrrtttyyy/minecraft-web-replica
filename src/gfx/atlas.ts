@@ -3687,6 +3687,281 @@ export class TextureAtlas {
     });
     this.painters.set('cooked_cod', fishIconPainter(0x9aa87e, 0xd8d8b0, 0x6a7a4a, true));
     this.painters.set('cooked_salmon', fishIconPainter(0xc0704f, 0xe8c0a0, 0x9a5038, true));
+    // ---- 热带风光：蟹腿物品图标（生 / 熟），追加在末尾保持既有 tile 索引不变 ----
+    const crabLegPainter =
+      (shell: number, meat: number, cooked: boolean): Painter =>
+      (p, rng) => {
+        p.clear();
+        // 斜置蟹腿：分段壳节 + 尖端；熟蟹腿加烤色
+        for (let k = 0; k < 8; k++) {
+          const x = 3 + k;
+          const y = 12 - k;
+          p.set(x, y, jitter(shell, rng, 6));
+          p.set(x + 1, y, jitter(cooked ? 0xb06a30 : meat, rng, 6));
+          if (k % 3 === 2) p.set(x, y + 1, jitter(cooked ? 0x8a4a1e : 0x8f3a30, rng, 5));
+        }
+        // 腿尖
+        p.set(11, 4, jitter(meat, rng, 5));
+        p.set(12, 3, jitter(meat, rng, 5));
+        // 断口露肉
+        p.set(3, 12, jitter(meat, rng, 4));
+        p.set(4, 12, jitter(meat, rng, 4));
+      };
+    this.painters.set('crab_leg', crabLegPainter(0xc4453a, 0xf2e8dc, false));
+    this.painters.set('cooked_crab_leg', crabLegPainter(0xb0543a, 0xf2ddb8, true));
+    // ---- 1.7.0-alpha.1 热带风光：棕榈 / 椰子 / 红树林 / 火山 / 沙滩装饰，追加在末尾保持既有 tile 索引不变 ----
+    // 棕榈原木：浅色木质 + 环状叶鞘节疤（侧面横带，区别于纵向纹的温带树）
+    this.painters.set('palm_log_side', (p, rng) => {
+      fillNoise(p, rng, 0xb9985e, 6);
+      for (const y of [2, 7, 12]) {
+        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x8f6f42, rng, 5));
+      }
+      blob(p, rng, 0xcbb078, 5, 4);
+      shadeEdges(p, 0.92);
+    });
+    this.painters.set('palm_log_top', logTopPainter(0xc9a86e, 0xa8874e, 0x8f6f42));
+    this.painters.set('palm_planks', contentPlank(0xc9a86e, 0x8f6f42, 0xe0c48e, [4, 11, 2, 9]));
+    this.painters.set('palm_leaves', leavesPainter([0x9a, 0x8a, 0xa8, 0x6a]));
+    this.painters.set('palm_sapling', saplingPainter(0x4f8a34, 0x6fa84a, 0x8f6f42));
+    this.painters.set('palm_wood', (p, rng) => {
+      logSidePainter(0xb9985e, 0x8f6f42, 0xcbb078, true)(p, rng);
+      // 全皮面：顶部也铺侧纹
+      for (let x = 0; x < TILE; x++) p.set(x, 0, jitter(0x8f6f42, rng, 5));
+    });
+    // 茅草块：交错编织的干草束
+    this.painters.set('thatch', (p, rng) => {
+      fillNoise(p, rng, 0xc2a552, 8);
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          if ((x + y) % 4 === 0) p.set(x, y, jitter(0x9a7f3a, rng, 6));
+          else if ((x + y) % 4 === 2) p.set(x, y, jitter(0xd8bd6e, rng, 6));
+        }
+      }
+      shadeEdges(p, 0.9);
+    });
+    // 椰子：棕色球壳三孔 / 椰碗：开口白瓤 / 椰棕：乱纤维
+    this.painters.set('coconut', (p, rng) => {
+      fillNoise(p, rng, 0x6f4e2e, 8);
+      blob(p, rng, 0x5a3e22, 6, 4);
+      blob(p, rng, 0x8a6840, 5, 3);
+      // 顶部三孔
+      for (const [hx, hy] of [
+        [6, 5],
+        [9, 5],
+        [7, 8],
+      ] as const) {
+        p.set(hx, hy, 0x2e1f10);
+        p.set(hx + 1, hy, jitter(0x3a2814, rng, 4));
+      }
+      shadeEdges(p, 0.92);
+    });
+    this.painters.set('split_coconut', (p, rng) => {
+      fillNoise(p, rng, 0x6f4e2e, 8);
+      // 开口：白色椰肉环
+      for (let y = 4; y <= 11; y++) {
+        for (let x = 4; x <= 11; x++) {
+          const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5));
+          if (d < 3.5) p.set(x, y, jitter(0xf2ece0, rng, 5));
+          else if (d < 4.5) p.set(x, y, jitter(0x8a6840, rng, 5));
+        }
+      }
+      shadeEdges(p, 0.92);
+    });
+    this.painters.set('coconut_fiber', (p, rng) => {
+      fillNoise(p, rng, 0x9a7448, 9);
+      for (let k = 0; k < 16; k++) {
+        let x = (rng() * TILE) | 0;
+        const y = (rng() * TILE) | 0;
+        const len = 3 + ((rng() * 5) | 0);
+        for (let s = 0; s < len; s++) {
+          p.set(x, y, jitter(0x7c5c34, rng, 7));
+          x += rng() < 0.6 ? 1 : 0;
+        }
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 红树林：暗红木质 / 灰绿叶 / 交错气根 / 湿泥
+    this.painters.set('mangrove_log_side', (p, rng) => {
+      fillNoise(p, rng, 0x6e4a38, 7);
+      for (const x of [0, 5, 10, 15]) {
+        for (let y = 0; y < TILE; y++) if (rng() < 0.75) p.set(x, y, jitter(0x4c3024, rng, 6));
+      }
+      blob(p, rng, 0x8a6348, 5, 4);
+      shadeEdges(p, 0.92);
+    });
+    this.painters.set('mangrove_log_top', logTopPainter(0x8a6348, 0x5c3e2e, 0x4c3024));
+    this.painters.set('mangrove_leaves', leavesPainter([0x8f, 0x7f, 0x9f, 0x6f]));
+    this.painters.set('mangrove_roots', (p, rng) => {
+      fillNoise(p, rng, 0x5c3e2e, 8);
+      // 交错气根：多股斜向盘绕的深色根条
+      for (let k = 0; k < 7; k++) {
+        let x = (rng() * TILE) | 0;
+        let y = (rng() * TILE) | 0;
+        for (let s = 0; s < 7; s++) {
+          p.set(x, y, jitter(0x3a2618, rng, 6));
+          x += ((rng() * 3) | 0) - 1;
+          y += rng() < 0.7 ? 1 : 0;
+          if (y >= TILE) break;
+        }
+      }
+      blob(p, rng, 0x6e4a38, 5, 3);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('mangrove_mud', (p, rng) => {
+      fillNoise(p, rng, 0x4a4034, 6);
+      blob(p, rng, 0x3e3628, 7, 4);
+      // 湿泥高光
+      for (let k = 0; k < 5; k++) p.set(1 + ((rng() * 14) | 0), 1 + ((rng() * 14) | 0), jitter(0x5c5040, rng, 5));
+      shadeEdges(p, 0.92);
+    });
+    // 火山系：黑沙 / 火山岩 / 浮石（多孔）/ 硫磺（黄结晶）/ 熔岩壳（暗壳亮缝）
+    this.painters.set('black_sand', (p, rng) => {
+      fillNoise(p, rng, 0x2e2a28, 9);
+      blob(p, rng, 0x242220, 7, 4);
+      blob(p, rng, 0x3c3835, 6, 3);
+      for (let k = 0; k < 6; k++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x4a4642, rng, 4));
+    });
+    this.painters.set('volcanic_rock', (p, rng) => {
+      fillNoise(p, rng, 0x3e3a38, 8);
+      blob(p, rng, 0x2e2b29, 7, 5);
+      blob(p, rng, 0x4e4a47, 6, 4);
+      for (let k = 0; k < 4; k++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x5a5552, rng, 4));
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('volcanic_scoria', (p, rng) => {
+      fillNoise(p, rng, 0x544a44, 8);
+      // 浮石孔洞：密集暗色凹点
+      for (let k = 0; k < 22; k++) {
+        const x = 1 + ((rng() * 14) | 0);
+        const y = 1 + ((rng() * 14) | 0);
+        p.set(x, y, jitter(0x2e2824, rng, 5));
+      }
+      shadeEdges(p, 0.92);
+    });
+    this.painters.set('sulfur_block', (p, rng) => {
+      fillNoise(p, rng, 0xd8b83a, 7);
+      blob(p, rng, 0xb8982a, 6, 4);
+      // 硫磺结晶：斜向亮黄短棱
+      for (let k = 0; k < 6; k++) {
+        let x = 1 + ((rng() * 13) | 0);
+        let y = 1 + ((rng() * 13) | 0);
+        for (let s = 0; s < 4; s++) {
+          p.set(x, y, jitter(0xf2dc6a, rng, 6));
+          x += 1;
+          y += rng() < 0.5 ? 1 : 0;
+        }
+      }
+      shadeEdges(p, 0.94);
+    });
+    this.painters.set('magma_crust', (p, rng) => {
+      fillNoise(p, rng, 0x3a3028, 8);
+      // 发光熔岩缝：暗壳之间透出橙红
+      for (const y of [3, 8, 13]) {
+        for (let x = 0; x < TILE; x++) if (rng() < 0.7) p.set(x, y, jitter(0xe86a2a, rng, 10));
+      }
+      for (const x of [5, 11]) {
+        for (let y = 0; y < TILE; y++) if (rng() < 0.5) p.set(x, y, jitter(0xd8581e, rng, 10));
+      }
+      shadeEdges(p, 0.9);
+    });
+    // 海螺：螺旋纹贝壳 / 星砂：含星碎的浅砂 / 浮木：风化灰木
+    this.painters.set('conch', (p, rng) => {
+      fillNoise(p, rng, 0xe8b8a0, 6);
+      // 螺旋纹：从中心向外的粉色环带
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const d = Math.sqrt((x - 8) * (x - 8) + (y - 8) * (y - 8));
+          if ((d | 0) % 4 === 1) p.set(x, y, jitter(0xc88a78, rng, 7));
+        }
+      }
+      blob(p, rng, 0xf2d8c8, 5, 3);
+      shadeEdges(p, 0.94);
+    });
+    this.painters.set('star_sand', (p, rng) => {
+      fillNoise(p, rng, 0xe6d8ac, 6);
+      blob(p, rng, 0xd8c89c, 6, 4);
+      // 星星碎：四芒星点
+      for (const [sx, sy] of [
+        [4, 4],
+        [11, 7],
+        [6, 12],
+        [13, 12],
+      ] as const) {
+        p.set(sx, sy, jitter(0xfff4d8, rng, 4));
+        p.set(sx - 1, sy, jitter(0xe8d8a8, rng, 4));
+        p.set(sx + 1, sy, jitter(0xe8d8a8, rng, 4));
+        p.set(sx, sy - 1, jitter(0xe8d8a8, rng, 4));
+        p.set(sx, sy + 1, jitter(0xe8d8a8, rng, 4));
+      }
+      shadeEdges(p, 0.95);
+    });
+    this.painters.set('driftwood', (p, rng) => {
+      fillNoise(p, rng, 0x9a8a72, 7);
+      // 风化木纹：灰调纵纹 + 海水褪色斑
+      for (const x of [0, 5, 10, 15]) {
+        for (let y = 0; y < TILE; y++) if (rng() < 0.7) p.set(x, y, jitter(0x6e604c, rng, 6));
+      }
+      blob(p, rng, 0xb0a088, 6, 4);
+      shadeEdges(p, 0.92);
+    });
+    this.painters.set('tropical_grass', (p, rng) => {
+      p.clear();
+      // 热带草丛：更高的宽叶束（灰度，随群系染色）
+      for (const dx of [2, 4, 6, 9, 11, 13]) {
+        let x = dx;
+        for (let y = 15; y > 3 + ((rng() * 3) | 0); y--) {
+          p.set(x, y, jitter(0x9a9a9a, rng, 8));
+          if (rng() < 0.25) x += rng() < 0.5 ? -1 : 1;
+          if (x < 0) x = 0;
+          if (x > 15) x = 15;
+        }
+      }
+    });
+    this.painters.set('palm_lantern', (p, rng) => {
+      fillNoise(p, rng, 0xc9a86e, 6);
+      // 灯芯：透光窗格
+      for (let y = 4; y <= 11; y++) {
+        for (let x = 4; x <= 11; x++) p.set(x, y, jitter(0xf8e8b0, rng, 5));
+      }
+      for (const y of [3, 12]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x8f6f42, rng, 5));
+      shadeEdges(p, 0.94);
+    });
+    this.painters.set('volcano_vent', (p, rng) => {
+      fillNoise(p, rng, 0x2e2b29, 7);
+      blob(p, rng, 0x242220, 6, 4);
+      // 喷气口：中央亮橙喷口
+      for (let y = 6; y <= 9; y++) {
+        for (let x = 6; x <= 9; x++) p.set(x, y, jitter(0xe86a2a, rng, 10));
+      }
+      p.set(7, 7, 0xf8b060);
+      p.set(8, 8, 0xf8b060);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('tiki_torch', (p, rng) => {
+      p.clear();
+      // 提基火把：木柄 + 编织托座 + 顶部火焰
+      for (let y = 6; y < TILE; y++) p.set(7, y, jitter(0x8f6f42, rng, 6));
+      for (let y = 6; y < TILE; y++) p.set(8, y, jitter(0x7c5c34, rng, 6));
+      for (const [tx, ty] of [
+        [6, 6],
+        [9, 6],
+        [7, 5],
+        [8, 5],
+      ] as const) {
+        p.set(tx, ty, jitter(0xc9a86e, rng, 6));
+      }
+      for (const [fx, fy, fc] of [
+        [7, 4, 0xf2a83a],
+        [8, 4, 0xf8c868],
+        [7, 3, 0xf8c868],
+        [8, 3, 0xf2a83a],
+        [7, 2, 0xe87a2a],
+        [8, 2, 0xe87a2a],
+      ] as const) {
+        p.set(fx, fy, fc);
+      }
+    });
+    this.painters.set('mangrove_sapling', saplingPainter(0x4c6a34, 0x5f8a44, 0x6e4a38));
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

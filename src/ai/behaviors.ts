@@ -37,6 +37,34 @@ export const beeBehavior = {
   },
 } as const;
 
+/** 沙滩蟹（热带风光）：慢速漫步，横行节奏靠更长的停顿体现 */
+export const crabBehavior = {
+  root: {
+    type: 'action',
+    name: 'wander',
+    nodeType: 'Wander',
+    speed: 0.9,
+    idleMin: 2.5,
+    idleMax: 5,
+    walkMin: 1.5,
+    walkMax: 3,
+  },
+} as const;
+
+/** 鹦鹉（热带风光）：飞行漫游，物理由 flying 分流悬停趋近 */
+export const parrotBehavior = {
+  root: {
+    type: 'action',
+    name: 'fly',
+    nodeType: 'Wander',
+    speed: 1.8,
+    idleMin: 1.5,
+    idleMax: 3.5,
+    walkMin: 2,
+    walkMax: 4,
+  },
+} as const;
+
 export const zombieBehavior = {
   root: {
     type: 'selector',

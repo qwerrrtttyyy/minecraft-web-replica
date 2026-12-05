@@ -137,6 +137,12 @@ export const SUITES = [
   { id: 'wind', group: 'gameplay', cmd: 'npm run test:wind', label: '风场 / 授粉 / 花卉标记' },
   { id: 'bee', group: 'gameplay', cmd: 'npm run test:bee', label: '蜜蜂模型 / 飞行 / 访花 / 种群' },
   { id: 'ocean', group: 'gameplay', cmd: 'npm run test:ocean', label: '深邃之海：群系 / 方块段 / 鱼群 / 食物链' },
+  {
+    id: 'tropic',
+    group: 'gameplay',
+    cmd: 'npm run test:tropic',
+    label: '热带风光：群系 / 方块段 / 中暑 / 结构 / 花卉',
+  },
   { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
   { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
   { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归 + A2-6 穿戴闭环' },

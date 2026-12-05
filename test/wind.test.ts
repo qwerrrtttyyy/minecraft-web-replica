@@ -164,7 +164,9 @@ describe('wind', () => {
     ok('pollinate 对非花返回 false', botany.pollinate(5, 20, 5, 10) === false);
 
     // ---- 5. 规则上下文 wind() ----
+    // id 92 在「仅内置」的注册表里是空位（92~97 为插件花卉预留洞位）
     const testPlant = reg.register({
+      id: 92,
       name: 'test_wind_plant',
       label: '测试风植物',
       shape: 'cross',
@@ -208,6 +210,7 @@ describe('wind', () => {
     // ---- 6. 蜜蜂引力评分（beeAttract） ----
     {
       const attract = reg.register({
+        id: 93,
         name: 'test_attract_flower',
         label: '测试蜜源花',
         shape: 'cross',
@@ -243,6 +246,7 @@ describe('wind', () => {
     // ---- 7. 水生花卉不参与蜜蜂寻花 ----
     {
       const water = reg.register({
+        id: 94,
         name: 'test_water_flower',
         label: '测试水生花',
         shape: 'cross',
