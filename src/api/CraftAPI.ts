@@ -66,7 +66,11 @@ export interface CraftAPI {
   version: string;
   /** 正式里程碑版本（vN），与迭代版本 version 相互独立 */
   release: string;
-  /** 注册新方块（tiles 必须是已注册纹理名） */
+  /**
+   * 注册新方块（tiles 必须是已注册纹理名）。
+   * mod 方块用命名空间名 `<modid>:<name>` 注册，**不要传 id**——注册表从 201 起
+   * 按注册顺序自动分配；内置风格的裸名仍可显式传 id。
+   */
   registerBlock(input: BlockInput): BlockDefinition;
   /** 注册自定义 16×16 像素纹理 */
   registerTile(

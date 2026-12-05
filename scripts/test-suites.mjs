@@ -82,6 +82,12 @@ export const SUITES = [
     cmd: 'npm run test:storage-access',
     label: '存储访问器守卫（禁止绕过 chunk.data / sky / block）',
   },
+  {
+    id: 'registry-namespace',
+    group: 'engine',
+    cmd: 'npm run test:registry-namespace',
+    label: '方块命名空间解析 / mod 方块 id 自动分配',
+  },
   { id: 'retention', group: 'engine', cmd: 'npm run test:retention', label: '区块驻留 / 配置竞态' },
   { id: 'terrain-system', group: 'engine', cmd: 'npm run test:terrain-system', label: '方块表 / 群系 / 矿脉 128 组' },
   { id: 'block-id-budget', group: 'engine', cmd: 'npm run test:ids', label: '方块 id 预算守卫' },
