@@ -1,4 +1,4 @@
-import { type BlockId, type GameMode, WORLD_HEIGHT } from '../core/types';
+import { type GameMode, WORLD_HEIGHT } from '../core/types';
 import { isKnownMaterial } from '../player/smelting';
 import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } from '../player/survival';
 import { isPlainRecord } from '../services/plugins/saveBag';
@@ -7,14 +7,20 @@ import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
 /**
  * 存档系统（扩展点：CraftAPI.setSaveProvider 可替换为云端/IndexedDB 实现）。
  * 默认使用 localStorage，只保存世界差分、玩家与生存状态，体积极小。
- * v2 增加游戏模式、生命/饥饿/饱和度/背包；读取到 v1 旧档时自动升级并进入创造模式。
+ *
+ * v3 起方块不再存数字 id，改为 `palette`（索引 → 方块注册名）+ `edits`（坐标 → palette 索引）：
+ * 内置 id 已占满 1..200，mod 只剩 55 个槽，数字 id 无法跨存档稳定表达插件方块。
+ * v3 不兼容 v1 / v2，旧档由 normalizeSave 直接判为不可用。
  */
 
 export interface SaveData {
-  version: 2;
+  version: 3;
+  /** 索引 → 方块注册名（原样，如 "stone" / "my_mod:ruby_block"）；载档时可能尚未注册 */
+  palette: string[];
   seed: number;
   mode: GameMode;
-  edits: [string, BlockId][];
+  /** [坐标, palette 索引] */
+  edits: [string, number][];
   player: { x: number; y: number; z: number; yaw: number; pitch: number; fly: boolean };
   survival: SurvivalSave;
   dayTime: number;
@@ -55,19 +61,6 @@ export interface FurnaceSaveData {
   progress: number;
 }
 
-/** 旧版（v1）存档：快捷栏是纯方块 id 数组，没有生存状态 */
-interface LegacySave {
-  version: 1;
-  seed: number;
-  edits: [string, BlockId][];
-  player: SaveData['player'];
-  dayTime: number;
-  hotbar: BlockId[];
-  slot: number;
-  settings: SaveData['settings'];
-  savedAt: number;
-}
-
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const intIn = (v: unknown, min: number, max: number): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
@@ -78,7 +71,7 @@ const MAX_COORD = 1e7;
 /** 纵向留一点余量，避免边界存档被误判 */
 const inWorldY = (v: unknown): v is number => inRange(v, -64, WORLD_HEIGHT + 64);
 
-/** 编辑差分 key 必须是整数坐标；方块 id 0~255（0 表示挖掉） */
+/** 编辑差分 key 必须是整数坐标；值在 v3 起是 palette 索引（不再是方块 id） */
 const EDIT_KEY_RE = /^-?\d+,-?\d+,-?\d+$/;
 /** 背包 key：i:物品名 / b:方块 id */
 const ITEM_KEY_RE = /^i:[A-Za-z0-9_.:-]+$/;
@@ -142,7 +135,14 @@ const isBotanySave = (v: unknown): boolean => {
   return true;
 };
 
-/** 熔炉存档校验：结构严格但字段可选，旧档缺省即跳过 */
+/**
+ * 熔炉存档校验：结构严格但字段可选，旧档缺省即跳过。
+ *
+ * 材料名只校验形状，不校验「是否已注册」——mod 材料的注册表是运行时状态，
+ * 把未注册材料判成坏档会让整份存档被隔离（含该材料的玩家直接丢档）。
+ * 未注册材料由注册完成后的 Smelting.degradeUnknownSlots 降级为空槽处理
+ * （导入存档路径注册表已完整，可直接用 sanitizeFurnaceSlots）。
+ */
 const isFurnaceSave = (v: unknown): boolean => {
   if (!v || typeof v !== 'object') return false;
   const f = v as Record<string, unknown>;
@@ -150,9 +150,7 @@ const isFurnaceSave = (v: unknown): boolean => {
   const slotOk = (s: unknown): boolean => {
     if (s === null) return true;
     if (!Array.isArray(s) || s.length !== 2) return false;
-    return (
-      typeof s[0] === 'string' && s[0].length > 0 && s[0].length <= 64 && intIn(s[1], 1, 999) && isKnownMaterial(s[0])
-    );
+    return typeof s[0] === 'string' && s[0].length > 0 && s[0].length <= 64 && intIn(s[1], 1, 999);
   };
   for (const c of f.cells) {
     if (!c || typeof c !== 'object') return false;
@@ -172,6 +170,31 @@ const isFurnaceSave = (v: unknown): boolean => {
 };
 
 /**
+ * 熔炉槽位降级（存档形状）：材料未注册（mod 未安装 / 已卸载 / 配方被移除）时把该槽置空，
+ * 其余内容原样保留——与「缺 mod 方块降级为 air」同一原则：坏的是槽，不是整份存档。
+ *
+ * **不要在载档时调用**：那一刻 registry 里还没有 mod 条目，会把 mod 材料误判成未知。
+ * 载档路径只做结构校验，降级推迟到插件注册之后（见 Smelting.degradeUnknownSlots）。
+ * 导入存档是运行时操作、注册表已完整，可以直接用这个函数。
+ *
+ * 降级会往 warnings 里追加可诊断的痕迹（坐标 + 槽位 + 材料名），由调用方汇总给玩家。
+ */
+export function sanitizeFurnaceSlots(furnaces: { v: 1; cells: FurnaceSaveData[] }, warnings: string[] = []): number {
+  let degraded = 0;
+  // 存档槽是 [材料名, 数量] 元组，与运行时 { material, count } 形状不同，故不复用同一段循环
+  for (const cell of furnaces.cells) {
+    for (const key of ['input', 'fuel', 'output'] as const) {
+      const slot = cell[key];
+      if (!slot || isKnownMaterial(slot[0])) continue;
+      warnings.push(`熔炉 ${cell.pos.join(',')} 的 ${key} 槽材料未注册：${slot[0]}（已降级为空槽）`);
+      cell[key] = null;
+      degraded++;
+    }
+  }
+  return degraded;
+}
+
+/**
  * 全量存档 schema 校验（v1.2.0）。
  *
  * v1.1.2 只检查了 edits / player.x / survival.inventory / hotbar 四个字段，
@@ -181,13 +204,20 @@ const isFurnaceSave = (v: unknown): boolean => {
 export function validateSave(data: unknown): data is SaveData {
   if (!data || typeof data !== 'object') return false;
   const d = data as Partial<SaveData>;
-  if (d.version !== 2 || !finite(d.seed)) return false;
+  // v3 是唯一接受的格式：v1 / v2 存档的 edits 是数字 id，无法与 palette 混用
+  if (d.version !== 3 || !finite(d.seed)) return false;
   if (d.mode !== 'survival' && d.mode !== 'creative') return false;
+  // palette：索引 → 方块名。名字必须是非空字符串（解析不到的 mod 方块也合法，
+  // 由 World 的两阶段解析降级处理），索引必须在数组范围内，否则 edits 会指向 undefined。
+  if (!Array.isArray(d.palette)) return false;
+  for (const name of d.palette) {
+    if (typeof name !== 'string' || name.length === 0) return false;
+  }
   if (!Array.isArray(d.edits)) return false;
   for (const e of d.edits) {
     if (!Array.isArray(e) || e.length !== 2) return false;
     if (typeof e[0] !== 'string' || !EDIT_KEY_RE.test(e[0])) return false;
-    if (!intIn(e[1], 0, 255)) return false;
+    if (!intIn(e[1], 0, d.palette.length - 1)) return false;
   }
   const p = d.player;
   if (
@@ -249,22 +279,51 @@ export function validateSave(data: unknown): data is SaveData {
 export type SaveLoadResult =
   | { status: 'ok'; data: SaveData }
   | { status: 'no-save' }
+  /** 版本过旧（v1 / v2）：格式本身可能完好，只是不再兼容——与「损坏」分开呈现 */
+  | { status: 'legacy'; reason: string }
   | { status: 'corrupt'; reason: string }
   | { status: 'transient-error'; reason: string };
 
+/** 备份后缀：旧版本档与坏档分开命名，便于玩家 / 支持人员区分 */
+export type QuarantineKind = 'corrupt' | 'legacy';
+
 export interface ISaveProvider {
   load(): Promise<SaveData | null>;
-  /** 三态加载（H01）：区分「无档 / 坏档 / 瞬时故障」，调用方据此决定是否允许覆盖写 */
+  /** 三态加载（H01）：区分「无档 / 旧版本 / 坏档 / 瞬时故障」，调用方据此决定是否允许覆盖写 */
   loadResult?(): Promise<SaveLoadResult>;
-  /** 坏档隔离（H01）：把原始存档复制到备份 key 而非丢弃，返回是否隔离成功 */
-  quarantine?(): Promise<boolean>;
+  /** 坏档 / 旧档隔离（H01）：把原始存档复制到备份 key 而非丢弃，返回是否隔离成功 */
+  quarantine?(kind?: QuarantineKind): Promise<boolean>;
   /** 返回写入的字节数（可选），用于 save:done 事件 */
   save(data: SaveData): Promise<number | void>;
   clear(): Promise<void>;
 }
 
 /**
- * 三态加载的统一入口：老式 provider（load 可能 throw）也包装成结果对象，
+ * 版本号是否属于「旧格式」：只用于区分备份后缀与提示文案，
+ * 不改变「v3 不兼容 v1 / v2」这个既定决策。
+ */
+export function isLegacySaveVersion(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const v = (raw as { version?: unknown }).version;
+  return v === 1 || v === 2;
+}
+
+/**
+ * 解析后的原始存档 → 加载结果。两个 provider 共用，避免分类口径分叉：
+ * 旧版本优先判 legacy（哪怕字段也已损坏——玩家需要知道该装旧版本还是备份）。
+ */
+function classifySave(raw: unknown): SaveLoadResult {
+  if (isLegacySaveVersion(raw)) {
+    const v = (raw as { version: number }).version;
+    return { status: 'legacy', reason: `存档版本过旧（v${v}）` };
+  }
+  const data = normalizeSave(raw);
+  if (data) return { status: 'ok', data };
+  return { status: 'corrupt', reason: '存档字段校验失败' };
+}
+
+/**
+ * 加载结果统一入口：老式 provider（load 可能 throw）也包装成结果对象，
  * 任何加载路径都不会再出现「读不出来 → 当作无档 → 覆盖清档」的静默丢失。
  */
 export async function loadSaveResult(provider: ISaveProvider): Promise<SaveLoadResult> {
@@ -278,43 +337,17 @@ export async function loadSaveResult(provider: ISaveProvider): Promise<SaveLoadR
 }
 
 /**
- * 旧档升级 + 全量 schema 校验（LocalStorageProvider / IndexedDBProvider / 文件导入共用）。
- * v1 旧档自动升级为 v2 并进入创造模式；坏档一律返回 null（当作无存档）。
+ * 旧档判定 + 全量 schema 校验（LocalStorageProvider / IndexedDBProvider / 文件导入共用）。
+ * v3 不兼容 v1 / v2：旧档一律返回 null（当作无存档），由调用方按新世界开局。
  */
 export function normalizeSave(raw: unknown): SaveData | null {
   if (!raw || typeof raw !== 'object') return null;
-  const parsed = raw as SaveData | LegacySave;
+  const parsed = raw as Partial<SaveData>;
   if (typeof parsed.seed !== 'number') return null;
-  if (parsed.version === 1) {
-    const upgraded: SaveData = {
-      version: 2,
-      seed: parsed.seed,
-      mode: 'creative',
-      edits: parsed.edits ?? [],
-      player: parsed.player,
-      survival: {
-        health: 20,
-        hunger: 20,
-        saturation: MAX_HUNGER,
-        warmth: 0,
-        breath: 15,
-        inventory: [],
-        spawn: { x: parsed.player.x, y: parsed.player.y, z: parsed.player.z },
-      },
-      dayTime: parsed.dayTime ?? 0.32,
-      // 旧档快捷栏长度不定，补齐到 9 格以通过 v2 schema 校验
-      hotbar: Array.from({ length: 9 }, (_, i) => {
-        const id = (parsed.hotbar ?? [])[i];
-        return typeof id === 'number' ? { kind: 'block' as const, id } : null;
-      }),
-      slot: parsed.slot ?? 0,
-      settings: parsed.settings ?? { sound: true, renderDistance: 5, sensitivity: 1, fov: 72 },
-      savedAt: parsed.savedAt ?? Date.now(),
-    };
-    return validateSave(upgraded) ? upgraded : null;
-  }
-  if (parsed.version !== 2) return null;
-  // 全量 schema 校验：坏档一律当作无存档，避免启动中途抛错卡死
+  if (parsed.version !== 3) return null;
+  // 全量 schema 校验：坏档一律当作无存档，避免启动中途抛错卡死。
+  // 这里只校验结构，不校验「材料是否已注册」——载档时 mod 还没注册，
+  // 材料合法性由组装根在注册完成后调用 Smelting.degradeUnknownSlots 处理。
   if (!validateSave(parsed)) return null;
   // v1.6：旧档缺生态字段时补默认值，不影响既有存档
   if (parsed.dayCount === undefined) parsed.dayCount = 0;
@@ -338,19 +371,17 @@ export class LocalStorageProvider implements ISaveProvider {
     }
     if (!raw) return { status: 'no-save' };
     try {
-      const data = normalizeSave(JSON.parse(raw));
-      if (data) return { status: 'ok', data };
-      return { status: 'corrupt', reason: '存档字段校验失败' };
+      return classifySave(JSON.parse(raw));
     } catch {
       return { status: 'corrupt', reason: '存档不是有效的 JSON' };
     }
   }
 
-  async quarantine(): Promise<boolean> {
+  async quarantine(kind: QuarantineKind = 'corrupt'): Promise<boolean> {
     try {
       const raw = localStorage.getItem(this.key);
       if (!raw) return false;
-      localStorage.setItem(`${this.key}-corrupt-${Date.now()}`, raw);
+      localStorage.setItem(`${this.key}-${kind}-${Date.now()}`, raw);
       return true;
     } catch {
       return false;
@@ -441,16 +472,14 @@ export class IndexedDBProvider implements ISaveProvider {
       return { status: 'transient-error', reason: e instanceof Error ? e.message : 'IndexedDB 读取失败' };
     }
     if (raw === null || raw === undefined) return { status: 'no-save' };
-    const data = normalizeSave(raw);
-    if (data) return { status: 'ok', data };
-    return { status: 'corrupt', reason: '存档字段校验失败' };
+    return classifySave(raw);
   }
 
-  async quarantine(): Promise<boolean> {
+  async quarantine(kind: QuarantineKind = 'corrupt'): Promise<boolean> {
     try {
       const raw = await this.tx<unknown>('readonly', (s) => s.get(this.key) as IDBRequest<unknown>);
       if (raw === null || raw === undefined) return false;
-      await this.tx('readwrite', (s) => s.put(raw, `${this.key}-corrupt-${Date.now()}`) as IDBRequest<IDBValidKey>);
+      await this.tx('readwrite', (s) => s.put(raw, `${this.key}-${kind}-${Date.now()}`) as IDBRequest<IDBValidKey>);
       return true;
     } catch {
       return false;
@@ -459,9 +488,10 @@ export class IndexedDBProvider implements ISaveProvider {
 
   async save(data: SaveData): Promise<number> {
     // H04：直接结构化克隆写入——JSON.stringify/parse 往返纯属多余，
-    // 且与 edits 数量成正比、全跑在主线程（每 8 秒一次 autosave）
+    // 且与 edits 数量成正比、全跑在主线程（每 8 秒一次 autosave）。
+    // 度量口径：edits 条数 + palette 条数（v3 起 palette 也随档增长，不能只数 edits）
     await this.tx('readwrite', (s) => s.put(data, this.key) as IDBRequest<IDBValidKey>);
-    return data.edits.length;
+    return data.edits.length + data.palette.length;
   }
 
   async clear(): Promise<void> {
@@ -482,14 +512,17 @@ export async function createDefaultSaveProvider(): Promise<ISaveProvider> {
   if (!IndexedDBProvider.isSupported()) return legacy;
   const idb = new IndexedDBProvider();
   try {
-    const existing = await idb.load();
-    if (existing) return idb;
-    const old = await legacy.load();
-    if (old) {
-      await idb.save(old);
+    // 旧版本档也算「有档」：交给主流程按 legacy 备份并提示，不能当无档静默开新世界
+    if ((await idb.loadResult()).status !== 'no-save') return idb;
+    const old = await legacy.loadResult();
+    if (old.status === 'ok') {
+      await idb.save(old.data);
       console.info('[save] 已把 localStorage 存档迁移到 IndexedDB');
       return idb;
     }
+    // 只有 localStorage 里留着旧版本档：用 localStorage 后端报告 legacy 并备份。
+    // 新世界首次保存会覆盖同一个 key（旧内容已在 -legacy-<ts> 留底），下次启动即正常迁移。
+    if (old.status === 'legacy') return legacy;
     return idb;
   } catch {
     return legacy;

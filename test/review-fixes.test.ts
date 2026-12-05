@@ -323,7 +323,8 @@ describe('review-fixes', () => {
       {
         // R5: 小数 slot 不是合法数组下标
         const valid = () => ({
-          version: 2,
+          version: 3,
+          palette: [],
           seed: 1,
           mode: 'survival',
           edits: [],

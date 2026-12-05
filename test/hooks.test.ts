@@ -244,10 +244,11 @@ describe('hooks', () => {
 
     // ---------- SaveData.plugins? ----------
     const validSave = () => ({
-      version: 2,
+      version: 3,
+      palette: ['stone'],
       seed: 12345,
       mode: 'survival',
-      edits: [['1,2,3', 5]],
+      edits: [['1,2,3', 0]],
       player: { x: 1, y: 2, z: 3, yaw: 0, pitch: 0, fly: false },
       survival: {
         health: 20,

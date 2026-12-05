@@ -74,12 +74,43 @@ export interface BlockDefinition {
   falling?: boolean;
 }
 
+/**
+ * 注册入参。两种路径按 `name` 是否含 `:` 分流：
+ * - 内置方块（裸名 `stone`）：可显式传 `id`，不传则用注册表自增位；
+ * - mod 方块（`<modid>:<name>`）：**禁止传 `id`**，由注册表从 230 起按调用顺序分配。
+ */
 export type BlockInput = Omit<BlockDefinition, 'id' | 'drops'> & {
   id?: BlockId;
   drops?: DropSpec[];
 };
 
 export const AIR: BlockId = 0;
+
+/** mod 方块自动分配的起始 id：内置 1..229 已固定占用（深邃之海段 201~229） */
+export const MOD_BLOCK_ID_START = 230;
+/** 方块 id 上限：区块数据用 Uint8Array 存储，超过 255 会被静默截断 */
+export const MAX_BLOCK_ID = 255;
+/** mod 方块槽位总数（230~255 共 26 个） */
+export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
+
+/** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
+const MOD_SEGMENT_RE = /^[a-z0-9_.-]+$/i;
+
+/**
+ * 校验 mod 方块名 `<modid>:<name>`：冒号必须恰好一个，两段都非空且不含非法字符。
+ * 名字本身就是唯一键（`byNameGet` 精确匹配），不做前缀补全。
+ */
+function assertModBlockName(name: string): void {
+  const parts = name.split(':');
+  if (parts.length !== 2) {
+    throw new Error(`非法的 mod 方块名: ${name}（格式 <modid>:<name>，冒号只能出现一次）`);
+  }
+  const [modId, local] = parts;
+  if (!modId) throw new Error(`非法的 mod 方块名: ${name}（modid 段不能为空）`);
+  if (!local) throw new Error(`非法的 mod 方块名: ${name}（name 段不能为空）`);
+  if (!MOD_SEGMENT_RE.test(modId)) throw new Error(`非法的 mod 方块名: ${name}（modid 段含非法字符）`);
+  if (!MOD_SEGMENT_RE.test(local)) throw new Error(`非法的 mod 方块名: ${name}（name 段含非法字符）`);
+}
 
 /** 数组快通道的最大 id；更大的自定义 id 回退到 Map，避免稀疏大数组 */
 const FAST_ID_LIMIT = 65536;
@@ -132,12 +163,24 @@ export class BlockRegistry {
     this.solidFlags = solid;
   }
 
+  /**
+   * 注册方块。按名字分流：
+   * - 含 `:` → mod 方块，id 由 `allocateModId` 从 230 起按注册顺序分配（传 id 直接抛错）；
+   * - 不含 `:` → 内置方块，沿用显式 id / `nextId` 自增的旧语义。
+   */
   register(input: BlockInput): BlockDefinition {
     if (!BLOCK_SHAPES.has(input.shape)) throw new Error(`非法的方块形状: ${input.shape}`);
     if (this.byName.has(input.name)) throw new Error(`方块名重复: ${input.name}`);
-    const id = input.id ?? this.nextId;
+    const isModBlock = input.name.includes(':');
+    if (isModBlock) {
+      assertModBlockName(input.name);
+      if (input.id !== undefined) {
+        throw new Error(`mod 方块由注册表分配 id，不要在 manifest 里硬编码: ${input.name}（收到 id=${input.id}）`);
+      }
+    }
+    const id = isModBlock ? this.allocateModId(input.name) : (input.id ?? this.nextId);
     // 区块数据用 Uint8Array 存储，id 超过 255 会被静默截断成别的方块
-    if (id < 1 || id > 255) throw new Error(`方块 id 超出 1~255: ${id}`);
+    if (id < 1 || id > MAX_BLOCK_ID) throw new Error(`方块 id 超出 1~${MAX_BLOCK_ID}: ${id}`);
     if (this.byId.has(id)) throw new Error(`方块 id 重复: ${id}`);
     const def: BlockDefinition = { ...input, id, drops: input.drops ?? [{ name: 'self' }] };
     this.byId.set(id, def);
@@ -150,6 +193,20 @@ export class BlockRegistry {
     }
     if (id >= this.nextId) this.nextId = id + 1;
     return def;
+  }
+
+  /**
+   * mod 方块 id 分配器：从 230 起找第一个空位。
+   * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x100`
+   * 位打包，两端分配结果必须一致。
+   */
+  private allocateModId(name: string): BlockId {
+    for (let id = MOD_BLOCK_ID_START; id <= MAX_BLOCK_ID; id++) {
+      if (!this.byId.has(id)) return id;
+    }
+    throw new Error(
+      `mod 方块 id 已用尽: ${name} 无法分配（${MOD_BLOCK_ID_START}~${MAX_BLOCK_ID} 共 ${MOD_BLOCK_ID_CAPACITY} 个槽位，mod 方块总数上限 ${MOD_BLOCK_ID_CAPACITY}）`,
+    );
   }
 
   get(id: BlockId): BlockDefinition {

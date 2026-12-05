@@ -24,7 +24,7 @@ type Painter = (setPixel: (x: number, y: number, hex: number, alpha?: number) =>
 export interface ExpansionPlant {
   name: string;
   label: string;
-  /** 显式固定 id，保证存档 edits 差分在插件重启后仍指向同一方块 */
+  /** 显式固定 id：插件植物之间互不冲突；存档差分按方块名（palette）持久化，不依赖 id 稳定 */
   id: number;
   trait: PlantTrait;
   /** 群系 → 每列生成权重（0 / 缺省表示不生成） */

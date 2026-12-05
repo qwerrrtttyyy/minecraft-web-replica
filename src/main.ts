@@ -57,7 +57,7 @@ import { canWritePlayerCamera, isLockPauseEdge } from './photo/photoFrames';
 import { inventoryKeyToMaterial, type MaterialId, materialToStack } from './player/crafting';
 import { boxIntersectsBlock } from './player/physics';
 import { type HotbarState, Player } from './player/player';
-import { Smelting } from './player/smelting';
+import { filterFurnaceSaves, Smelting } from './player/smelting';
 import { ITEMS, MAX_HEALTH, MAX_HUNGER, parseKey, type Stack, SurvivalState } from './player/survival';
 import { builtinPlugins } from './plugins/builtin';
 import type { BuiltinDeps } from './plugins/builtin/deps';
@@ -69,7 +69,7 @@ import {
   normalizeSave,
   pickSaveFile,
   type SaveData,
-  validateSave,
+  sanitizeFurnaceSlots,
 } from './save/save';
 import { createServices, TOKENS } from './services';
 import { PluginSaveBag } from './services/plugins/saveBag';
@@ -178,15 +178,34 @@ async function boot() {
   const loadRes = await loadSaveResult(provider);
   if (loadRes.status === 'ok') {
     saved = loadRes.data;
+  } else if (loadRes.status === 'legacy') {
+    // 版本过旧 ≠ 损坏：档本身可能是好的，只是格式升级后不再兼容。
+    // 单独用 legacy 后缀备份 + 单独文案，避免玩家以为存档坏了。
+    const kept = (await provider.quarantine?.('legacy')) ?? false;
+    loadWarning = kept ? '存档版本过旧，已备份为旧版存档并新建世界' : '存档版本过旧，本次将新建世界（旧档未被删除）';
   } else if (loadRes.status === 'corrupt') {
     // 坏档先隔离保留，再当新世界开局；绝不静默丢弃旧档
-    const kept = (await provider.quarantine?.()) ?? false;
+    const kept = (await provider.quarantine?.('corrupt')) ?? false;
     loadWarning = kept
       ? '检测到损坏的存档，已隔离保留为备份，本次将生成新世界'
       : '检测到损坏的存档且隔离失败，本次将生成新世界（旧档未被删除）';
   } else if (loadRes.status === 'transient-error') {
     saveBlocked = true;
     loadWarning = '存档读取失败，自动保存已暂停以保护旧档（可稍后刷新重试）';
+  }
+  // 导入存档路径的降级提示要跨 reload 交接：导入后立刻刷新页面，toast 来不及看
+  const pendingSaveWarnings = sessionStorage.getItem('mc-ts-save-warnings');
+  if (pendingSaveWarnings) {
+    sessionStorage.removeItem('mc-ts-save-warnings');
+    try {
+      const list = JSON.parse(pendingSaveWarnings) as unknown;
+      if (Array.isArray(list) && list.length > 0) {
+        console.warn('[save] 导入时降级：', list);
+        loadWarning = `导入的存档有 ${list.length} 处内容已降级（多为未安装的 mod 材料）`;
+      }
+    } catch {
+      /* 交接受损则忽略 */
+    }
   }
   const pendingSeed = sessionStorage.getItem('mc-ts-new-seed');
   const pendingModeRaw = sessionStorage.getItem('mc-ts-new-mode');
@@ -292,15 +311,11 @@ async function boot() {
   // 联机（v1.6.0-beta.3）经 TOKENS.World 取用世界实例：宿主侧挂 editHook 广播本机编辑，
   // 访客侧用 applyRemoteEdit 回放。核心本身不感知联机是否存在。
   container.provide(TOKENS.World, world);
-  if (saved) world.loadEdits(saved.edits);
-  // 熔炉方块实体：载入存档时恢复各炉的槽位与燃烧 / 进度状态；
-  // 跳过坐标上已不是熔炉的条目（edits 可能已把该方块改掉），避免幽灵炉继续 tick
+  // 存档 v3 两阶段解析 · 阶段一：这里只暂存 palette + 索引，不解析方块名——
+  // 插件方块要到下面 `plugins.enable` 之后才进 registry，现在解析必然全落空。
+  if (saved) world.stageEdits(saved.palette, saved.edits);
+  // 熔炉方块实体：实例在这里建，内容恢复推迟到 commitStagedEdits 之后（见下）。
   const smelting = new Smelting();
-  if (saved?.furnaces) {
-    smelting.restore(
-      saved.furnaces.cells.filter((f) => registry.get(world.getBlock(f.pos[0], f.pos[1], f.pos[2])).name === 'furnace'),
-    );
-  }
   // 调试/基准开关：?mesher=main 强制同步路径，?greedy=0 关闭合并，?workers=N 覆盖 Worker 池大小
   // ?aa=off|msaa|ssaa 选抗锯齿档位（msaa 需重启上下文，故在 boot 开头解析）
   const workersParam = qs.get('workers');
@@ -664,33 +679,38 @@ async function boot() {
     const data = pluginBag.collect();
     return Object.keys(data).length > 0 ? data : undefined;
   };
-  const collectSave = (): SaveData => ({
-    version: 2,
-    seed,
-    mode: survival.mode,
-    edits: [...world.edits.entries()],
-    player: {
-      x: player.pos.x,
-      y: player.pos.y,
-      z: player.pos.z,
-      yaw: player.yaw,
-      pitch: player.pitch,
-      fly: player.fly,
-    },
-    survival: survival.serialize(),
-    // 摄影模式的时刻是运行时预览：退出前若自动保存触发，写回进入前的原值
-    dayTime: photo?.active && photo.savedDayTime !== null ? photo.savedDayTime : sky.dayTime,
-    hotbar: [...hotbar.slots],
-    slot: hotbar.index,
-    settings: { ...settings },
-    // sky.update 即使冻结 dayTime 也会推进 localTime；跨日时存档天数同样取进入前快照
-    dayCount: photo?.active && photo.savedDayCount !== null ? photo.savedDayCount : sky.dayCount,
-    botany: botany.serializeEcology(),
-    furnaces: { v: 1, cells: smelting.serialize() },
-    // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
-    plugins: mode === 'title' ? saved?.plugins : collectPluginData(),
-    savedAt: Date.now(),
-  });
+  const collectSave = (): SaveData => {
+    // 差分按方块名序列化（palette + 索引）；未解析的 mod 方块按原名一并写回，装回 mod 即恢复
+    const { palette, entries } = world.serializeEdits();
+    return {
+      version: 3,
+      seed,
+      mode: survival.mode,
+      palette,
+      edits: entries,
+      player: {
+        x: player.pos.x,
+        y: player.pos.y,
+        z: player.pos.z,
+        yaw: player.yaw,
+        pitch: player.pitch,
+        fly: player.fly,
+      },
+      survival: survival.serialize(),
+      // 摄影模式的时刻是运行时预览：退出前若自动保存触发，写回进入前的原值
+      dayTime: photo?.active && photo.savedDayTime !== null ? photo.savedDayTime : sky.dayTime,
+      hotbar: [...hotbar.slots],
+      slot: hotbar.index,
+      settings: { ...settings },
+      // sky.update 即使冻结 dayTime 也会推进 localTime；跨日时存档天数同样取进入前快照
+      dayCount: photo?.active && photo.savedDayCount !== null ? photo.savedDayCount : sky.dayCount,
+      botany: botany.serializeEcology(),
+      furnaces: { v: 1, cells: smelting.serialize() },
+      // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
+      plugins: mode === 'title' ? saved?.plugins : collectPluginData(),
+      savedAt: Date.now(),
+    };
+  };
   const saveNow = () => {
     if (saveBlocked) return; // H01：旧档状态未知，写入即覆盖清档
     const data = collectSave();
@@ -721,10 +741,21 @@ async function boot() {
     saveAcc = 0;
   };
 
-  /** 导入存档（文件 / CraftAPI 同路径）：校验 → 落盘 → 重载世界 */
+  /** 导入存档（文件 / CraftAPI 同路径）：校验 → 降级未注册熔炉材料 → 落盘 → 重载世界 */
   const applySaveData = async (data: SaveData) => {
-    if (!validateSave(data)) throw new Error('存档格式校验失败：缺少必要字段或字段类型错误');
-    await provider.save(data);
+    // 只做结构校验；材料合法性在这里可以直接校验——导入是运行时操作，注册表已完整
+    const normalized = normalizeSave(data);
+    if (!normalized) throw new Error('存档格式校验失败：缺少必要字段或字段类型错误');
+    if (normalized.furnaces) {
+      const warnings: string[] = [];
+      sanitizeFurnaceSlots(normalized.furnaces, warnings);
+      // 紧接着就 reload，提示要交给下一次启动展示
+      if (warnings.length > 0) {
+        console.warn('[save] 导入降级：', warnings);
+        sessionStorage.setItem('mc-ts-save-warnings', JSON.stringify(warnings));
+      }
+    }
+    await provider.save(normalized);
     // 导入成功后禁止卸载保存，否则 reload 会把当前状态覆盖到刚导入的存档上
     suppressUnloadSave = true;
     location.reload();
@@ -2142,6 +2173,11 @@ async function boot() {
       // 新方块/新纹理会改变网格化的元数据，必须让 Worker 重新加载 config
       chunks.invalidateConfig();
     },
+    // 数据表注册（配方 / 熔炼 / 燃料）后重建消费方：JEI 倒排表 + 合成面板配方列表
+    rebuildContentIndex: () => {
+      jeiPanel?.rebuildIndex();
+      hud.refreshCrafting();
+    },
     setRenderDistance: (v) => {
       settings.renderDistance = clamp(v, 2, 8);
       chunks.setRenderDistance(settings.renderDistance);
@@ -2232,6 +2268,37 @@ async function boot() {
   // 而第三方插件即使伪造 core: 前缀也无法通过 register() 获得该能力。
   for (const def of builtinPlugins) plugins.registerBuiltin(def);
   await Promise.all(builtinPlugins.map((p) => plugins.enable(p.manifest.id)));
+
+  // 存档 v3 两阶段解析 · 阶段二：插件方块已注册，把暂存的 palette 解析成数字 id 写进差分。
+  // 必须早于任何区块生成（首个 initialLoad 在下面的标题全景预载）：差分只在生成时落到 chunk.data。
+  const stagedResult = world.commitStagedEdits();
+  if (stagedResult.unresolved > 0) {
+    console.info(
+      `[save] ${stagedResult.unresolved} 个方块因缺少对应 mod 暂未解析，已保留原名等待恢复（已解析 ${stagedResult.resolved} 个）`,
+    );
+  }
+
+  // 熔炉方块实体：恢复各炉的槽位与燃烧 / 进度。
+  // 过滤判据读存档差分（world.edits），必须等阶段二提交完才有数据；
+  // 也不能用 world.getBlock——此刻区块尚未生成，getBlock 一律返回 air，会把炉子全丢掉。
+  if (saved?.furnaces) {
+    smelting.restore(filterFurnaceSaves(saved.furnaces.cells, world.edits, registry.byNameGet('furnace')?.id));
+  }
+
+  // 熔炉槽的材料合法性校验同样必须推迟到这里：载档时 registry 里还没有 mod 条目，
+  // 早一步校验就会把 mod 材料判成未知、清空槽位，并被随后的自动保存固化（丢档）。
+  //
+  // 注册时机约束（改动前必读）：上面 plugins.registerBuiltin + enable 是
+  // 唯一在本次降级之前完成 setup 的插件入口，因此「构建期合入的 mod」必须走同一条
+  // builtin 启动注册路径；运行期经 CraftAPI.plugins.enable 启用的 mod 必然晚于这里，
+  // 其配方 / 熔炼材料会被判未知并清空槽位。详见 docs/experience/plugin-save.md。
+  const furnaceWarnings: string[] = [];
+  const degradedSlots = smelting.degradeUnknownSlots(furnaceWarnings);
+  if (degradedSlots > 0) {
+    console.warn('[save] 熔炉槽降级：', furnaceWarnings);
+    const msg = `熔炉里有 ${degradedSlots} 个槽位的材料未注册，已清空`;
+    loadWarning = loadWarning ? `${loadWarning}；${msg}` : msg;
+  }
 
   // ---- 输入边缘事件 ----
   function processEdges() {

@@ -80,12 +80,11 @@ export class LightEngine {
       for (let lx = 0; lx < CS; lx++) {
         let level = 15;
         for (let y = H - 1; y >= 0; y--) {
-          const idx = chunk.idx(lx, y, lz);
-          const cost = this.columnCost(chunk.data[idx]);
+          const cost = this.columnCost(chunk.getBlockId(lx, y, lz));
           if (cost >= 16) break;
           level -= cost;
           if (level <= 0) break;
-          chunk.sky[idx] = level;
+          chunk.setSkyLight(lx, y, lz, level);
         }
       }
     }
@@ -96,14 +95,13 @@ export class LightEngine {
     for (let y = 0; y < H; y++) {
       for (let lz = 0; lz < CS; lz++) {
         for (let lx = 0; lx < CS; lx++) {
-          const idx = chunk.idx(lx, y, lz);
-          const level = chunk.sky[idx];
+          const level = chunk.getSkyLight(lx, y, lz);
           if (level <= 1) continue;
-          const left = lx > 0 ? chunk.sky[idx - 1] : 16;
-          const right = lx < CS - 1 ? chunk.sky[idx + 1] : 16;
-          const back = lz > 0 ? chunk.sky[idx - CS] : 16;
-          const front = lz < CS - 1 ? chunk.sky[idx + CS] : 16;
-          const below = y > 0 ? chunk.sky[idx - CS * CS] : 16;
+          const left = lx > 0 ? chunk.getSkyLight(lx - 1, y, lz) : 16;
+          const right = lx < CS - 1 ? chunk.getSkyLight(lx + 1, y, lz) : 16;
+          const back = lz > 0 ? chunk.getSkyLight(lx, y, lz - 1) : 16;
+          const front = lz < CS - 1 ? chunk.getSkyLight(lx, y, lz + 1) : 16;
+          const below = y > 0 ? chunk.getSkyLight(lx, y - 1, lz) : 16;
           let seed =
             left < level - 1 || right < level - 1 || back < level - 1 || front < level - 1 || below < level - 1;
           // 边界格：只有能照亮外侧已点亮的邻居时才需要作为种子（角格两侧都查）
@@ -120,12 +118,11 @@ export class LightEngine {
     for (let y = 0; y < H; y++) {
       for (let lz = 0; lz < CS; lz++) {
         for (let lx = 0; lx < CS; lx++) {
-          const idx = chunk.idx(lx, y, lz);
-          const id = chunk.data[idx];
+          const id = chunk.getBlockId(lx, y, lz);
           if (id === AIR) continue;
           const emission = this.world.registry.get(id).lightEmission;
           if (emission > 0) {
-            chunk.block[idx] = emission;
+            chunk.setBlockLight(lx, y, lz, emission);
             this.blockQ.push(x0 + lx, y, z0 + lz, emission);
           }
         }
@@ -146,17 +143,15 @@ export class LightEngine {
         const wx = n.cx * CS + lx;
         const wz = n.cz * CS + lz;
         for (let y = 0; y < H; y++) {
-          const idx = n.idx(lx, y, lz);
-          const tIdx = chunk.idx(tx, y, tz);
-          const sl = n.sky[idx];
+          const sl = n.getSkyLight(lx, y, lz);
           if (sl > 1) {
-            const cost = this.opacity(chunk.data[tIdx]);
-            if (cost < 16 && sl - cost > chunk.sky[tIdx]) this.skyQ.push(wx, y, wz, sl);
+            const cost = this.opacity(chunk.getBlockId(tx, y, tz));
+            if (cost < 16 && sl - cost > chunk.getSkyLight(tx, y, tz)) this.skyQ.push(wx, y, wz, sl);
           }
-          const bl = n.block[idx];
+          const bl = n.getBlockLight(lx, y, lz);
           if (bl > 1) {
-            const cost = this.opacity(chunk.data[tIdx]);
-            if (cost < 16 && bl - cost > chunk.block[tIdx]) this.blockQ.push(wx, y, wz, bl);
+            const cost = this.opacity(chunk.getBlockId(tx, y, tz));
+            if (cost < 16 && bl - cost > chunk.getBlockLight(tx, y, tz)) this.blockQ.push(wx, y, wz, bl);
           }
         }
       }
@@ -192,8 +187,7 @@ export class LightEngine {
     if (newDef.lightEmission > 0) {
       const chunk = this.chunkAt(x >> 4, z >> 4);
       if (chunk && chunk.lit) {
-        const idx = chunk.idx(x & 15, y, z & 15);
-        chunk.block[idx] = newDef.lightEmission;
+        chunk.setBlockLight(x & 15, y, z & 15, newDef.lightEmission);
         this.markTouched(chunk.cx, chunk.cz, y);
         this.blockQ.push(x, y, z, newDef.lightEmission);
       }
@@ -270,10 +264,9 @@ export class LightEngine {
   private borderSkyImproves(wx: number, y: number, wz: number, level: number): boolean {
     const nc = this.chunkAt(wx >> 4, wz >> 4);
     if (!nc || !nc.lit) return false;
-    const idx = nc.idx(wx & 15, y, wz & 15);
-    const cost = this.opacity(nc.data[idx]);
+    const cost = this.opacity(nc.getBlockId(wx & 15, y, wz & 15));
     if (cost >= 16) return false;
-    return level - cost > nc.sky[idx];
+    return level - cost > nc.getSkyLight(wx & 15, y, wz & 15);
   }
 
   /**
@@ -294,8 +287,8 @@ export class LightEngine {
       if (level <= 1) continue;
       const sc = this.chunkAt(x >> 4, z >> 4);
       if (!sc || !sc.lit) continue;
-      const cur = sky ? sc.sky : sc.block;
-      if (cur[sc.idx(x & 15, y, z & 15)] < level) continue;
+      const cur = sky ? sc.getSkyLight(x & 15, y, z & 15) : sc.getBlockLight(x & 15, y, z & 15);
+      if (cur < level) continue;
       for (const [dx, dy, dz] of DIRS) {
         const nx = x + dx;
         const ny = y + dy;
@@ -303,13 +296,16 @@ export class LightEngine {
         if (ny < 0 || ny >= H) continue;
         const nc = this.chunkAt(nx >> 4, nz >> 4);
         if (!nc || !nc.lit) continue;
-        const nidx = nc.idx(nx & 15, ny, nz & 15);
-        const cost = this.opacity(nc.data[nidx]);
+        const nlx = nx & 15;
+        const nlz = nz & 15;
+        const cost = this.opacity(nc.getBlockId(nlx, ny, nlz));
         if (cost >= 16) continue;
         const next = level - cost;
-        const arr = sky ? nc.sky : nc.block;
-        if (next <= 0 || next <= arr[nidx]) continue;
-        arr[nidx] = next;
+        if (next <= 0) continue;
+        const prev = sky ? nc.getSkyLight(nlx, ny, nlz) : nc.getBlockLight(nlx, ny, nlz);
+        if (next <= prev) continue;
+        if (sky) nc.setSkyLight(nlx, ny, nlz, next);
+        else nc.setBlockLight(nlx, ny, nlz, next);
         this.markTouched(nc.cx, nc.cz, ny);
         q.push(nx, ny, nz, next);
       }
@@ -349,11 +345,12 @@ export class LightEngine {
   private removeLight(sky: boolean, x: number, y: number, z: number) {
     const chunk = this.chunkAt(x >> 4, z >> 4);
     if (!chunk || !chunk.lit) return;
-    const index = chunk.idx(x & 15, y, z & 15);
-    const arr = sky ? chunk.sky : chunk.block;
-    const level = arr[index];
+    const lx = x & 15;
+    const lz = z & 15;
+    const level = sky ? chunk.getSkyLight(lx, y, lz) : chunk.getBlockLight(lx, y, lz);
     if (level === 0) return;
-    arr[index] = 0;
+    if (sky) chunk.setSkyLight(lx, y, lz, 0);
+    else chunk.setBlockLight(lx, y, lz, 0);
     this.touched.add(chunkKey(chunk.cx, chunk.cz));
 
     const addQ = sky ? this.skyQ : this.blockQ;
@@ -371,12 +368,13 @@ export class LightEngine {
         if (ny < 0 || ny >= H) continue;
         const nc = this.chunkAt(nx >> 4, nz >> 4);
         if (!nc || !nc.lit) continue;
-        const nidx = nc.idx(nx & 15, ny, nz & 15);
-        const nArr = sky ? nc.sky : nc.block;
-        const nl = nArr[nidx];
+        const nlx = nx & 15;
+        const nlz = nz & 15;
+        const nl = sky ? nc.getSkyLight(nlx, ny, nlz) : nc.getBlockLight(nlx, ny, nlz);
         if (nl === 0) continue;
-        if (nl < pl && !this.isEmitter(nc.data[nidx], nl)) {
-          nArr[nidx] = 0;
+        if (nl < pl && !this.isEmitter(nc.getBlockId(nlx, ny, nlz), nl)) {
+          if (sky) nc.setSkyLight(nlx, ny, nlz, 0);
+          else nc.setBlockLight(nlx, ny, nlz, 0);
           this.markTouched(nc.cx, nc.cz, ny);
           q.push(nx, ny, nz, nl);
         } else {
@@ -401,10 +399,9 @@ export class LightEngine {
     const lz = z & 15;
     const q: number[] = [];
     for (let y = fromY; y >= 0; y--) {
-      const idx = chunk.idx(lx, y, lz);
-      const level = chunk.sky[idx];
+      const level = chunk.getSkyLight(lx, y, lz);
       if (level === 0) break;
-      chunk.sky[idx] = 0;
+      chunk.setSkyLight(lx, y, lz, 0);
       this.touched.add(chunkKey(chunk.cx, chunk.cz));
       q.push(x, y, z, level);
     }
@@ -421,11 +418,12 @@ export class LightEngine {
         if (ny < 0 || ny >= H) continue;
         const nc = this.chunkAt(nx >> 4, nz >> 4);
         if (!nc || !nc.lit) continue;
-        const nidx = nc.idx(nx & 15, ny, nz & 15);
-        const nl = nc.sky[nidx];
+        const nlx = nx & 15;
+        const nlz = nz & 15;
+        const nl = nc.getSkyLight(nlx, ny, nlz);
         if (nl === 0) continue;
-        if (nl < pl && !this.isEmitter(nc.data[nidx], nl)) {
-          nc.sky[nidx] = 0;
+        if (nl < pl && !this.isEmitter(nc.getBlockId(nlx, ny, nlz), nl)) {
+          nc.setSkyLight(nlx, ny, nlz, 0);
           this.markTouched(nc.cx, nc.cz, ny);
           q.push(nx, ny, nz, nl);
         } else {
@@ -442,16 +440,15 @@ export class LightEngine {
     if (!chunk || !chunk.lit) return;
     const lx = x & 15;
     const lz = z & 15;
-    let level = fromY + 1 >= H ? 15 : chunk.sky[chunk.idx(lx, fromY + 1, lz)];
+    let level = fromY + 1 >= H ? 15 : chunk.getSkyLight(lx, fromY + 1, lz);
     if (level === 0) return;
     for (let y = fromY; y >= 0; y--) {
-      const idx = chunk.idx(lx, y, lz);
-      const cost = this.columnCost(chunk.data[idx]);
+      const cost = this.columnCost(chunk.getBlockId(lx, y, lz));
       if (cost >= 16) break;
       level -= cost;
       if (level <= 0) break;
-      if (chunk.sky[idx] < level) {
-        chunk.sky[idx] = level;
+      if (chunk.getSkyLight(lx, y, lz) < level) {
+        chunk.setSkyLight(lx, y, lz, level);
         this.markTouched(chunk.cx, chunk.cz, y);
         this.skyQ.push(x, y, z, level);
       }
@@ -466,10 +463,9 @@ export class LightEngine {
       if (ny < 0 || ny >= H) continue;
       const nc = this.chunkAt(nx >> 4, nz >> 4);
       if (!nc || !nc.lit) continue;
-      const idx = nc.idx(nx & 15, ny, nz & 15);
-      const sl = nc.sky[idx];
+      const sl = nc.getSkyLight(nx & 15, ny, nz & 15);
       if (sl > 1) this.skyQ.push(nx, ny, nz, sl);
-      const bl = nc.block[idx];
+      const bl = nc.getBlockLight(nx & 15, ny, nz & 15);
       if (bl > 1) this.blockQ.push(nx, ny, nz, bl);
     }
   }

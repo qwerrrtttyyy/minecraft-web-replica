@@ -32,7 +32,8 @@ describe('plant-crossbreed', () => {
 
     function fullSave(botany) {
       return {
-        version: 2,
+        version: 3,
+        palette: [],
         seed: 20261122,
         mode: 'survival',
         edits: [],

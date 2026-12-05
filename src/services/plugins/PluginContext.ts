@@ -13,6 +13,10 @@ export type PluginPermission =
   | 'api:emit'
   | 'blocks:register'
   | 'botany:register'
+  /** mod 数据表：注册合成配方 / 熔炼配方 / 燃料 */
+  | 'recipes:register'
+  /** mod 数据表：注册食物数值 / 可燃方块 */
+  | 'tuning:register'
   /** v1.4.3：调整时间 / 设置（旧权限，保留兼容） */
   | 'time:write'
   | 'settings:write'
@@ -31,6 +35,8 @@ export const PLUGIN_PERMISSIONS: readonly PluginPermission[] = [
   'api:emit',
   'blocks:register',
   'botany:register',
+  'recipes:register',
+  'tuning:register',
   'time:write',
   'settings:write',
   'wasm:use',

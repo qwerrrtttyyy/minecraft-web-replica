@@ -86,6 +86,9 @@ const WRITE_CAPABILITIES: Record<PluginPermission, readonly string[][]> = {
     ['save', 'setProvider'],
   ],
   'blocks:register': [['registerBlock'], ['registerTile'], ['registerEntity'], ['setGenerator']],
+  // 数据表注册口：配方 / 熔炼 / 燃料属于「配方」类，食物 / 可燃表属于「数值」类
+  'recipes:register': [['registerRecipe'], ['registerSmelt'], ['registerFuel']],
+  'tuning:register': [['registerFood'], ['registerFlammable']],
   'time:write': [
     ['time', 'set'],
     ['time', 'setDayLength'],
@@ -193,6 +196,11 @@ const API_TOP_LEVEL = [
   'registerBlock',
   'registerTile',
   'registerEntity',
+  'registerRecipe',
+  'registerSmelt',
+  'registerFuel',
+  'registerFood',
+  'registerFlammable',
   'setGenerator',
   'on',
   'off',

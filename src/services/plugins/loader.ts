@@ -10,7 +10,7 @@
  * PluginDefinition；加载器只做静态校验，真正的权限 / 依赖 / API 版本校验由
  * PluginService.register 统一执行。
  */
-import type { PluginDefinition, PluginPermission } from './PluginContext';
+import { PLUGIN_PERMISSIONS, type PluginDefinition } from './PluginContext';
 
 export class PluginLoadError extends Error {
   constructor(message: string) {
@@ -25,21 +25,10 @@ export interface PluginSourceOptions {
 }
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9._:-]{1,63}$/i;
-// 必须与 PLUGIN_PERMISSIONS（PluginContext.ts）保持一致：install() 与 register()
-// 接受同一套权限，否则同一份插件定义经两条入口会出现一成功一报错。
-const VALID_PERMISSIONS: ReadonlySet<string> = new Set<PluginPermission>([
-  'world:write',
-  'player:write',
-  'save:write',
-  'api:emit',
-  'blocks:register',
-  'botany:register',
-  'time:write',
-  'settings:write',
-  'wasm:use',
-  'plugins:manage',
-  'events:subscribe',
-]);
+// 直接取自 PLUGIN_PERMISSIONS（PluginContext.ts）：install() 与 register()
+// 必须接受同一套权限，否则同一份插件定义经两条入口会出现一成功一报错。
+// 派生而不是抄一份，新增权限时不会再漏改这里。
+const VALID_PERMISSIONS: ReadonlySet<string> = new Set<string>(PLUGIN_PERMISSIONS);
 
 export function loadPluginDefinition(source: string, options: PluginSourceOptions = {}): PluginDefinition {
   const maxBytes = options.maxBytes ?? 64 * 1024;

@@ -52,6 +52,25 @@ describe('light', () => {
         idx(x, y, z) {
           return (y * CS + z) * CS + x;
         },
+        // 与真实 Chunk 同形的存储访问器（LightEngine 只走这层）
+        getBlockId(x, y, z) {
+          return data[(y * CS + z) * CS + x];
+        },
+        setBlockId(x, y, z, id) {
+          data[(y * CS + z) * CS + x] = id;
+        },
+        getSkyLight(x, y, z) {
+          return this.sky[(y * CS + z) * CS + x];
+        },
+        setSkyLight(x, y, z, level) {
+          this.sky[(y * CS + z) * CS + x] = level;
+        },
+        getBlockLight(x, y, z) {
+          return this.block[(y * CS + z) * CS + x];
+        },
+        setBlockLight(x, y, z, level) {
+          this.block[(y * CS + z) * CS + x] = level;
+        },
       };
       chunks.set(key(cx, cz), chunk);
       return chunk;

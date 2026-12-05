@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import { FIRE, FLAMMABLE } from '../core/tuning';
+import { FIRE, flammableChanceOf } from '../core/tuning';
 import { type BlockId, blockKey, type System } from '../core/types';
 import type { Particles } from '../gfx/particles';
 import type { EventService } from '../services/events';
@@ -289,7 +289,7 @@ export class FireSystem implements System {
       // 1) 邻格本身可燃（原木 / 树叶 / 花草等，含十字面植物）→ 直接引燃该格。
       //    正下方除外：那是火焰的支撑，烧掉它会让火焰立刻失去立足点而自熄。
       if (dy !== -1) {
-        const selfChance = FLAMMABLE[this.registry.get(nid).name];
+        const selfChance = flammableChanceOf(this.registry.get(nid).name);
         if (selfChance !== undefined) {
           if (this.rng() < selfChance * FIRE.spreadScale) this.igniteCell(nx, ny, nz);
           continue;
@@ -302,7 +302,7 @@ export class FireSystem implements System {
       if (nid !== AIR) continue;
       const below = this.world.getBlock(nx, ny - 1, nz);
       if (!this.registry.isSolid(below)) continue;
-      const chance = FLAMMABLE[this.registry.get(below).name];
+      const chance = flammableChanceOf(this.registry.get(below).name);
       if (chance === undefined) continue;
       if (this.rng() < chance * FIRE.spreadScale) this.igniteCell(nx, ny, nz);
     }

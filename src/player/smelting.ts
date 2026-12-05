@@ -6,6 +6,7 @@
  * 数值与原版对齐：每件物品烧炼 10 秒；煤 / 木炭可烧 8 件，木板 / 原木 1.5 件，木棍 0.5 件。
  */
 
+import { type ContentRegistry, createRegistry } from '../core/registry';
 import type { Stack, SurvivalState } from './survival';
 
 /** 烧炼一件物品所需秒数（原版 10s） */
@@ -53,17 +54,71 @@ export const FUEL_UNITS: Record<string, number> = {
   kelp_block: 2,
 };
 
-export const smeltOutputOf = (material: string): string | null => SMELT_RECIPES[material] ?? null;
-export const fuelUnitsOf = (material: string): number => FUEL_UNITS[material] ?? 0;
+/** 熔炼条目：`id` 是输入材料名，`output` 是产物材料名 */
+export interface SmeltEntry {
+  id: string;
+  output: string;
+}
 
-/** 槽位材料白名单：所有合法的输入 / 输出 / 燃料材料名（存档校验用） */
-export const SMELT_KNOWN_MATERIALS: ReadonlySet<string> = new Set([
-  ...Object.keys(SMELT_RECIPES),
-  ...Object.values(SMELT_RECIPES),
-  ...Object.keys(FUEL_UNITS),
-]);
+/** 燃料条目：`id` 是燃料材料名，`units` 是可烧炼的物品件数 */
+export interface FuelEntry {
+  id: string;
+  units: number;
+}
 
-export const isKnownMaterial = (material: string): boolean => SMELT_KNOWN_MATERIALS.has(material);
+/**
+ * 熔炼 / 燃料注册表。内置表在模块加载时登记，mod 经 CraftAPI.registerSmelt /
+ * registerFuel 追加；查询一律走注册表，不再读模块加载期的静态快照——
+ * 否则 mod 材料永远进不了白名单。
+ */
+export const smeltRegistry: ContentRegistry<SmeltEntry> = createRegistry<SmeltEntry>({
+  kind: '熔炼配方',
+  seed: Object.entries(SMELT_RECIPES).map(([id, output]) => ({ id, output })),
+});
+
+export const fuelRegistry: ContentRegistry<FuelEntry> = createRegistry<FuelEntry>({
+  kind: '燃料',
+  seed: Object.entries(FUEL_UNITS).map(([id, units]) => ({ id, units })),
+});
+
+export const smeltOutputOf = (material: string): string | null => smeltRegistry.get(material)?.output ?? null;
+export const fuelUnitsOf = (material: string): number => fuelRegistry.get(material)?.units ?? 0;
+
+/**
+ * 槽位材料白名单（存档校验用）：可作输入 / 燃料的材料，以及任何熔炼产物。
+ * 运行时查询注册表，mod 注册的条目立刻生效。
+ */
+export const isKnownMaterial = (material: string): boolean => {
+  if (smeltRegistry.has(material) || fuelRegistry.has(material)) return true;
+  for (const entry of smeltRegistry.all()) if (entry.output === material) return true;
+  return false;
+};
+
+/** 三槽结构：熔炉运行时 cell 与存档 cell 共用这一段形状 */
+export interface FurnaceSlots {
+  input: Slot | null;
+  fuel: Slot | null;
+  output: Slot | null;
+}
+
+/**
+ * 把未注册材料的槽位降级为空槽，返回降级数量。
+ *
+ * 调用时机是硬约束：**必须等插件注册完成之后**。载档时 registry 里还没有 mod 条目，
+ * 此时调用会把 mod 材料误判成未知并清空，随后的自动保存会把清空固化进存档（丢档）。
+ * 组装根的做法是：载档只做结构校验 → 注册完成 → 再跑一次降级。
+ */
+export function dropUnknownSlots(slots: FurnaceSlots, label: string, warnings: string[] = []): number {
+  let degraded = 0;
+  for (const key of ['input', 'fuel', 'output'] as const) {
+    const slot = slots[key];
+    if (!slot || isKnownMaterial(slot.material)) continue;
+    warnings.push(`${label} 的 ${key} 槽材料未注册：${slot.material}（已降级为空槽）`);
+    slots[key] = null;
+    degraded++;
+  }
+  return degraded;
+}
 
 /** 三槽中的一格：材料名 + 数量；空槽为 null */
 export interface Slot {
@@ -173,6 +228,16 @@ export class Smelting {
     return n;
   }
 
+  /**
+   * 注册完成后的兜底：丢弃材料仍未注册的槽位（返回降级数量）。
+   * 必须由组装根在插件注册之后调用，不能在载档时调用。
+   */
+  degradeUnknownSlots(warnings: string[] = []): number {
+    let degraded = 0;
+    for (const [key, cell] of this.cells) degraded += dropUnknownSlots(cell, `熔炉 ${key}`, warnings);
+    return degraded;
+  }
+
   /** 取走输出槽全部内容进背包；返回是否取到了东西 */
   takeOutput(survival: SurvivalState, x: number, y: number, z: number): boolean {
     const cell = this.cell(x, y, z);
@@ -259,3 +324,22 @@ export class Smelting {
 }
 
 export const slotClone = cloneSlot;
+
+/**
+ * 载档时过滤熔炉快照：只保留「该坐标在存档差分里仍是熔炉」的条目。
+ *
+ * 判据必须来自存档差分（`World.edits`），不能用 `world.getBlock`——载档时区块还没生成，
+ * getBlock 一律返回 air，用它过滤会把所有熔炉都丢掉（槽位内容直接丢档）。
+ * 差分里没有该坐标（插件 decorate 放的炉子等）时保留，宁可留一个无害的幽灵炉，
+ * 也不静默吞掉玩家物品。
+ */
+export function filterFurnaceSaves(
+  cells: readonly FurnaceSave[],
+  edits: ReadonlyMap<string, number>,
+  furnaceId: number | undefined,
+): FurnaceSave[] {
+  return cells.filter((f) => {
+    const id = edits.get(`${f.pos[0]},${f.pos[1]},${f.pos[2]}`);
+    return id === undefined || id === furnaceId;
+  });
+}

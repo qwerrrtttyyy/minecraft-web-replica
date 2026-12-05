@@ -332,15 +332,63 @@ describe('旧存档兼容（方块 id 只追加）', () => {
   });
 });
 
-// 12) 性能基准（防止地形算法把 4ms 帧预算拖垮）
-describe('性能基准', () => {
-  it('单区块平均生成耗时 < 40ms', () => {
-    const { gen } = make(31337);
-    const t0 = Date.now();
+// 12) 生成管线结构不变量（原「单区块平均生成耗时 < 40ms」墙钟断言，见 docs/TESTING.md「计时断言约定」）
+// 耗时只在末尾打印、不作为失败条件：门禁里不做绝对墙钟断言（一次 GC / 邻居抢核就能让 640ms 预算爆掉）。
+describe('生成管线结构不变量', () => {
+  it('16 区块：五个阶段各跑 16 次、方块量与地表落在实测区间', () => {
+    const { reg, gen } = make(31337);
+
+    // 阶段调用计数：runStage 挂在原型上，这里给本实例打桩（只影响本用例的生成器）。
+    const stageCalls: Record<string, number> = {};
+    const impl = gen as unknown as {
+      runStage: (stage: string, ctx: unknown, data: Uint8Array) => void;
+    };
+    const orig = (DefaultGenerator.prototype as unknown as typeof impl).runStage;
+    impl.runStage = function (this: DefaultGenerator, stage, ctx, data) {
+      stageCalls[stage] = (stageCalls[stage] ?? 0) + 1;
+      return orig.call(this, stage, ctx, data);
+    };
+
+    const air = 0;
+    const bedrock = reg.byNameGet('bedrock')!.id;
+    const nonAirCounts: number[] = [];
+    const biomes = new Set<string>();
+    let bedrockMiss = 0;
+    let airAtSurface = 0;
+
+    const t0 = performance.now();
     for (let cx = -2; cx < 2; cx++) {
-      for (let cz = -2; cz < 2; cz++) chunk(gen, cx, cz);
+      for (let cz = -2; cz < 2; cz++) {
+        const data = chunk(gen, cx, cz);
+
+        let nonAir = 0;
+        for (let i = 0; i < data.length; i++) if (data[i] !== air) nonAir++;
+        nonAirCounts.push(nonAir);
+
+        // 基岩层：y=0 的 256 列必须是基岩（生成管线漏掉 columns 阶段的直接证据）
+        for (let lz = 0; lz < CS; lz++) {
+          for (let lx = 0; lx < CS; lx++) if (data[idx(lx, 0, lz)] !== bedrock) bedrockMiss++;
+        }
+
+        // 地表：区块中心列在 surfaceHeight 处必须是实心方块
+        const h = gen.surfaceHeight(cx * CS + 8, cz * CS + 8);
+        if (data[idx(8, h, 8)] === air) airAtSurface++;
+        biomes.add(gen.biomeAt(cx * CS + 8, cz * CS + 8));
+      }
     }
-    const avg = (Date.now() - t0) / 16;
-    expect(avg).toBeLessThan(40);
+    const ms = performance.now() - t0;
+
+    expect(stageCalls).toEqual({ columns: 16, ores: 16, trees: 16, decorate: 16, structures: 16 });
+    // 实测 10745~15401（seed 31337，cx/cz ∈ -2..1）；留出余量吸收矿脉 / 树木的随机偏移，
+    // 但成倍退化（整层漏填或阶段重复跑）会立刻越界。
+    expect(Math.min(...nonAirCounts)).toBeGreaterThan(8000);
+    expect(Math.max(...nonAirCounts)).toBeLessThan(24000);
+    expect(bedrockMiss).toBe(0);
+    expect(airAtSurface).toBe(0);
+    // 该种子在 ±32 格内的群系组合（forest + alpine 交界）
+    expect([...biomes].sort()).toEqual(['alpine', 'forest']);
+
+    // 仅作参考，不作为失败条件
+    console.log(`    [参考] 16 区块生成 ${ms.toFixed(0)} ms（均值 ${(ms / 16).toFixed(1)} ms/区块）`);
   });
 });

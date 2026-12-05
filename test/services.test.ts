@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as shim from '../src/core/events';
-import { LocalStorageProvider, normalizeSave, validateSave } from '../src/save/save';
+import { LocalStorageProvider, normalizeSave, sanitizeFurnaceSlots, validateSave } from '../src/save/save';
 import { EventChannel } from '../src/services/events/EventChannel';
 import { EventService } from '../src/services/events/EventService';
 import { PluginService, scopeAPI } from '../src/services/plugins/PluginService';
@@ -743,10 +743,11 @@ describe('权限裁剪', () => {
 // ---------- 存档校验 ----------
 /* eslint-enable @typescript-eslint/no-explicit-any */
 const validSave = (): any => ({
-  version: 2,
+  version: 3,
+  palette: ['stone'],
   seed: 12345,
   mode: 'survival',
-  edits: [['1,2,3', 5]],
+  edits: [['1,2,3', 0]],
   player: { x: 1, y: 2, z: 3, yaw: 0, pitch: 0, fly: false },
   survival: {
     health: 20,
@@ -910,12 +911,6 @@ describe('存档校验', () => {
       (d) => {
         d.furnaces = {
           v: 1,
-          cells: [{ pos: [1, 2, 3], input: ['rock', 1], fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }],
-        };
-      },
-      (d) => {
-        d.furnaces = {
-          v: 1,
           cells: [{ pos: [1, 2, 3], input: null, fuel: null, output: null, burn: -1, burnMax: 0, progress: 0 }],
         };
       },
@@ -943,6 +938,41 @@ describe('存档校验', () => {
       mutate(d);
       expect(validateSave(d), `应拒绝熔炉坏档：${mutate.toString().slice(0, 50)}`).toBe(false);
     }
+  });
+
+  it('未注册材料的熔炉槽降级为空槽而非整档判坏', () => {
+    const d = validSave();
+    d.furnaces = {
+      v: 1,
+      cells: [
+        {
+          pos: [1, 2, 3],
+          // 未安装的 mod 材料：输入 / 燃料都取不到注册表，产物是内置的
+          input: ['my_mod:unknown_ore', 3],
+          fuel: ['my_mod:unknown_fuel', 2],
+          output: ['cooked_beef', 1],
+          burn: 12.5,
+          burnMax: 80,
+          progress: 4.2,
+        },
+      ],
+    };
+    // 结构合法：不再因为材料未注册把整份存档判坏
+    expect(validateSave(d)).toBe(true);
+    // 载档只做结构校验：材料原样保留（mod 可能还没注册）
+    const out = normalizeSave(d)!;
+    expect(out).not.toBeNull();
+    expect(out.furnaces!.cells[0].input).toEqual(['my_mod:unknown_ore', 3]);
+    // 注册完成后的降级由组装根调用，行为与之前一致
+    const warnings: string[] = [];
+    expect(sanitizeFurnaceSlots(out.furnaces!, warnings)).toBe(2);
+    expect(out.furnaces!.cells[0].input).toBeNull();
+    expect(out.furnaces!.cells[0].fuel).toBeNull();
+    // 已注册的槽位与其余存档内容原样保留
+    expect(out.furnaces!.cells[0].output).toEqual(['cooked_beef', 1]);
+    expect(out.furnaces!.cells[0].progress).toBe(4.2);
+    expect(out.survival.hunger).toBe(20);
+    expect(warnings).toHaveLength(2);
   });
 
   it('旧档缺熔炉字段仍通过校验', () => {
@@ -974,6 +1004,19 @@ describe('存档校验', () => {
       },
       (d) => {
         d.edits = [['1,2,3', 256]];
+      },
+      // v3 palette：必须是字符串数组，且 edits 索引必须落在范围内
+      (d) => {
+        d.palette = 'oops';
+      },
+      (d) => {
+        d.palette = [''];
+      },
+      (d) => {
+        d.palette = [5];
+      },
+      (d) => {
+        d.edits = [['1,2,3', 1]];
       },
       (d) => {
         d.edits = [['1.5,2,3', 3]];
@@ -1052,7 +1095,7 @@ describe('存档校验', () => {
     expect(validateSave('{}')).toBe(false);
   });
 
-  it('v1 旧存档自动升级并补齐 9 格快捷栏', async () => {
+  it('v1 / v2 旧存档不再兼容（v3 只认 palette 格式）', async () => {
     const store: Record<string, string> = {};
     (globalThis as any).localStorage = {
       getItem: (k: string) => store[k] ?? null,
@@ -1075,17 +1118,16 @@ describe('存档校验', () => {
       savedAt: 1,
     };
     store['minecraft-ts-save-v1'] = JSON.stringify(legacy);
-    const loaded = await new LocalStorageProvider().load();
-    expect(loaded, '旧档应能加载').toBeTruthy();
-    expect(loaded!.version).toBe(2);
-    expect(loaded!.mode).toBe('creative');
-    expect(loaded!.hotbar.length).toBe(9);
-    expect(validateSave(loaded)).toBe(true);
+    expect(await new LocalStorageProvider().load(), 'v1 旧档应判为不可用').toBeNull();
+    expect(normalizeSave(legacy)).toBeNull();
+    // v2（数字 id 的 edits）同样拒绝：无法与 palette 索引混用
+    expect(normalizeSave({ ...validSave(), version: 2 })).toBeNull();
   });
 
-  it('M10 v2 存档缺失 mode 字段应拒绝（防静默模式切换）', () => {
-    const v2NoMode = {
-      version: 2,
+  it('M10 v3 存档缺失 mode 字段应拒绝（防静默模式切换）', () => {
+    const v3NoMode = {
+      version: 3,
+      palette: [],
       seed: 7,
       mode: undefined,
       edits: [],
@@ -1097,7 +1139,7 @@ describe('存档校验', () => {
       settings: { sound: true, renderDistance: 5, sensitivity: 1, fov: 72 },
       savedAt: 1,
     };
-    expect(validateSave(v2NoMode)).toBe(false);
-    expect(normalizeSave(v2NoMode)).toBeNull();
+    expect(validateSave(v3NoMode)).toBe(false);
+    expect(normalizeSave(v3NoMode)).toBeNull();
   });
 });

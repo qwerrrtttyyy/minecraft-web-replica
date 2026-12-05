@@ -1,4 +1,4 @@
-import { FOOD_VALUES, NEW_ITEMS, WARMTH } from '../core/tuning';
+import { foodValueOf, NEW_ITEMS, WARMTH } from '../core/tuning';
 import { type BlockId, clamp, type GameMode, type Vec3Like } from '../core/types';
 import type { EventService } from '../services/events';
 import { type DamageKind, EXTENSION_POINTS } from '../services/plugins/extensions';
@@ -41,15 +41,20 @@ for (const def of Object.values(EQUIPMENT)) {
   EQUIP_ITEMS[def.id] = { name: def.id, label: def.label, tile: def.tile };
 }
 
-/** 由 FOOD_VALUES 派生可食物品的 food / saturation，避免数值两处维护 */
-const foodDef = (name: string, extra: Partial<ItemDefinition> = {}): ItemDefinition => ({
-  name,
-  label: extra.label ?? name,
-  tile: extra.tile ?? name,
-  food: FOOD_VALUES[name].food,
-  saturation: FOOD_VALUES[name].saturation,
-  ...extra,
-});
+/**
+ * 由食物数值注册表派生可食物品的 food / saturation，避免数值两处维护。
+ * 取不到数值时按「非食物」处理（不抛错）：mod 食物走运行时注册，不在内置表里。
+ */
+const foodDef = (name: string, extra: Partial<ItemDefinition> = {}): ItemDefinition => {
+  const v = foodValueOf(name);
+  return {
+    name,
+    label: extra.label ?? name,
+    tile: extra.tile ?? name,
+    ...(v ? { food: v.food, saturation: v.saturation } : {}),
+    ...extra,
+  };
+};
 
 export const ITEMS: Record<string, ItemDefinition> = {
   apple: foodDef('apple', { label: '苹果', tile: 'apple' }),
@@ -81,7 +86,7 @@ export const ITEMS: Record<string, ItemDefinition> = {
   grapes: foodDef('grapes', { label: '葡萄', tile: 'grapes', plant: 'grape_vine' }),
   chili: foodDef('chili', { label: '辣椒', tile: 'chili' }),
   glow_spore: { name: 'glow_spore', label: '荧光孢子', tile: 'glow_spore' },
-  /** 内容体系新增物品：食物 / 饱和度统一取自 tuning.ts 的 FOOD_VALUES */
+  /** 内容体系新增物品：食物 / 饱和度统一取自 tuning.ts 的食物数值注册表 */
   coal: { name: 'coal', label: '煤炭', tile: 'coal' },
   leather: { name: 'leather', label: '皮革', tile: 'leather' },
   beef: foodDef('beef', { label: '生牛肉', tile: 'beef' }),
@@ -329,11 +334,14 @@ export class SurvivalState {
 
   eat(name: string) {
     const item = ITEMS[name];
-    if (!this.isSurvival || !item?.food) return false;
+    // 内置物品优先，其次查食物注册表：mod 注册的食物不需要进 ITEMS 也能吃
+    const reg = foodValueOf(name);
+    const food = item?.food ?? reg?.food;
+    if (!this.isSurvival || !food) return false;
     if (this.hunger >= MAX_HUNGER) return false;
-    this.hunger = clamp(this.hunger + item.food, 0, MAX_HUNGER);
+    this.hunger = clamp(this.hunger + food, 0, MAX_HUNGER);
     // 饱和度不超过当前饥饿值（Minecraft 语义）
-    const sat = item.saturation ?? 0;
+    const sat = item?.saturation ?? reg?.saturation ?? 0;
     this.saturation = clamp(Math.min(this.hunger, this.saturation + sat), 0, MAX_HUNGER);
     this.events.emit('survival:eat', { item: name, hunger: this.hunger, saturation: this.saturation });
     return true;

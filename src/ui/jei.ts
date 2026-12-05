@@ -112,6 +112,12 @@ export class JeiPanel {
     this.root.style.display = 'none';
   }
 
+  /** 内容注册后重建索引（新配方 / 熔炼 / 燃料立刻可搜）；面板开着时同步刷新列表 */
+  rebuildIndex() {
+    this.index.rebuild();
+    if (this.isOpen) this.refresh();
+  }
+
   /** 重建物品列表（按搜索词过滤） */
   private refresh() {
     this.listEl.replaceChildren();

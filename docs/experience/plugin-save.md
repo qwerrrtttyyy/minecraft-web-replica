@@ -23,3 +23,17 @@
 ## 存档竞态
 
 保存是异步的；用 `dirtyVersion + saveSeq` 保证旧保存回调不会清掉新编辑。
+
+## 内容注册时机：mod 必须早于熔炉降级
+
+组装根 `src/main.ts` 的启动顺序是：`plugins.registerBuiltin` + `plugins.enable`
+→ `world.commitStagedEdits()` → `smelting.restore()` → `smelting.degradeUnknownSlots()`。
+**只有 builtin 插件在这条链上、且在降级之前完成 `setup`**；运行期经
+`CraftAPI.plugins.enable` 启用的 mod 必然晚于 `degradeUnknownSlots`，它的配方 / 熔炼材料
+会被判成未知并清空槽位，再被自动保存固化（丢档）。
+
+因此：**mod 的内容注册（配方 / 熔炼 / 燃料 / 食物 / 可燃表）必须发生在
+`degradeUnknownSlots` 之前**。构建期合入的 mod 要走 builtin 的同一条启动注册路径
+（`registerBuiltin` + 在 `commitStagedEdits` 之前 `enable`），不能依赖运行期 enable；
+若将来需要运行期加载 mod，必须把降级整体后移到「所有 mod 注册完成」之后，
+而不是给降级加白名单。回归见 `test/content-registries.test.ts` 的降级三例。
