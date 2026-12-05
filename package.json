@@ -14,7 +14,8 @@
     "check:tasks": "python3 docs/agent/validate.py --strict",
     "test:gen-hash": "vitest run test/gen-hash.test.ts",
     "check:docs": "node scripts/check-docs.mjs",
-    "test:ci-suites": "node test/ci-suites-check.cjs",
+    "test:ci-suites": "node scripts/check-ci-suites.mjs",
+    "check:ci": "node scripts/check-ci-suites.mjs",
     "test:options-preload": "node test/options-preload-check.cjs",
     "test:biome-guard": "node test/biome-profile-guard-check.cjs",
     "lint": "biome lint",
@@ -95,7 +96,7 @@
     "test:perf-services": "vitest run test/perf-services.test.ts",
     "test:experiment-perf": "npm run build && node test/experiment-perf-scheduler.mjs",
     "verify:list": "node scripts/run-verify.mjs --list",
-    "verify:check": "node scripts/run-verify.mjs --check",
+    "verify:check": "node scripts/run-verify.mjs --check && npm run check:ci",
     "verify:logic": "node scripts/run-verify.mjs --profile logic",
     "verify:browser": "xvfb-run -a -s \"-screen 0 1280x760x24\" node scripts/run-verify.mjs --profile browser",
     "test:snapshot-retired": "node test/snapshot-retired-check.cjs"
