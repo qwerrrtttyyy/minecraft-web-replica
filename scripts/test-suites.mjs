@@ -94,6 +94,12 @@ export const SUITES = [
     cmd: 'npm run test:content-registries',
     label: '配方 / 熔炼 / 数值注册表 + 存档降级',
   },
+  {
+    id: 'texture-spec',
+    group: 'engine',
+    cmd: 'npm run test:texture-spec',
+    label: '纹理 spec 校验 / 参数化 painter 确定性 / 图集容量守卫',
+  },
   { id: 'retention', group: 'engine', cmd: 'npm run test:retention', label: '区块驻留 / 配置竞态' },
   { id: 'terrain-system', group: 'engine', cmd: 'npm run test:terrain-system', label: '方块表 / 群系 / 矿脉 139 组' },
   { id: 'block-id-budget', group: 'engine', cmd: 'npm run test:ids', label: '方块 id 预算守卫' },

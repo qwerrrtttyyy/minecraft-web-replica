@@ -10,6 +10,7 @@ import type { DiagnosticReport } from '../diagnostics/RuntimeDiagnostics';
 import type { EntityManager, EntityType } from '../entity/entity';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { Sky } from '../gfx/sky';
+import type { TileSpec } from '../gfx/tileSpec';
 import { type Recipe, recipeRegistry } from '../player/crafting';
 import type { Player } from '../player/player';
 import { type FuelEntry, fuelRegistry, type SmeltEntry, smeltRegistry } from '../player/smelting';
@@ -76,10 +77,17 @@ export interface CraftAPI {
    * 按注册顺序自动分配；内置风格的裸名仍可显式传 id。
    */
   registerBlock(input: BlockInput): BlockDefinition;
-  /** 注册自定义 16×16 像素纹理 */
+  /**
+   * 注册自定义 16×16 像素纹理。两种入参：
+   * - 函数：逐像素 painter（内置 / 老插件用）；
+   * - `TileSpec` 参数化描述（mod 数据包用）：校验不过直接抛错，且不占图集格位。
+   * 名字支持命名空间（`my_mod:ruby_block`），权限沿用 `blocks:register`。
+   */
   registerTile(
     name: string,
-    painter: (setPixel: (x: number, y: number, hex: number, alpha?: number) => void, rng: () => number) => void,
+    painterOrSpec:
+      | ((setPixel: (x: number, y: number, hex: number, alpha?: number) => void, rng: () => number) => void)
+      | TileSpec,
   ): void;
   /** 注册新实体类型 */
   registerEntity(type: EntityType): void;
@@ -351,8 +359,8 @@ export function createCraftAPI(d: APIDeps): CraftAPI {
       d.onBlockRegistered();
       return def;
     },
-    registerTile(name, painter) {
-      d.atlas.registerTile(name, painter);
+    registerTile(name, painterOrSpec) {
+      d.atlas.registerTile(name, painterOrSpec);
       d.onBlockRegistered();
     },
     registerEntity(type) {
