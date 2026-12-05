@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/types';
 import type { BlockDefinition } from '../world/blocks';
 import { FACES } from '../world/faces';
+import { paintFromSpec, type TileSpec, validateTileSpec } from './tileSpec';
 
 /**
  * 程序化像素纹理图集：所有方块纹理用 Canvas 逐像素绘制（16×16），
@@ -18,6 +19,18 @@ export const DEFAULT_GRID = 64;
 /** 图集网格上限：再往上单张画布的内存与上传成本不划算（4096 tile 已是 1024²） */
 export const MAX_GRID = 64;
 const GRID = DEFAULT_GRID;
+
+/** 图集容量（格数）。与 GRID 同源，供容量守卫断言 `tileCount + freeTiles === ATLAS_CAPACITY`。 */
+export const ATLAS_CAPACITY = GRID * GRID;
+/**
+ * 最低剩余格数：低于此值即视为「图集快满了」，由 `test:texture-spec` 在 CI 里拦住，
+ * 而不是等运行时抛「已满」。
+ *
+ * 取值保持「容量 25%」这条比例语义（1024 格 / 4096）：id 已是 16 位，图集才是真天花板，
+ * 余量必须按「还能再塞一个内容 mod」来定 —— 1024 格 ≈ 341 个三面方块，
+ * 是百方块级 mod（100 × 3 = 300 格）的 3.4 倍。写成 256 只剩 6.25%，守卫等于没守。
+ */
+export const ATLAS_MIN_FREE_TILES = 1024;
 
 /**
  * tile 边缘内缩（**像素**）：防止图集渗色。
@@ -59,6 +72,15 @@ class Px {
 }
 
 type Painter = (p: Px, rng: () => number) => void;
+
+/**
+ * 对外（CraftAPI / 插件）的逐像素 painter 签名：只暴露 `setPixel` 而不是内部 `Px`，
+ * 插件因此拿不到画布缓冲。`registerTile` 会把它包成内部 `Painter`。
+ */
+export type TilePainter = (
+  setPixel: (x: number, y: number, hex: number, alpha?: number) => void,
+  rng: () => number,
+) => void;
 
 const jitter = (hex: number, rng: () => number, v: number) => {
   const d = ((rng() * 2 - 1) * v) | 0;
@@ -3705,11 +3727,18 @@ export class TextureAtlas {
     this.avgCache.delete(name);
   }
 
-  /** 扩展点：注册自定义纹理并重绘图集 */
-  registerTile(
-    name: string,
-    painter: (setPixel: (x: number, y: number, hexColor: number, alpha?: number) => void, rng: () => number) => void,
-  ) {
+  /**
+   * 扩展点：注册自定义纹理并重绘图集。
+   *
+   * 两种入参：
+   * - 函数：逐像素 painter（内置方块与老插件用）；
+   * - 对象：`TileSpec` 参数化描述（mod 数据包用），先整份校验再包成 painter，
+   *   校验不过**抛错且不占格位**（格位在 `indices` 里，注册失败不会推进）。
+   *
+   * 名字支持命名空间（`my_mod:ruby_block`），规则与方块注册表一致。
+   */
+  registerTile(name: string, painterOrSpec: TilePainter | TileSpec) {
+    const painter = typeof painterOrSpec === 'function' ? painterOrSpec : specToPainter(name, painterOrSpec);
     if (!this.painters.has(name)) {
       if (this.indices.size >= this.grid * this.grid) {
         throw new Error(`纹理图集已满（${this.grid * this.grid} 格），无法注册 ${name}`);
@@ -3719,6 +3748,16 @@ export class TextureAtlas {
     this.painters.set(name, (p, rng) => painter((x, y, hex, a) => p.set(x, y, hex, a), rng));
     this.paintOne(name);
     this.texture.needsUpdate = true;
+  }
+
+  /** 已占用的图集格数（内置 + 插件 + 运行时注册的 mod tile） */
+  get tileCount(): number {
+    return this.indices.size;
+  }
+
+  /** 剩余格数（容量守卫用：`tileCount + freeTiles === ATLAS_CAPACITY`） */
+  get freeTiles(): number {
+    return GRID * GRID - this.indices.size;
   }
 
   hasTile(name: string) {
@@ -3984,4 +4023,40 @@ function hashStr(s: string): number {
     h = Math.imul(h, 16777619);
   }
   return h >>> 0;
+}
+
+/** `<modid>:<name>` 两段字符白名单，与 `src/world/blocks.ts` 的 mod 方块名规则保持一致。 */
+const TILE_NAME_SEGMENT_RE = /^[a-z0-9_.-]+$/i;
+
+/**
+ * 校验 tile 名：裸名（内置风格）直接放行；含 `:` 时按 mod 命名空间规则校验
+ * （冒号恰好一个、两段非空、字符白名单）。名字本身就是图集里的唯一键。
+ */
+function assertTileName(name: string): void {
+  if (!name.includes(':')) {
+    if (!name) throw new Error('非法的纹理名：不能为空');
+    return;
+  }
+  const parts = name.split(':');
+  if (parts.length !== 2) throw new Error(`非法的纹理名: ${name}（格式 <modid>:<name>，冒号只能出现一次）`);
+  const [modId, local] = parts;
+  if (!modId) throw new Error(`非法的纹理名: ${name}（modid 段不能为空）`);
+  if (!local) throw new Error(`非法的纹理名: ${name}（name 段不能为空）`);
+  if (!TILE_NAME_SEGMENT_RE.test(modId)) throw new Error(`非法的纹理名: ${name}（modid 段含非法字符）`);
+  if (!TILE_NAME_SEGMENT_RE.test(local)) throw new Error(`非法的纹理名: ${name}（name 段含非法字符）`);
+}
+
+/**
+ * `TileSpec` → painter：先整份校验（报出全部错误项），再交给通用 painter。
+ * 校验放在这里而不是绘制里，是为了让 `registerTile` 在**占格之前**失败。
+ */
+function specToPainter(name: string, spec: TileSpec): TilePainter {
+  assertTileName(name);
+  const errors = validateTileSpec(spec);
+  if (errors.length > 0) {
+    throw new Error(`非法的纹理 spec「${name}」（${errors.length} 项）：\n  - ${errors.join('\n  - ')}`);
+  }
+  const paint = paintFromSpec(spec);
+  // 通用 painter 只认 `PixelSink.set`；对外签名是裸函数，这里做一层适配
+  return (setPixel, rng) => paint({ set: (x, y, hex, a) => setPixel(x, y, hex, a) }, rng);
 }
