@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as shim from '../src/core/events';
-import { LocalStorageProvider, normalizeSave, validateSave } from '../src/save/save';
+import { LocalStorageProvider, normalizeSave, sanitizeFurnaceSlots, validateSave } from '../src/save/save';
 import { EventChannel } from '../src/services/events/EventChannel';
 import { EventService } from '../src/services/events/EventService';
 import { PluginService, scopeAPI } from '../src/services/plugins/PluginService';
@@ -959,9 +959,13 @@ describe('存档校验', () => {
     };
     // 结构合法：不再因为材料未注册把整份存档判坏
     expect(validateSave(d)).toBe(true);
-    const warnings: string[] = [];
-    const out = normalizeSave(d, warnings)!;
+    // 载档只做结构校验：材料原样保留（mod 可能还没注册）
+    const out = normalizeSave(d)!;
     expect(out).not.toBeNull();
+    expect(out.furnaces!.cells[0].input).toEqual(['my_mod:unknown_ore', 3]);
+    // 注册完成后的降级由组装根调用，行为与之前一致
+    const warnings: string[] = [];
+    expect(sanitizeFurnaceSlots(out.furnaces!, warnings)).toBe(2);
     expect(out.furnaces!.cells[0].input).toBeNull();
     expect(out.furnaces!.cells[0].fuel).toBeNull();
     // 已注册的槽位与其余存档内容原样保留

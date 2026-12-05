@@ -17,10 +17,12 @@ import { createRegistry, type RegistryEntry } from '../src/core/registry';
 import { flammableChanceOf, flammableRegistry, foodRegistry, foodValueOf } from '../src/core/tuning';
 import { matchRecipe, type Recipe, recipeRegistry } from '../src/player/crafting';
 import { JEIIndex } from '../src/player/jei';
-import { fuelRegistry, isKnownMaterial, smeltRegistry } from '../src/player/smelting';
+import { filterFurnaceSaves, fuelRegistry, isKnownMaterial, Smelting, smeltRegistry } from '../src/player/smelting';
 import { SurvivalState } from '../src/player/survival';
-import { normalizeSave } from '../src/save/save';
+import { normalizeSave, sanitizeFurnaceSlots } from '../src/save/save';
+import { type APIDeps, createCraftAPI } from '../src/api/CraftAPI';
 import { EventService } from '../src/services/events/index';
+import { scopeAPI } from '../src/services/plugins/PluginService';
 import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
 
 /** 一条最小无序配方：单材料 → 单产物 */
@@ -145,9 +147,14 @@ describe('熔炼 / 燃料注册表与存档降级', () => {
       savedAt: 1700000000000,
     };
 
-    const warnings: string[] = [];
-    const out = normalizeSave(save, warnings);
+    // 载档只做结构校验：材料原样保留（此刻 mod 还没注册，不能判未知）
+    const out = normalizeSave(save);
     expect(out).not.toBeNull();
+    expect(out!.furnaces!.cells[0].input).toEqual(['test:missing_ore', 3]);
+
+    // 注册完成后才降级
+    const warnings: string[] = [];
+    expect(sanitizeFurnaceSlots(out!.furnaces!, warnings)).toBe(1);
     const cell = out!.furnaces!.cells[0];
     // 未注册材料 → 空槽（不是整档判坏）
     expect(cell.input).toBeNull();
@@ -163,6 +170,170 @@ describe('熔炼 / 燃料注册表与存档降级', () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('test:missing_ore');
     expect(warnings[0]).toContain('input');
+  });
+});
+
+describe('载档时序（阻塞 1 回归）', () => {
+  it('载档先 restore、注册后降级：mod 熔炉内容原样保留', () => {
+    const smelting = new Smelting();
+    // 1) 载档：restore 不校验材料（此时 registry 里还没有 mod 条目）
+    smelting.restore([
+      {
+        pos: [1, 2, 3],
+        input: ['test:boot_ore', 2],
+        fuel: ['coal', 1],
+        output: ['item:boot_ingot', 1],
+        burn: 5,
+        burnMax: 80,
+        progress: 3,
+      },
+    ]);
+    expect(isKnownMaterial('test:boot_ore')).toBe(false);
+
+    // 2) 插件 / mod 注册
+    smeltRegistry.register({ id: 'test:boot_ore', output: 'item:boot_ingot' }, { source: 'mod' });
+
+    // 3) 注册完成后才跑降级：一个槽都不该被清
+    const warnings: string[] = [];
+    expect(smelting.degradeUnknownSlots(warnings)).toBe(0);
+    expect(warnings).toHaveLength(0);
+    const cell = smelting.cell(1, 2, 3);
+    expect(cell.input).toEqual({ material: 'test:boot_ore', count: 2 });
+    expect(cell.fuel).toEqual({ material: 'coal', count: 1 });
+    expect(cell.output).toEqual({ material: 'item:boot_ingot', count: 1 });
+    expect(cell.progress).toBe(3);
+  });
+
+  it('载档恢复按存档差分过滤：不依赖尚未生成的区块，也不误丢插件放的炉子', () => {
+    const reg = new BlockRegistry();
+    registerBuiltinBlocks(reg);
+    const furnaceId = reg.byNameGet('furnace')!.id;
+    const stoneId = reg.byNameGet('stone')!.id;
+    const cell = (x: number, y: number, z: number) => ({
+      pos: [x, y, z] as [number, number, number],
+      input: ['coal', 1] as [string, number],
+      fuel: null,
+      output: null,
+      burn: 0,
+      burnMax: 0,
+      progress: 0,
+    });
+    const cells = [cell(1, 2, 3), cell(4, 5, 6), cell(7, 8, 9)];
+    // 1,2,3 差分仍是熔炉；4,5,6 被改成了石头；7,8,9 没有差分（插件 decorate 放的）
+    const edits = new Map<string, number>([
+      ['1,2,3', furnaceId],
+      ['4,5,6', stoneId],
+    ]);
+    expect(filterFurnaceSaves(cells, edits, furnaceId).map((c) => c.pos.join(','))).toEqual(['1,2,3', '7,8,9']);
+  });
+
+  it('完整开机顺序：过滤 → restore → 注册 → 降级，mod 材料原样保留', () => {
+    const reg = new BlockRegistry();
+    registerBuiltinBlocks(reg);
+    const furnaceId = reg.byNameGet('furnace')!.id;
+    const saves = [
+      {
+        pos: [2, 30, 2] as [number, number, number],
+        input: ['test:boot_ore2', 4] as [string, number],
+        fuel: ['coal', 2] as [string, number],
+        output: ['item:boot_ingot2', 3] as [string, number],
+        burn: 40,
+        burnMax: 80,
+        progress: 6,
+      },
+    ];
+    const kept = filterFurnaceSaves(saves, new Map([['2,30,2', furnaceId]]), furnaceId);
+    const smelting = new Smelting();
+    smelting.restore(kept);
+    smeltRegistry.register({ id: 'test:boot_ore2', output: 'item:boot_ingot2' }, { source: 'mod' });
+    const warnings: string[] = [];
+    expect(smelting.degradeUnknownSlots(warnings)).toBe(0);
+    expect(warnings).toHaveLength(0);
+    expect(smelting.cell(2, 30, 2)).toMatchObject({
+      input: { material: 'test:boot_ore2', count: 4 },
+      fuel: { material: 'coal', count: 2 },
+      output: { material: 'item:boot_ingot2', count: 3 },
+      progress: 6,
+    });
+  });
+
+  it('真正未注册的材料在注册完成后仍降级为空槽', () => {
+    const smelting = new Smelting();
+    smelting.restore([
+      {
+        pos: [4, 5, 6],
+        input: ['test:absent_ore', 1],
+        fuel: ['coal', 1],
+        output: ['item:absent_ingot', 1],
+        burn: 0,
+        burnMax: 0,
+        progress: 0,
+      },
+    ]);
+    const warnings: string[] = [];
+    // 输入与产物都不认识，燃料认识
+    expect(smelting.degradeUnknownSlots(warnings)).toBe(2);
+    const cell = smelting.cell(4, 5, 6);
+    expect(cell.input).toBeNull();
+    expect(cell.output).toBeNull();
+    expect(cell.fuel).toEqual({ material: 'coal', count: 1 });
+    expect(warnings).toHaveLength(2);
+  });
+});
+
+describe('注册口权限（阻塞 2）', () => {
+  /** 真实门面 + 桩依赖：只用到 rebuildContentIndex，其余成员不会被触碰 */
+  const makeApi = () => {
+    let rebuilds = 0;
+    const api = createCraftAPI({
+      rebuildContentIndex: () => {
+        rebuilds++;
+      },
+    } as unknown as APIDeps);
+    return { api, rebuilds: () => rebuilds };
+  };
+
+  it('未声明权限时五个注册口都抛权限错误，且注册表不被写入', () => {
+    const scoped = scopeAPI(makeApi().api, []);
+    expect(() => scoped.registerRecipe(shapeless('test:perm_recipe', 'item:perm', 'item:perm_out'))).toThrow(
+      /缺少权限 recipes:register/,
+    );
+    expect(() => scoped.registerSmelt({ id: 'test:perm_ore', output: 'item:perm_ingot' })).toThrow(
+      /缺少权限 recipes:register/,
+    );
+    expect(() => scoped.registerFuel({ id: 'item:perm_fuel', units: 1 })).toThrow(/缺少权限 recipes:register/);
+    expect(() => scoped.registerFood({ id: 'test:perm_food', food: 1, saturation: 0.6 })).toThrow(
+      /缺少权限 tuning:register/,
+    );
+    expect(() => scoped.registerFlammable({ id: 'test:perm_block', chance: 0.5 })).toThrow(
+      /缺少权限 tuning:register/,
+    );
+    expect(recipeRegistry.has('test:perm_recipe')).toBe(false);
+    expect(smeltRegistry.has('test:perm_ore')).toBe(false);
+    expect(fuelRegistry.has('item:perm_fuel')).toBe(false);
+    expect(foodRegistry.has('test:perm_food')).toBe(false);
+    expect(flammableRegistry.has('test:perm_block')).toBe(false);
+  });
+
+  it('声明权限后五个注册口都成功，并逐个触发内容索引重建', () => {
+    const { api, rebuilds } = makeApi();
+    const recipes = scopeAPI(api, ['recipes:register']);
+    const tuning = scopeAPI(api, ['tuning:register']);
+    expect(() => recipes.registerRecipe(shapeless('test:perm_recipe', 'item:perm', 'item:perm_out'))).not.toThrow();
+    expect(() => recipes.registerSmelt({ id: 'test:perm_ore', output: 'item:perm_ingot' })).not.toThrow();
+    expect(() => recipes.registerFuel({ id: 'item:perm_fuel', units: 1 })).not.toThrow();
+    expect(() => tuning.registerFood({ id: 'test:perm_food', food: 1, saturation: 0.6 })).not.toThrow();
+    expect(() => tuning.registerFlammable({ id: 'test:perm_block', chance: 0.5 })).not.toThrow();
+    expect(recipeRegistry.has('test:perm_recipe')).toBe(true);
+    expect(smeltRegistry.get('test:perm_ore')?.output).toBe('item:perm_ingot');
+    expect(fuelRegistry.get('item:perm_fuel')?.units).toBe(1);
+    expect(foodValueOf('test:perm_food')?.food).toBe(1);
+    expect(flammableChanceOf('test:perm_block')).toBe(0.5);
+    expect(rebuilds()).toBe(5);
+    // 只声明 recipes 时，tuning 口仍被拦截
+    expect(() => recipes.registerFood({ id: 'test:perm_food2', food: 1, saturation: 0.6 })).toThrow(
+      /缺少权限 tuning:register/,
+    );
   });
 });
 

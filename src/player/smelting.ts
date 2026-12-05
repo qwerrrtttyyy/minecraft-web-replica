@@ -320,3 +320,22 @@ export class Smelting {
 }
 
 export const slotClone = cloneSlot;
+
+/**
+ * 载档时过滤熔炉快照：只保留「该坐标在存档差分里仍是熔炉」的条目。
+ *
+ * 判据必须来自存档差分（`World.edits`），不能用 `world.getBlock`——载档时区块还没生成，
+ * getBlock 一律返回 air，用它过滤会把所有熔炉都丢掉（槽位内容直接丢档）。
+ * 差分里没有该坐标（插件 decorate 放的炉子等）时保留，宁可留一个无害的幽灵炉，
+ * 也不静默吞掉玩家物品。
+ */
+export function filterFurnaceSaves(
+  cells: readonly FurnaceSave[],
+  edits: ReadonlyMap<string, number>,
+  furnaceId: number | undefined,
+): FurnaceSave[] {
+  return cells.filter((f) => {
+    const id = edits.get(`${f.pos[0]},${f.pos[1]},${f.pos[2]}`);
+    return id === undefined || id === furnaceId;
+  });
+}

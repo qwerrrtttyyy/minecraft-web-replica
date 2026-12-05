@@ -52,7 +52,7 @@ import { canWritePlayerCamera, isLockPauseEdge } from './photo/photoFrames';
 import { inventoryKeyToMaterial, type MaterialId, materialToStack } from './player/crafting';
 import { boxIntersectsBlock } from './player/physics';
 import { type HotbarState, Player } from './player/player';
-import { Smelting } from './player/smelting';
+import { filterFurnaceSaves, Smelting } from './player/smelting';
 import { ITEMS, MAX_HEALTH, MAX_HUNGER, parseKey, type Stack, SurvivalState } from './player/survival';
 import { builtinPlugins } from './plugins/builtin';
 import type { BuiltinDeps } from './plugins/builtin/deps';
@@ -308,14 +308,8 @@ async function boot() {
   // 存档 v3 两阶段解析 · 阶段一：这里只暂存 palette + 索引，不解析方块名——
   // 插件方块要到下面 `plugins.enable` 之后才进 registry，现在解析必然全落空。
   if (saved) world.stageEdits(saved.palette, saved.edits);
-  // 熔炉方块实体：载入存档时恢复各炉的槽位与燃烧 / 进度状态；
-  // 跳过坐标上已不是熔炉的条目（edits 可能已把该方块改掉），避免幽灵炉继续 tick
+  // 熔炉方块实体：实例在这里建，内容恢复推迟到 commitStagedEdits 之后（见下）。
   const smelting = new Smelting();
-  if (saved?.furnaces) {
-    smelting.restore(
-      saved.furnaces.cells.filter((f) => registry.get(world.getBlock(f.pos[0], f.pos[1], f.pos[2])).name === 'furnace'),
-    );
-  }
   // 调试/基准开关：?mesher=main 强制同步路径，?greedy=0 关闭合并，?workers=N 覆盖 Worker 池大小
   // ?aa=off|msaa|ssaa 选抗锯齿档位（msaa 需重启上下文，故在 boot 开头解析）
   const workersParam = qs.get('workers');
@@ -2202,6 +2196,13 @@ async function boot() {
     console.info(
       `[save] ${stagedResult.unresolved} 个方块因缺少对应 mod 暂未解析，已保留原名等待恢复（已解析 ${stagedResult.resolved} 个）`,
     );
+  }
+
+  // 熔炉方块实体：恢复各炉的槽位与燃烧 / 进度。
+  // 过滤判据读存档差分（world.edits），必须等阶段二提交完才有数据；
+  // 也不能用 world.getBlock——此刻区块尚未生成，getBlock 一律返回 air，会把炉子全丢掉。
+  if (saved?.furnaces) {
+    smelting.restore(filterFurnaceSaves(saved.furnaces.cells, world.edits, registry.byNameGet('furnace')?.id));
   }
 
   // 熔炉槽的材料合法性校验同样必须推迟到这里：载档时 registry 里还没有 mod 条目，
