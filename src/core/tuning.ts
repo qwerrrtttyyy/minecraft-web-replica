@@ -567,3 +567,130 @@ export const COLD_WAVE = {
   minDarkness: 0.55,
   blend: 2,
 } as const;
+
+/**
+ * 村民数值中心（1.6.3-alpha.1「村民与村庄」内容更新）：
+ * - 体型 / 速度 / 生命与既有生物同口径；
+ * - reach：准星交互距离（与 player 的 ENTITY_REACH 对齐）；
+ * - lookRange：玩家进入该距离时转头注视；
+ * - nightDaylight：日照低于该值视为夜晚，村民归巢；
+ * - fleeSeconds：被攻击后的逃跑持续时间。
+ */
+export const VILLAGER = {
+  width: 0.6,
+  height: 1.9,
+  speed: 1.0,
+  health: 20,
+  reach: 4.2,
+  lookRange: 5,
+  nightDaylight: 0.35,
+  fleeSeconds: 4,
+} as const;
+
+/**
+ * 村庄实体侧参数（结构布局参数在 world/structures.ts，这里只管「人」）：
+ * - radius：村界半径，村民徘徊与落点范围；
+ * - capPerVillage / capTotal：单村与全局容量（商人不单列，共享 capTotal）；
+ * - spawnRange：玩家距村中心多近才补生成；
+ * - offersPerVillager：单个村民抽取的报价条数。
+ */
+export const VILLAGES = {
+  radius: 26,
+  capPerVillage: 6,
+  capTotal: 12,
+  spawnRange: 56,
+  offersPerVillager: 5,
+} as const;
+
+/**
+ * 流浪商人数值中心：
+ * - checkInterval：刷新检查节拍；cooldown：两次出现之间的最短间隔；
+ * - lifetime：单次存在时长，到点自行离开；
+ * - spawnMin / spawnMax：相对玩家的生成距离范围；radius：活动半径；
+ * - offers：抽取的报价条数。
+ * 计时一律走游戏内秒数（确定性），不使用 Date.now。
+ */
+export const TRADER = {
+  width: 0.6,
+  height: 1.9,
+  speed: 1.0,
+  health: 20,
+  checkInterval: 20,
+  cooldown: 600,
+  lifetime: 420,
+  spawnMin: 28,
+  spawnMax: 40,
+  radius: 8,
+  offers: 4,
+  /** 每个到访窗口的出现概率（确定性哈希，避免玩家干等） */
+  chance: 0.55,
+  /** 同时存在的商人数上限（1 = 同一时刻最多一位流浪商人） */
+  max: 1,
+} as const;
+
+/**
+ * 交易报价：玩家付出 give、获得 get。
+ * 材料标识与 inventoryKeyToMaterial 同口径（方块名或 'item:xxx'）。
+ */
+export interface TradeOffer {
+  /** 稳定 id（事件负载与测试断言用） */
+  id: string;
+  /** 预留：按职业过滤的键，本批不设（等价于「任何职业」） */
+  profession?: string;
+  give: { mat: string; count: number };
+  get: { mat: string; count: number };
+  /** give.count 的确定性浮动幅度（格）；省略或 0 = 固定价 */
+  jitter?: number;
+}
+
+/**
+ * 村民报价池：以绿宝石为货币，末尾少量以物易物。
+ * 抽取与价格浮动见 core/village.ts（必须确定性，禁止 Math.random）。
+ */
+export const TRADES: readonly TradeOffer[] = [
+  // —— 收购：物资换绿宝石 ——
+  { id: 'sell_wheat', give: { mat: 'wheat', count: 18 }, get: { mat: 'item:emerald', count: 1 } },
+  { id: 'sell_beef', give: { mat: 'item:beef', count: 10 }, get: { mat: 'item:emerald', count: 1 } },
+  { id: 'sell_porkchop', give: { mat: 'item:porkchop', count: 10 }, get: { mat: 'item:emerald', count: 1 } },
+  { id: 'sell_leather', give: { mat: 'item:leather', count: 6 }, get: { mat: 'item:emerald', count: 1 } },
+  { id: 'sell_feather', give: { mat: 'item:feather', count: 12 }, get: { mat: 'item:emerald', count: 1 } },
+  { id: 'sell_egg', give: { mat: 'item:egg', count: 12 }, get: { mat: 'item:emerald', count: 1 } },
+  { id: 'sell_honeycomb', give: { mat: 'item:honeycomb', count: 4 }, get: { mat: 'item:emerald', count: 1 } },
+  { id: 'sell_coal', give: { mat: 'item:coal', count: 15 }, get: { mat: 'item:emerald', count: 1 } },
+  // —— 出售：绿宝石换物资 ——
+  { id: 'buy_apple', give: { mat: 'item:emerald', count: 1 }, get: { mat: 'item:apple', count: 6 } },
+  {
+    id: 'buy_cooked_beef',
+    give: { mat: 'item:emerald', count: 1 },
+    get: { mat: 'item:cooked_beef', count: 4 },
+    jitter: 1,
+  },
+  { id: 'buy_torch', give: { mat: 'item:emerald', count: 1 }, get: { mat: 'torch', count: 8 } },
+  { id: 'buy_bone_meal', give: { mat: 'item:emerald', count: 1 }, get: { mat: 'item:bone_meal', count: 4 } },
+  { id: 'buy_iron', give: { mat: 'item:emerald', count: 2 }, get: { mat: 'item:iron_ingot', count: 1 }, jitter: 1 },
+  // —— 以物易物：不经过货币 ——
+  { id: 'barter_string_feather', give: { mat: 'item:string', count: 8 }, get: { mat: 'item:feather', count: 4 } },
+  {
+    id: 'barter_berries_seeds',
+    give: { mat: 'item:sweet_berries', count: 12 },
+    get: { mat: 'item:wheat_seeds', count: 6 },
+  },
+  { id: 'barter_cotton_string', give: { mat: 'item:cotton', count: 4 }, get: { mat: 'item:string', count: 4 } },
+];
+
+/** 流浪商人报价池：偏向别处难稳定获取的货，一律收绿宝石 */
+export const TRADER_TRADES: readonly TradeOffer[] = [
+  {
+    id: 'trader_amethyst',
+    give: { mat: 'item:emerald', count: 2 },
+    get: { mat: 'item:amethyst', count: 1 },
+    jitter: 1,
+  },
+  { id: 'trader_honey', give: { mat: 'item:emerald', count: 3 }, get: { mat: 'item:honey', count: 1 } },
+  { id: 'trader_rose_tea', give: { mat: 'item:emerald', count: 2 }, get: { mat: 'item:rose_tea', count: 2 } },
+  { id: 'trader_garlic', give: { mat: 'item:emerald', count: 1 }, get: { mat: 'item:garlic', count: 4 } },
+  { id: 'trader_bluebell', give: { mat: 'item:emerald', count: 1 }, get: { mat: 'bluebell', count: 2 } },
+  { id: 'trader_allium', give: { mat: 'item:emerald', count: 1 }, get: { mat: 'allium', count: 2 } },
+  { id: 'trader_lily', give: { mat: 'item:emerald', count: 1 }, get: { mat: 'lily_of_the_valley', count: 2 } },
+  { id: 'trader_diamond', give: { mat: 'item:emerald', count: 6 }, get: { mat: 'item:diamond', count: 1 }, jitter: 1 },
+];

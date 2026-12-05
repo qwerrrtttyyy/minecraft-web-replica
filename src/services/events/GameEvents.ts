@@ -121,4 +121,17 @@ export interface GameEvents {
   /** 箭矢命中：生物给出类型，方块给出坐标 */
   'arrow:shoot': { x: number; y: number; z: number };
   'arrow:hit': { kind: 'entity'; type: string } | { kind: 'block'; x: number; y: number; z: number };
+  // ---- 内容更新：村民与流浪商人（1.6.3-alpha.1） ----
+  /** 右键村民 / 流浪商人请求打开交易面板（kind 决定用哪张报价表） */
+  'trade:open': { entityId: number; kind: 'villager' | 'trader' };
+  /** 交易面板关闭 */
+  'trade:close': { entityId: number };
+  /** 一次成交：give 为实付（浮动后），get 为实得；两者都是材料标识 */
+  'trade:deal': {
+    entityId: number;
+    kind: 'villager' | 'trader';
+    offerId: string;
+    give: { mat: string; count: number };
+    get: { mat: string; count: number };
+  };
 }

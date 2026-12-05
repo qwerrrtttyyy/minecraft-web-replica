@@ -106,7 +106,7 @@ describe('structure', () => {
         STRUCTURE_CELL.dungeon === 80 &&
         STRUCTURE_CELL.shipwreck === 96 &&
         STRUCTURE_CELL.ocean_ruins === 112 &&
-        STRUCTURE_CHANCE.village_house === 0.32 &&
+        STRUCTURE_CHANCE.village_house === 0.12 &&
         STRUCTURE_CHANCE.mineshaft === 0.24 &&
         STRUCTURE_CHANCE.dungeon === 0.28 &&
         STRUCTURE_CHANCE.shipwreck === 0.3 &&

@@ -746,6 +746,8 @@ export class Player implements System, PhysicsBody {
     if (this.tryCompost()) return;
     // 喂食：手持繁殖食物对准可繁殖成体；喂错材料静默走原流程
     if (this.tryFeedEntity()) return;
+    // 交易：对准村民 / 流浪商人右键打开交易面板（优先于放置方块，避免误放）
+    if (this.tryTrade()) return;
     const stack = this.selectedStack();
     // 插件（如护甲右键穿戴）可声明已处理，截断默认放置 / 进食流程
     if (stack && resolveUseItem(this.extensions, stack)) return;
@@ -859,6 +861,22 @@ export class Player implements System, PhysicsBody {
     if (!isBreedFood(target.type.id, material)) return false;
     if (!this.entities.feed(target, material)) return false;
     this.survival.consume(stack, 1);
+    this.swing();
+    return true;
+  }
+
+  /**
+   * 右键村民 / 流浪商人 → 发出 trade:open，由组装根装配面板。
+   * 只有生存模式可交易（创造模式没有背包）；村庄内容开关关闭时也不响应。
+   * 与喂食不冲突：村民不在 BREED_FOODS 里，喂食判定先失败。
+   */
+  private tryTrade(): boolean {
+    if (!this.entityTarget || !this.survival.isSurvival) return false;
+    if (!this.entities.villageEnabled) return false;
+    const target = this.entityTarget.entity;
+    if (!target.type.village || target.dead) return false;
+    const kind = target.type.id === 'trader' ? 'trader' : 'villager';
+    this.events.emit('trade:open', { entityId: target.id, kind });
     this.swing();
     return true;
   }

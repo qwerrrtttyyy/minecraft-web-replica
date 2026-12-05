@@ -1,12 +1,17 @@
 /**
- * 静态结构模板（纯数据）：村庄小屋 / 废弃矿井 / 地牢 / 沉船 / 海底遗迹。
+ * 静态结构模板（纯数据）：村庄小屋 / 废弃矿井 / 地牢 / 沉船 / 海底遗迹，
+ * 以及村庄簇的布局与设施。
  *
- * 本模块只描述形状、方块名、配色与放置参数，不 import three / World / DOM，
- * 也不产生随机性。DefaultGenerator 在构造时把方块名解析为 id，Worker 通过
- * blockIdSource(config.ids) 复刻同一份生成器即可逐位得到相同的结构。
+ * 本模块只描述形状、方块名、配色与放置参数，不 import three / World / DOM。
+ * 村庄布局的「随机性」全部来自 core/village 的确定性哈希（同一 seed 永远同一布局），
+ * DefaultGenerator 在构造时把方块名解析为 id，Worker 通过 blockIdSource(config.ids)
+ * 复刻同一份生成器即可逐位得到相同的结构。
  */
+import { villageHash } from '../core/village';
 
 export type StructureKind = 'village_house' | 'mineshaft' | 'dungeon' | 'shipwreck' | 'ocean_ruins';
+/** 村庄设施部件：不走 STRUCTURE_KINDS 的网格判定，由村庄布局直接摆放 */
+export type StructurePartKind = StructureKind | 'village_well' | 'village_lamp';
 
 export interface StructureBlock {
   dx: number;
@@ -24,7 +29,7 @@ export interface StructurePalette {
 }
 
 export interface StructureTemplate {
-  kind: StructureKind;
+  kind: StructurePartKind;
   width: number;
   height: number;
   depth: number;
@@ -150,7 +155,8 @@ export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   ocean_ruins: 112,
 };
 export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
-  village_house: 0.32,
+  // 村庄簇上线后孤屋降频：多栋成村由 VILLAGE 网格负责，孤屋只做点缀
+  village_house: 0.12,
   mineshaft: 0.24,
   dungeon: 0.28,
   shipwreck: 0.3,
@@ -361,8 +367,8 @@ export function buildStructure(kind: StructureKind, palette: StructurePalette): 
 }
 
 /** 所有模板实际会发出的方块名，由模板推导，避免第二份手写清单漂移 */
-export const STRUCTURE_BLOCK_NAMES: ReadonlySet<string> = new Set(
-  STRUCTURE_KINDS.flatMap((kind) =>
+export const STRUCTURE_BLOCK_NAMES: ReadonlySet<string> = new Set([
+  ...STRUCTURE_KINDS.flatMap((kind) =>
     [
       ...new Set([
         ...Object.values(STRUCTURE_PALETTES),
@@ -373,4 +379,152 @@ export const STRUCTURE_BLOCK_NAMES: ReadonlySet<string> = new Set(
       ]),
     ].flatMap((palette) => buildStructure(kind, palette).blocks.map((b) => b.block)),
   ),
-);
+  // 村庄设施：井 / 路灯（配色只影响井盖）+ 村道铺装
+  ...[...new Set(Object.values(STRUCTURE_PALETTES))].flatMap((palette) =>
+    buildWell(palette).blocks.map((b) => b.block),
+  ),
+  ...buildLamp().blocks.map((b) => b.block),
+  'gravel',
+]);
+
+// ---------- 村庄簇（布局 + 设施） ----------
+
+/**
+ * 村庄簇参数。与 STRUCTURE_* 表平行：村庄不是单一模板，而是「候选格 → 布局 →
+ * 多栋房屋 + 中心设施」，所以单独成表。
+ */
+export const VILLAGE = {
+  /** 候选格边长（格） */
+  cell: 128,
+  /**
+   * 每格生成概率。实测（seed 2026 / 777 / 42，81 格）拒绝主因是海面 / 低地与本概率：
+   * 0.55 时平均约 3 村 / 81 格（约 44 万格² 一村），提到 0.85 后约 5 村 / 81 格。
+   */
+  chance: 0.85,
+  /** 判定 / 派生用的 salt（与 village_house 的 0x1d01 区分） */
+  salt: 0x1d10,
+  minHouses: 3,
+  maxHouses: 6,
+  /**
+   * 房屋中心到村中心的环半径（格）与抖动。
+   * 取值由「相邻栋不重叠」反推：房屋对角 ≈ 10.8，6 栋时最小角差 60°-0.2rad，
+   * 环半径下限 15 → 最小栋距 2*15*sin(27.15°) ≈ 13.7，扣除取整误差仍 > 10.8。
+   */
+  ring: 17,
+  ringJitter: 2,
+  /** 村界半径：整村判定与村民徘徊范围 */
+  radius: 26,
+  /** 距出生点的最小距离 */
+  spawnClear: 48,
+  /** 村中心坡度上限 */
+  maxSlope: 0.35,
+} as const;
+
+export interface VillageHouseSlot {
+  /** 旋转后模板包围盒的西北角（世界坐标） */
+  x: number;
+  z: number;
+  /** 0~3：顺时针 90° 的倍数；0 门朝 -z，1 朝 +x，2 朝 +z，3 朝 -x */
+  rot: number;
+}
+
+export interface VillageLayout {
+  /** 村中心（井所在列） */
+  cx: number;
+  cz: number;
+  houses: readonly VillageHouseSlot[];
+  lamps: readonly { x: number; z: number }[];
+  radius: number;
+}
+
+/**
+ * 候选格 (gx,gz) 的村庄布局。纯函数：全部参数取自 villageHash(seed, gx, gz, salt+k)，
+ * 主线程（实体侧）与 Worker（区块生成）调用得到完全相同的布局。
+ * 群系 / 坡度 / 出生点判定不在这里（依赖生成器），由 DefaultGenerator.villageAt 负责。
+ */
+export function villageLayout(gx: number, gz: number, seed: number): VillageLayout {
+  const { cell, salt, minHouses, maxHouses, ring, ringJitter, radius } = VILLAGE;
+  // 村庄整体不越出候选格，避免相邻候选格的村庄互相重叠
+  const margin = radius + 6;
+  const span = cell - margin * 2;
+  const cx = gx * cell + margin + Math.floor(villageHash(seed, gx, gz, salt + 1) * span);
+  const cz = gz * cell + margin + Math.floor(villageHash(seed, gx, gz, salt + 2) * span);
+  const count = minHouses + Math.floor(villageHash(seed, gx, gz, salt + 3) * (maxHouses - minHouses + 1));
+  const baseAngle = villageHash(seed, gx, gz, salt + 4) * Math.PI * 2;
+
+  const houses: VillageHouseSlot[] = [];
+  for (let i = 0; i < count; i++) {
+    // 角度均分 + 小幅抖动（±0.1rad）：抖动再大就会让相邻栋中心距低于房屋对角
+    const angle = baseAngle + (i / count) * Math.PI * 2 + (villageHash(seed, gx, gz, salt + 10 + i) - 0.5) * 0.2;
+    const dist = ring + (villageHash(seed, gx, gz, salt + 20 + i) - 0.5) * 2 * ringJitter;
+    const px = Math.round(cx + Math.cos(angle) * dist);
+    const pz = Math.round(cz + Math.sin(angle) * dist);
+    // 正门面向村中心：比较房屋中心到村中心的方位
+    const dx = cx - px;
+    const dz = cz - pz;
+    let rot: number;
+    if (Math.abs(dz) >= Math.abs(dx)) rot = dz < 0 ? 0 : 2;
+    else rot = dx > 0 ? 1 : 3;
+    // 旋转后的包围盒中心：0/2 为 (4,3)，1/3 为 (3,4)
+    const halfW = rot % 2 === 0 ? 4 : 3;
+    const halfD = rot % 2 === 0 ? 3 : 4;
+    houses.push({ x: px - halfW, z: pz - halfD, rot });
+  }
+
+  // 路灯：中心四周半径 6 的四个方向取前 2~4 盏（远离房屋环，不会与房屋重叠）
+  const lampCount = 2 + Math.floor(villageHash(seed, gx, gz, salt + 5) * 3);
+  const lampOffsets = [
+    [6, 0],
+    [0, 6],
+    [-6, 0],
+    [0, -6],
+  ];
+  const lamps = lampOffsets.slice(0, lampCount).map(([ox, oz]) => ({ x: cx + ox, z: cz + oz }));
+
+  return { cx, cz, houses, lamps, radius };
+}
+
+/** 顺时针旋转模板 rot 个 90°；blocks 坐标与包围盒尺寸同步变换 */
+export function rotateStructure(t: StructureTemplate, rot: number): StructureTemplate {
+  const r = ((rot % 4) + 4) % 4;
+  if (r === 0) return t;
+  const { width, depth } = t;
+  const blocks = t.blocks.map((b) => {
+    if (r === 1) return { ...b, dx: depth - 1 - b.dz, dz: b.dx };
+    if (r === 2) return { ...b, dx: width - 1 - b.dx, dz: depth - 1 - b.dz };
+    return { ...b, dx: b.dz, dz: width - 1 - b.dx };
+  });
+  return r === 2 ? { ...t, blocks } : { ...t, width: depth, depth: width, blocks };
+}
+
+/** 村中心水井：3×3 圆石井壁 + 中心水 + 配色顶盖 */
+export function buildWell(palette: StructurePalette): StructureTemplate {
+  const blocks: StructureBlock[] = [];
+  const put = (dx: number, dy: number, dz: number, block: string) => blocks.push({ dx, dy, dz, block });
+  for (let dz = 0; dz < 3; dz++) {
+    for (let dx = 0; dx < 3; dx++) {
+      const rim = dx !== 1 || dz !== 1;
+      put(dx, 0, dz, rim ? 'cobblestone' : 'water');
+      put(dx, 1, dz, rim ? 'cobblestone' : 'water');
+      // 四角立柱托住顶盖
+      if (dx !== 1 && dz !== 1) put(dx, 2, dz, 'cobblestone');
+      put(dx, 3, dz, palette.floor);
+    }
+  }
+  return { kind: 'village_well', width: 3, height: 4, depth: 3, blocks };
+}
+
+/** 路灯：圆石柱 + 灯笼（灯笼是 slab 形状，需要下方实心支撑） */
+export function buildLamp(): StructureTemplate {
+  return {
+    kind: 'village_lamp',
+    width: 1,
+    height: 3,
+    depth: 1,
+    blocks: [
+      { dx: 0, dy: 0, dz: 0, block: 'cobblestone' },
+      { dx: 0, dy: 1, dz: 0, block: 'cobblestone' },
+      { dx: 0, dy: 2, dz: 0, block: 'lantern' },
+    ],
+  };
+}

@@ -1,4 +1,4 @@
-import { BEES } from '../core/tuning';
+import { BEES, VILLAGES } from '../core/tuning';
 import type { NodeConfig } from './BehaviorTree';
 import type { TickContext } from './Node';
 import { cfg, Node, NodeStatus } from './Node';
@@ -176,6 +176,111 @@ export class Wander extends Node {
   reset(): void {
     this.state = 'idle';
     this.timer = 0;
+  }
+}
+
+/**
+ * 村界内走停（1.6.3 村民与村庄）：与 Wander 同构，但不会走出村界。
+ *
+ * 村中心与半径来自黑板 `home`（EntityManager 落实体时写入）；缺省时退化为普通走停。
+ * 两种护栏：已在界外 → 直接朝中心走；迈出下一步就出界 → 改向中心。
+ */
+export class VillageWander extends Node {
+  readonly speed: number;
+  readonly idleMin: number;
+  readonly idleMax: number;
+  readonly walkMin: number;
+  readonly walkMax: number;
+  readonly radius: number;
+  private state: 'idle' | 'walk' = 'idle';
+  private timer = 0;
+
+  constructor(config: NodeConfig = {}) {
+    super();
+    this.speed = cfg(config, 'speed', 1);
+    this.idleMin = cfg(config, 'idleMin', 2);
+    this.idleMax = cfg(config, 'idleMax', 6);
+    this.walkMin = cfg(config, 'walkMin', 2);
+    this.walkMax = cfg(config, 'walkMax', 5);
+    this.radius = cfg(config, 'radius', VILLAGES.radius);
+  }
+
+  tick(ctx: TickContext): NodeStatus {
+    const home = ctx.blackboard.get<{ x: number; z: number; radius?: number }>('home');
+    const hx = home?.x ?? ctx.entity.pos.x;
+    const hz = home?.z ?? ctx.entity.pos.z;
+    const r = home?.radius ?? this.radius;
+    const dx = ctx.entity.pos.x - hx;
+    const dz = ctx.entity.pos.z - hz;
+    const d = Math.hypot(dx, dz);
+    // 前进方向是 (-sin yaw, -cos yaw)，朝中心即 yaw = atan2(dx, dz)
+    const yawToHome = Math.atan2(dx, dz);
+
+    if (d > r) {
+      ctx.blackboard.set('moving', true);
+      ctx.blackboard.set('moveSpeed', this.speed);
+      ctx.blackboard.set('moveYaw', yawToHome);
+      this.state = 'walk';
+      this.timer = 0;
+      return NodeStatus.Running;
+    }
+
+    this.timer -= ctx.dt;
+    if (this.timer <= 0) {
+      if (this.state === 'idle') {
+        this.state = 'walk';
+        this.timer = this.walkMin + ctx.rng('wander') * (this.walkMax - this.walkMin);
+        ctx.blackboard.set('moveYaw', ctx.rng('wanderYaw') * Math.PI * 2);
+      } else {
+        this.state = 'idle';
+        this.timer = this.idleMin + ctx.rng('wander') * (this.idleMax - this.idleMin);
+      }
+    }
+
+    let yaw = ctx.blackboard.get<number>('moveYaw') ?? 0;
+    if (this.state === 'walk') {
+      const nx = ctx.entity.pos.x - Math.sin(yaw) * 1.5;
+      const nz = ctx.entity.pos.z - Math.cos(yaw) * 1.5;
+      if (Math.hypot(nx - hx, nz - hz) > r) yaw = yawToHome;
+    }
+    ctx.blackboard.set('moving', this.state === 'walk');
+    ctx.blackboard.set('moveSpeed', this.state === 'walk' ? this.speed : 0);
+    ctx.blackboard.set('moveYaw', yaw);
+    return NodeStatus.Running;
+  }
+
+  reset(): void {
+    this.state = 'idle';
+    this.timer = 0;
+  }
+}
+
+/** 夜晚回村中心（1.6.3）：走到 stopDist 内停下并返回 Success，否则 Running。 */
+export class GoHome extends Node {
+  readonly speed: number;
+  readonly stopDist: number;
+
+  constructor(config: NodeConfig = {}) {
+    super();
+    this.speed = cfg(config, 'speed', 1);
+    this.stopDist = cfg(config, 'stopDist', 5);
+  }
+
+  tick(ctx: TickContext): NodeStatus {
+    const home = ctx.blackboard.get<{ x: number; z: number }>('home');
+    const hx = home?.x ?? ctx.entity.pos.x;
+    const hz = home?.z ?? ctx.entity.pos.z;
+    const dx = hx - ctx.entity.pos.x;
+    const dz = hz - ctx.entity.pos.z;
+    if (Math.hypot(dx, dz) <= this.stopDist) {
+      ctx.blackboard.set('moving', false);
+      ctx.blackboard.set('moveSpeed', 0);
+      return NodeStatus.Success;
+    }
+    ctx.blackboard.set('moving', true);
+    ctx.blackboard.set('moveSpeed', this.speed);
+    ctx.blackboard.set('moveYaw', Math.atan2(-dx, -dz));
+    return NodeStatus.Running;
   }
 }
 

@@ -11,6 +11,8 @@ import {
   skeletonBehavior,
   spiderBehavior,
   squidBehavior,
+  traderBehavior,
+  villagerBehavior,
   zombieBehavior,
 } from './ai/behaviors';
 import { createCraftAPI } from './api';
@@ -29,6 +31,7 @@ import {
 import { NEW_MOBS } from './core/tuning';
 import { type BlockId, blockKey, clamp, type GameMode } from './core/types';
 import { RELEASE, VERSION } from './core/version';
+import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from './core/village';
 import { type DiagnosticReport, type DiagnosticSnapshot, DiagnosticsRunner } from './diagnostics/RuntimeDiagnostics';
 import { canPickup, registerBasketball } from './entity/basketball';
 import { DropManager } from './entity/droppedItem';
@@ -78,6 +81,7 @@ import { FurnacePanel } from './ui/furnace';
 import { HUD } from './ui/hud';
 import { JeiPanel } from './ui/jei';
 import { createOrientationGate } from './ui/orientationGate';
+import { TradePanel } from './ui/trade';
 import { WasmRuntime } from './wasm/runtime';
 import { AIR, BlockRegistry, registerBuiltinBlocks } from './world/blocks';
 import { Botany } from './world/botany';
@@ -348,6 +352,10 @@ async function boot() {
   aiService.registerType('salmon', fishBehavior(NEW_MOBS.salmon.speed) as any);
   aiService.registerType('tropical_fish', fishBehavior(NEW_MOBS.tropical_fish.speed) as any);
   aiService.registerType('pufferfish', fishBehavior(NEW_MOBS.pufferfish.speed) as any);
+  // 1.6.3 村民与村庄：白天村界内走停、夜晚回村中心
+  aiService.registerType('villager', villagerBehavior as any);
+  // 1.6.3 流浪商人：只在到访落点附近徘徊
+  aiService.registerType('trader', traderBehavior as any);
 
   // ---- 生存状态 ----
   const survival = new SurvivalState(events, registry, extensions);
@@ -838,11 +846,16 @@ async function boot() {
       if (stack.kind === 'block') survival.addBlock(stack.id, 1);
       else survival.addItem(stack.id, 1);
     },
-    produce(material: MaterialId, count: number): void {
+    produce(material: MaterialId, count: number): boolean {
       const stack = materialToStack(material, registry);
-      if (!stack) return;
+      if (!stack) return false;
+      const key = stack.kind === 'block' ? `b:${stack.id}` : `i:${stack.id}`;
+      // 与 SurvivalState.addKey 的堆叠上限（999）一致：超限会导致部分产物被截断，
+      // 交易场景下就变成「扣了 give 没拿到 get」，因此拒收并回滚
+      if (survival.countKey(key) + count > 999) return false;
       if (stack.kind === 'block') survival.addBlock(stack.id, count);
       else survival.addItem(stack.id, count);
+      return true;
     },
     onCrafted(recipe, result) {
       events.emit('crafting:crafted', { recipe: recipe.id, result: result.material, count: result.count });
@@ -1117,6 +1130,13 @@ async function boot() {
       persistOptions(settings);
       markDirty();
     },
+    onVillageContent: (v) => {
+      settings.villageContent = v;
+      entities.villageEnabled = v;
+      hud.toast(v ? '村庄与村民：开启' : '村庄与村民：关闭（村民与商人将不再出现）');
+      persistOptions(settings);
+      markDirty();
+    },
     onSortTransparent: (v) => {
       settings.sortTransparent = v;
       chunks.transparentSortEnabled = v;
@@ -1379,6 +1399,7 @@ async function boot() {
     fire.enabled = settings.fireSpread;
     weather.enabled = settings.weather;
     coldWave.enabled = settings.weather && settings.coldWave;
+    entities.villageEnabled = settings.villageContent;
     chunks.transparentSortEnabled = settings.sortTransparent;
     applyVanillaUI(settings.vanillaUI);
   };
@@ -1464,6 +1485,58 @@ async function boot() {
   }
 
   events.on('furnace:open', (p) => openFurnace(p));
+
+  // ---- 交易面板：右键村民 / 流浪商人打开，暂停态与熔炉同款 ----
+  let tradeTarget: { entityId: number; kind: 'villager' | 'trader' } | null = null;
+  const tradePanel = new TradePanel(
+    craftingHost,
+    atlas,
+    registry,
+    () => closeTrade(),
+    (payload) => {
+      events.emit('trade:deal', payload);
+      sound.click(880);
+    },
+  );
+  uiRoot.appendChild(tradePanel.root);
+
+  function openTrade(p: { entityId: number; kind: 'villager' | 'trader' }) {
+    if (!survival.isSurvival) return;
+    const entity = entities.entities.find((e) => e.id === p.entityId);
+    if (!entity) return;
+    // 报价 key 必须稳定：村民按村庄归属（格子 + 序号），商人按到访序号；
+    // 都不能用运行期 entity.id（会随实体增删漂移，联机两端会看到不同价格）。
+    // 没有稳定归属的实体（插件手动 spawn 等）直接拒绝开面板。
+    let offers: ResolvedOffer[];
+    if (p.kind === 'trader') {
+      const serial = entity.trader?.serial;
+      if (serial === undefined) return;
+      offers = traderOffers(seed, traderOfferKey(seed, serial));
+    } else {
+      const v = entity.village;
+      if (!v) return;
+      offers = villagerOffers(seed, villagerOfferKey(seed, v.gx, v.gz, v.index));
+    }
+    tradeTarget = p;
+    pauseForPanel();
+    hud.showMenu(false);
+    tradePanel.show(p.entityId, p.kind, offers);
+    markDirty();
+  }
+
+  function closeTrade() {
+    if (!tradePanel.isOpen) return;
+    const target = tradeTarget;
+    tradeTarget = null;
+    tradePanel.hide();
+    if (target) {
+      events.emit('trade:close', { entityId: target.entityId });
+      markDirty(); // 成交后背包变动落盘
+    }
+    resumeGame();
+  }
+
+  events.on('trade:open', (p) => openTrade(p));
 
   // 熔炉被挖掉（玩家破坏 / 爆炸统一走 block:break）→ 释放方块实体并把三槽内容掉出
   events.on('block:break', ({ x, y, z, block }) => {
@@ -2192,6 +2265,7 @@ async function boot() {
             // 设置页盖在最上层，Esc 先关它（标题屏打开时也适用）
             closeOptions();
           } else if (hud.campfireOpen) closeCampfire();
+          else if (tradePanel.isOpen) closeTrade();
           else if (mode === 'playing') openMenu();
           else if (mode === 'paused') {
             if (hud.keybindOpen) hud.showKeybinds(false);
@@ -2374,6 +2448,9 @@ async function boot() {
     priority: 2,
     update: (dt) => {
       chunks.setCenter(player.pos.x, player.pos.z);
+      // 只有 playing 帧推进「游玩时间」：暂停（面板 / 菜单）与 loading 不算，
+      // 限时刷新增生不会因开着界面而流失寿命（逻辑时钟 world.time 仍每帧推进）
+      chunks.timeAdvances = mode === 'playing';
       chunks.update(dt);
     },
   });

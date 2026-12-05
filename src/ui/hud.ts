@@ -77,6 +77,8 @@ export interface HUDOptions {
   onWeather: (v: boolean) => void;
   /** 实验性玩法：极寒寒潮 */
   onColdWave: (v: boolean) => void;
+  /** 实验性玩法：村庄与村民（村民 / 流浪商人生成与交易入口总闸） */
+  onVillageContent: (v: boolean) => void;
   /** 实验性玩法：透明通道距离排序 */
   onSortTransparent: (v: boolean) => void;
   /** 实验性玩法：JEI 物品管理器 */
@@ -275,6 +277,7 @@ export class HUD {
   private fireSpreadRow?: HTMLButtonElement;
   private weatherRow?: HTMLButtonElement;
   private coldWaveRow?: HTMLButtonElement;
+  private villageRow?: HTMLButtonElement;
   private sortRow?: HTMLButtonElement;
   private jeiRow?: HTMLButtonElement;
   private vanillaUIRow?: HTMLButtonElement;
@@ -1291,6 +1294,11 @@ export class HUD {
       this.syncOptions(this.opts.getOptions());
     });
     gamerules.appendChild(this.coldWaveRow);
+    this.villageRow = this.optionRow('村庄与村民', () => {
+      this.opts.onVillageContent(!this.opts.getOptions().villageContent);
+      this.syncOptions(this.opts.getOptions());
+    });
+    gamerules.appendChild(this.villageRow);
     this.sortRow = this.optionRow('透明排序', () => {
       this.opts.onSortTransparent(!this.opts.getOptions().sortTransparent);
       this.syncOptions(this.opts.getOptions());
@@ -1450,6 +1458,7 @@ export class HUD {
     if (this.fireSpreadRow) this.setRowVal(this.fireSpreadRow, o.fireSpread ? '开' : '关', !o.fireSpread);
     if (this.weatherRow) this.setRowVal(this.weatherRow, o.weather ? '开' : '关', !o.weather);
     if (this.coldWaveRow) this.setRowVal(this.coldWaveRow, o.coldWave ? '开' : '关', !o.coldWave);
+    if (this.villageRow) this.setRowVal(this.villageRow, o.villageContent ? '开' : '关', !o.villageContent);
     if (this.sortRow) this.setRowVal(this.sortRow, o.sortTransparent ? '开' : '关', !o.sortTransparent);
     if (this.jeiRow) this.setRowVal(this.jeiRow, o.jei ? '开' : '关', !o.jei);
     if (this.vanillaUIRow) this.setRowVal(this.vanillaUIRow, o.vanillaUI ? '开' : '关', !o.vanillaUI);

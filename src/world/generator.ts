@@ -1,11 +1,15 @@
 import { type BlockId, CHUNK_SIZE, clamp, lerp, mulberry32, SEA_LEVEL, smoothstep, WORLD_HEIGHT } from '../core/types';
+import { villageHash } from '../core/village';
 import { Noise } from './noise';
 import {
+  buildLamp,
   buildStructure,
+  buildWell,
   DUNGEON_PALETTE,
   MINE_PALETTE,
   OCEAN_RUINS_PALETTE,
   paletteFor,
+  rotateStructure,
   SHIPWRECK_PALETTE,
   STRUCTURE_BLOCK_NAMES,
   STRUCTURE_CELL,
@@ -13,6 +17,10 @@ import {
   STRUCTURE_DEPTH,
   STRUCTURE_KINDS,
   STRUCTURE_SALT,
+  type StructureTemplate,
+  VILLAGE,
+  type VillageLayout,
+  villageLayout,
 } from './structures';
 import { buildTree, type TreeSpecies } from './trees';
 
@@ -44,6 +52,8 @@ export interface IWorldGenerator {
   surfaceHeight(x: number, z: number): number;
   biomeAt?(x: number, z: number): BiomeId;
   columnInfo?(x: number, z: number): ColumnInfo;
+  /** 候选格是否成村（实体侧复用同一判定，保证村民与地形一致）；可选能力 */
+  villageAt?(gx: number, gz: number): VillageLayout | null;
 }
 
 export type BiomeId =
@@ -915,6 +925,8 @@ export class DefaultGenerator implements IWorldGenerator {
   private readonly floe: Noise;
   private readonly ids: Record<string, number>;
   private readonly profiles: Record<BiomeId, ResolvedProfile>;
+  /** 候选格成村判定缓存（每个候选格只做一次整村判定） */
+  private readonly villageCache = new Map<string, VillageLayout | null>();
 
   /** 生成阶段顺序（测试 / 调试可读） */
   readonly stageNames: readonly TerrainStage[] = TERRAIN_STAGES;
@@ -1876,7 +1888,7 @@ export class DefaultGenerator implements IWorldGenerator {
   // ---------- 阶段 5：静态结构（世界网格哈希 + 跨区块裁剪） ----------
 
   private stageStructures(ctx: GenContext, data: Uint8Array): void {
-    const { x0, z0, idx, groundAt } = ctx;
+    const { x0, z0, idx } = ctx;
     for (let ki = 0; ki < STRUCTURE_KINDS.length; ki++) {
       const kind = STRUCTURE_KINDS[ki];
       const cell = STRUCTURE_CELL[kind];
@@ -1927,22 +1939,7 @@ export class DefaultGenerator implements IWorldGenerator {
 
           if (kind === 'village_house') {
             // 按原点高度整平地基：低处补地板下的实心，高处削到基面 -1
-            const floor = this.ids[palette.floor];
-            for (let dz = 0; dz < shape.depth; dz++) {
-              for (let dx = 0; dx < shape.width; dx++) {
-                const bx = wx + dx;
-                const bz = wz + dz;
-                const lx = bx - x0;
-                const lz = bz - z0;
-                if (lx < 0 || lx >= CS || lz < 0 || lz >= CS) continue;
-                const ground = groundAt(bx, bz);
-                if (ground < baseY) {
-                  for (let y = ground + 1; y <= baseY; y++) data[idx(lx, y, lz)] = floor;
-                } else {
-                  for (let y = baseY + 1; y <= ground; y++) data[idx(lx, y, lz)] = 0;
-                }
-              }
-            }
+            this.flattenFootprint(ctx, data, shape, wx, wz, baseY, this.ids[palette.floor]);
           } else {
             // 地下结构先掏空包围盒（基岩 y=0 不动），否则墙会被地形吞掉
             for (let dz = 0; dz < shape.depth; dz++) {
@@ -1960,19 +1957,173 @@ export class DefaultGenerator implements IWorldGenerator {
           }
 
           // 模板形状固定：所有区块对同一 (gx,gz) 写同一份方块，跨区块接缝自然一致
-          for (const blk of shape.blocks) {
-            const bx = wx + blk.dx;
-            const bz = wz + blk.dz;
-            const lx = bx - x0;
-            const lz = bz - z0;
-            const y = baseY + blk.dy;
-            if (lx < 0 || lx >= CS || lz < 0 || lz >= CS || y < 1 || y >= H) continue;
-            const blockId = this.ids[blk.block];
-            if (!blockId) continue;
-            data[idx(lx, y, lz)] = blockId;
-          }
+          this.writeTemplate(ctx, data, shape, wx, wz, baseY);
         }
       }
+    }
+
+    // 村庄簇：独立网格（VILLAGE.cell），候选格内的整村布局由 villageLayout 派生
+    {
+      const cell = VILLAGE.cell;
+      const gx0 = Math.floor((x0 - cell) / cell);
+      const gx1 = Math.floor((x0 + CS + cell) / cell);
+      const gz0 = Math.floor((z0 - cell) / cell);
+      const gz1 = Math.floor((z0 + CS + cell) / cell);
+      for (let gz = gz0; gz <= gz1; gz++) {
+        for (let gx = gx0; gx <= gx1; gx++) {
+          const layout = this.villageAt(gx, gz);
+          if (layout) this.placeVillage(layout, ctx, data);
+        }
+      }
+    }
+  }
+
+  /** 按 baseY 整平模板占地：低处补地板下的实心，高处削到基面以下（跨区块裁剪） */
+  private flattenFootprint(
+    ctx: GenContext,
+    data: Uint8Array,
+    shape: StructureTemplate,
+    wx: number,
+    wz: number,
+    baseY: number,
+    floor: number,
+  ): void {
+    const { x0, z0, idx, groundAt } = ctx;
+    for (let dz = 0; dz < shape.depth; dz++) {
+      for (let dx = 0; dx < shape.width; dx++) {
+        const bx = wx + dx;
+        const bz = wz + dz;
+        const lx = bx - x0;
+        const lz = bz - z0;
+        if (lx < 0 || lx >= CS || lz < 0 || lz >= CS) continue;
+        const ground = groundAt(bx, bz);
+        if (ground < baseY) {
+          for (let y = ground + 1; y <= baseY; y++) data[idx(lx, y, lz)] = floor;
+        } else {
+          for (let y = baseY + 1; y <= ground; y++) data[idx(lx, y, lz)] = 0;
+        }
+      }
+    }
+  }
+
+  /** 把模板方块写入区块（跨区块裁剪；同一 (wx,wz,baseY) 永远写同一份方块） */
+  private writeTemplate(
+    ctx: GenContext,
+    data: Uint8Array,
+    shape: StructureTemplate,
+    wx: number,
+    wz: number,
+    baseY: number,
+  ): void {
+    const { x0, z0, idx } = ctx;
+    for (const blk of shape.blocks) {
+      const lx = wx + blk.dx - x0;
+      const lz = wz + blk.dz - z0;
+      const y = baseY + blk.dy;
+      if (lx < 0 || lx >= CS || lz < 0 || lz >= CS || y < 1 || y >= H) continue;
+      const blockId = this.ids[blk.block];
+      if (!blockId) continue;
+      data[idx(lx, y, lz)] = blockId;
+    }
+  }
+
+  /**
+   * 候选格 (gx,gz) 是否成村；成村则返回布局（结果带缓存）。
+   * 整村一次性判定：群系 / 坡度 / 出生点任一不满足则整村不生成，避免跨区块只写半村。
+   * 实体侧（村民生成）与 Worker 区块生成都走这里，保证两边看到同一批村庄。
+   */
+  villageAt(gx: number, gz: number): VillageLayout | null {
+    const key = `${gx},${gz}`;
+    const cached = this.villageCache.get(key);
+    if (cached !== undefined) return cached;
+    const layout = this.resolveVillage(gx, gz);
+    evictOldest(this.villageCache);
+    this.villageCache.set(key, layout);
+    return layout;
+  }
+
+  private resolveVillage(gx: number, gz: number): VillageLayout | null {
+    if (villageHash(this.seed, gx, gz, VILLAGE.salt) >= VILLAGE.chance) return null;
+    const layout = villageLayout(gx, gz, this.seed);
+    if (Math.hypot(layout.cx, layout.cz) <= VILLAGE.spawnClear) return null;
+    const centerBiome = this.biomeAt(layout.cx, layout.cz);
+    if (centerBiome === 'ocean' || centerBiome === 'beach') return null;
+    if (this.surfaceHeight(layout.cx, layout.cz) <= SEA_LEVEL) return null;
+    if (this.slopeAt(layout.cx, layout.cz) > VILLAGE.maxSlope) return null;
+    // 房屋占地逐列判定（与 house 结构同口径：整座不跨 ocean / beach）
+    for (const slot of layout.houses) {
+      const w = slot.rot % 2 === 0 ? 9 : 6;
+      const d = slot.rot % 2 === 0 ? 6 : 9;
+      for (let dz = 0; dz < d; dz++) {
+        for (let dx = 0; dx < w; dx++) {
+          const b = this.biomeAt(slot.x + dx, slot.z + dz);
+          if (b === 'ocean' || b === 'beach') return null;
+        }
+      }
+    }
+    // 村界圆内抽样（步长 2）：村道 / 村民活动范围不落水
+    for (let dz = -layout.radius; dz <= layout.radius; dz += 2) {
+      for (let dx = -layout.radius; dx <= layout.radius; dx += 2) {
+        if (dx * dx + dz * dz > layout.radius * layout.radius) continue;
+        const b = this.biomeAt(layout.cx + dx, layout.cz + dz);
+        if (b === 'ocean' || b === 'beach') return null;
+      }
+    }
+    return layout;
+  }
+
+  /** 落一座村：广场与小径铺砾石，水井 / 路灯 / 房屋各自整平后写模板 */
+  private placeVillage(layout: VillageLayout, ctx: GenContext, data: Uint8Array): void {
+    const palette = paletteFor(this.biomeAt(layout.cx, layout.cz));
+    const gravel = this.ids.gravel;
+    const cobble = this.ids.cobblestone;
+    const { x0, z0, idx, groundAt } = ctx;
+
+    // 村道只替换地表方块，不改高度
+    const paint = (wx: number, wz: number) => {
+      const lx = wx - x0;
+      const lz = wz - z0;
+      if (lx < 0 || lx >= CS || lz < 0 || lz >= CS) return;
+      const g = groundAt(wx, wz);
+      if (g < 1 || g >= H || !gravel) return;
+      data[idx(lx, g, lz)] = gravel;
+    };
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) paint(layout.cx + dx, layout.cz + dz);
+    }
+
+    const centerOf = (slot: { x: number; z: number; rot: number }) => ({
+      x: slot.x + (slot.rot % 2 === 0 ? 4 : 3),
+      z: slot.z + (slot.rot % 2 === 0 ? 3 : 4),
+    });
+
+    for (const slot of layout.houses) {
+      const c = centerOf(slot);
+      const steps = Math.max(Math.abs(c.x - layout.cx), Math.abs(c.z - layout.cz));
+      for (let i = 0; i <= steps; i++) {
+        const t = steps === 0 ? 0 : i / steps;
+        paint(Math.round(layout.cx + (c.x - layout.cx) * t), Math.round(layout.cz + (c.z - layout.cz) * t));
+      }
+    }
+
+    const well = buildWell(palette);
+    const wellY = this.surfaceHeight(layout.cx, layout.cz);
+    this.flattenFootprint(ctx, data, well, layout.cx - 1, layout.cz - 1, wellY, cobble);
+    this.writeTemplate(ctx, data, well, layout.cx - 1, layout.cz - 1, wellY);
+
+    const lamp = buildLamp();
+    for (const l of layout.lamps) {
+      const y = this.surfaceHeight(l.x, l.z);
+      this.flattenFootprint(ctx, data, lamp, l.x, l.z, y, cobble);
+      this.writeTemplate(ctx, data, lamp, l.x, l.z, y);
+    }
+
+    for (const slot of layout.houses) {
+      const shape = rotateStructure(buildStructure('village_house', palette), slot.rot);
+      const c = centerOf(slot);
+      const baseY = this.surfaceHeight(c.x, c.z);
+      this.flattenFootprint(ctx, data, shape, slot.x, slot.z, baseY, this.ids[palette.floor]);
+      this.writeTemplate(ctx, data, shape, slot.x, slot.z, baseY);
     }
   }
 
