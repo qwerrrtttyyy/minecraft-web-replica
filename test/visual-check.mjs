@@ -110,9 +110,14 @@ try {
 
   await page.goto(URL_UNDER_TEST, { waitUntil: 'load' });
   await page.waitForFunction('window.__mc !== undefined', { timeout: 30000 });
-  // 固定种子与模式：清掉存档后通过 sessionStorage 指定下一局
-  await page.evaluate(() => {
+  // 固定种子 / 模式 / 画质档：清掉存档后通过 sessionStorage 指定下一局；
+  // 画质钉死 high 且关闭动态分辨率——本测试按像素比对画面，governor 中途降采样会让断言失真
+  await page.evaluateOnNewDocument(() => {
     localStorage.clear();
+    localStorage.setItem(
+      'minecraft-ts-options-v1',
+      JSON.stringify({ quality: 'high', dynamicResolution: false, renderDistance: 5, landscapeMode: false }),
+    );
     sessionStorage.setItem('mc-ts-new-seed', '2026');
     sessionStorage.setItem('mc-ts-new-mode', 'creative');
   });
@@ -227,6 +232,110 @@ try {
   await page.screenshot({ path: path.join(OUT, 'visual-lights.png') });
   ok('火把自身方块光 14', lightValues.torch === 14, `got=${lightValues.torch}`);
   ok('火把向邻格发光', lightValues.near === 13, `got=${lightValues.near}`);
+
+  // ---------- 后处理（v1.6.4「流光」）：默认零变化 + 灵动视效可测 ----------
+  const fxDefault = await page.evaluate(() => ({
+    preset: window.__mc.postFx.preset,
+    active: window.__mc.postFx.active,
+  }));
+  ok(
+    '画面效果默认关闭且引擎直出',
+    fxDefault.preset === 'off' && fxDefault.active === false,
+    `preset=${fxDefault.preset} active=${fxDefault.active}`,
+  );
+  const moodBefore = await page.evaluate(() => {
+    const v = window.__mc.sky.visualState();
+    return { daylight: v.daylight, weatherDarkness: v.weatherDarkness };
+  });
+  // 整帧亮度网格：用于定位「开 / 关 bloom」差异最大的单元，断言不依赖固定坐标
+  const gridLum = (page, cols = 24, rows = 13) =>
+    page.evaluate(
+      ({ cols, rows }) =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() => {
+            const cv = document.querySelector('canvas');
+            const gl = cv.getContext('webgl2') || cv.getContext('webgl');
+            const w = gl.drawingBufferWidth,
+              h = gl.drawingBufferHeight;
+            const buf = new Uint8Array(w * h * 4);
+            gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+            const cw = Math.floor(w / cols),
+              ch = Math.floor(h / rows);
+            const out = [];
+            for (let r = 0; r < rows; r++) {
+              for (let c = 0; c < cols; c++) {
+                let sum = 0,
+                  n = 0;
+                for (let y = r * ch; y < (r + 1) * ch; y += 2) {
+                  for (let x = c * cw; x < (c + 1) * cw; x += 2) {
+                    const i = (y * w + x) * 4;
+                    sum += 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+                    n++;
+                  }
+                }
+                out.push(sum / n);
+              }
+            }
+            resolve(out);
+          });
+        }),
+      { cols, rows },
+    );
+  const gridOff = await gridLum(page);
+  await page.evaluate(() => window.__mc.postFx.setPreset('vivid'));
+  await sleep(1500);
+  const vividActive = await page.evaluate(() => window.__mc.postFx.active);
+  await page.screenshot({ path: path.join(OUT, 'visual-lights-vivid.png') });
+  ok('灵动视效下 composer 生效', vividActive === true);
+  const gridVivid = await gridLum(page);
+  await page.evaluate(() => {
+    window.__mc.postFx.composer.passes[1].enabled = false; // 关 bloom 保留调色
+  });
+  await sleep(800);
+  const gridNoBloom = await gridLum(page);
+  await page.evaluate(() => {
+    window.__mc.postFx.composer.passes[1].enabled = true;
+  });
+  let best = -1;
+  for (let i = 0; i < gridVivid.length; i++) {
+    const d = gridVivid[i] - gridNoBloom[i];
+    if (d > best) best = d;
+  }
+  const bestIdx = gridVivid.findIndex((v, i) => v - gridNoBloom[i] === best);
+  ok(
+    '灵动视效相对关闭档改变画面',
+    Math.max(...gridVivid.map((v, i) => Math.abs(v - gridOff[i]))) > 5,
+    `maxΔ=${Math.max(...gridVivid.map((v, i) => Math.abs(v - gridOff[i]))).toFixed(1)}`,
+  );
+  ok(
+    '暗部提亮来自 UnrealBloomPass',
+    best > 4 && gridVivid[bestIdx] > gridNoBloom[bestIdx] * 1.2,
+    `bestCell=${bestIdx} bloom=${gridVivid[bestIdx].toFixed(1)} noBloom=${gridNoBloom[bestIdx].toFixed(1)} Δ=${best.toFixed(1)}`,
+  );
+  await page.evaluate(() => window.__mc.postFx.setPreset('vanilla'));
+  await sleep(1000);
+  const vanillaState = await page.evaluate(() => ({
+    preset: window.__mc.postFx.preset,
+    active: window.__mc.postFx.active,
+  }));
+  ok('原彩档生效', vanillaState.preset === 'vanilla' && vanillaState.active === true);
+  await page.evaluate(() => window.__mc.postFx.setPreset('off'));
+  await sleep(1200);
+  const litBack = await sample(page, 540, 280, 200, 160);
+  ok(
+    '切回关闭档后画面回到基线',
+    Math.abs(litBack.lum - lit.lum) < Math.max(1.5, lit.lum * 0.1),
+    `base=${lit.lum.toFixed(1)} back=${litBack.lum.toFixed(1)}`,
+  );
+  const moodAfter = await page.evaluate(() => {
+    const v = window.__mc.sky.visualState();
+    return { daylight: v.daylight, weatherDarkness: v.weatherDarkness };
+  });
+  ok(
+    '画面效果切换不改变天空模拟状态',
+    moodBefore.daylight === moodAfter.daylight && moodBefore.weatherDarkness === moodAfter.weatherDarkness,
+    `before=${JSON.stringify(moodBefore)} after=${JSON.stringify(moodAfter)}`,
+  );
   // 移除三个光源，用同一块区域的亮度对比验证「方块光确实在照亮环境」
   await page.evaluate((s) => {
     const mc = window.__mc;

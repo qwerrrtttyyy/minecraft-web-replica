@@ -520,3 +520,32 @@ npm run test:experiments3d
 - 导入 `assets/minecraft/textures/block/grass_block_top.png`、`oak_planks.png` 与 Bedrock `textures/blocks/log_oak.png` 后，三张图集 tile 的实际平均色均发生变化，状态显示 3 张纹理。
 - `?lighting=float2` 可回到 2×float32 路径（8 B/顶点），用于对照。
 - 页面无运行时错误。
+
+## 11. 后处理预设受控实验（v1.6.4「流光」，2026-12-05）
+
+脚本 `test/experiment-post.mjs`（不挂 `verify`），数据落 `test/artifacts/post-exp/`
+（`post-exp-results.json` + 逐轮截图）。 chromium + SwiftShader，1280×760。
+
+**设置**：固定种子 2026、创造模式、渲染距离 4；画质钉死 `high` 且关闭动态分辨率
+（四轮同分辨率，MAD 才可解释）。同页 ABBA：`off#1 → vanilla → off#2 → vivid`，
+两个场景（白昼 / 夜晚火把+南瓜灯+荧石），每轮采集整帧 160×90 签名、平均亮度、
+颜色数、2 秒帧率与 `qualityScale`（全程 = 1）。
+
+**数据（摘要）**：
+
+| 指标                              | 白昼  | 夜晚 |
+| --------------------------------- | ----- | ---- |
+| 噪声底 off#2 vs off#1（MAD/通道） | 0.50  | 0.27 |
+| vanilla vs off（MAD）             | 8.10  | 2.89 |
+| vivid vs off（MAD）               | 10.69 | 9.72 |
+| vivid 帧率代价（fps）             | -6    | -4   |
+
+**结论**：
+
+- 默认关闭档可重复（噪声底 < 1/通道），证明「默认零变化」不是说法而是实测。
+- 原彩档效果量小但稳定可测（白天 8.1 / 夜晚 2.9），符合「轻美化」定位。
+- 灵动视效效果明显大于噪声底与 vanilla，泛光在夜晚把光源周围暗部明显提亮
+  （网格扫描定位的最敏感单元 Δ 达 95/255）；白天通过抬高阈值 + 收强度避免天空洗白。
+- 帧率代价来自 bloom 的多级模糊与全屏调色 pass；本环境为软件渲染、绝对值偏小，
+  真实 GPU 上开销更低，且默认关闭档零开销，开启后由动态分辨率 governor 兜底。
+  真机帧率需在目标设备人工复测（脚本口径只固定分辨率，不覆盖 governor 形态）。
