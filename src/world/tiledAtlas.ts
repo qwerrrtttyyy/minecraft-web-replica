@@ -37,19 +37,24 @@ const TILED_MAP_FRAGMENT = `
 /**
  * 安装到材质上。会保留并串联已有的 onBeforeCompile（水面波动动画也用它），
  * 每个材质用独立 cache key，避免 water 与 opaque 复用同一编译结果。
+ *
+ * `tileUvSize` 必须由调用方传入**本张图集**的 tile UV 尺寸：图集扩容（GRID 变化）后
+ * UV 尺寸跟着变，写死常量会让 shader 采样到相邻 tile。
  */
-export function installTiledAtlas(mat: THREE.Material): void {
+export function installTiledAtlas(mat: THREE.Material, tileUvSize: readonly [number, number] = TILE_UV_SIZE): void {
+  const uvSig = `${tileUvSize[0].toFixed(9)}:${tileUvSize[1].toFixed(9)}`;
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     prev.call(mat, shader, renderer);
-    shader.uniforms.uTileSize = { value: new THREE.Vector2(TILE_UV_SIZE[0], TILE_UV_SIZE[1]) };
+    shader.uniforms.uTileSize = { value: new THREE.Vector2(tileUvSize[0], tileUvSize[1]) };
     shader.vertexShader =
       VERT_PREAMBLE +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvTileOrigin = aTileOrigin;');
     shader.fragmentShader =
       FRAG_PREAMBLE + shader.fragmentShader.replace('#include <map_fragment>', TILED_MAP_FRAGMENT);
   };
-  // three 默认以 onBeforeCompile.toString() 作为 cache key；此处按材质实例区分，
-  // 保证 water（额外顶点动画）与 opaque 不会误共享 program。
-  mat.customProgramCacheKey = () => `tiled-atlas-v2-${mat.uuid}`;
+  // three 默认以 onBeforeCompile.toString() 作为 cache key；此处按材质实例 + UV 签名区分，
+  // 保证 water（额外顶点动画）与 opaque 不会误共享 program，图集换档后也不会复用旧 UV 的编译结果。
+  // v3：UV 尺寸进入 key（v2 的 key 不含 UV，图集扩容后会命中旧 program）。
+  mat.customProgramCacheKey = () => `tiled-atlas-v3-${uvSig}-${mat.uuid}`;
 }

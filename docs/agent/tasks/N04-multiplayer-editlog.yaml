@@ -10,7 +10,8 @@ description: |
   - 传输抽象 NetTransport + 完美协商 RtcTransport（手工 SDP/ICE 信令，无服务器）
     + 16 KiB 应用层分片 + 未开通时链路层缓冲。
   - 协议信封（'M''P' | version | type | len | body），控制面 JSON、数据面复用
-    netCodec 帧（varint/zigzag/seqDelta + CRC32）。PROTOCOL_VERSION=2。
+    netCodec 帧（varint/zigzag/seqDelta + CRC32）。PROTOCOL_VERSION=3（16 位方块 id 后
+    信封升版：id 占低 16 位、system 标志上移到 bit16）。
   - 会话：HELLO/WELCOME/EDIT/CLIENT_EDIT/PROGRESS/BYE；丢包由 PROGRESS 心跳 +
     宿主补发缺口自愈；编辑史两层压缩（近窗 2000 + 逐格最新值，上限 20 万格）。
   - 访客侧冻结确定性世界系统（policy.simulateWorldSystems）：火焰 / 作物 / 下落 /
@@ -55,7 +56,7 @@ outputs:
   - world hook: setBlock 与批量写入在改动时调用 editHook(k,id,source)，回放/读档不调用
   - remote apply: World.applyRemoteEdit(k,id,{persist}) 写库/标脏/光照与本地一致，坐标需整数且在 ±MAX_REMOTE_COORD 内
   - transport: NetTransport 契约 + LoopbackBus（星型/丢包注入）+ RtcTransport（完美协商/分片/未开通缓冲）
-  - protocol: 信封版本 2，类型 HELLO/WELCOME/EDIT/CLIENT_EDIT/PROGRESS/BYE；控制面 JSON、数据面 netCodec 帧
+  - protocol: 信封版本 3（16 位 id，system 标志在 bit16），类型 HELLO/WELCOME/EDIT/CLIENT_EDIT/PROGRESS/BYE；控制面 JSON、数据面 netCodec 帧
   - resync: 访客每 500ms 上报水位，宿主只补 seq>水位的缺口；追平后零额外流量
   - compaction: 宿主编辑史 = 近窗 2000 条 + 逐格最新值（≤20 万格），重同步按「改过多少格」计代价
   - policy: 访客侧 simulateWorldSystems=false，火焰/作物/下落/TNT 不本地推进

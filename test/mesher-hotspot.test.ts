@@ -19,7 +19,11 @@ describe('mesher-hotspot', () => {
      *   node test/mesher-hotspot-check.cjs --record   # 重写 baseline.json（只在改 fixture 时用）
      *
      * 这是 characterization guard：在当前未优化代码上先跑绿并记录基线，后续 mesher 优化必须
-     * 保持 hash 不变。hash 是唯一硬断言（quad 顺序 + 全部顶点属性逐字节一致）。
+     * 保持输出不变。硬断言有两条：
+     *   1. **逐通道顶点总数**（结构量，跨机器稳定）——抓「少一面 / 多一面 / 合并失效 / 通道串台」；
+     *   2. 同一进程内两次 hash 一致（quad 顺序 + 全部顶点属性逐字节）。
+     * hash 本身不跨机器比较：它依赖 Float32 未初始化位，换机器 / 换预热状态会漂移，
+     * 拿它当跨机判据会把「环境不同」误判成几何回归。
      *
      * 计时是 Node 代理指标：打印 8 轮平均每块 ms 与相对基线的倍数，并标出是否达到
      * `msPerChunk <= baseline/1.5` 目标；本机无浏览器，p95<33ms 只能在有浏览器环境验证，
@@ -32,6 +36,7 @@ describe('mesher-hotspot', () => {
     const { performance } = await import('node:perf_hooks');
     const { SnapshotMeshSource } = await import('../src/world/snapshotSource');
     const { meshChunk } = await import('../src/world/mesher');
+    const { MESH_CHANNELS } = await import('../src/world/meshTypes');
     const { makeMeshSet, meshHash } = await import('./mesher-fixture');
 
     const BASELINE_PATH = path.join(__dirname, 'mesher-hotspot-baseline.json');
@@ -57,6 +62,29 @@ describe('mesher-hotspot', () => {
         yCount: sectionHeight,
       })),
     );
+
+    /**
+     * 逐通道顶点总数（结构量护栏）：本 fixture 的实测值，origin/main 与 16 位迁移分支
+     * 逐项相同（16 位只改数据宽度，不改几何）。改 fixture / 改几何时按新实测更新这里。
+     */
+    const EXPECTED_VERTICES: Record<string, number> = {
+      opaque: 133020,
+      emissive: 0,
+      transparent: 552,
+      water: 7832,
+    };
+
+    function vertexTotals(): Record<string, number> {
+      const totals: Record<string, number> = {};
+      for (const { src, yBase, yCount } of sources) {
+        const out = meshChunk(src, yBase, yCount);
+        for (const ch of MESH_CHANNELS) {
+          const g = out[ch];
+          totals[ch] = (totals[ch] ?? 0) + (g ? g.positions.length / 3 : 0);
+        }
+      }
+      return totals;
+    }
 
     /** 集合哈希：按 fixture 顺序串联 24 个单块 meshHash 的 hex 后再 sha256 */
     function setHash() {
@@ -118,6 +146,12 @@ describe('mesher-hotspot', () => {
       const hash2 = setHash();
       assert.strictEqual(hash, hash2, `同一 fixture 连续两次 hash 漂移：${hash} vs ${hash2}`);
       console.log(`  ✓ 连续两次输出 hash 一致（${hash.slice(0, 12)}…，历史基线 ${baseline.hash.slice(0, 12)}…）`);
+
+      // 结构量护栏：顶点总数跨机器稳定，是真正的几何回归判据
+      const totals = vertexTotals();
+      console.log(`  顶点总数  : ${JSON.stringify(totals)}`);
+      assert.deepStrictEqual(totals, EXPECTED_VERTICES, `逐通道顶点总数偏离基线：${JSON.stringify(totals)}`);
+      console.log('  ✓ 逐通道顶点总数与基线一致');
 
       // 目标达成情况如实报告，不作为失败条件（机器噪声 / 无浏览器环境）。
       const baseMs = baseline.msPerChunk;

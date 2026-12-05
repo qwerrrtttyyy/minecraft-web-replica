@@ -1,10 +1,9 @@
 /**
  * 存储访问器守卫（P0 · mod 系统地基）。
  *
- * 方块与光照数据最终要换成「chunk 局部 palette + 位压缩」以解除 id 上限（当前
- * `Chunk.data` 是 `Uint8Array`，id 只能 0..255，内置已占 1..200）。届时只改
- * `Chunk` 的存储实现、调用方不动 —— 前提是**没有任何调用方**绕过访问器直接摸
- * `chunk.data` / `chunk.sky` / `chunk.block`。
+ * `Chunk.data` 已从 `Uint8Array` 换成 `Uint16Array`（方块 id 0..65535），光照仍是
+ * `Uint8Array`（等级 0..15）。换存储只改了 `Chunk` 内部与已枚举的逃逸口，调用方不动 ——
+ * 前提是**没有任何调用方**绕过访问器直接摸 `chunk.data` / `chunk.sky` / `chunk.block`。
  *
  * 检测方式：用 TypeScript 编译器 API 建 src 的程序，再对每个 `.data` / `.sky` /
  * `.block` 属性访问与元素访问做**类型判定**——接收者类型是 `Chunk` 才算违规。
@@ -317,13 +316,22 @@ describe('存储访问器守卫', () => {
     expect(chunk.idx(1, 0, 0) - chunk.idx(0, 0, 0)).toBe(1);
     expect(chunk.idx(0, 0, 1) - chunk.idx(0, 0, 0)).toBe(CS);
 
-    // 方块 id
+    // 方块 id：16 位范围内的高位值必须原样存取（>255 不再截断）
     chunk.setBlockId(15, 79, 15, 200);
     expect(chunk.getBlockId(15, 79, 15)).toBe(200);
+    chunk.setBlockId(0, 0, 0, 60000);
+    expect(chunk.getBlockId(0, 0, 0)).toBe(60000);
+    chunk.setBlockId(0, 0, 0, 0);
     expect(chunk.getBlockId(0, 0, 0)).toBe(0);
 
+    // 元素宽度契约：方块 16 位、光照 8 位。改回 Uint8Array 会让 id > 255 被静默截断，
+    // 这条断言就是防止「悄悄改窄」的回归守卫。
+    expect(chunk.data.BYTES_PER_ELEMENT).toBe(2);
+    expect(chunk.sky.BYTES_PER_ELEMENT).toBe(1);
+    expect(chunk.block.BYTES_PER_ELEMENT).toBe(1);
+
     // 批量装载走 loadBlocks，且不与活缓冲共享引用
-    const buf = new Uint8Array(CS * CS * 80);
+    const buf = new Uint16Array(CS * CS * 80);
     buf[0] = 42;
     chunk.loadBlocks(buf);
     expect(chunk.getBlockId(0, 0, 0)).toBe(42);

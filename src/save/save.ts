@@ -2,6 +2,7 @@ import { type GameMode, WORLD_HEIGHT } from '../core/types';
 import { isKnownMaterial } from '../player/smelting';
 import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } from '../player/survival';
 import { isPlainRecord } from '../services/plugins/saveBag';
+import { MAX_BLOCK_ID } from '../world/blocks';
 import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
 
 /**
@@ -109,10 +110,10 @@ const isBotanySave = (v: unknown): boolean => {
   if ((b.v !== 1 && b.v !== 2) || !Array.isArray(b.plants) || !Array.isArray(b.soil)) return false;
   for (const p of b.plants) {
     if (!Array.isArray(p) || p.length !== 6) return false;
-    // x / z 支持负数（世界允许负坐标），y 限定在有效高度内，id 1..255
+    // x / z 支持负数（世界允许负坐标），y 限定在有效高度内，id 1..MAX_BLOCK_ID（16 位）
     if (!p.slice(0, 4).every((n) => Number.isInteger(n))) return false;
     if ((p[1] as number) < 1 || (p[1] as number) > 79) return false;
-    if ((p[3] as number) <= 0 || (p[3] as number) > 255) return false;
+    if ((p[3] as number) <= 0 || (p[3] as number) > MAX_BLOCK_ID) return false;
     if (!finite(p[4]) || (p[4] as number) < 0 || (p[4] as number) > 100) return false;
     if (p[5] !== 0 && p[5] !== 1) return false;
   }

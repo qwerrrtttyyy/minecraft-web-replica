@@ -10,21 +10,37 @@ import { FACES } from '../world/faces';
 
 const TILE = 16;
 /**
- * 32×32 = 1024 槽：内置方块 + 22 种插件植物 + 物品 + 运行时 registerTile 都有富余。
- * v1.7.0 起从 16×16 扩容：评估报告指出 256 槽是内容扩张的硬天花板，
- * 8 种新花卉 + 蜂巢 / 蜂蜜恰好把旧图集用满。UV 尺寸由 GRID 推导，shader 走 uniform，
- * 扩容不需要改顶点布局。
+ * 64×64 = 4096 槽：16 位方块 id 落地后 id 不再是天花板，图集才是。
+ * 历史：v1.7.0 从 16×16 扩到 32×32（1024 槽），16 位 id 迁移再扩到 64×64。
+ * UV 尺寸由 GRID 推导、shader 走 uniform，扩容不需要改顶点布局。
  */
-const GRID = 32;
-const SIZE = TILE * GRID;
+export const DEFAULT_GRID = 64;
+/** 图集网格上限：再往上单张画布的内存与上传成本不划算（4096 tile 已是 1024²） */
+export const MAX_GRID = 64;
+const GRID = DEFAULT_GRID;
 
 /**
- * tile 边缘内缩（占 tile 比例）：防止图集渗色。
- * 全部 tile 共用同一个内缩，因此 tile 的 UV 尺寸也是常量。
+ * tile 边缘内缩（**像素**）：防止图集渗色。
+ * 32×32（512 画布）时代的内缩是 0.02 个 tile = 0.64 像素；扩容到 1024 画布后
+ * 必须保持像素恒定，否则按 UV 比例算出来的内缩会随画布等比缩小，方块边缘出现缝隙。
  */
-export const TILE_INSET = 0.02 / TILE;
-/** 单个 tile 的 UV 尺寸 [du, dv]，全图集一致 —— 顶点只需存 tile 起点 */
-export const TILE_UV_SIZE: readonly [number, number] = [1 / GRID - TILE_INSET * 2, 1 / GRID - TILE_INSET * 2];
+export const TILE_INSET_PX = 0.64;
+
+/** 某档 GRID 下的 UV 内缩（由恒定像素值换算） */
+export function tileInsetFor(grid: number): number {
+  return TILE_INSET_PX / (TILE * grid);
+}
+
+/** 某档 GRID 下单个 tile 的 UV 尺寸 [du, dv]（内缩恒定 → 采样窗口恒定） */
+export function tileUvSizeFor(grid: number): readonly [number, number] {
+  const inset = tileInsetFor(grid);
+  return [1 / grid - inset * 2, 1 / grid - inset * 2];
+}
+
+/** 默认档（GRID = 64）的内缩与 tile UV 尺寸 */
+export const TILE_INSET = tileInsetFor(GRID);
+/** 单个 tile 的 UV 尺寸 [du, dv]，同一图集内一致 —— 顶点只需存 tile 起点 */
+export const TILE_UV_SIZE: readonly [number, number] = tileUvSizeFor(GRID);
 
 /** 像素画布 */
 class Px {
@@ -2091,7 +2107,7 @@ function builtinPainters(): Record<string, Painter> {
 /**
  * 新增的两个方块侧面纹理。
  * 定义在此处、并在构造函数中放到全部既有纹理之后注册，是为了让既有 64 张 tile
- * 的图集索引保持 0..63 完全不变。图集为 32×32=1024 格、UV 按 GRID 动态计算，
+ * 的图集索引保持 0..63 完全不变。图集格数与 UV 都按实例的 GRID 动态计算，
  * 新增两张不会触发扩容，也不影响任何既有纹理的渲染。
  */
 
@@ -2779,8 +2795,25 @@ export class TextureAtlas {
   private canvas: HTMLCanvasElement;
   private tileCache = new Map<string, HTMLCanvasElement>();
   private avgCache = new Map<string, [number, number, number]>();
+  /** 本实例的网格边长（tile 数）。默认 DEFAULT_GRID；测试可指定别的档位做等价对照 */
+  readonly grid: number;
+  /** 画布边长（像素）= TILE * grid */
+  private readonly size: number;
+  /** 本实例的 UV 内缩（像素恒定换算） */
+  private readonly inset: number;
+  /** 本实例单个 tile 的 UV 尺寸 [du, dv]（shader uniform 与 UV 计算共用） */
+  readonly tileUvSize: readonly [number, number];
 
-  constructor() {
+  constructor(opts: { grid?: number } = {}) {
+    const grid = opts.grid ?? GRID;
+    // 只接受 1..MAX_GRID 的 2 的幂：UV 换算与画布尺寸都按 2 的幂推导
+    if (!Number.isInteger(grid) || grid < 1 || grid > MAX_GRID || (grid & (grid - 1)) !== 0) {
+      throw new Error(`非法的图集 GRID: ${grid}（要求 1..${MAX_GRID} 之间的 2 的幂）`);
+    }
+    this.grid = grid;
+    this.size = TILE * grid;
+    this.inset = tileInsetFor(grid);
+    this.tileUvSize = tileUvSizeFor(grid);
     const builtins = builtinPainters();
     for (const [name, fn] of Object.entries(builtins)) this.painters.set(name, fn);
     this.painters.set('white_wool', woolPainter(0xe9ecec));
@@ -3636,8 +3669,8 @@ export class TextureAtlas {
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 
     this.canvas = document.createElement('canvas');
-    this.canvas.width = SIZE;
-    this.canvas.height = SIZE;
+    this.canvas.width = this.size;
+    this.canvas.height = this.size;
     this.paintAll();
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.magFilter = THREE.NearestFilter;
@@ -3648,7 +3681,7 @@ export class TextureAtlas {
 
   private paintAll() {
     const ctx = this.canvas.getContext('2d')!;
-    ctx.clearRect(0, 0, SIZE, SIZE);
+    ctx.clearRect(0, 0, this.size, this.size);
     for (const name of this.painters.keys()) this.paintOne(name);
     this.tileCache.clear();
     this.avgCache.clear();
@@ -3667,7 +3700,7 @@ export class TextureAtlas {
     const p = new Px();
     painter(p, mulberry32(hashStr(name)));
     const img = new ImageData(p.data, TILE, TILE);
-    ctx.putImageData(img, (idx % GRID) * TILE, ((idx / GRID) | 0) * TILE);
+    ctx.putImageData(img, (idx % this.grid) * TILE, ((idx / this.grid) | 0) * TILE);
     this.tileCache.delete(name);
     this.avgCache.delete(name);
   }
@@ -3678,8 +3711,8 @@ export class TextureAtlas {
     painter: (setPixel: (x: number, y: number, hexColor: number, alpha?: number) => void, rng: () => number) => void,
   ) {
     if (!this.painters.has(name)) {
-      if (this.indices.size >= GRID * GRID) {
-        throw new Error(`纹理图集已满（${GRID * GRID} 格），无法注册 ${name}`);
+      if (this.indices.size >= this.grid * this.grid) {
+        throw new Error(`纹理图集已满（${this.grid * this.grid} 格），无法注册 ${name}`);
       }
       this.indices.set(name, this.indices.size);
     }
@@ -3692,12 +3725,12 @@ export class TextureAtlas {
     return this.painters.has(name);
   }
 
-  /** 带半像素内缩的 UV，防止图集渗色 */
+  /** 带像素内缩的 UV，防止图集渗色（内缩量按 GRID 换算，像素值恒定） */
   uv(name: string): [number, number, number, number] {
     const idx = this.indices.get(name) ?? 0;
-    const u0 = (idx % GRID) / GRID + TILE_INSET;
-    const v0 = 1 - (((idx / GRID) | 0) + 1) / GRID + TILE_INSET;
-    return [u0, v0, u0 + TILE_UV_SIZE[0], v0 + TILE_UV_SIZE[1]];
+    const u0 = (idx % this.grid) / this.grid + this.inset;
+    const v0 = 1 - (((idx / this.grid) | 0) + 1) / this.grid + this.inset;
+    return [u0, v0, u0 + this.tileUvSize[0], v0 + this.tileUvSize[1]];
   }
 
   tileNames(): string[] {
@@ -3708,7 +3741,7 @@ export class TextureAtlas {
     const idx = this.indices.get(name);
     if (idx === undefined) return null;
     const ctx = this.canvas.getContext('2d')!;
-    return ctx.getImageData((idx % GRID) * TILE, ((idx / GRID) | 0) * TILE, TILE, TILE);
+    return ctx.getImageData((idx % this.grid) * TILE, ((idx / this.grid) | 0) * TILE, TILE, TILE);
   }
 
   applyTileImages(images: ReadonlyMap<string, ImageData>): number {
@@ -3717,7 +3750,7 @@ export class TextureAtlas {
     for (const [name, image] of images) {
       const idx = this.indices.get(name);
       if (idx === undefined || image.width !== TILE || image.height !== TILE) continue;
-      ctx.putImageData(image, (idx % GRID) * TILE, ((idx / GRID) | 0) * TILE);
+      ctx.putImageData(image, (idx % this.grid) * TILE, ((idx / this.grid) | 0) * TILE);
       applied++;
     }
     if (applied > 0) {
@@ -3741,7 +3774,7 @@ export class TextureAtlas {
     c.height = TILE;
     const ctx = c.getContext('2d')!;
     const idx = this.indices.get(name) ?? 0;
-    ctx.drawImage(this.canvas, (idx % GRID) * TILE, ((idx / GRID) | 0) * TILE, TILE, TILE, 0, 0, TILE, TILE);
+    ctx.drawImage(this.canvas, (idx % this.grid) * TILE, ((idx / this.grid) | 0) * TILE, TILE, TILE, 0, 0, TILE, TILE);
     this.tileCache.set(name, c);
     return c;
   }

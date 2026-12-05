@@ -3,7 +3,7 @@
  *
  * 背景：存档 v3 的 edits 走 palette 存方块名，数字 id 可跨版本重排；因此 mod 方块
  * 不再硬编码 id，改由注册表从 230 起按注册调用顺序分配。同一构建内顺序稳定，
- * 多人联机的 `id|0x100` 位打包才不会两端错位。
+ * 多人联机的 `id|0x10000` 位打包（id 占低 16 位）才不会两端错位。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -92,17 +92,22 @@ describe('block-registry-namespace', () => {
     expect(reg.get(230).name).toBe('air');
   });
 
-  it('e. 分配超过 255：抛明确错误并提示总数上限', () => {
+  it('e. 分配器到上限后抛明确错误（不靠真注册满 65306 个）', () => {
     const reg = builtinRegistry();
-    for (let i = 0; i < MOD_BLOCK_ID_CAPACITY; i++) {
-      expect(reg.register(modBlock(`my_mod:block_${i}`)).id).toBe(MOD_BLOCK_ID_START + i);
-    }
-    expect(reg.byNameGet(`my_mod:block_${MOD_BLOCK_ID_CAPACITY - 1}`)!.id).toBe(MAX_BLOCK_ID);
+    // 16 位 id 把槽位从 26 个扩到 65306 个：逐个注册到满会让本用例随容量线性变慢
+    // （实测 4s+，全量并行时超 5s 超时），而边界行为只需要「游标在上限前一格」。
+    // 注册表没有反注销、分配游标单调递增，因此把游标推到 MAX_BLOCK_ID 后注册一个，
+    // 走的正是「最后一个槽位 + 下一个必抛错」的真实路径。
+    (reg as unknown as { nextModId: number }).nextModId = MAX_BLOCK_ID;
+    expect(reg.register(modBlock('my_mod:last_slot')).id).toBe(MAX_BLOCK_ID);
     expect(() => reg.register(modBlock('my_mod:one_too_many'))).toThrow(
       new RegExp(
-        `mod 方块 id 已用尽: my_mod:one_too_many 无法分配（230~255 共 ${MOD_BLOCK_ID_CAPACITY} 个槽位，mod 方块总数上限 ${MOD_BLOCK_ID_CAPACITY}）`,
+        `mod 方块 id 已用尽: my_mod:one_too_many 无法分配（230~65535 共 ${MOD_BLOCK_ID_CAPACITY} 个槽位，mod 方块总数上限 ${MOD_BLOCK_ID_CAPACITY}）`,
       ),
     );
+    // 账本自洽：容量 = 上限 − 起点 + 1
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1);
+    expect(MOD_BLOCK_ID_START).toBe(230);
   });
 
   it('f. 两个 mod 用相同 `<modid>:<name>`：重名抛错', () => {

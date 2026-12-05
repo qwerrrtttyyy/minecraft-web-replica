@@ -207,8 +207,8 @@ describe('botany-rules', () => {
           t.reg.byNameGet('glow_fern').id === 147,
       );
       ok(
-        '全部 id ≤ 255（Uint8Array 存储安全）',
-        EXPANSION_PLANTS.every((p) => t.reg.byNameGet(p.name).id <= 255),
+        '全部 id ≤ 65535（Uint16Array 存储安全）',
+        EXPANSION_PLANTS.every((p) => t.reg.byNameGet(p.name).id <= 65535),
       );
       ok('覆盖 solar / hydro / fungal 三类代谢', new Set(EXPANSION_PLANTS.map((p) => p.trait.metabolism)).size === 3);
       ok(
@@ -790,12 +790,13 @@ describe('botany-rules', () => {
       {
         const ids = EXPANSION_PLANTS.map((p) => p.id);
         ok(
-          '22 种扩展植物 id 159~197 唯一且 ≤255',
+          '22 种扩展植物 id 159~197 唯一且 ≤65535',
           ids.length === 22 &&
             new Set(ids).size === 22 &&
             ids.every(
               (v, i) =>
-                v === (i < 6 ? 159 + i : i < 10 ? 181 + (i - 6) : i < 14 ? 185 + (i - 10) : 190 + (i - 14)) && v <= 255,
+                v === (i < 6 ? 159 + i : i < 10 ? 181 + (i - 6) : i < 14 ? 185 + (i - 10) : 190 + (i - 14)) &&
+                v <= 65535,
             ),
           ids.join(','),
         );

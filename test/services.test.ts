@@ -9,6 +9,7 @@ import { EventChannel } from '../src/services/events/EventChannel';
 import { EventService } from '../src/services/events/EventService';
 import { PluginService, scopeAPI } from '../src/services/plugins/PluginService';
 import { ServiceContainer, token } from '../src/services/ServiceContainer';
+import { MAX_BLOCK_ID } from '../src/world/blocks';
 
 const throws = (fn: () => unknown, re?: RegExp) => {
   let msg = '';
@@ -252,7 +253,7 @@ const makeFakeApi = (): any => {
     registerBlock(input: any) {
       if (registeredByName.has(input.name)) throw new Error(`方块名重复: ${input.name}`);
       const id = input.id ?? 200;
-      if (id < 1 || id > 255) throw new Error(`方块 id 超出 1~255: ${id}`);
+      if (id < 1 || id > MAX_BLOCK_ID) throw new Error(`方块 id 超出 1~${MAX_BLOCK_ID}: ${id}`);
       if (registeredById.has(id)) throw new Error(`方块 id 重复: ${id}`);
       const def = { ...input, id, drops: input.drops ?? [{ name: 'self' }] };
       registeredById.set(id, def);
@@ -701,15 +702,19 @@ describe('权限裁剪', () => {
         }),
       /方块 id 重复: 1/,
     );
-    // id 超出 1~255 → 抛错
+    // id 超出 1~65535 → 抛错（300 在 16 位范围内，已合法）
     throws(
       () =>
-        scoped.registerBlock({ name: 'test:outrange', id: 300, tiles: { top: 'test', bottom: 'test', side: 'test' } }),
-      /方块 id 超出 1~255/,
+        scoped.registerBlock({
+          name: 'test:outrange',
+          id: 65536,
+          tiles: { top: 'test', bottom: 'test', side: 'test' },
+        }),
+      /方块 id 超出 1~65535/,
     );
     throws(
       () => scoped.registerBlock({ name: 'test:neg', id: 0, tiles: { top: 'test', bottom: 'test', side: 'test' } }),
-      /方块 id 超出 1~255/,
+      /方块 id 超出 1~65535/,
     );
   });
 

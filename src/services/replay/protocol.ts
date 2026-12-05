@@ -16,7 +16,11 @@ import { parseBlockKey } from '../../core/types';
 import { decodeFrame, encodeFrame, frameMaxBytes } from '../../wasm/netCodec';
 import type { NetEdit } from './editLog';
 
-export const PROTOCOL_VERSION = 2;
+/**
+ * 信封版本。v3：方块 id 从 8 位扩到 16 位，system 标志位从 bit8 上移到 bit16
+ * （见 `editsToRecords` / `decodeEditsMessage`），旧版帧不再兼容。
+ */
+export const PROTOCOL_VERSION = 3;
 export const MESSAGE_TYPE = {
   HELLO: 1,
   WELCOME: 2,
@@ -99,8 +103,8 @@ export function decodeEditsMessage(msg: DecodedMessage): NetEdit[] | null {
     out.push({
       seq: view[i],
       k,
-      id: view[i + 4] & 0xff,
-      source: (view[i + 4] & 0x100) !== 0 ? 'system' : 'persist',
+      id: view[i + 4] & 0xffff,
+      source: (view[i + 4] & 0x10000) !== 0 ? 'system' : 'persist',
     });
   }
   return out;
@@ -123,7 +127,7 @@ export function encodePendingEditsMessage(type: number, edits: readonly PendingE
     records[o + 1] = xyz[0];
     records[o + 2] = xyz[1];
     records[o + 3] = xyz[2];
-    records[o + 4] = edits[i].id | (edits[i].source === 'system' ? 0x100 : 0);
+    records[o + 4] = edits[i].id | (edits[i].source === 'system' ? 0x10000 : 0);
   }
   const dst = new Uint8Array(frameMaxBytes(edits.length));
   const n = encodeFrame(dst, records, edits.length);
@@ -141,7 +145,7 @@ export function editsToRecords(edits: readonly NetEdit[]): Int32Array {
     out[o + 1] = xyz[0];
     out[o + 2] = xyz[1];
     out[o + 3] = xyz[2];
-    out[o + 4] = e.id | (e.source === 'system' ? 0x100 : 0);
+    out[o + 4] = e.id | (e.source === 'system' ? 0x10000 : 0);
   }
   return out;
 }
