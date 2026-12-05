@@ -29,6 +29,16 @@ export const MAX_QUALITY_SCALE = 1.5;
  * 引擎主循环：渲染器、场景、相机、系统调度、尺寸自适应。
  * 扩展点：engine.addSystem() 可挂入任意自定义更新逻辑。
  */
+
+/** 可选渲染管线（后处理）：存在时替代直出，尺寸变化需同步 */
+export interface RenderPipeline {
+  /** 是否正在接管渲染；false 时 engine 直出（零开销） */
+  readonly active: boolean;
+  render(dt: number): void;
+  setSize(width: number, height: number, pixelRatio: number): void;
+  dispose(): void;
+}
+
 export class Engine {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -55,6 +65,8 @@ export class Engine {
   onRawFrame: ((dtSeconds: number) => void) | null = null;
   /** 同帧截图钩子：紧随 renderer.render 调用，让 readPixels/toDataURL 取到当前帧画面 */
   onAfterRender: (() => void) | null = null;
+  /** 可选后处理管线（v1.6.4「流光」）：null = 直出，与改造前路径一致 */
+  private post: RenderPipeline | null = null;
   /** 相机归属者：null = 玩家可写；非空（如 'photo'）时玩家侧须让出相机控制 */
   cameraOwner: string | null = null;
   /** 保存监听器引用，dispose 时解绑，避免组件化复用时累积泄漏 */
@@ -119,6 +131,29 @@ export class Engine {
     this.qualityScale = s;
     this.applyPixelRatio();
     this.renderer.setSize(this.container.clientWidth || innerWidth, this.container.clientHeight || innerHeight);
+    this.syncPostSize();
+  }
+
+  /** 挂载 / 卸下可选渲染管线；挂载时立即按当前画布尺寸对齐 */
+  setPostFx(post: RenderPipeline | null): void {
+    this.post = post;
+    if (post) {
+      post.setSize(
+        this.container.clientWidth || innerWidth,
+        this.container.clientHeight || innerHeight,
+        this.renderer.getPixelRatio(),
+      );
+    }
+  }
+
+  /** 把当前画布尺寸 / 像素比同步给后处理管线（动态分辨率与窗口缩放都会走到这里） */
+  private syncPostSize(): void {
+    if (!this.post) return;
+    this.post.setSize(
+      this.container.clientWidth || innerWidth,
+      this.container.clientHeight || innerHeight,
+      this.renderer.getPixelRatio(),
+    );
   }
 
   /** 像素比 = 设备基础 × 省电档位 × 超采样档位，钳到硬上限 */
@@ -133,6 +168,7 @@ export class Engine {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.syncPostSize();
   }
 
   addSystem<T extends System>(system: T): T {
@@ -160,8 +196,9 @@ export class Engine {
         for (const s of this.systems) s.update(dt, this.elapsed);
       }
       if (this.contextLost) return; // 上下文丢失：不渲染，恢复后自动继续
-      this.renderer.render(this.scene, this.camera);
-      this.onAfterRender?.(); // 截图必须在 render 之后的同一帧、同一次 rAF 内取画面
+      if (this.post?.active) this.post.render(dt);
+      else this.renderer.render(this.scene, this.camera);
+      this.onAfterRender?.(); // 截图必须在渲染之后的同一帧、同一次 rAF 内取画面
     };
     loop();
   }
@@ -178,6 +215,7 @@ export class Engine {
     if (this.isMobile && window.visualViewport) {
       window.visualViewport.removeEventListener('resize', this.onVisualResize);
     }
+    this.post?.dispose();
     this.renderer.dispose();
   }
 }

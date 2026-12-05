@@ -19,6 +19,8 @@ export type MesherThreads = 'auto' | 'main' | 1 | 2 | 4;
 export type FrameTarget = 'auto' | 30 | 60 | 120;
 /** 地形生成线程：auto 从网格池匀出，0 = 不启用（主线程同步），其余为固定数量 */
 export type GenThreads = 'auto' | 0 | 1 | 2 | 4;
+/** 画面效果预设：off = 关闭（默认，完全绕过后处理）；vanilla = 原彩；vivid = 灵动视效 */
+export type PostFxPreset = 'off' | 'vanilla' | 'vivid';
 
 export interface Options {
   /** 音效总开关 */
@@ -85,6 +87,8 @@ export interface Options {
   jei: boolean;
   /** 动态分辨率：auto 画质下允许 governor 按帧耗时升降渲染分辨率（桌面/移动端均可，默认开） */
   dynamicResolution: boolean;
+  /** 画面效果预设（后处理链档位，默认关闭＝零额外开销） */
+  postFx: PostFxPreset;
   /** 目标帧率档：决定 governor 的预算（auto = 跟随屏幕实测刷新率） */
   frameTarget: FrameTarget;
   /** 开发者：地形生成线程（Worker 只算 data；0/主线程为同步回退） */
@@ -135,6 +139,7 @@ export const DEFAULT_OPTIONS: Options = {
   jei: false,
   dynamicResolution: true,
   frameTarget: 'auto',
+  postFx: 'off',
   genThreads: 'auto',
   vanillaUI: true,
   densityTerrain: false,
@@ -145,6 +150,13 @@ const MESHER_THREAD_OPTIONS: readonly MesherThreads[] = ['auto', 'main', 1, 2, 4
 const FRAME_TARGETS: readonly FrameTarget[] = ['auto', 30, 60, 120];
 const GEN_THREAD_OPTIONS: readonly GenThreads[] = ['auto', 0, 1, 2, 4];
 const RANDOM_TICK_SPEEDS: readonly RandomTickSpeed[] = [0, 1, 2, 3];
+/** 画面效果预设白名单（设置页循环行 / URL ?post= 校验共用） */
+export const POST_FX_PRESETS: readonly PostFxPreset[] = ['off', 'vanilla', 'vivid'];
+
+/** 画面效果预设的合法取值判定（URL 参数 / 导入校验共用） */
+export function isPostFxPreset(v: unknown): v is PostFxPreset {
+  return POST_FX_PRESETS.includes(v as PostFxPreset);
+}
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const bool = (v: unknown, def: boolean) => (typeof v === 'boolean' ? v : def);
@@ -219,6 +231,7 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
       jei: bool(o.jei, base.jei),
       dynamicResolution: bool(o.dynamicResolution, base.dynamicResolution),
       frameTarget: pick(o.frameTarget, FRAME_TARGETS, base.frameTarget),
+      postFx: pick(o.postFx, POST_FX_PRESETS, base.postFx),
       genThreads: pick(o.genThreads, GEN_THREAD_OPTIONS, base.genThreads),
       vanillaUI: bool(o.vanillaUI, base.vanillaUI),
       densityTerrain: bool(o.densityTerrain, base.densityTerrain),
@@ -274,6 +287,7 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
     jei: bool(base.jei, DEFAULT_OPTIONS.jei),
     dynamicResolution: bool(base.dynamicResolution, DEFAULT_OPTIONS.dynamicResolution),
     frameTarget: pick(base.frameTarget, FRAME_TARGETS, DEFAULT_OPTIONS.frameTarget),
+    postFx: pick(base.postFx, POST_FX_PRESETS, DEFAULT_OPTIONS.postFx),
     genThreads: pick(base.genThreads, GEN_THREAD_OPTIONS, DEFAULT_OPTIONS.genThreads),
     vanillaUI: bool(base.vanillaUI, DEFAULT_OPTIONS.vanillaUI),
     densityTerrain: bool(base.densityTerrain, DEFAULT_OPTIONS.densityTerrain),

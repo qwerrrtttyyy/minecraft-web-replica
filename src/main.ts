@@ -21,10 +21,12 @@ import { createCraftAPI } from './api';
 import { SoundEngine } from './audio/sound';
 import { Engine } from './core/engine';
 import {
+  isPostFxPreset,
   loadOptions,
   type MesherThreads,
   normalizeOptions,
   type Options,
+  type PostFxPreset,
   persistOptions,
   type QualityMode,
   qualityScale,
@@ -47,6 +49,7 @@ import { CrackOverlay, quantizeCrackStage } from './gfx/crackOverlay';
 import { FlowerParticles } from './gfx/flowerParticles';
 import { BlockHighlight } from './gfx/highlight';
 import { Particles } from './gfx/particles';
+import { PostFX } from './gfx/postFx';
 import { QualityGovernor } from './gfx/qualityGovernor';
 import { Sky } from './gfx/sky';
 import { loadTexturePackInto } from './gfx/texturePack';
@@ -132,6 +135,10 @@ async function boot() {
   }
 
   const { container, events, plugins, extensions, perf, scheduler } = createServices();
+  // ---- 后处理链（v1.6.4「流光」）：默认 off，引擎直出；启用后接管渲染 ----
+  // 惰性初始化：preset=off 时不分配任何渲染目标，切档才构建 composer。
+  const postFx = new PostFX(engine.renderer, engine.scene, engine.camera, engine.aaMode === 'msaa' ? 4 : 0);
+  engine.setPostFx(postFx);
   // ---- 高性能服务体系：软帧预算调度（?sched=ms 覆盖，0 = 关闭裁剪，回到逐帧等价）----
   const schedParam = qs.get('sched');
   scheduler.setBudget(schedParam === null ? 12 : Math.max(0, Math.min(60, Number(schedParam) || 0)));
@@ -287,6 +294,9 @@ async function boot() {
   sound.setEnabled(settings.sound);
   plugins.setExperimental(settings.experimental);
   if (qs.get('terrain') === 'density') settings.densityTerrain = true;
+  // 画面效果预设：URL ?post=off|vanilla|vivid 覆盖（实验与截图用）
+  const postParam = qs.get('post');
+  if (isPostFxPreset(postParam)) settings.postFx = postParam;
   const packedLighting = qs.get('lighting') !== 'float2';
   let activeTexturePackName = '经典（程序化）';
   let texturePackImportSeq = 0;
@@ -656,6 +666,7 @@ async function boot() {
   player.viewBob = settings.viewBob;
   player.autoJump = settings.autoJump;
   applyQuality(settings.quality);
+  postFx.setPreset(settings.postFx);
   chunks.setGenThreads(settings.genThreads);
   // 实验性玩法初始值（从 localStorage / 存档还原后立即推送到子系统）
   botany.setTickSpeed(settings.randomTickSpeed);
@@ -1039,6 +1050,12 @@ async function boot() {
     onQuality: (v) => {
       settings.quality = v;
       applyQuality(v);
+      persistOptions(settings);
+      markDirty();
+    },
+    onPostFx: (v: PostFxPreset) => {
+      settings.postFx = v;
+      postFx.setPreset(v);
       persistOptions(settings);
       markDirty();
     },
@@ -1464,6 +1481,7 @@ async function boot() {
     player.autoJump = settings.autoJump;
     if (touch) touch.lookScale = settings.touchSensitivity;
     applyQuality(settings.quality);
+    postFx.setPreset(settings.postFx);
     debugOn = settings.debugOverlay;
     if (!debugOn) hud.setDebug(null);
     chunks.greedy = settings.greedy;
@@ -2840,6 +2858,24 @@ async function boot() {
     },
   });
 
+  // ---- 后处理 mood：天空 / 天气真源每帧写入 PostFX（未启用时其内部静默忽略）----
+  scheduler.add({
+    name: 'post-fx',
+    phase: 'post',
+    priority: 9,
+    update: () => {
+      if (!postFx.active) return;
+      const vs = sky.visualState();
+      postFx.setMood({
+        daylight: vs.daylight,
+        weatherDarkness: vs.weatherDarkness,
+        flash: vs.weatherFlash,
+      });
+      // 入水扭曲与天空的水下大气、HUD 叠层共用同一真源 player.eyeInWater
+      postFx.setUnderwater(player.eyeInWater && (mode === 'playing' || mode === 'paused') ? 1 : 0);
+    },
+  });
+
   // ---- 调度器驱动：唯一引擎系统，按阶段 / 优先级 / 软帧预算跑全部业务系统 ----
   engine.addSystem({
     name: 'frame',
@@ -2915,6 +2951,7 @@ async function boot() {
     registry,
     sound,
     particles,
+    postFx,
     tntList,
     survival,
     drops,
