@@ -10,6 +10,9 @@ test/logic/
 test/terrain-logic/
 .test-build/
 
+# 覆盖率产物（test:coverage 现场再生，CI 走 artifact 上传）
+coverage/
+
 # 杂项
 .codebuddy/
 *.log

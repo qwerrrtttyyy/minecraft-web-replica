@@ -65,6 +65,19 @@ export class EquipmentState {
     return this.durability.get(key) ?? null;
   }
 
+  /**
+   * 覆盖写回背包条目的耐久（卸下 / 坏甲清理用）。
+   * 与 initDurability 的「已有则不覆盖」相对：这里无条件写目标值；
+   * value <= 0 视为条目销毁（坏甲清理，防止同 id 新甲继承旧耐久）。
+   */
+  setDurability(key: string, value: number): void {
+    if (value <= 0) {
+      this.durability.delete(key);
+      return;
+    }
+    this.durability.set(key, value);
+  }
+
   /** 背包装备扣耐久；返回 true 表示损坏（调用方需从背包移除） */
   damageHeld(key: string, amount = 1): boolean {
     const d = this.durability.get(key);

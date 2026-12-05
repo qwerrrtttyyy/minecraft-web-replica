@@ -95,7 +95,8 @@ export const SUITES = [
   { id: 'bee', group: 'gameplay', cmd: 'npm run test:bee', label: '蜜蜂模型 / 飞行 / 访花 / 种群' },
   { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
   { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
-  { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归' },
+  { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归 + A2-6 穿戴闭环' },
+  { id: 'tools', group: 'gameplay', cmd: 'npm run test:tools', label: 'A2-7 工具档位 / 采集等级 / 耐久' },
   { id: 'hooks', group: 'gameplay', cmd: 'npm run test:hooks', label: '玩家扩展点' },
   { id: 'smelting', group: 'gameplay', cmd: 'npm run test:smelting', label: '熔炉烧炼' },
 
@@ -120,6 +121,8 @@ export const MANUAL = {
   'test:armor': 'test:equipment 的兼容别名，同一脚本不重复跑',
   'test:content': '旧内容回归需要 three 运行时依赖，历史上未挂链；补了单组入口，验证通过前不进全量',
   'test:jei:vitest': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
+  'test:coverage':
+    'test:vitest 的覆盖率变体（vitest run --coverage），CI 阶段 5 用它产出 lcov，本地全量仍走 test:vitest',
   'test:experiment': '手动 3D 实验，非回归断言',
   'test:experiment-gameplay': '手动玩法实验，非回归断言',
   'test:experiment-light': '手动光照实验（会重新构建），非回归断言',
