@@ -1,3 +1,4 @@
+import { type ContentRegistry, createRegistry } from '../core/registry';
 import type { EquipMaterial } from './equipment';
 
 /**
@@ -50,6 +51,11 @@ export interface Recipe {
   /** 无序配方：材料列表，顺序无关 */
   shapeless?: string[];
   result: RecipeResult;
+  /**
+   * 匹配优先级（默认 0）。数值大的先参与匹配，用于让 mod 覆盖内置配方：
+   * 同一张网格能匹配多条配方时，只有排在前面那条会被采用。
+   */
+  priority?: number;
 }
 
 /** 装备材质 → 合成材料标识（与 EQUIPMENT 的 material 字段一一对应） */
@@ -319,6 +325,18 @@ export const CRAFTING_RECIPES: Recipe[] = [
 /** 合成格里的一个材料：方块名或 'item:xxx' */
 export type GridMaterial = MaterialId;
 
+/**
+ * 配方注册表：内置配方在模块加载时登记，mod 经 CraftAPI.registerRecipe 追加。
+ *
+ * 视图按 `priority` 降序维护（同优先级按注册顺序），`matchRecipe` 直接遍历它——
+ * 覆盖内置配方必须体现在匹配顺序上，否则「返回首个匹配」的语义下覆盖永远不生效。
+ */
+export const recipeRegistry: ContentRegistry<Recipe> = createRegistry<Recipe>({
+  kind: '配方',
+  seed: CRAFTING_RECIPES,
+  priorityOf: (r) => r.priority ?? 0,
+});
+
 /** 一次匹配的结果 */
 export interface RecipeMatch {
   recipe: Recipe;
@@ -433,13 +451,16 @@ function matchShaped(recipe: Recipe, grid: (GridMaterial | null)[], size: number
 /**
  * 在网格中寻找匹配的配方。
  *
+ * 默认按配方注册表的优先级视图遍历（priority 降序、同优先级按注册顺序），
+ * 返回首个匹配。
+ *
  * @param grid 长度必须是 size*size，元素为材料标识或 null
  * @param size 网格边长（2 = 个人合成格，3 = 工作台）
  */
 export function matchRecipe(
   grid: (GridMaterial | null)[],
   size: number,
-  recipes: Recipe[] = CRAFTING_RECIPES,
+  recipes: readonly Recipe[] = recipeRegistry.all(),
 ): RecipeMatch | null {
   for (const recipe of recipes) {
     const cells = recipe.shapeless

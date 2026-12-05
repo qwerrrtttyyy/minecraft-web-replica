@@ -64,7 +64,6 @@ import {
   normalizeSave,
   pickSaveFile,
   type SaveData,
-  validateSave,
 } from './save/save';
 import { createServices, TOKENS } from './services';
 import { PluginSaveBag } from './services/plugins/saveBag';
@@ -172,6 +171,11 @@ async function boot() {
   const loadRes = await loadSaveResult(provider);
   if (loadRes.status === 'ok') {
     saved = loadRes.data;
+    // 降级痕迹（例如熔炉槽里的 mod 材料未注册）不阻断载档，但要让人看见
+    if (loadRes.warnings?.length) {
+      console.warn('[save] 载档降级：', loadRes.warnings);
+      loadWarning = `存档部分内容已降级（${loadRes.warnings.length} 处，多为未安装的 mod 材料）`;
+    }
   } else if (loadRes.status === 'legacy') {
     // 版本过旧 ≠ 损坏：档本身可能是好的，只是格式升级后不再兼容。
     // 单独用 legacy 后缀备份 + 单独文案，避免玩家以为存档坏了。
@@ -718,10 +722,12 @@ async function boot() {
     saveAcc = 0;
   };
 
-  /** 导入存档（文件 / CraftAPI 同路径）：校验 → 落盘 → 重载世界 */
+  /** 导入存档（文件 / CraftAPI 同路径）：校验 → 降级未注册熔炉材料 → 落盘 → 重载世界 */
   const applySaveData = async (data: SaveData) => {
-    if (!validateSave(data)) throw new Error('存档格式校验失败：缺少必要字段或字段类型错误');
-    await provider.save(data);
+    // normalizeSave 与本地载档同一口径：未注册材料只降级对应槽位，不整档判坏
+    const normalized = normalizeSave(data);
+    if (!normalized) throw new Error('存档格式校验失败：缺少必要字段或字段类型错误');
+    await provider.save(normalized);
     // 导入成功后禁止卸载保存，否则 reload 会把当前状态覆盖到刚导入的存档上
     suppressUnloadSave = true;
     location.reload();
@@ -2074,6 +2080,8 @@ async function boot() {
       // 新方块/新纹理会改变网格化的元数据，必须让 Worker 重新加载 config
       chunks.invalidateConfig();
     },
+    // 数据表注册（配方 / 熔炼 / 燃料）后重建 JEI 倒排表；面板未创建时无需处理
+    rebuildContentIndex: () => jeiPanel?.rebuildIndex(),
     setRenderDistance: (v) => {
       settings.renderDistance = clamp(v, 2, 8);
       chunks.setRenderDistance(settings.renderDistance);

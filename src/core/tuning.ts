@@ -6,6 +6,8 @@
  * 纯数据模块：不依赖 three / DOM，可编译进快照测试。
  */
 
+import { type ContentRegistry, createRegistry } from './registry';
+
 /** 既有种群上限原样搬入 */
 export const POPULATION = { targetDay: 6, targetNight: 9, hostileCap: 4, cap: 24 } as const;
 
@@ -115,6 +117,15 @@ export const ANIMALS = {
   },
 };
 
+/** 食物数值条目：`id` 是物品名（与 ITEMS 键同口径，不带 'item:' 前缀） */
+export interface FoodValueEntry {
+  id: string;
+  /** 进食恢复的饥饿值 */
+  food: number;
+  /** 进食恢复的饱和度 */
+  saturation: number;
+}
+
 /**
  * 可食物品的饥饿 / 饱和度数值中心（PR2 完整饱和度）。
  *
@@ -143,6 +154,17 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   // 愿春风永续：蜂蜜由蜜蜂掉落的蜂巢合成，甜度高于花蜜
   honey: { food: 6, saturation: 3.6 },
 };
+
+/**
+ * 食物数值注册表：内置表在模块加载时登记，mod 经 CraftAPI.registerFood 追加。
+ * 查询一律走 `foodValueOf`，缺键返回 undefined（调用方按「非食物」处理，不抛错）。
+ */
+export const foodRegistry: ContentRegistry<FoodValueEntry> = createRegistry<FoodValueEntry>({
+  kind: '食物数值',
+  seed: Object.entries(FOOD_VALUES).map(([id, v]) => ({ id, food: v.food, saturation: v.saturation })),
+});
+
+export const foodValueOf = (name: string): FoodValueEntry | undefined => foodRegistry.get(name);
 
 /**
  * 新物品的食物值：beef 7 / rabbit_meat 5 / egg 3；煤炭 / 皮革 / 羽毛不可食。
@@ -372,6 +394,23 @@ export const FLAMMABLE: Record<string, number> = {
   seagrass: 0.5,
   kelp: 0.5,
 };
+
+/** 可燃条目：`id` 是方块名，`chance` 是每次蔓延 tick 的引燃概率（0~1） */
+export interface FlammableEntry {
+  id: string;
+  chance: number;
+}
+
+/**
+ * 可燃表注册表：内置表在模块加载时登记，mod 经 CraftAPI.registerFlammable 追加。
+ * 查不到即视为不燃（安全缺省），因此这里返回 undefined 而不是抛错。
+ */
+export const flammableRegistry: ContentRegistry<FlammableEntry> = createRegistry<FlammableEntry>({
+  kind: '可燃表',
+  seed: Object.entries(FLAMMABLE).map(([id, chance]) => ({ id, chance })),
+});
+
+export const flammableChanceOf = (name: string): number | undefined => flammableRegistry.get(name)?.chance;
 
 /**
  * 火焰系统数值中心（PR3）：

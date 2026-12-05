@@ -1,12 +1,12 @@
 import type { TextureAtlas } from '../gfx/atlas';
 import {
   CRAFTING_GROUPS,
-  CRAFTING_RECIPES,
   type MaterialId,
   matchRecipe,
   type Recipe,
   type RecipeResult,
   recipeFits,
+  recipeRegistry,
 } from '../player/crafting';
 import { ITEMS } from '../player/survival';
 import type { BlockRegistry } from '../world/blocks';
@@ -313,7 +313,8 @@ export class CraftingPanel {
   /** 配方区：图案 + 产物，点击可自动摆放 */
   private renderRecipes() {
     this.recipeEl.innerHTML = '';
-    for (const recipe of CRAFTING_RECIPES) {
+    // 走注册表（已按 priority 降序）：mod 追加的配方同样出现在列表里
+    for (const recipe of recipeRegistry.all()) {
       if (!recipeFits(recipe, this.size)) continue;
       const row = h('button', 'crafting-recipe');
       row.appendChild(this.patternView(recipe));

@@ -145,16 +145,18 @@ register ──► registered ──► enable ──► [递归启用依赖] �
                                               (teardown + 订阅清理)
 ```
 
-| 权限              | 放行能力                                                                                                                    |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `world:write`     | `world.setBlock` / `tnt.ignite` / `entities.spawn`                                                                          |
-| `player:write`    | `player.teleport` / `setFly` / `break` / `place` / `setCamera`；`survival.setMode` / `respawn` / `give` / `damage` / `heal` |
-| `save:write`      | `save.import` / `setProvider`                                                                                               |
-| `api:emit`        | `CraftAPI.emit`、`ctx.events.emit`、`api.events.scope(...).emit`                                                            |
-| `blocks:register` | `registerBlock` / `registerTile` / `registerEntity` / `setGenerator` / `blocks.register`                                    |
-| `time:write`      | `time.set` / `time.setDayLength`                                                                                            |
-| `settings:write`  | `settings.renderDistance` / `sensitivity` / `fov` / `sound`                                                                 |
-| `plugins:manage`  | `plugins.register` / `enable` / `disable` / `unload`（`list` 只读）                                                         |
+| 权限               | 放行能力                                                                                                                    |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `world:write`      | `world.setBlock` / `tnt.ignite` / `entities.spawn`                                                                          |
+| `player:write`     | `player.teleport` / `setFly` / `break` / `place` / `setCamera`；`survival.setMode` / `respawn` / `give` / `damage` / `heal` |
+| `save:write`       | `save.import` / `setProvider`                                                                                               |
+| `api:emit`         | `CraftAPI.emit`、`ctx.events.emit`、`api.events.scope(...).emit`                                                            |
+| `blocks:register`  | `registerBlock` / `registerTile` / `registerEntity` / `setGenerator` / `blocks.register`                                    |
+| `recipes:register` | `registerRecipe` / `registerSmelt` / `registerFuel`（数据表注册口）                                                         |
+| `tuning:register`  | `registerFood` / `registerFlammable`（数值注册口）                                                                          |
+| `time:write`       | `time.set` / `time.setDayLength`                                                                                            |
+| `settings:write`   | `settings.renderDistance` / `sensitivity` / `fov` / `sound`                                                                 |
+| `plugins:manage`   | `plugins.register` / `enable` / `disable` / `unload`（`list` 只读）                                                         |
 
 未声明的写能力在插件上下文里会抛错（读能力默认全开）。写入口集中登记在
 `PluginService.ts` 的 `WRITE_CAPABILITIES` 表中，新增能力时同步维护该表，避免

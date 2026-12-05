@@ -2,13 +2,17 @@ import * as THREE from 'three';
 import type { SoundEngine } from '../audio/sound';
 import type { Engine } from '../core/engine';
 import type { MesherThreads, QualityMode } from '../core/options';
+import type { RegisterOptions } from '../core/registry';
+import { type FlammableEntry, type FoodValueEntry, flammableRegistry, foodRegistry } from '../core/tuning';
 import type { GameMode } from '../core/types';
 import { RELEASE, VERSION } from '../core/version';
 import type { DiagnosticReport } from '../diagnostics/RuntimeDiagnostics';
 import type { EntityManager, EntityType } from '../entity/entity';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { Sky } from '../gfx/sky';
+import { type Recipe, recipeRegistry } from '../player/crafting';
 import type { Player } from '../player/player';
+import { type FuelEntry, fuelRegistry, type SmeltEntry, smeltRegistry } from '../player/smelting';
 import type { SurvivalState } from '../player/survival';
 import { downloadSave, type ISaveProvider, parseSaveFile, type SaveData } from '../save/save';
 import type {
@@ -79,6 +83,20 @@ export interface CraftAPI {
   ): void;
   /** 注册新实体类型 */
   registerEntity(type: EntityType): void;
+  /**
+   * 注册合成配方。id 重复抛错（错误里报出冲突的两个来源）；
+   * 传 `{ override: true }` 显式覆盖同 id 的内置 / 其它 mod 配方。
+   * 配方的 `priority` 决定匹配顺序（大的先命中），覆盖内置时通常要一起给。
+   */
+  registerRecipe(recipe: Recipe, options?: RegisterOptions): Recipe;
+  /** 注册熔炼配方（entry.id 为输入材料名，entry.output 为产物材料名） */
+  registerSmelt(entry: SmeltEntry, options?: RegisterOptions): SmeltEntry;
+  /** 注册燃料（entry.id 为燃料材料名，entry.units 为可烧炼件数） */
+  registerFuel(entry: FuelEntry, options?: RegisterOptions): FuelEntry;
+  /** 注册食物数值（entry.id 为物品名，不带 'item:' 前缀） */
+  registerFood(entry: FoodValueEntry, options?: RegisterOptions): FoodValueEntry;
+  /** 注册可燃方块（entry.id 为方块名，entry.chance 为引燃概率 0~1） */
+  registerFlammable(entry: FlammableEntry, options?: RegisterOptions): FlammableEntry;
   /** 替换世界生成器（只影响未生成的区块） */
   setGenerator(gen: IWorldGenerator): void;
   /** 事件订阅，返回取消函数 */
@@ -286,6 +304,8 @@ export interface APIDeps {
   applySave(data: SaveData): Promise<void>;
   igniteTnt(x: number, y: number, z: number): void;
   onBlockRegistered(): void;
+  /** 内容注册表变更后重建消费方索引（JEI 倒排表等） */
+  rebuildContentIndex(): void;
   setRenderDistance(v: number): void;
   input: {
     getBinding(action: string): string;
@@ -337,6 +357,31 @@ export function createCraftAPI(d: APIDeps): CraftAPI {
     },
     registerEntity(type) {
       d.entities.registerType(type);
+    },
+    registerRecipe(recipe, options) {
+      const out = recipeRegistry.register(recipe, options);
+      d.rebuildContentIndex();
+      return out;
+    },
+    registerSmelt(entry, options) {
+      const out = smeltRegistry.register(entry, options);
+      d.rebuildContentIndex();
+      return out;
+    },
+    registerFuel(entry, options) {
+      const out = fuelRegistry.register(entry, options);
+      d.rebuildContentIndex();
+      return out;
+    },
+    registerFood(entry, options) {
+      const out = foodRegistry.register(entry, options);
+      d.rebuildContentIndex();
+      return out;
+    },
+    registerFlammable(entry, options) {
+      const out = flammableRegistry.register(entry, options);
+      d.rebuildContentIndex();
+      return out;
     },
     setGenerator(gen) {
       d.world.generator = gen;

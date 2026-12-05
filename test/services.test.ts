@@ -911,12 +911,6 @@ describe('存档校验', () => {
       (d) => {
         d.furnaces = {
           v: 1,
-          cells: [{ pos: [1, 2, 3], input: ['rock', 1], fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }],
-        };
-      },
-      (d) => {
-        d.furnaces = {
-          v: 1,
           cells: [{ pos: [1, 2, 3], input: null, fuel: null, output: null, burn: -1, burnMax: 0, progress: 0 }],
         };
       },
@@ -944,6 +938,37 @@ describe('存档校验', () => {
       mutate(d);
       expect(validateSave(d), `应拒绝熔炉坏档：${mutate.toString().slice(0, 50)}`).toBe(false);
     }
+  });
+
+  it('未注册材料的熔炉槽降级为空槽而非整档判坏', () => {
+    const d = validSave();
+    d.furnaces = {
+      v: 1,
+      cells: [
+        {
+          pos: [1, 2, 3],
+          // 未安装的 mod 材料：输入 / 燃料都取不到注册表，产物是内置的
+          input: ['my_mod:unknown_ore', 3],
+          fuel: ['my_mod:unknown_fuel', 2],
+          output: ['cooked_beef', 1],
+          burn: 12.5,
+          burnMax: 80,
+          progress: 4.2,
+        },
+      ],
+    };
+    // 结构合法：不再因为材料未注册把整份存档判坏
+    expect(validateSave(d)).toBe(true);
+    const warnings: string[] = [];
+    const out = normalizeSave(d, warnings)!;
+    expect(out).not.toBeNull();
+    expect(out.furnaces!.cells[0].input).toBeNull();
+    expect(out.furnaces!.cells[0].fuel).toBeNull();
+    // 已注册的槽位与其余存档内容原样保留
+    expect(out.furnaces!.cells[0].output).toEqual(['cooked_beef', 1]);
+    expect(out.furnaces!.cells[0].progress).toBe(4.2);
+    expect(out.survival.hunger).toBe(20);
+    expect(warnings).toHaveLength(2);
   });
 
   it('旧档缺熔炉字段仍通过校验', () => {

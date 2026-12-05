@@ -528,7 +528,7 @@ CraftAPI.events.scope('demo:ns'); // 返回 EventChannel，dispose() 一键清�
 ```
 
 权限白名单 `world:write` / `player:write` / `save:write` / `api:emit` / `blocks:register` /
-`time:write` / `settings:write` / `plugins:manage`：
+`recipes:register` / `tuning:register` / `time:write` / `settings:write` / `plugins:manage`：
 未声明的写能力在插件上下文里会被拦截并抛错，读能力默认开放。
 `api:emit` 同时约束 `ctx.events.emit` 与 `api.events.scope(...).emit`；
 `api.on / off` 与 `api.events.waitFor / onAny` 都归属插件通道，停用时一并清理。

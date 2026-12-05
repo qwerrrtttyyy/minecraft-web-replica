@@ -6,6 +6,7 @@
  * 数值与原版对齐：每件物品烧炼 10 秒；煤 / 木炭可烧 8 件，木板 / 原木 1.5 件，木棍 0.5 件。
  */
 
+import { type ContentRegistry, createRegistry } from '../core/registry';
 import type { Stack, SurvivalState } from './survival';
 
 /** 烧炼一件物品所需秒数（原版 10s） */
@@ -49,17 +50,45 @@ export const FUEL_UNITS: Record<string, number> = {
   stick: 0.5,
 };
 
-export const smeltOutputOf = (material: string): string | null => SMELT_RECIPES[material] ?? null;
-export const fuelUnitsOf = (material: string): number => FUEL_UNITS[material] ?? 0;
+/** 熔炼条目：`id` 是输入材料名，`output` 是产物材料名 */
+export interface SmeltEntry {
+  id: string;
+  output: string;
+}
 
-/** 槽位材料白名单：所有合法的输入 / 输出 / 燃料材料名（存档校验用） */
-export const SMELT_KNOWN_MATERIALS: ReadonlySet<string> = new Set([
-  ...Object.keys(SMELT_RECIPES),
-  ...Object.values(SMELT_RECIPES),
-  ...Object.keys(FUEL_UNITS),
-]);
+/** 燃料条目：`id` 是燃料材料名，`units` 是可烧炼的物品件数 */
+export interface FuelEntry {
+  id: string;
+  units: number;
+}
 
-export const isKnownMaterial = (material: string): boolean => SMELT_KNOWN_MATERIALS.has(material);
+/**
+ * 熔炼 / 燃料注册表。内置表在模块加载时登记，mod 经 CraftAPI.registerSmelt /
+ * registerFuel 追加；查询一律走注册表，不再读模块加载期的静态快照——
+ * 否则 mod 材料永远进不了白名单。
+ */
+export const smeltRegistry: ContentRegistry<SmeltEntry> = createRegistry<SmeltEntry>({
+  kind: '熔炼配方',
+  seed: Object.entries(SMELT_RECIPES).map(([id, output]) => ({ id, output })),
+});
+
+export const fuelRegistry: ContentRegistry<FuelEntry> = createRegistry<FuelEntry>({
+  kind: '燃料',
+  seed: Object.entries(FUEL_UNITS).map(([id, units]) => ({ id, units })),
+});
+
+export const smeltOutputOf = (material: string): string | null => smeltRegistry.get(material)?.output ?? null;
+export const fuelUnitsOf = (material: string): number => fuelRegistry.get(material)?.units ?? 0;
+
+/**
+ * 槽位材料白名单（存档校验用）：可作输入 / 燃料的材料，以及任何熔炼产物。
+ * 运行时查询注册表，mod 注册的条目立刻生效。
+ */
+export const isKnownMaterial = (material: string): boolean => {
+  if (smeltRegistry.has(material) || fuelRegistry.has(material)) return true;
+  for (const entry of smeltRegistry.all()) if (entry.output === material) return true;
+  return false;
+};
 
 /** 三槽中的一格：材料名 + 数量；空槽为 null */
 export interface Slot {

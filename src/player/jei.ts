@@ -1,5 +1,5 @@
-import { CRAFTING_GROUPS, CRAFTING_RECIPES, type MaterialId, type Recipe } from './crafting';
-import { FUEL_UNITS, SMELT_RECIPES } from './smelting';
+import { CRAFTING_GROUPS, type MaterialId, type Recipe, recipeRegistry } from './crafting';
+import { type FuelEntry, fuelRegistry, type SmeltEntry, smeltRegistry } from './smelting';
 
 export type { MaterialId };
 
@@ -10,8 +10,9 @@ export type { MaterialId };
  * 编织成「物品 → 配方（怎么做）」与「物品 → 用途（用在哪）」两张倒排表，
  * 供 UI 面板搜索与查看。只读索引，不提供作弊取出。
  *
- * 与 crafting.ts / smelting.ts 的关系：这里不复制任何配方数据，
- * 只消费两张既有配置表；新增配方自动进入索引。
+ * 与 crafting.ts / smelting.ts 的关系：这里不复制任何配方数据，只消费注册表。
+ * 注册表在运行时可追加条目，因此索引支持 rebuild()——mod 注册新配方后必须重建，
+ * 否则新配方在面板里搜不到。
  */
 
 /** 索引条目的来源类型 */
@@ -61,14 +62,30 @@ export class JEIIndex {
   private byOutput = new Map<MaterialId, JEIRecipeView[]>();
   /** 倒排表：材料（含组展开）→ 配方 */
   private byInput = new Map<MaterialId, JEIRecipeView[]>();
-  /** 全量物品键（产物 + 材料 + 燃料），已去重排序 */
-  readonly keys: MaterialId[];
+  /** 全量物品键（产物 + 材料 + 燃料），已去重排序；rebuild 后整体替换 */
+  keys: MaterialId[] = [];
+  /** 显式传入的数据源（测试 / 快照用）；为 undefined 时每次 rebuild 现查注册表 */
+  private readonly recipeSource: readonly Recipe[] | undefined;
+  private readonly smeltSource: readonly SmeltEntry[] | undefined;
+  private readonly fuelSource: readonly FuelEntry[] | undefined;
 
-  constructor(
-    recipes: readonly Recipe[] = CRAFTING_RECIPES,
-    smelt: Readonly<Record<string, string>> = SMELT_RECIPES,
-    fuels: Readonly<Record<string, number>> = FUEL_UNITS,
-  ) {
+  constructor(recipes?: readonly Recipe[], smelt?: readonly SmeltEntry[], fuels?: readonly FuelEntry[]) {
+    this.recipeSource = recipes;
+    this.smeltSource = smelt;
+    this.fuelSource = fuels;
+    this.rebuild();
+  }
+
+  /**
+   * 重建倒排表：内容注册（mod 配方 / 熔炼 / 燃料）后调用。
+   * 未显式传入数据源时现查注册表，因此新注册的条目立刻可搜。
+   */
+  rebuild(): void {
+    const recipes = this.recipeSource ?? recipeRegistry.all();
+    const smelt = this.smeltSource ?? smeltRegistry.all();
+    const fuels = this.fuelSource ?? fuelRegistry.all();
+    this.byOutput.clear();
+    this.byInput.clear();
     const all = new Set<MaterialId>();
     // 材料组（'#planks'）只登记展开后的成员：组令牌不是可展示物品，
     // 进入 keys 会在面板里渲染成空图标伪物品。
@@ -92,7 +109,7 @@ export class JEIIndex {
       }
     }
     // 熔炼线：材料 → 产物（产物同时入索引，可继续链查）
-    for (const [material, output] of Object.entries(smelt)) {
+    for (const { id: material, output } of smelt) {
       const view: JEIRecipeView = {
         id: `smelt:${material}`,
         kind: 'smelt',
@@ -111,7 +128,7 @@ export class JEIIndex {
       this.byInput.set(material, uses);
     }
     // 燃料线：燃料 → 用途（可烧炼的材料表，作为「用途」挂在燃料上）
-    for (const material of Object.keys(fuels)) {
+    for (const { id: material } of fuels) {
       const view: JEIRecipeView = {
         id: `fuel:${material}`,
         kind: 'fuel',
