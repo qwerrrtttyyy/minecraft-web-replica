@@ -297,6 +297,8 @@ async function boot() {
   // 画面效果预设：URL ?post=off|vanilla|vivid 覆盖（实验与截图用）
   const postParam = qs.get('post');
   if (isPostFxPreset(postParam)) settings.postFx = postParam;
+  // 水面升级跟随灵动视效档；?water=legacy 强制旧水面（对照用）
+  const legacyWater = qs.get('water') === 'legacy';
   const packedLighting = qs.get('lighting') !== 'float2';
   let activeTexturePackName = '经典（程序化）';
   let texturePackImportSeq = 0;
@@ -2772,6 +2774,12 @@ async function boot() {
       const daylight = (0.16 + 0.84 * sky.daylight) * weather.darknessFactor();
       chunks.lightUniform.value = daylight;
       chunks.sunTint.value.copy(sky.sunTint);
+      // 灵动视效水面：随档位平滑启停；方向 / 颜色复用 Sky 真源，不另立时钟
+      const waterTarget = !legacyWater && postFx.preset === 'vivid' ? 1 : 0;
+      chunks.waterUniforms.uVivid.value += (waterTarget - chunks.waterUniforms.uVivid.value) * Math.min(1, dt * 6);
+      sky.sunDirection(chunks.waterUniforms.uSunDir.value);
+      chunks.waterUniforms.uSunColor.value.copy(sky.sunTint);
+      chunks.waterUniforms.uSkyColor.value.copy(sky.skyColor);
       const eyeX = Math.floor(player.pos.x);
       const eyeY = Math.floor(player.pos.y + 1.62);
       const eyeZ = Math.floor(player.pos.z);

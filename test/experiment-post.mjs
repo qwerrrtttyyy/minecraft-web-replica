@@ -1,7 +1,8 @@
 /**
  * 后处理受控实验（v1.6.4「流光」）——不挂 verify，改动后按需手动执行。
  *
- * 同页 ABBA：off#1 → vanilla → off#2 → vivid，两个场景（白昼 / 夜晚火光）。
+ * 同页 ABBA：off#1 → vanilla → off#2 → vivid，三个场景（白昼 / 夜晚火光 / 湖泊白天与黑夜）。
+ * 湖泊组同时检验「灵动视效」水面升级：vivid 档 uVivid 门控为 1，其余档为 0。
  * 每轮采集：整帧降采样签名（用于 MAD）、全帧亮度 / 颜色数、2 秒帧率、当前渲染分辨率倍率。
  * 输出：test/artifacts/post-exp/exp-{round}-{scene}.png + post-exp-results.json。
  *
@@ -42,10 +43,12 @@ const ROUNDS = [
   { key: 'vivid', preset: 'vivid' },
 ];
 
-/** 场景：固定时段与视角；夜晚火光场景另建火把 / 南瓜灯 / 萤石 */
+/** 场景：固定时段与视角；夜晚火光场景另建光源，湖泊组另建人工水池 */
 const SCENES = [
   { key: 'day', dayTime: 0.32, yaw: 0.65, pitch: -0.06 },
   { key: 'night', dayTime: 0.9, yaw: null, pitch: null },
+  { key: 'lake-day', dayTime: 0.32, lake: true },
+  { key: 'lake-night', dayTime: 0.9, lake: true },
 ];
 
 const browser = await puppeteer.launch({
@@ -184,7 +187,35 @@ try {
     mc.world.setBlock(cx + 2, gy + 1, cz, mc.registry.byNameGet('jack_o_lantern').id);
     mc.world.setBlock(cx - 2, gy + 1, cz, mc.registry.byNameGet('glowstone').id);
   });
-  await sleep(2500);
+
+  // 湖泊场景：侧向人工水池（四轮共用；池体远离主场景，避免遮挡既有构图）
+  await page.evaluate(() => {
+    const mc = window.__mc;
+    const p = mc.player.pos;
+    const cx = Math.floor(p.x) + 11;
+    const cz = Math.floor(p.z) - 7;
+    const gy = mc.world.surfaceHeight(cx, cz);
+    const waterId = mc.registry.byNameGet('water').id;
+    const stoneId = mc.registry.byNameGet('stone').id;
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        const x = cx + dx;
+        const z = cz + dz;
+        for (let y = gy - 2; y <= gy; y++) mc.world.setBlock(x, y, z, 0);
+        mc.world.setBlock(x, gy - 2, z, waterId);
+        mc.world.setBlock(x, gy - 1, z, waterId);
+      }
+    }
+    for (let dx = -3; dx <= 3; dx++) {
+      for (let dz = -3; dz <= 3; dz++) {
+        if (Math.abs(dx) === 3 || Math.abs(dz) === 3) {
+          mc.world.setBlock(cx + dx, gy, cz + dz, stoneId);
+        }
+      }
+    }
+    window.__lakeCenter = { x: cx + 0.5, y: gy - 1, z: cz + 0.5 };
+  });
+  await sleep(3500);
 
   /** 应用轮次预设（页面内直接切档，避免重载引入噪声） */
   const applyPreset = async (preset) => {
@@ -197,7 +228,21 @@ try {
     await page.evaluate((s) => {
       const mc = window.__mc;
       mc.sky.dayTime = s.dayTime;
-      if (s.yaw !== null) {
+      if (s.lake) {
+        // 飞到湖心斜上方俯视：让水面铺满画面主体，实验指标不被远景稀释
+        const c = window.__lakeCenter;
+        mc.player.fly = true;
+        mc.player.pos.set(c.x - 6, c.y + 4.5, c.z + 6);
+        mc.player.vel.set(0, 0, 0);
+        const ex = mc.player.pos.x;
+        const ey = mc.player.pos.y + 1.62;
+        const ez = mc.player.pos.z;
+        const dx = c.x - ex;
+        const dy = c.y + 0.5 - ey;
+        const dz = c.z - ez;
+        mc.player.yaw = Math.atan2(-dx, -dz);
+        mc.player.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      } else if (s.yaw !== null) {
         mc.player.yaw = s.yaw;
         mc.player.pitch = s.pitch;
       } else {
@@ -249,12 +294,34 @@ try {
   // ---- 对比结论（原始数据落盘，阈值判断留给人 / CI 决策）----
   const cmp = (a, b) => mad(results[a].signature, results[b].signature);
   const summary = {
-    noiseFloor: { day: cmp('off1:day', 'off2:day'), night: cmp('off1:night', 'off2:night') },
-    vanillaVsOff: { day: cmp('vanilla:day', 'off1:day'), night: cmp('vanilla:night', 'off1:night') },
-    vividVsOff: { day: cmp('vivid:day', 'off1:day'), night: cmp('vivid:night', 'off1:night') },
+    noiseFloor: {
+      day: cmp('off1:day', 'off2:day'),
+      night: cmp('off1:night', 'off2:night'),
+      lakeDay: cmp('off1:lake-day', 'off2:lake-day'),
+      lakeNight: cmp('off1:lake-night', 'off2:lake-night'),
+    },
+    vanillaVsOff: {
+      day: cmp('vanilla:day', 'off1:day'),
+      night: cmp('vanilla:night', 'off1:night'),
+      lakeDay: cmp('vanilla:lake-day', 'off1:lake-day'),
+      lakeNight: cmp('vanilla:lake-night', 'off1:lake-night'),
+    },
+    vividVsOff: {
+      day: cmp('vivid:day', 'off1:day'),
+      night: cmp('vivid:night', 'off1:night'),
+      lakeDay: cmp('vivid:lake-day', 'off1:lake-day'),
+      lakeNight: cmp('vivid:lake-night', 'off1:lake-night'),
+    },
     fpsCostVivid: {
       day: results['vivid:day'].fps - results['off1:day'].fps,
       night: results['vivid:night'].fps - results['off1:night'].fps,
+      lakeDay: results['vivid:lake-day'].fps - results['off1:lake-day'].fps,
+      lakeNight: results['vivid:lake-night'].fps - results['off1:lake-night'].fps,
+    },
+    // 水面专属观感：vivid 相对 off 的整帧亮度差（含调色与水面，正值应明显大于噪声底）
+    lakeLumDeltaVivid: {
+      day: results['vivid:lake-day'].lum - results['off1:lake-day'].lum,
+      night: results['vivid:lake-night'].lum - results['off1:lake-night'].lum,
     },
     errors,
   };

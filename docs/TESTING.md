@@ -82,7 +82,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 33  | `npm run test:smoke`              | Chromium 实景（桌面 + 移动端）125 项                                                                                                                                                                                                                          | —      |
 | 34  | `npm run test:options`            | 设置页与选项持久化 / 行为回归 67 项                                                                                                                                                                                                                           | —      |
 | 35  | `npm run test:mobile`             | 移动端组合：网格 / 旋转引导 / 手感 / 裂纹覆盖层                                                                                                                                                                                                               | ✓      |
-| 36  | `npm run test:visual`             | 像素级视觉回归（昼夜 / 火光 / 方块墙 / 移动端 UI / 后处理三档与泛光对照 28 项）                                                                                                                                                                               | —      |
+| 36  | `npm run test:visual`             | 像素级视觉回归（昼夜 / 火光 / 方块墙 / 移动端 UI / 后处理三档、泛光对照与水面门控 33 项）                                                                                                                                                                     | —      |
 | 15a | `npm run test:retention`          | 区块驻留三层策略与配置竞态                                                                                                                                                                                                                                    | ✓      |
 | 16a | `npm run test:content`            | 生物 / 弓箭 / 砂岩家族内容回归                                                                                                                                                                                                                                | ✓      |
 | 37  | `npm run test:crossbreed`         | 植物杂交品系 17 项                                                                                                                                                                                                                                            | ✓      |
@@ -227,6 +227,8 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   画质钉死 `high` 且关闭动态分辨率（避免 governor 中途降采样让像素断言失真）。
   后处理段在同一页面内切档：默认关闭直出、vivid 生效、整帧亮度网格定位「开 / 关 bloom」
   差异最大单元验证泛光净贡献、切回关闭档回基线、切换不改天空模拟状态。
+  水面段同实例对照 `uVivid` 1/0（白天水池 patch 亮度提升、颜色数不腰斩）、门控语义
+  （vanilla/off 为 0）与 `?water=legacy` 独立页对照（vivid 档下仍保持 0）。
 - **experiment-3d**（`npm run test:experiment`，**不挂 `verify`**）：3D 优化的受控 A/B 测量。
   固定种子 / 相机 / 区块集合，换最小系统组并冻结水面与天空相位，同页翻转变量后比对
   帧率 / draw call / 逐通道 mesh 与顶点字节 / 归一化像素签名；自带 12 项有效性闸门
@@ -248,9 +250,10 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   剑按档位加伤（徒手基础 3 不变）；挖掘 / 攻击完成扣手持耐久，坏损自动从背包移除；手持耐久随世界袋存档、
   keepInventory=false 死亡清空；停用后挖掘 / 攻击路径零残留。快捷栏耐久条经 PanelHost 装饰器绘制（仅浏览器）。
 - **experiment-post**（`node test/experiment-post.mjs`，**不挂 `verify`**）：后处理受控 ABBA。
-  同页 `off → vanilla → off → vivid` × 白昼 / 夜晚火光，采集整帧签名（MAD）、亮度、颜色数、
-  2 秒帧率与渲染分辨率倍率；固定 `high` 画质 + 关闭动态分辨率（四轮同分辨率才可比）。
-  只产出数据与结论，不做硬失败；设置与数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §11。
+  同页 `off → vanilla → off → vivid` × 白昼 / 夜晚火光 / 湖泊（白天与黑夜），采集整帧签名
+  （MAD）、亮度、颜色数、2 秒帧率与渲染分辨率倍率；固定 `high` 画质 + 关闭动态分辨率
+  （四轮同分辨率才可比）。只产出数据与结论，不做硬失败；设置与数据见
+  [EXPERIMENTS.md](EXPERIMENTS.md) §11 / §12。
 - **experiment-gameplay**（`npm run test:experiment-gameplay`，**不挂 `verify`**）：玩法/生存机制实验（node 实景）：
   生存状态机经济与死亡阈值 / 生态随机刻节奏 / 实体攻击+射线 / 确定性掉落 / 脱困解算。
   脚本 `test/experiment-gameplay.cjs`，设置与实测数据见 [EXPERIMENTS.md](EXPERIMENTS.md)。

@@ -280,6 +280,59 @@ function injectLight(
 }
 
 /**
+ * 灵动视效水面（v1.6.4「流光」）：在 meshbasic 输出前叠加程序化法线扰动 +
+ * fresnel 天空伪反射 + 太阳/月亮 glint。所有新计算都在 `if (uVivid > 0.001)` 内，
+ * 且最终用 mix(原值, 新值, uVivid) 收口——uVivid=0 时输出与原实现逐位一致。
+ */
+const WATER_VIVID_FRAG = /* glsl */ `
+	if (uVivid > 0.001) {
+		vec3 V = normalize(cameraPosition - vWaterPos);
+		// 屏幕空间导数构造几何法线（对水平 / 竖直水面都正确，无需 attribute normal）
+		vec3 N = normalize(cross(dFdx(vWaterPos), dFdy(vWaterPos)));
+		float w1 = sin(vWaterPos.x * 1.7 + uTime * 1.9) + sin(vWaterPos.z * 2.3 - uTime * 1.4);
+		float w2 = sin((vWaterPos.x + vWaterPos.z) * 3.1 + uTime * 2.6);
+		N = normalize(N + vec3(w1, 0.0, w2) * 0.10);
+		vec3 R = reflect(-V, N);
+		float fres = 0.06 + 0.94 * pow(1.0 - max(dot(V, N), 0.0), 4.0);
+		vec3 skyRefl = uSkyColor * (0.55 + 0.45 * max(R.y, 0.0));
+		// 太阳低于地平线时改用其镜像方向当月光；颜色随高度从冷蓝过渡到太阳色
+		vec3 Ld = uSunDir.y >= 0.0 ? uSunDir : -uSunDir;
+		vec3 Lc = mix(vec3(0.62, 0.70, 0.88), uSunColor, smoothstep(-0.12, 0.25, uSunDir.y));
+		vec3 H = normalize(Ld + V);
+		float glint = pow(max(dot(N, H), 0.0), 140.0) * (0.45 + 0.6 * fres);
+		// 俯视角度 fresnel 很弱，因此天空反射给足基础权重，避免水面毫无变化
+		vec3 waterCol = outgoingLight * 0.72 + skyRefl * (0.25 + 0.45 * fres) + Lc * glint;
+		float waterA = clamp(diffuseColor.a + 0.10 + fres * 0.15, 0.0, 1.0);
+		outgoingLight = mix(outgoingLight, waterCol, uVivid);
+		diffuseColor.a = mix(diffuseColor.a, waterA, uVivid);
+	}
+`;
+
+function injectWaterVivid(
+  shader: ChunkShader,
+  vivid: { value: number },
+  time: { value: number },
+  sunDir: { value: THREE.Vector3 },
+  sunColor: { value: THREE.Color },
+  skyColor: { value: THREE.Color },
+) {
+  shader.uniforms.uVivid = vivid;
+  shader.uniforms.uTime = time;
+  shader.uniforms.uSunDir = sunDir;
+  shader.uniforms.uSunColor = sunColor;
+  shader.uniforms.uSkyColor = skyColor;
+  shader.vertexShader =
+    'varying vec3 vWaterPos;\n' +
+    shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>\n\tvWaterPos = (modelMatrix * vec4(position, 1.0)).xyz;`,
+    );
+  shader.fragmentShader =
+    'varying vec3 vWaterPos;\nuniform float uVivid;\nuniform float uTime;\nuniform vec3 uSunDir;\nuniform vec3 uSunColor;\nuniform vec3 uSkyColor;\n' +
+    shader.fragmentShader.replace('#include <opaque_fragment>', `${WATER_VIVID_FRAG}\n#include <opaque_fragment>`);
+}
+
+/**
  * 植物风摆：aSway 为每顶点权重（底部 0 → 顶部 = 植物高度）。
  *
  * 「愿春风永续」把原来单一的各向 sin 升级为「风向 + 持续强度 + 阵风」三轴模型：
@@ -363,6 +416,16 @@ export class ChunkManager implements System {
   /** 太阳颜色，日出/日落时给天空光染色 */
   readonly sunTint = { value: new THREE.Color(1, 1, 1) };
   private waterTime = { value: 0 };
+  /**
+   * 灵动视效水面 uniforms：uVivid 由 main 按档位平滑写入（0 = 与旧水面逐像素一致），
+   * uSunDir / uSunColor / uSkyColor 每帧跟随 Sky。
+   */
+  readonly waterUniforms = {
+    uVivid: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+    uSunColor: { value: new THREE.Color(1, 1, 1) },
+    uSkyColor: { value: new THREE.Color(0xc4ddff) },
+  };
   /** 风场 uniforms：由组装根每帧用 WindSystem.current 写入，区块间共享同一份方向 */
   private windDir = { value: new THREE.Vector2(1, 0) };
   private windStrength = { value: 0.3 };
@@ -518,6 +581,21 @@ export class ChunkManager implements System {
     // 各通道统一安装图集平铺（会串联 water 已有的 onBeforeCompile）
     // tile UV 尺寸取自本张图集实例：GRID 换档后 shader 必须跟着换，不能写死常量
     for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch], this.atlas.tileUvSize);
+    // 灵动视效水面：在图集注入之后再串一层，最后改写出 outgoingLight
+    {
+      const prev = this.materials.water.onBeforeCompile;
+      this.materials.water.onBeforeCompile = (shader, renderer) => {
+        prev?.call(this.materials.water, shader, renderer);
+        injectWaterVivid(
+          shader,
+          this.waterUniforms.uVivid,
+          this.waterTime,
+          this.waterUniforms.uSunDir,
+          this.waterUniforms.uSunColor,
+          this.waterUniforms.uSkyColor,
+        );
+      };
+    }
 
     if (options.forceMainThread) {
       this.mode = 'main';

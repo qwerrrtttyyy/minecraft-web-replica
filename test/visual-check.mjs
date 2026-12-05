@@ -372,6 +372,101 @@ try {
     `lit=${lit.lum.toFixed(1)} dark=${dark.lum.toFixed(1)} @${lightScene.cx},${lightScene.cz}`,
   );
 
+  // ---------- 灵动视效水面（v1.6.4）：uVivid 门控 1/0 同实例对照 ----------
+  await page.evaluate((s) => {
+    const mc = window.__mc;
+    mc.sky.dayTime = 0.32; // 与诊断基准同条件（白昼），避免夜间低亮度干扰水面判据
+    const { cx, cz, gy } = s;
+    const waterId = mc.registry.byNameGet('water').id;
+    const stoneId = mc.registry.byNameGet('stone').id;
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        const x = cx + dx;
+        const z = cz + dz;
+        for (let y = gy - 2; y <= gy; y++) mc.world.setBlock(x, y, z, 0);
+        mc.world.setBlock(x, gy - 2, z, waterId);
+        mc.world.setBlock(x, gy - 1, z, waterId);
+      }
+    }
+    for (let dx = -3; dx <= 3; dx++) {
+      for (let dz = -3; dz <= 3; dz++) {
+        if (Math.abs(dx) === 3 || Math.abs(dz) === 3) {
+          mc.world.setBlock(cx + dx, gy, cz + dz, stoneId);
+        }
+      }
+    }
+    const p = mc.player.pos;
+    const ex = p.x;
+    const ey = p.y + 1.62;
+    const ez = p.z;
+    const dx = cx + 0.5 - ex;
+    const dy = gy - 1 - ey;
+    const dz = cz + 0.5 - ez;
+    mc.player.yaw = Math.atan2(-dx, -dz);
+    mc.player.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+  }, lightScene);
+  await waitSettled(page);
+  await sleep(1000);
+
+  // 门控语义：只有 vivid 档拉高 uVivid；vanilla / off / ?water=legacy 均保持 0
+  await page.evaluate(() => window.__mc.postFx.setPreset('vanilla'));
+  await sleep(1200);
+  const uvVanilla = await page.evaluate(() => window.__mc.chunks.waterUniforms.uVivid.value);
+  ok('原彩档不启用新水面', uvVanilla < 0.05, `uVivid=${uvVanilla.toFixed(3)}`);
+
+  await page.evaluate(() => window.__mc.postFx.setPreset('off'));
+  await sleep(1200);
+  const waterOff = await sample(page, 520, 260, 240, 240);
+  await page.screenshot({ path: path.join(OUT, 'visual-water-off.png') });
+  await page.evaluate(() => window.__mc.postFx.setPreset('vivid'));
+  // 门控按帧收敛，软件渲染帧率低时固定 sleep 不可靠——轮询到位再采样
+  await page.waitForFunction('window.__mc.chunks.waterUniforms.uVivid.value > 0.95', { timeout: 30000 });
+  const uvVivid = await page.evaluate(() => window.__mc.chunks.waterUniforms.uVivid.value);
+  const waterOn = await sample(page, 520, 260, 240, 240);
+  await page.screenshot({ path: path.join(OUT, 'visual-water-vivid.png') });
+  ok(
+    '灵动视效下水面明显更亮',
+    waterOn.lum > waterOff.lum + 3,
+    `off=${waterOff.lum.toFixed(1)} on=${waterOn.lum.toFixed(1)}`,
+  );
+  ok('新水面不掉颜色丰富度', waterOn.colors >= waterOff.colors * 0.6, `off=${waterOff.colors} on=${waterOn.colors}`);
+  ok('vivid 档门控 uVivid≈1', uvVivid > 0.95, `uVivid=${uvVivid.toFixed(3)}`);
+  await page.evaluate(() => window.__mc.postFx.setPreset('off'));
+  await sleep(1000);
+
+  const legacyUrl = URL_UNDER_TEST + (URL_UNDER_TEST.includes('?') ? '&' : '?') + 'post=vivid&water=legacy';
+  const legacyPage = await browser.newPage();
+  await legacyPage.setViewport({ width: 1280, height: 760, deviceScaleFactor: 1 });
+  legacyPage.on('pageerror', (e) => errors.push(`legacy pageerror: ${e.message}`));
+  legacyPage.on('console', (m) => {
+    if (m.type() === 'error') errors.push(`legacy console: ${m.text()}`);
+  });
+  await legacyPage.evaluateOnNewDocument(() => {
+    localStorage.clear();
+    localStorage.setItem(
+      'minecraft-ts-options-v1',
+      JSON.stringify({ quality: 'high', dynamicResolution: false, renderDistance: 4, landscapeMode: false }),
+    );
+    sessionStorage.setItem('mc-ts-new-seed', '2026');
+    sessionStorage.setItem('mc-ts-new-mode', 'creative');
+  });
+  await legacyPage.goto(legacyUrl, { waitUntil: 'load' });
+  await legacyPage.waitForFunction('window.__mc !== undefined', { timeout: 30000 });
+  await legacyPage.click('.mode-btn[data-mode="creative"]');
+  await legacyPage.click('.title-buttons .mc-btn-big');
+  await legacyPage.waitForFunction('window.__mc.mode === "playing"', { timeout: 60000 });
+  await sleep(2500);
+  const legacy = await legacyPage.evaluate(() => ({
+    preset: window.__mc.postFx.preset,
+    uVivid: window.__mc.chunks.waterUniforms.uVivid.value,
+  }));
+  ok(
+    'water=legacy 时即便 vivid 档也保持旧水面',
+    legacy.preset === 'vivid' && legacy.uVivid < 0.05,
+    `preset=${legacy.preset} uVivid=${legacy.uVivid.toFixed(3)}`,
+  );
+  await legacyPage.close();
+
   // ---------- 方块展示墙（悬空，避免树木/花朵干扰） ----------
   await page.evaluate(() => {
     window.__mc.sky.dayTime = 0.32;

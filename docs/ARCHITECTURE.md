@@ -676,7 +676,23 @@ RenderPass → UnrealBloomPass → OutputPass → GradePass(自写 shader)
 - **验证**：`test:visual` 在同一页面内切档断言「默认关闭且直出 / vivid 生效 /
   关 bloom 对照出泛光净贡献 / 切回关闭档回基线 / 切换不改天空模拟状态」；
   受控 ABBA 数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §11 与 `test/experiment-post.mjs`。
-- **门控约定**：水面观感升级跟随 `vivid` 档启用，`?water=legacy` 留旧对照（PR-B）。
+
+### 8.11 水面观感升级（PR-B，跟随「灵动视效」档）
+
+水材质在 `chunkManager.installTiledAtlas` 的 `onBeforeCompile` 中按通道注入
+（顶点补 `vWaterPos` varying，片元在 `#include <opaque_fragment>` 前插配方），
+全部改动由 `uVivid` 混合：`mix(原值, 新值, uVivid)`，`uVivid=0` 时与原实现逐像素一致。
+
+- **配方要点**：视角向量 + 屏幕空间导数法线叠加双层正弦波纹；fresnel 加权天空反射
+  （`Sky.skyColor`，与天穹共用 weatherFactor）；太阳方向来自 `Sky.sunDirection`，
+  颜色随 `Sky.sunTint` 走昼夜渐变；高光为半角向量 pow140 波光，随 fresnel 收敛；
+  透明度同步 +0.10 并随 fresnel 微调。入水扭曲仍由 GradePass 的 `uUnderwater` 承担。
+- **门控与写入**：主循环每帧把 `uVivid` 向目标指数收敛（`dt*6`），目标仅
+  `postFx.preset === 'vivid'` 且非 `?water=legacy` 时为 1；`off` / `vanilla` /
+  legacy 路径全程保持 0。太阳 / 天空 uniform 每帧从 `Sky` 拷贝，无需手动同步。
+- **验证**：`test:visual` 水面段做同实例 `uVivid` 1/0 对照（亮度提升、颜色数不腰斩、
+  门控语义与 legacy 对照）；`test/experiment-post.mjs` 湖泊场景（白天 / 夜晚）
+  ABBA 复测，数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §12。
 
 ## 9. 后续路线（带验收标准）
 
