@@ -16,6 +16,7 @@
  * 明确不做（留待后续里程碑）：断线重连续传、玩家位置与实体同步、冲突解决。
  */
 import { type BlockId, type EditSource, parseBlockKey } from '../../core/types';
+import { MAX_BLOCK_ID } from '../../world/blocks';
 import { EditLog, type NetEdit } from './editLog';
 import {
   decodeControl,
@@ -154,7 +155,7 @@ export class HostSession {
     // 宿主权威：访客只能提交「玩家持久编辑」，且坐标 / 方块 id 必须合法。
     // 系统事件（火焰 / 生长 / TNT）只能由宿主侧模拟产生，不接受远端注入。
     if (source !== 'persist') return;
-    if (typeof id !== 'number' || !Number.isInteger(id) || id < 0 || id > 255) return;
+    if (typeof id !== 'number' || !Number.isInteger(id) || id < 0 || id > MAX_BLOCK_ID) return;
     const xyz = typeof k === 'string' ? parseBlockKey(k) : null;
     if (!xyz || Math.abs(xyz[0]) > 1_000_000 || Math.abs(xyz[2]) > 1_000_000) return;
     // y=0 是基岩层：协议把非法坐标串编码成 (0,0,0)，这里一并拒绝

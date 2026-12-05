@@ -14,6 +14,7 @@
  * 尚未包含（后续里程碑）：WebRTC 传输、二进制帧编码（C/WASM codec）、断线续传、房间与快照。
  */
 import type { BlockId, EditSource } from '../../core/types';
+import { MAX_BLOCK_ID } from '../../world/blocks';
 
 /** 一条联网编辑。字段顺序即概念顺序，M2 的二进制帧会沿用同一布局。 */
 export interface NetEdit {
@@ -31,8 +32,9 @@ export interface RemoteWorld {
   applyRemoteEdit(k: string, id: BlockId, opts?: { persist?: boolean }): boolean;
 }
 
+// 16 位方块 id：上限与区块存储（Uint16Array）同源，不再写死 255
 const isBlockId = (id: unknown): id is BlockId =>
-  typeof id === 'number' && Number.isInteger(id) && id >= 0 && id <= 255;
+  typeof id === 'number' && Number.isInteger(id) && id >= 0 && id <= MAX_BLOCK_ID;
 
 /** 已见 seq 集合的保留窗口：超出后裁掉远低于当前水位的旧值，避免长会话无界增长。 */
 const SEEN_WINDOW = 4096;

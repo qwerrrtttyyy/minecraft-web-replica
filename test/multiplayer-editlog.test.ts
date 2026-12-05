@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { EditLog, type NetEdit, type RemoteWorld } from '../src/services/replay/editLog';
-import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
+import { BlockRegistry, MAX_BLOCK_ID, registerBuiltinBlocks } from '../src/world/blocks';
 import { type EditSource, World } from '../src/world/world';
 
 const AIR = 0;
@@ -223,7 +223,7 @@ describe('EditLog', () => {
       { seq: 0, k: '1,40,1', id: STONE, source: 'persist' },
       { seq: 1.5, k: '1,40,1', id: STONE, source: 'persist' },
       { seq: 2, k: '', id: STONE, source: 'persist' },
-      { seq: 3, k: '1,40,1', id: 300, source: 'persist' },
+      { seq: 3, k: '1,40,1', id: MAX_BLOCK_ID + 1, source: 'persist' }, // 16 位 id 上限外
       { seq: 4, k: '1,40,1', id: -1, source: 'persist' },
       { seq: 5, k: '1,40,1', id: STONE, source: 'persist' },
     ];

@@ -109,6 +109,12 @@ export const SUITES = [
     cmd: 'npm run test:mesher-16bit',
     label: '16 位 id：greedy mask 不截断',
   },
+  {
+    id: 'id-range',
+    group: 'engine',
+    cmd: 'npm run test:id-range',
+    label: '16 位 id 端到端：编辑日志 / 联机 / 存档 / 植物',
+  },
 
   // ---- 5. 内容 / 摄影 / 3D 实验 ----
   { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },

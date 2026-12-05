@@ -35,7 +35,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 4   | `npm run lint`                    | Biome 静态门禁（语法硬错误 / no-explicit-any / 未使用变量）                                                                                                                                                                                                   | —      |
 | 5   | `npm run typecheck`               | `tsgo --noEmit`（strict）                                                                                                                                                                                                                                     | —      |
 | 6   | `npm run build`                   | 单文件 `dist/index.html`                                                                                                                                                                                                                                      | —      |
-| 8   | `npm run test:perf`               | 火焰系统 tick 成本基准（`fireSpread` 开 / 关对照，超阈值即失败）                                                                                                                                                                                              | ✓      |
+| 8   | `npm run test:perf`               | 火焰系统 tick 成本基准（`fireSpread` 开 / 关对照）：min-of-5 取最小值，阈值 50ms（实测约 4~5ms，只防数量级退化），可用 `MC_PERF_SAMPLES` / `MC_PERF_LIMIT_MS` 覆盖                                                                                            | ✓      |
 | 9   | `npm run test:drop`               | 可见掉落物：确定性散开 / 拾取半径与延迟 / 同类合并 / 超时与掉出世界 / 入水终端下沉与出水重力 / 暂停不推进 age                                                                                                                                                 | ✓      |
 | 10  | `npm run test:ai:vitest`          | 实体 AI Vitest：NodeStatus / Blackboard / TickContext 确定性 RNG、复合节点与装饰器、BehaviorTree JSON 编译、AIService 生命周期                                                                                                                                | —      |
 | 11  | `npm run test:wasm`               | WASM 层：ABI 与导出契约 / 逐位等价 / 运行时生命周期 / 权限裁剪                                                                                                                                                                                                | ✓      |
@@ -66,6 +66,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 24d | `npm run test:content-registries` | 内容注册表：配方 / 熔炼 / 燃料 / 食物 / 可燃表 `register` 重复报错与显式 override、配方 priority 生效、JEI 索引重建、五个注册口的权限裁剪、熔炉载档时序（差分过滤 → restore → 注册 → 降级，mod 材料不被清空）与真未知材料降级、食物缺键不抛错、注册顺序确定性 | ✓      |
 | 24e | `npm run test:atlas-equivalence`  | 图集扩容等价性：默认档 GRID 64 / 上限 64、内缩像素与采样窗口在 16 / 32 / 64 档恒定（0.64px / 14.72px）、GRID 32 与 64 全 tile 源像素逐字节一致、`uv()` 局部内缩逐点相等、tiled shader cache key 带 UV 签名、小 GRID 实例容量越界抛错                          | ✓      |
 | 24f | `npm run test:mesher-16bit`       | 16 位方块 id 经 mesher greedy mask 位打包不截断：id=300 与 id=44 的 tile 不同（旧 8 位截断会混同）、greedy 与逐面输出同 tile、id=65535 不溢出 int32                                                                                                           | ✓      |
+| 24g | `npm run test:id-range`           | 高 id 全链路回归：id=300 走通 edit log 回放 → 联机帧编解码 → 存档 palette 两阶段解析 → `getBlock` 读回；`MAX_BLOCK_ID + 1` 仍被四处校验拒绝；含高 id 植物的整档 `validateSave` 通过、`restoreEcology` 后能量完整                                              | ✓      |
 | 29  | `npm run test:botany-rules`       | 生态扩展点：规则注册表 / 权限 / 植物 / 规则 / 生成选种 / 竞争与季节物候 / 凋落物闭环                                                                                                                                                                          | ✓      |
 | 29a | `npm run test:litter`             | 凋落物循环：沉积合并与上限 / 按拍分解 / 定向推进 / `enrichSoil` 回田 / 不可变性                                                                                                                                                                               | ✓      |
 | 29b | `npm run test:wind`               | 风场 / 授粉 / 花卉标记：方向季节方位、强度与阵风范围、WindSystem、Botany 注入、规则上下文 28 项                                                                                                                                                               | ✓      |
@@ -115,7 +116,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 
 「愿春风永续」落地后：插件植物扩为 22 种（新增 8 种花卉 id **190~197**），生态规则扩为 16 条（+ 凋落物循环 1 条）；新增 `test:wind` / `test:bee` / `test:ids`，均挂入 `verify` 与 `verify:node`；图集从 16×16 扩到 32×32（1024 槽）。
 
-16 位方块 id 迁移后：`Chunk.data` 由 `Uint8Array` 换成 `Uint16Array`（光照仍 8 位），`MAX_BLOCK_ID` 255 → **65535**，mod 槽位 26 → **65306**；图集 GRID 32 → **64**（4096 槽，`SIZE` 512 → 1024，内缩像素恒定 0.64px）；Worker 协议 `PROTOCOL_VERSION` 2 → 3，联机 `idFlags` 的 system 标志位从 bit8 上移到 **bit16**；greedy mask key 改为 `id | ao<<16 | sky<<18 | blk<<22`。新增 `test:atlas-equivalence` / `test:mesher-16bit`，均挂入 `verify` / `verify:node` / CI 阶段 5。
+16 位方块 id 迁移后：`Chunk.data` 由 `Uint8Array` 换成 `Uint16Array`（光照仍 8 位），`MAX_BLOCK_ID` 255 → **65535**，mod 槽位 26 → **65306**；图集 GRID 32 → **64**（4096 槽，`SIZE` 512 → 1024，内缩像素恒定 0.64px）；Worker 协议 `PROTOCOL_VERSION` 2 → 3，联机 `idFlags` 的 system 标志位从 bit8 上移到 **bit16**；greedy mask key 改为 `id | ao<<16 | sky<<18 | blk<<22`。新增 `test:atlas-equivalence` / `test:mesher-16bit` / `test:id-range`，均挂入 `verify` / `verify:node` / CI 阶段 5。id 上限校验统一取 `MAX_BLOCK_ID`（`editLog` / `session` / `botany` / `save` 四处不再写死 255），`test:id-range` 用 id=300 覆盖「edit log 回放 → 联机编解码 → 存档往返」全链路。
 1.6.1-alpha.1 机制深化：`PlantTrait.beeAttract` 蜜蜂引力、花田条带聚类（`planFlowerCluster`，flower_forest 显式装饰）、蜜蜂-花正循环（授粉蓄满 → 邻格扩散）、雨雪随风斜飘。
 
 ## 测试机制（Vitest 直吃 src TS）
@@ -196,9 +197,11 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   `survival-saturation` / `ai` / `logic` / `terrain` / `crafting`），不依赖 CJS 快照，
   已挂入 `verify`。
 - **test:mesher-hotspot**（`npm run test:mesher-hotspot`，已挂入 `verify`）：生产路径输出护栏。
-  脚本用 seed 2026 的 24 区块（`SnapshotMeshSource` + Greedy 默认配置）
-  对打包后的四通道几何做 SHA-256，与 `test/mesher-hotspot-baseline.json` 比较；任何 quad 顺序或
-  顶点属性变化都会 FAIL（哈希漂移），同时打印 8 轮预热后的 ms/区块供性能对照。
+  脚本用 seed 2026 的 24 区块（`SnapshotMeshSource` + Greedy 默认配置）打包四通道几何，
+  硬断言是**逐通道顶点总数**（`opaque 133020 / emissive 0 / transparent 552 / water 7832`）——
+  顶点总数跨机器稳定，任何 quad 顺序或面覆盖变化都会 FAIL，同时打印 8 轮预热后的 ms/区块供性能对照。
+  SHA-256 只打印、不参与判定：hash 依赖 `Float32Array` 未初始化位，跨机器 / 预热状态会漂移，
+  同一分支在两台机器上实测 hash 不同而顶点总数逐项相同。
   `--record` 只在故意修改 fixture 时重记基线，不可用于让优化「过门禁」。
 - **test:wasm-choice**（`npm run test:wasm-choice`，**不挂 `verify`**）：后端自适应决策纯函数回归。
   覆盖 `chooseNoiseBackend` 的更快 / 更慢 / 相等 / 阈值边界与非法输入回退 JS，
@@ -284,8 +287,9 @@ CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
 - 能换成**结构量**的一律换掉：阶段调用次数、方块计数区间、坐标 / 群系约束等零抖动指标，
   对「算法退化成平方」「整层漏填」「阶段重复跑」同样敏感。耗时可以打印，但注释写明「仅作参考，不作为失败条件」。
 - 确实必须守成本时用统一模板：**预热 + N 次均值（或 min-of-N）+ 阈值取实测 10 倍以上 + 注释说明「只防数量级退化」**，
-  并允许环境变量覆盖阈值。正例见 `test/perf.test.ts:132-160`（火焰 5ms/拍）与
-  `test/mesher-hotspot.test.ts:119-129`（毫秒只打印、硬断言只有哈希相等）。
+  并允许环境变量覆盖阈值。正例见 `test/perf.test.ts:153-184`（火焰 min-of-5，实测约 4~5ms/拍、阈值 50ms，
+  `MC_PERF_SAMPLES` / `MC_PERF_LIMIT_MS` 可覆盖）与 `test/mesher-hotspot.test.ts:70-153`
+  （毫秒只打印，硬断言是逐通道顶点总数这一结构量）。
 - 长循环用例挂死由用例级 `testTimeout` 兜底（如 `test/terrain-system.test.ts` 的 300s），
   那只是防挂死，不是性能守卫。
 
