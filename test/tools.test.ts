@@ -106,6 +106,9 @@ describe('tools（A2-7 core:tools）', () => {
     expect(bare.time).toBeCloseTo(3.3 * 3.3, 6);
     const wooden = mine(w, 'iron_ore', 'stone', 'wooden_pickaxe');
     expect(wooden.harvest).toBe(false); // 木镐（档 1）低于铁矿石需求（档 2）
+    const wrongKind = mine(w, 'iron_ore', 'stone', 'iron_axe');
+    expect(wrongKind.harvest).toBe(false); // 档位够（铁 3）但工具不对口：仍无掉落
+    expect(wrongKind.time).toBeCloseTo(3.3 * 3.3, 6);
     const stone = mine(w, 'iron_ore', 'stone', 'stone_pickaxe');
     expect(stone.harvest).toBe(true);
     expect(stone.time).toBeCloseTo(3.3 / 4, 6); // 徒手 3.3 / 石镐倍率 4

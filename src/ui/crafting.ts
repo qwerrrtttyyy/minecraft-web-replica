@@ -392,10 +392,14 @@ export class CraftingPanel {
       this.hintEl.textContent = '背包已有该装备，无法合成更多';
       return;
     }
-    // 网格里的材料在放入时已从背包取出，这里直接消耗并产出
+    // 先产出再清格：堆叠上限（999）拒收时保留材料，避免「材料扣了产物没拿到」
+    if (!this.host.produce(match.result.material, match.result.count)) {
+      this.hintEl.textContent = '背包已满，无法合成';
+      return;
+    }
+    // 网格里的材料在放入时已从背包取出，产出成功后消耗
     for (const idx of match.cells) this.cells[idx] = null;
     this.selected = -1;
-    this.host.produce(match.result.material, match.result.count);
     this.host.onCrafted(match.recipe, match.result);
     this.refresh();
   }
