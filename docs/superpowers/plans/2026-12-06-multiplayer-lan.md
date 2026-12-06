@@ -138,7 +138,7 @@
   - Run: `npx vitest run test/multiplayer-entity.test.ts`（20 项：三类帧编解码与坏帧拒绝 / 广播器阈值与快照清理 / 镜像池增删插值 / 会话层星型投递 / link 钩子接线与 dispose 收线）+ 全量 `npx vitest run`（77 文件 529 项）。
   - 浏览器端到端（真实刷怪、伤害与掉落一致性）由用户执行。
 
-**实施记录（本地已提交）：**
+**实施记录（本地已提交 `adf5316`）：**
 - 新增 `src/services/replay/entitySync.ts`（ENTITY_SPAWN/DESPAWN/MOVE 编解码 + `HostEntityBroadcaster`）与 `src/entity/remoteEntities.ts`（`RemoteEntityPool`）；`entity.ts` / `droppedItem.ts` 仅加 `netId` 与四个生成 / 移除钩子，行为对单机零变化。
 - 装配面：`BuiltinDeps` 新增 `entities` / `drops` / `createRemoteEntityObject()`（mob 复用同款 MobModel 构建器 + `BREED.babyScale` 幼崽缩放，drop 复用共享网格），插件不感知建模细节。
 - 遗留：实体移动端增量里 baby 成长（age 跨 growTime）暂按生成时的 baby 标记定死，后续如需可在移动帧加 flags；访客射箭等本地表现层行为仍本地推进（不在本轮实体权威范围）。
