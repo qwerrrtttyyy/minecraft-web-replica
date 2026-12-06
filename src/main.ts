@@ -41,6 +41,7 @@ import { EntityManager } from './entity/entity';
 import { FallingSystem } from './entity/falling';
 import { buildBasketball } from './entity/models';
 import { clearModelResourceCache } from './entity/modelResources';
+import { createBench } from './diagnostics/bench';
 import { ArrowManager } from './entity/projectile';
 import { PrimedTnt } from './entity/tnt';
 import { TextureAtlas } from './gfx/atlas';
@@ -124,6 +125,8 @@ async function boot() {
   const qs = new URLSearchParams(location.search);
   /** 性能对照开关：?perf=off 在同一构建内恢复 D1–D4 的旧行为（真机 A/B 用） */
   const perfProfile = qs.get('perf') === 'off' ? 'off' : 'on';
+  /** D5 真机基准：?bench=1 运行 35 秒固定场景并输出 JSON */
+  const benchMode = qs.get('bench') === '1';
   const aaParam = qs.get('aa');
   let engine: Engine;
   try {
@@ -253,6 +256,13 @@ async function boot() {
     gameMode = pendingModeRaw === 'creative' ? 'creative' : 'survival';
   } else {
     seed = saved?.seed ?? randomSeed();
+  }
+  // D5 基准：固定种子、创造模式、禁止存档，避免干扰采样
+  if (benchMode) {
+    saved = null;
+    saveBlocked = true;
+    gameMode = 'creative';
+    seed = Number(qs.get('seed')) || 2026;
   }
   // 插件方块要到 plugins.enable 之后才进 registry：热键栏这里先解析一次，
   // 载入完成后再用完整注册表复解析（见下方 plugins.enable 之后），
@@ -2907,6 +2917,23 @@ async function boot() {
   engine.start();
   // 运行时诊断组：每 10 秒采样一次，异常集合变化时才输出（避免刷屏）
   diagnostics.start();
+
+  // D5 真机基准：进入世界后启动 35 秒采样环，结果挂到 __mcBench 与覆盖层
+  if (benchMode) {
+    await startGame(false);
+    const bench = createBench({
+      engine,
+      player,
+      input,
+      chunks,
+      scheduler,
+      version: VERSION,
+      seed,
+      perfProfile,
+    });
+    (window as unknown as Record<string, unknown>).__mcBench = bench;
+    bench.start();
+  }
 
   // H02：beforeunload 阶段浏览器不等待异步 IndexedDB 事务提交，大概率丢档。
   // 改为 pagehide（关页/刷新/杀进程都会触发）+ visibilitychange（切后台）双触发，
