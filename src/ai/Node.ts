@@ -20,6 +20,8 @@ export interface TickContext {
     surfaceHeight(x: number, z: number): number;
   }>;
   playerPos: { x: number; y: number; z: number };
+  /** 行星：两点水平最短有向差；经典模式为普通减法（可选，旧测试不受影响） */
+  deltaXZ?: (fromX: number, fromZ: number, toX: number, toZ: number) => { dx: number; dz: number };
   /** 0~1 日照强度 */
   daylight: number;
   playerDead: boolean;

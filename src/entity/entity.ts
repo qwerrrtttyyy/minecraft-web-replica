@@ -250,9 +250,9 @@ export class Entity implements PhysicsBody {
     }
     // 河豚（深邃之海）：玩家靠近时膨胀并造成接触伤害；远离缓慢回落
     if (this.type.id === 'pufferfish' && ctx && !ctx.playerDead) {
-      const pdx = ctx.playerPos.x - this.pos.x;
+      const pdx = world.planet.blockDelta(this.pos.x, ctx.playerPos.x);
       const pdy = Math.abs(ctx.playerPos.y - this.pos.y);
-      const pdz = ctx.playerPos.z - this.pos.z;
+      const pdz = world.planet.blockDelta(this.pos.z, ctx.playerPos.z);
       const near = pdx * pdx + pdz * pdz < 2.2 * 2.2 && pdy < 1.6;
       const puffStep = Math.min(1, dt * (near ? 4 : 1.5));
       this.puff += ((near ? 1 : 0) - this.puff) * puffStep;
@@ -298,7 +298,10 @@ export class Entity implements PhysicsBody {
       if (typeof flyY === 'number') this.flyTargetY = flyY;
       if (ai.blackboard.get<boolean>('wantAttack') === true && ctx && !ctx.playerDead) {
         const dy = Math.abs(ctx.playerPos.y - this.pos.y);
-        const dist = Math.hypot(ctx.playerPos.x - this.pos.x, ctx.playerPos.z - this.pos.z);
+        const dist = Math.hypot(
+          world.planet.blockDelta(this.pos.x, ctx.playerPos.x),
+          world.planet.blockDelta(this.pos.z, ctx.playerPos.z),
+        );
         if (dist < (this.type.attackRange ?? 1.8) && dy < 1.9 && this.attackCooldown <= 0) {
           this.attackCooldown = 1.05;
           ctx.hurtPlayer(this.type.damage ?? 3, `${this.type.label}的攻击`, 'attack');
@@ -309,8 +312,8 @@ export class Entity implements PhysicsBody {
       }
     } else {
       if (this.hostile && ctx && !ctx.playerDead) {
-        const dx = ctx.playerPos.x - this.pos.x;
-        const dz = ctx.playerPos.z - this.pos.z;
+        const dx = world.planet.blockDelta(this.pos.x, ctx.playerPos.x);
+        const dz = world.planet.blockDelta(this.pos.z, ctx.playerPos.z);
         const dist = Math.hypot(dx, dz);
         if (dist < 26) {
           this.yaw = Math.atan2(-dx, -dz);
@@ -331,8 +334,8 @@ export class Entity implements PhysicsBody {
     // 受惊逃跑：覆盖 AI / 漫步决策，背向玩家加速离开。
     // 不走行为树：逃跑必须与受击同帧生效，而 AIService 是分帧预算的。
     if (this.type.village && this.fleeTimer > 0 && ctx) {
-      const dx = this.pos.x - ctx.playerPos.x;
-      const dz = this.pos.z - ctx.playerPos.z;
+      const dx = world.planet.blockDelta(ctx.playerPos.x, this.pos.x);
+      const dz = world.planet.blockDelta(ctx.playerPos.z, this.pos.z);
       this.yaw = Math.atan2(-dx, -dz) + (this.id % 2 === 0 ? 0.35 : -0.35);
       moving = true;
       speed = this.type.speed * 1.7;
@@ -1106,13 +1109,26 @@ export class EntityManager {
       for (let gx = pgx - 1; gx <= pgx + 1; gx++) {
         const layout = gen.villageAt(gx, gz);
         if (!layout) continue;
-        if (Math.hypot(playerPos.x - layout.cx, playerPos.z - layout.cz) > layout.radius + VILLAGES.spawnRange)
+        if (
+          Math.hypot(
+            this.world.planet.blockDelta(playerPos.x, layout.cx),
+            this.world.planet.blockDelta(playerPos.z, layout.cz),
+          ) >
+          layout.radius + VILLAGES.spawnRange
+        )
           continue;
         // 序号取首个空位：村民被击杀 / 清退后新成员不复用旧序号，
         // 否则同村会出现同报价 key、同落点的“双胞胎”
         const used = new Set<number>();
+        const villageGx = this.world.planet.wrapGrid(gx, cell);
+        const villageGz = this.world.planet.wrapGrid(gz, cell);
         for (const e of this.entities) {
-          if (e.type.id === 'villager' && e.village?.gx === gx && e.village?.gz === gz) {
+          if (
+            e.type.id === 'villager' &&
+            e.village &&
+            this.world.planet.wrapGrid(e.village.gx, cell) === villageGx &&
+            this.world.planet.wrapGrid(e.village.gz, cell) === villageGz
+          ) {
             used.add(e.village.index);
           }
         }
@@ -1126,14 +1142,14 @@ export class EntityManager {
             const r = 3 + villageHash(this.seed, gx, gz, VILLAGE.salt + 120 + k) * (layout.radius - 6);
             const x = Math.floor(layout.cx + Math.cos(ang) * r);
             const z = Math.floor(layout.cz + Math.sin(ang) * r);
-            if (!this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE))?.generated) continue;
+            if (!this.world.getChunk(x >> 4, z >> 4)?.generated) continue;
             const h = this.world.surfaceHeight(x, z);
             if (h <= 1 || h >= 250) continue;
             const top = this.world.getBlock(x, h, z);
             if (this.world.getBlock(x, h + 1, z) !== 0 || this.world.registry.get(top).liquid) continue;
             const e = this.spawn('villager', x + 0.5, h + 1.05, z + 0.5);
             if (!e) continue;
-            e.village = { gx, gz, index: i };
+            e.village = { gx: villageGx, gz: villageGz, index: i };
             // AI 需要村中心与村界：写进黑板，VillageWander / GoHome 据此约束
             e.aiComponent?.blackboard.set('home', { x: layout.cx, z: layout.cz, radius: layout.radius });
             break;
@@ -1170,7 +1186,7 @@ export class EntityManager {
     const p = traderSpawnPoint(this.seed, win.slot, playerPos.x, playerPos.z);
     const x = Math.floor(p.x);
     const z = Math.floor(p.z);
-    if (!this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE))?.generated) return;
+    if (!this.world.getChunk(x >> 4, z >> 4)?.generated) return;
     const h = this.world.surfaceHeight(x, z);
     if (h <= 1 || h >= 250) return;
     const top = this.world.getBlock(x, h, z);
@@ -1297,7 +1313,11 @@ export class EntityManager {
     const night = opts.daylight < 0.35;
     const zombies = this.entities.filter((e) => e.type.hostile).length;
     for (const e of [...this.entities]) {
-      const d = e.pos.distanceTo(playerPos);
+      const d = Math.hypot(
+        this.world.planet.blockDelta(e.pos.x, playerPos.x),
+        e.pos.y - playerPos.y,
+        this.world.planet.blockDelta(e.pos.z, playerPos.z),
+      );
       if (d > 88) this.despawn(e);
       else if (e.type.hostile && opts.daylight > 0.7 && d > 24) this.despawn(e);
       // 日行性飞行生物：夜晚 / 雨天回巢（直接清退，下次白天再刷新）

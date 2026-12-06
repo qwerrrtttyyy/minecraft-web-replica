@@ -265,6 +265,8 @@ export class FireSystem implements System {
 
   /** 把发现的热源加入跟踪（已存在则跳过） */
   private track(x: number, y: number, z: number): void {
+    x = this.world.planet?.wrapBlock(x) ?? x;
+    z = this.world.planet?.wrapBlock(z) ?? z;
     const key = blockKey(x, y, z);
     if (this.tracked.has(key)) return;
     const id = this.world.getBlock(x, y, z);
@@ -314,6 +316,8 @@ export class FireSystem implements System {
     if (cur === this.fireId || cur === this.campfireId) return;
     // setBlock 在 y<1 等非法格返回 false：此时不能入表，也不能发点燃事件
     if (!this.world.setBlock(x, y, z, this.fireId, false)) return;
+    x = this.world.planet?.wrapBlock(x) ?? x;
+    z = this.world.planet?.wrapBlock(z) ?? z;
     this.tracked.set(blockKey(x, y, z), { x, y, z, age: 0, life: this.rollLife() });
     this.events.emit('fire:ignite', { x, y, z });
   }

@@ -17,6 +17,7 @@ export class AIService {
       getBlock(x: number, y: number, z: number): number;
       isSolidAt(x: number, y: number, z: number): boolean;
       surfaceHeight(x: number, z: number): number;
+      planet?: { blockDelta(from: number, to: number): number };
     },
     private readonly events: { emit: (...args: any[]) => void },
     private api: unknown,
@@ -80,6 +81,10 @@ export class AIService {
       entity,
       world: this.world,
       playerPos: this.frameCtx.playerPos,
+      deltaXZ: (fromX, fromZ, toX, toZ) => ({
+        dx: this.world.planet ? this.world.planet.blockDelta(fromX, toX) : toX - fromX,
+        dz: this.world.planet ? this.world.planet.blockDelta(fromZ, toZ) : toZ - fromZ,
+      }),
       daylight: this.frameCtx.daylight,
       playerDead: this.frameCtx.playerDead,
       rng,

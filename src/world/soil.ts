@@ -15,22 +15,51 @@ export const SOIL_LIMIT = 1024;
 /** 土壤坐标 → 养分（0~100），由 Botany 独占持有并传入各函数 */
 export type SoilMap = Map<string, number>;
 
-export function nutrientAt(soil: SoilMap | undefined, x: number, y: number, z: number): number {
-  return soil?.get(blockKey(x, y, z)) ?? MAX_SOIL_NUTRIENT;
+export type SoilKey = (x: number, y: number, z: number) => string;
+
+export function nutrientAt(
+  soil: SoilMap | undefined,
+  x: number,
+  y: number,
+  z: number,
+  keyOf: SoilKey = blockKey,
+): number {
+  return soil?.get(keyOf(x, y, z)) ?? MAX_SOIL_NUTRIENT;
 }
 
-export function consume(soil: SoilMap, x: number, y: number, z: number, amount: number): void {
-  const key = blockKey(x, y, z);
+export function consume(
+  soil: SoilMap,
+  x: number,
+  y: number,
+  z: number,
+  amount: number,
+  keyOf: SoilKey = blockKey,
+): void {
+  const key = keyOf(x, y, z);
   soil.set(key, clamp((soil.get(key) ?? MAX_SOIL_NUTRIENT) - amount, 0, MAX_SOIL_NUTRIENT));
 }
 
-export function enrich(soil: SoilMap, x: number, y: number, z: number, amount: number): void {
-  const key = blockKey(x, y, z);
+export function enrich(
+  soil: SoilMap,
+  x: number,
+  y: number,
+  z: number,
+  amount: number,
+  keyOf: SoilKey = blockKey,
+): void {
+  const key = keyOf(x, y, z);
   soil.set(key, clamp((soil.get(key) ?? MAX_SOIL_NUTRIENT) + amount, 0, MAX_SOIL_NUTRIENT));
 }
 
-export function returnToSoil(soil: SoilMap, x: number, y: number, z: number, amount: number): void {
-  enrich(soil, x, y, z, amount);
+export function returnToSoil(
+  soil: SoilMap,
+  x: number,
+  y: number,
+  z: number,
+  amount: number,
+  keyOf: SoilKey = blockKey,
+): void {
+  enrich(soil, x, y, z, amount, keyOf);
 }
 
 /** 超出上限时淘汰最早插入的四分之一（与能量表同策略） */

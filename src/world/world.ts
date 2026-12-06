@@ -23,6 +23,7 @@ import { EXTENSION_POINTS, type ExtensionRegistry, type WorldgenColumnPayload } 
 import { AIR, type BlockRegistry } from './blocks';
 import type { IWorldGenerator } from './generator';
 import { LightEngine } from './light';
+import { PlanetTopology, type WorldDescriptor } from './planet';
 
 const CS = CHUNK_SIZE;
 const H = WORLD_HEIGHT;
@@ -168,19 +169,57 @@ export class World {
     return this._genPayload;
   }
 
+  readonly planet: PlanetTopology;
+
   constructor(
     readonly registry: BlockRegistry,
     public generator: IWorldGenerator,
     readonly events: EventService,
     /** v1.6.0：扩展点注册表，可选（不传则无世界生成钩子，旧测试零改动） */
     readonly extensions?: ExtensionRegistry,
+    descriptor: WorldDescriptor = { type: 'infinite' },
   ) {
+    this.planet = new PlanetTopology(descriptor);
     this.bedrockId = registry.byNameGet('bedrock')?.id ?? 3;
     this.light = new LightEngine(this);
   }
 
   getChunk(cx: number, cz: number): Chunk | undefined {
-    return this.chunks.get(chunkKey(cx, cz));
+    return this.chunks.get(chunkKey(this.planet.wrapChunk(cx), this.planet.wrapChunk(cz)));
+  }
+
+  /** 连续 / 可能越界的区块坐标 → 规范坐标与区块内局部坐标。 */
+  chunkCoords(x: number, z: number): { cx: number; cz: number; lx: number; lz: number } {
+    const bx = Math.floor(x);
+    const bz = Math.floor(z);
+    const wx = this.planet.wrapBlock(bx);
+    const wz = this.planet.wrapBlock(bz);
+    const cx = Math.floor(wx / CS);
+    const cz = Math.floor(wz / CS);
+    return { cx, cz, lx: wx - cx * CS, lz: wz - cz * CS };
+  }
+
+  /** 任意连续坐标 → 存档 / 联机使用的规范 blockKey。 */
+  canonicalBlockKey(x: number, y: number, z: number): string {
+    return blockKey(this.planet.wrapBlock(x), y, this.planet.wrapBlock(z));
+  }
+
+  /** 脏标记中的区块坐标也必须规范化，否则接缝两侧会调度出永远不存在的负坐标 key。 */
+  markDirtyAt(cx: number, cz: number, y: number): void {
+    cx = this.planet.wrapChunk(cx);
+    cz = this.planet.wrapChunk(cz);
+    const sy = sectionOfY(y);
+    this.dirty.add(sectionKey(cx, sy, cz));
+    if (y % SECTION_HEIGHT === 0 && sy > 0) this.dirty.add(sectionKey(cx, sy - 1, cz));
+    if (y % SECTION_HEIGHT === SECTION_HEIGHT - 1 && sy < SECTIONS - 1) {
+      this.dirty.add(sectionKey(cx, sy + 1, cz));
+    }
+  }
+
+  markDirtyColumn(cx: number, cz: number): void {
+    cx = this.planet.wrapChunk(cx);
+    cz = this.planet.wrapChunk(cz);
+    for (let sy = 0; sy < SECTIONS; sy++) this.dirty.add(sectionKey(cx, sy, cz));
   }
 
   /**
@@ -192,9 +231,13 @@ export class World {
   private cacheCz = Number.NaN;
   private cacheChunk: Chunk | null = null;
 
+  /** 网格源只读查询：避免为了判断 known 再复制一套 floor/mod 逻辑。 */
+  chunkAtForMesh(x: number, z: number): Chunk | null {
+    return this.chunkAt(x, z);
+  }
+
   private chunkAt(x: number, z: number): Chunk | null {
-    const cx = Math.floor(x / CS);
-    const cz = Math.floor(z / CS);
+    const { cx, cz } = this.chunkCoords(x, z);
     if (cx !== this.cacheCx || cz !== this.cacheCz) {
       this.cacheCx = cx;
       this.cacheCz = cz;
@@ -211,19 +254,20 @@ export class World {
 
   /** 标记区块被"有意义地访问"（网格调度 / 玩家编辑），刷新 LRU 时钟 */
   touchChunk(cx: number, cz: number): void {
-    const chunk = this.chunks.get(chunkKey(cx, cz));
+    const chunk = this.getChunk(cx, cz);
     if (chunk) chunk.lastTouch = this.time;
   }
 
   /** 记录一条玩家编辑，同时维护分桶索引（幂等：同坐标后写覆盖前写） */
   private recordEdit(k: string, id: BlockId): void {
-    this.edits.set(k, id);
     // 字符串坐标只在这里解析一次；手写切片避免 split+map 每次分配临时数组
     const i1 = k.indexOf(',');
     const i2 = k.indexOf(',', i1 + 1);
-    const x = +k.slice(0, i1);
+    const x = this.planet.wrapBlock(+k.slice(0, i1));
     const y = +k.slice(i1 + 1, i2);
-    const z = +k.slice(i2 + 1);
+    const z = this.planet.wrapBlock(+k.slice(i2 + 1));
+    k = this.canonicalBlockKey(x, y, z);
+    this.edits.set(k, id);
     const ck = chunkKey(Math.floor(x / CS), Math.floor(z / CS));
     let bucket = this.editsByChunk.get(ck);
     if (!bucket) {
@@ -233,9 +277,15 @@ export class World {
     bucket.set(k, { x, y, z, id });
   }
 
+  /** 读取存档差分时也把条目规范化，避免旧版测试直接 loadEdits 越界坐标后分桶错位。 */
+  private normalizeEditKey(k: string): string {
+    if (!this.planet.enabled) return k;
+    return this.canonicalBlockKey(+k.split(',')[0], +k.split(',')[1], +k.split(',')[2]);
+  }
+
   /** 批量载入存档差分（组装根调用，禁止绕过本方法直接写 edits） */
   loadEdits(entries: Iterable<readonly [string, BlockId]>): void {
-    for (const [k, id] of entries) this.recordEdit(k, id);
+    for (const [k, id] of entries) this.recordEdit(this.normalizeEditKey(k), id);
   }
 
   /**
@@ -267,13 +317,14 @@ export class World {
       const name = staged.palette[idx];
       // 越界索引由 validateSave 拦掉；这里再兜一次，避免把 undefined 写进 unresolved
       if (name === undefined) continue;
+      const canonicalKey = this.normalizeEditKey(k);
       const def = this.registry.byNameGet(name);
       if (def) {
-        missing.delete(k);
-        resolved.set(k, def.id);
+        missing.delete(canonicalKey);
+        resolved.set(canonicalKey, def.id);
       } else {
-        resolved.delete(k);
-        missing.set(k, name);
+        resolved.delete(canonicalKey);
+        missing.set(canonicalKey, name);
       }
     }
     this.loadEdits(resolved);
@@ -305,6 +356,8 @@ export class World {
 
   /** 确保区块数据已生成（惰性），并应用存档差分 */
   ensureChunk(cx: number, cz: number): Chunk {
+    cx = this.planet.wrapChunk(cx);
+    cz = this.planet.wrapChunk(cz);
     const key = chunkKey(cx, cz);
     let chunk = this.chunks.get(key);
     if (!chunk) {
@@ -330,6 +383,8 @@ export class World {
    * 其余收尾与 ensureChunk 完全一致。已存在同 key 区块时忽略并返回 false。
    */
   acceptGeneratedChunk(cx: number, cz: number, data: Uint16Array): boolean {
+    cx = this.planet.wrapChunk(cx);
+    cz = this.planet.wrapChunk(cz);
     const key = chunkKey(cx, cz);
     if (this.chunks.has(key)) return false;
     const chunk = new Chunk(cx, cz);
@@ -418,9 +473,8 @@ export class World {
       [-1, 1],
       [-1, -1],
     ] as const) {
-      const nk = chunkKey(cx + dx, cz + dz);
-      // 新区块出现会改变邻居整列所有分段边界面：按 section 全列标脏
-      if (this.chunks.get(nk)?.generated) this.markDirtyColumn(cx + dx, cz + dz);
+      // 必须走 getChunk 的周期规范化：0 号区块的 -X 邻居在星球上是最后一列。
+      if (this.getChunk(cx + dx, cz + dz)?.generated) this.markDirtyColumn(cx + dx, cz + dz);
     }
     this.events.emit('chunk:generated', { cx, cz });
   }
@@ -430,7 +484,8 @@ export class World {
     if (y >= H) return AIR;
     const chunk = this.chunkAt(x, z);
     if (!chunk || !chunk.generated) return AIR;
-    return chunk.getBlockId(x - chunk.cx * CS, y, z - chunk.cz * CS);
+    const { lx, lz } = this.chunkCoords(x, z);
+    return chunk.getBlockId(lx, y, lz);
   }
 
   /** 渲染用天空光（未加载 / 未初始化区块按露天处理，避免边界发黑） */
@@ -439,7 +494,8 @@ export class World {
     if (y < 0) return 0;
     const chunk = this.chunkAt(x, z);
     if (!chunk || !chunk.lit) return 15;
-    return chunk.getSkyLight(x - chunk.cx * CS, y, z - chunk.cz * CS);
+    const { lx, lz } = this.chunkCoords(x, z);
+    return chunk.getSkyLight(lx, y, lz);
   }
 
   /** 渲染用方块光（未加载区块为 0） */
@@ -447,7 +503,8 @@ export class World {
     if (y < 0 || y >= H) return 0;
     const chunk = this.chunkAt(x, z);
     if (!chunk || !chunk.lit) return 0;
-    return chunk.getBlockLight(x - chunk.cx * CS, y, z - chunk.cz * CS);
+    const { lx, lz } = this.chunkCoords(x, z);
+    return chunk.getBlockLight(lx, y, lz);
   }
 
   /** 物理碰撞用：未加载区块视为实心，防止掉出世界 */
@@ -456,25 +513,8 @@ export class World {
     if (y >= H) return false;
     const chunk = this.chunkAt(x, z);
     if (!chunk || !chunk.generated) return true;
-    return this.registry.isSolid(chunk.getBlockId(x - chunk.cx * CS, y, z - chunk.cz * CS));
-  }
-
-  /**
-   * 标脏一个方块所在 section；跨 section 边界时连带上下各一层。
-   * 网格粒度是 16³，所以改一格最多影响 3 个 section，而不是整列 80 格。
-   */
-  markDirtyAt(cx: number, cz: number, y: number): void {
-    const sy = sectionOfY(y);
-    this.dirty.add(sectionKey(cx, sy, cz));
-    if (y % SECTION_HEIGHT === 0 && sy > 0) this.dirty.add(sectionKey(cx, sy - 1, cz));
-    if (y % SECTION_HEIGHT === SECTION_HEIGHT - 1 && sy < SECTIONS - 1) {
-      this.dirty.add(sectionKey(cx, sy + 1, cz));
-    }
-  }
-
-  /** 整列标脏：区块生成 / 光照整体失效等「整列都变」的场景使用 */
-  markDirtyColumn(cx: number, cz: number): void {
-    for (let sy = 0; sy < SECTIONS; sy++) this.dirty.add(sectionKey(cx, sy, cz));
+    const { lx, lz } = this.chunkCoords(x, z);
+    return this.registry.isSolid(chunk.getBlockId(lx, y, lz));
   }
 
   /**
@@ -503,22 +543,21 @@ export class World {
    */
   private writeBlock(x: number, y: number, z: number, id: BlockId, record: boolean, notify: boolean): boolean {
     if (y < 1 || y >= H) return false;
-    const k = blockKey(x, y, z);
+    const canonicalX = this.planet.wrapBlock(x);
+    const canonicalZ = this.planet.wrapBlock(z);
+    const k = blockKey(canonicalX, y, canonicalZ);
     // 玩家写入该坐标即视为覆盖：降级条目不能在下次保存时把旧 mod 方块复活
     this.unresolved.delete(k);
-    const cx = Math.floor(x / CS);
-    const cz = Math.floor(z / CS);
+    const { cx, cz, lx, lz } = this.chunkCoords(canonicalX, canonicalZ);
     const chunk = this.ensureChunk(cx, cz);
     this.touchChunk(cx, cz);
-    const lx = x - cx * CS;
-    const lz = z - cz * CS;
     const old = chunk.getBlockId(lx, y, lz);
     if (old === id) return false;
     chunk.setBlockId(lx, y, lz, id);
     if (record) this.recordEdit(k, id);
     if (notify) this.editHook?.(k, id, record ? 'persist' : 'system');
-    // 光照增量更新（会把受影响的区块标脏）
-    this.light.updateBlock(x, y, z, old, id);
+    // 光照增量更新使用同一规范坐标，保证跨边界 BFS 与存档键一致。
+    this.light.updateBlock(canonicalX, y, canonicalZ, old, id);
     this.markBlockChange(cx, cz, lx, lz, y);
     return true;
   }
@@ -550,14 +589,13 @@ export class World {
    */
   setBlocks(entries: readonly [number, number, number, BlockId][]): number {
     let written = 0;
-    for (const [x, y, z, id] of entries) {
+    for (const [rawX, y, rawZ, id] of entries) {
       if (y < 1 || y >= H) continue;
-      const cx = Math.floor(x / CS);
-      const cz = Math.floor(z / CS);
+      const x = this.planet.wrapBlock(rawX);
+      const z = this.planet.wrapBlock(rawZ);
+      const { cx, cz, lx, lz } = this.chunkCoords(x, z);
       const chunk = this.ensureChunk(cx, cz);
       this.touchChunk(cx, cz);
-      const lx = x - cx * CS;
-      const lz = z - cz * CS;
       const old = chunk.getBlockId(lx, y, lz);
       if (old === id) continue;
       chunk.setBlockId(lx, y, lz, id);
@@ -586,12 +624,9 @@ export class World {
    */
   setBlockGenerated(x: number, y: number, z: number, id: BlockId): boolean {
     if (y < 1 || y >= H) return false;
-    const cx = Math.floor(x / CS);
-    const cz = Math.floor(z / CS);
-    const chunk = this.chunks.get(chunkKey(cx, cz));
+    const { cx, cz, lx, lz } = this.chunkCoords(x, z);
+    const chunk = this.getChunk(cx, cz);
     if (!chunk?.generated) return false;
-    const lx = x - cx * CS;
-    const lz = z - cz * CS;
     if (chunk.getBlockId(lx, y, lz) === id) return false;
     chunk.setBlockId(lx, y, lz, id);
     return true;
@@ -604,12 +639,9 @@ export class World {
    */
   setBlockGeneratedWithLight(x: number, y: number, z: number, id: BlockId): boolean {
     if (y < 1 || y >= H) return false;
-    const cx = Math.floor(x / CS);
-    const cz = Math.floor(z / CS);
-    const chunk = this.chunks.get(chunkKey(cx, cz));
+    const { cx, cz, lx, lz } = this.chunkCoords(x, z);
+    const chunk = this.getChunk(cx, cz);
     if (!chunk?.generated) return false;
-    const lx = x - cx * CS;
-    const lz = z - cz * CS;
     const old = chunk.getBlockId(lx, y, lz);
     if (old === id) return false;
     chunk.setBlockId(lx, y, lz, id);
@@ -628,12 +660,9 @@ export class World {
    */
   surfaceHeight(x: number, z: number): number {
     const terrain = this.generator.surfaceHeight(x, z);
-    const cx = Math.floor(x / CS);
-    const cz = Math.floor(z / CS);
-    const chunk = this.chunks.get(chunkKey(cx, cz));
+    const { lx, lz } = this.chunkCoords(x, z);
+    const chunk = this.chunkAt(x, z);
     if (!chunk?.generated) return terrain;
-    const lx = x - cx * CS;
-    const lz = z - cz * CS;
     const start = clamp(terrain, 0, H - 1);
     let lowest = -1;
     for (let y = start; y >= 0; y--) {

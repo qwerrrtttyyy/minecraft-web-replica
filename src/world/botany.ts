@@ -546,8 +546,12 @@ export class Botany {
   }
 
   /** 坐标处品系 id；无品系返回 undefined */
+  private keyOf(x: number, y: number, z: number): string {
+    return this.world.canonicalBlockKey(x, y, z);
+  }
+
   strainAt(x: number, y: number, z: number): StrainId | undefined {
-    const index = this.strains.get(blockKey(x, y, z));
+    const index = this.strains.get(this.keyOf(x, y, z));
     if (index === undefined) return undefined;
     return strainAt(index);
   }
@@ -555,7 +559,7 @@ export class Botany {
   /** 写入品系（杂交 tick 内部使用）；品系名未知时静默忽略 */
   private setStrain(x: number, y: number, z: number, strain: StrainId): void {
     const index = strainIndexOf(strain);
-    if (index >= 0) this.strains.set(blockKey(x, y, z), index);
+    if (index >= 0) this.strains.set(this.keyOf(x, y, z), index);
   }
 
   /**
@@ -579,23 +583,23 @@ export class Botany {
 
   /** 读取土壤养分（支撑格 y-1）；未跟踪返回 100 */
   nutrientAt(x: number, y: number, z: number): number {
-    return soilNutrientAt(this.soil, x, y, z);
+    return soilNutrientAt(this.soil, x, y, z, (ax, ay, az) => this.keyOf(ax, ay, az));
   }
 
   /** 调试 / 测试钩子：直接写入土壤养分 */
   setNutrient(x: number, y: number, z: number, value: number): void {
-    this.soil.set(blockKey(x, y, z), clamp(value, 0, MAX_SOIL_NUTRIENT));
+    this.soil.set(this.keyOf(x, y, z), clamp(value, 0, MAX_SOIL_NUTRIENT));
   }
 
   /** 自然归还养分：季节 / 天气的 soil 倍率在此生效（雨天回肥更快、冬季更慢） */
   private returnNutrient(x: number, y: number, z: number, amount: number): void {
     const scaled = Math.max(1, Math.round(amount * modifiers(this.env).soil));
-    returnToSoil(this.soil, x, y - 1, z, scaled);
+    returnToSoil(this.soil, x, y - 1, z, scaled, (ax, ay, az) => this.keyOf(ax, ay, az));
   }
 
   /** 施肥：给支撑格土壤补充养分，并发出 plant:soil 事件 */
   enrichSoil(x: number, y: number, z: number, delta: number): void {
-    enrichNutrient(this.soil, x, y, z, delta);
+    enrichNutrient(this.soil, x, y, z, delta, (ax, ay, az) => this.keyOf(ax, ay, az));
     evictSoil(this.soil);
     this.events?.emit('plant:soil', { x, y, z, delta });
   }
@@ -717,12 +721,20 @@ export class Botany {
       soilCount = 0;
     for (const [key, value] of this.soil) {
       const [sx, , sz] = key.split(',').map(Number);
-      if (Math.abs(sx - focusX) > radius || Math.abs(sz - focusZ) > radius) continue;
+      if (
+        Math.abs(this.world.planet.blockDelta(focusX, sx)) > radius ||
+        Math.abs(this.world.planet.blockDelta(focusZ, sz)) > radius
+      )
+        continue;
       soilTotal += value;
       soilCount++;
     }
     for (const st of this.energy.values()) {
-      if (Math.abs(st.x - focusX) > radius || Math.abs(st.z - focusZ) > radius) continue;
+      if (
+        Math.abs(this.world.planet.blockDelta(focusX, st.x)) > radius ||
+        Math.abs(this.world.planet.blockDelta(focusZ, st.z)) > radius
+      )
+        continue;
       if (this.world.getBlock(st.x, st.y, st.z) !== st.id) continue;
       const trait = this.traits.get(st.id);
       if (!trait) continue;
@@ -792,7 +804,9 @@ export class Botany {
   }
 
   private stateAt(x: number, y: number, z: number, id: BlockId): PlantEnergyState {
-    const [ax, ay, az] = this.anchorOf(x, y, z, id);
+    let [ax, ay, az] = this.anchorOf(x, y, z, id);
+    ax = this.world.planet.wrapBlock(ax);
+    az = this.world.planet.wrapBlock(az);
     const key = blockKey(ax, ay, az);
     let state = this.energy.get(key);
     if (!state || state.id !== id) {
@@ -997,7 +1011,7 @@ export class Botany {
       if (costId !== id && sx === tx && sy === ty && sz === tz) state.id = id;
     }
     if (nutrientCost > 0) {
-      consumeNutrient(this.soil, sx, sy - 1, sz, nutrientCost);
+      consumeNutrient(this.soil, sx, sy - 1, sz, nutrientCost, (ax, ay, az) => this.keyOf(ax, ay, az));
       evictSoil(this.soil);
     }
     return true;

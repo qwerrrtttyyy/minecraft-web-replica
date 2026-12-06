@@ -15,6 +15,7 @@ import type { HotbarState, MiningState } from '../player/player';
 import { ITEMS, MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack } from '../player/survival';
 import type { HudAnchor, SlotDecorator } from '../services/ui/PanelHost';
 import type { BlockRegistry } from '../world/blocks';
+import { PLANET_SIZE_PRESETS, type WorldDescriptor, type WorldKind } from '../world/planet';
 import { CampfirePanel } from './campfire';
 import { type CraftingHost, CraftingPanel } from './crafting';
 
@@ -29,8 +30,8 @@ export interface HUDOptions {
   registry: BlockRegistry;
   hotbar: HotbarState;
   isMobile: boolean;
-  onStart: (continueGame: boolean, mode: GameMode) => void;
-  onNewWorld: (seed: number | undefined, mode: GameMode) => void;
+  onStart: (continueGame: boolean, mode: GameMode, world?: WorldDescriptor) => void;
+  onNewWorld: (seed: number | undefined, mode: GameMode, world?: WorldDescriptor) => void;
   onResume: () => void;
   onQuitToTitle: () => void;
   onSlot: (i: number) => void;
@@ -223,6 +224,7 @@ export class HUD {
   private pluginOnClose: (() => void) | null = null;
   private itemName!: HTMLElement;
   private debugEl!: HTMLElement;
+  private journeyEl!: HTMLElement;
   private hintEl!: HTMLElement;
   private underwater!: HTMLElement;
   private flashEl!: HTMLElement;
@@ -334,6 +336,21 @@ export class HUD {
     waveIntensity: -1,
   };
   private selectedMode: GameMode = 'survival';
+  private selectedWorld: WorldKind = 'infinite';
+  private selectedPlanetSize = PLANET_SIZE_PRESETS[1].blocks;
+  private worldTypeBtns: HTMLButtonElement[] = [];
+  private planetSizeBtns: HTMLButtonElement[] = [];
+  private planetRow!: HTMLElement;
+
+  private worldDescriptor(): WorldDescriptor {
+    return this.selectedWorld === 'planet' ? { type: 'planet', size: this.selectedPlanetSize } : { type: 'infinite' };
+  }
+
+  private setWorldKind(kind: WorldKind) {
+    this.selectedWorld = kind;
+    for (const b of this.worldTypeBtns) b.classList.toggle('active', b.dataset.world === kind);
+    this.planetRow.style.display = kind === 'planet' ? '' : 'none';
+  }
 
   constructor(opts: HUDOptions) {
     this.opts = opts;
@@ -414,6 +431,45 @@ export class HUD {
     inner.appendChild(modeRow);
     this.setSelectedMode('survival');
 
+    // 世界类型：经典无限 / 行星式有限环绕。尺寸随新世界保存，创建后不可更改。
+    const worldRow = h('div', 'mode-row world-type-row');
+    this.worldTypeBtns = [];
+    const worldTypes: [WorldKind, string, string][] = [
+      ['infinite', '经典无限', '无限地形 · 旧存档兼容'],
+      ['planet', '行星式世界', '有限星球 · 双轴环绕 · 纬度气候'],
+    ];
+    for (const [kind, label, desc] of worldTypes) {
+      const b = this.mcButton(label, () => this.setWorldKind(kind), 'mode-btn');
+      b.appendChild(h('span', 'mode-desc', desc));
+      b.dataset.world = kind;
+      this.worldTypeBtns.push(b);
+      worldRow.appendChild(b);
+    }
+    inner.appendChild(worldRow);
+
+    this.planetRow = h('div', 'planet-size-row');
+    this.planetSizeBtns = [];
+    for (const preset of PLANET_SIZE_PRESETS) {
+      const b = this.mcButton(
+        `${preset.label} ${(preset.blocks / 16).toLocaleString()} 区块`,
+        () => {
+          this.selectedPlanetSize = preset.blocks;
+          for (const sizeBtn of this.planetSizeBtns) {
+            sizeBtn.classList.toggle('active', Number(sizeBtn.dataset.size) === preset.blocks);
+          }
+        },
+        'mc-btn-small planet-size-btn',
+      );
+      b.title = preset.description;
+      b.dataset.size = String(preset.blocks);
+      this.planetSizeBtns.push(b);
+      this.planetRow.appendChild(b);
+    }
+    inner.appendChild(this.planetRow);
+    this.setWorldKind('infinite');
+    const standardSize = this.planetSizeBtns.find((b) => Number(b.dataset.size) === this.selectedPlanetSize);
+    standardSize?.classList.add('active');
+
     const seedRow = h('div', 'seed-row');
     const seedInput = h('input', 'mc-input seed-input') as HTMLInputElement;
     seedInput.placeholder = '世界种子（留空随机）';
@@ -424,7 +480,7 @@ export class HUD {
       () => {
         const v = seedInput.value.trim();
         const seed = v === '' ? undefined : /^\d+$/.test(v) ? Number(v) : hashSeed(v);
-        this.opts.onNewWorld(seed, this.selectedMode);
+        this.opts.onNewWorld(seed, this.selectedMode, this.worldDescriptor());
       },
       'mc-btn-small',
     );
@@ -471,11 +527,15 @@ export class HUD {
         this.mcButton(label, () => this.opts.onStart(true, this.continueMode ?? this.selectedMode), 'mc-btn-big'),
       );
       this.titleButtons.appendChild(
-        this.mcButton('新的世界', () => this.opts.onNewWorld(undefined, this.selectedMode)),
+        this.mcButton('新的世界', () => this.opts.onNewWorld(undefined, this.selectedMode, this.worldDescriptor())),
       );
     } else {
       this.titleButtons.appendChild(
-        this.mcButton('进入世界', () => this.opts.onStart(false, this.selectedMode), 'mc-btn-big'),
+        this.mcButton(
+          '进入世界',
+          () => this.opts.onStart(false, this.selectedMode, this.worldDescriptor()),
+          'mc-btn-big',
+        ),
       );
     }
   }
@@ -496,6 +556,21 @@ export class HUD {
     this.loading.appendChild(this.loadingText);
     this.loading.style.display = 'none';
     this.root.appendChild(this.loading);
+  }
+
+  /** 行星 HUD；传 null 切回经典模式并隐藏。 */
+  setPlanetInfo(
+    info: { x: number; z: number; latitude: string; sectors: number; lines: number; size: number } | null,
+  ): void {
+    if (!info) {
+      this.journeyEl.style.display = 'none';
+      return;
+    }
+    this.journeyEl.style.display = '';
+    this.journeyEl.textContent =
+      `行星 ${info.size.toLocaleString()} 格 · 坐标 ${Math.floor(info.x)}, ${Math.floor(info.z)}\n` +
+      `${info.latitude} · 探索 ${info.sectors}/256 扇区 · 环游线 ${info.lines}/32`;
+    this.journeyEl.style.whiteSpace = 'pre-line';
   }
 
   setLoading(progress: number | null, text?: string) {
@@ -553,6 +628,11 @@ export class HUD {
     this.debugEl = h('pre', 'debug-panel');
     this.debugEl.style.display = 'none';
     this.gameHud.appendChild(this.debugEl);
+
+    // 行星导航：规范坐标 / 纬度气候 / 环游进度；经典模式保持隐藏。
+    this.journeyEl = h('div', 'planet-journey');
+    this.journeyEl.style.display = 'none';
+    this.gameHud.appendChild(this.journeyEl);
 
     // 状态条（生命 / 饥饿 / 氧气）
     this.statsWrap = h('div', 'stats-wrap');
@@ -977,7 +1057,7 @@ export class HUD {
       () => {
         const v = seedInput.value.trim();
         const seed = v === '' ? undefined : /^\d+$/.test(v) ? Number(v) : hashSeed(v);
-        this.opts.onNewWorld(seed, this.opts.isSurvival() ? 'survival' : 'creative');
+        this.opts.onNewWorld(seed, this.opts.isSurvival() ? 'survival' : 'creative', this.worldDescriptor());
       },
       'mc-btn-small',
     );

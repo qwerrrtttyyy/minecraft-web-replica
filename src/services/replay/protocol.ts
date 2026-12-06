@@ -150,8 +150,14 @@ export function editsToRecords(edits: readonly NetEdit[]): Int32Array {
   return out;
 }
 
-export const HELLO_BODY = (name: string): { name: string } => ({ name });
-export const WELCOME_BODY = (hostSeq: number): { hostSeq: number } => ({ hostSeq });
+export const HELLO_BODY = (name: string, world?: { seed: number; type: string; size?: number }) => ({
+  name,
+  ...(world ? { world } : {}),
+});
+export const WELCOME_BODY = (hostSeq: number, world?: { seed: number; type: string; size?: number }) => ({
+  hostSeq,
+  ...(world ? { world } : {}),
+});
 
 /** 进度上报：`have` 是访客已回放到的最大 seq */
 export const PROGRESS_BODY = (have: number): { have: number } => ({ have });

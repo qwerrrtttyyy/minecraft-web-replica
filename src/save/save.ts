@@ -4,6 +4,7 @@ import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } fro
 import { isPlainRecord } from '../services/plugins/saveBag';
 import { MAX_BLOCK_ID } from '../world/blocks';
 import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
+import { isPlanetSize, type PlanetJourneySave, type WorldDescriptor } from '../world/planet';
 
 /**
  * 存档系统（扩展点：CraftAPI.setSaveProvider 可替换为云端/IndexedDB 实现）。
@@ -48,6 +49,10 @@ export interface SaveData {
     v: 1;
     cells: FurnaceSaveData[];
   };
+  /** 世界拓扑：旧档缺省为 infinite；行星档保存边长，载入后不可更改 */
+  world?: WorldDescriptor;
+  /** 行星环游记录（旧档 / 无限世界缺省） */
+  journey?: PlanetJourneySave;
   /** 插件数据袋：键为插件 id，内容由插件自理（旧档缺省即无插件数据） */
   plugins?: Record<string, unknown>;
   savedAt: number;
@@ -278,6 +283,21 @@ export function validateSave(data: unknown): data is SaveData {
   // 熔炉字段为可选，旧档缺省仍通过
   if (d.furnaces !== undefined && !isFurnaceSave(d.furnaces)) return false;
   if (d.plugins !== undefined && !isPlainRecord(d.plugins)) return false;
+  // 世界类型为可选增量字段：只接受已知形状，损坏时按坏档处理，不能把星球档
+  // 静默降级成无限世界（否则边界与地形会完全改变）。
+  if (d.world !== undefined) {
+    if (!d.world || typeof d.world !== 'object') return false;
+    const w = d.world as { type?: unknown; size?: unknown };
+    if (w.type !== 'infinite' && w.type !== 'planet') return false;
+    if (w.type === 'planet' && !isPlanetSize(w.size)) return false;
+    if (w.type === 'infinite' && w.size !== undefined) return false;
+  }
+  if (d.journey !== undefined) {
+    const j = d.journey as Partial<PlanetJourneySave> | null;
+    if (!j || j.v !== 1 || !Array.isArray(j.sectors) || !Array.isArray(j.lines)) return false;
+    if (!j.sectors.every((n) => intIn(n, 0, 255))) return false;
+    if (!j.lines.every((line) => typeof line === 'string' && line.length <= 12)) return false;
+  }
   return finite(d.savedAt);
 }
 

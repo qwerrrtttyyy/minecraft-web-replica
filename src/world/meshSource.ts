@@ -253,9 +253,7 @@ export class WorldMeshSource implements MeshSource {
    */
   isKnown(lx: number, y: number, lz: number): boolean {
     if (y < 0 || y >= H) return true;
-    const cx = Math.floor((this.x0 + lx) / CS);
-    const cz = Math.floor((this.z0 + lz) / CS);
-    return this.world.getChunk(cx, cz)?.generated === true;
+    return this.world.chunkAtForMesh(this.x0 + lx, this.z0 + lz)?.generated === true;
   }
 
   uv(tile: string): UVRect {

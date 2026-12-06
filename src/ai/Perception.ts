@@ -21,7 +21,11 @@ export class Perception {
   ) {}
 
   distance(a: { pos: Vec3 }, b: { pos: Vec3 }): number {
-    return Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y, a.pos.z - b.pos.z);
+    // Perception 只持有只读 WorldView；环形世界由 world.planet 的可选扩展提供。
+    const planet = (this.world as WorldView & { planet?: { blockDelta(from: number, to: number): number } }).planet;
+    const dx = planet ? planet.blockDelta(a.pos.x, b.pos.x) : a.pos.x - b.pos.x;
+    const dz = planet ? planet.blockDelta(a.pos.z, b.pos.z) : a.pos.z - b.pos.z;
+    return Math.hypot(dx, a.pos.y - b.pos.y, dz);
   }
 
   getNearby(

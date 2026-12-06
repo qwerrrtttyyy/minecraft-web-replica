@@ -49,8 +49,9 @@ export class ChasePlayer extends Node {
     }
   }
   tick(ctx: TickContext): NodeStatus {
-    const dx = ctx.playerPos.x - ctx.entity.pos.x;
-    const dz = ctx.playerPos.z - ctx.entity.pos.z;
+    const delta = ctx.deltaXZ?.(ctx.entity.pos.x, ctx.entity.pos.z, ctx.playerPos.x, ctx.playerPos.z);
+    const dx = delta?.dx ?? ctx.playerPos.x - ctx.entity.pos.x;
+    const dz = delta?.dz ?? ctx.playerPos.z - ctx.entity.pos.z;
     const d = Math.hypot(dx, dz);
     ctx.blackboard.set('moveYaw', Math.atan2(-dx, -dz));
     if (d <= this.stopDist) {
@@ -85,7 +86,11 @@ export class FleeFrom extends Node {
     }
   }
   tick(ctx: TickContext): NodeStatus {
-    const d = Math.hypot(ctx.entity.pos.x - ctx.playerPos.x, ctx.entity.pos.z - ctx.playerPos.z);
+    const delta = ctx.deltaXZ?.(ctx.playerPos.x, ctx.playerPos.z, ctx.entity.pos.x, ctx.entity.pos.z);
+    const d = Math.hypot(
+      delta?.dx ?? ctx.entity.pos.x - ctx.playerPos.x,
+      delta?.dz ?? ctx.entity.pos.z - ctx.playerPos.z,
+    );
     return d >= this.minDist ? NodeStatus.Success : NodeStatus.Running;
   }
 }
@@ -110,8 +115,9 @@ export class AttackPlayer extends Node {
   }
   tick(ctx: TickContext): NodeStatus {
     this.attackTimer = Math.max(0, this.attackTimer - ctx.dt);
-    const dx = ctx.playerPos.x - ctx.entity.pos.x;
-    const dz = ctx.playerPos.z - ctx.entity.pos.z;
+    const delta = ctx.deltaXZ?.(ctx.entity.pos.x, ctx.entity.pos.z, ctx.playerPos.x, ctx.playerPos.z);
+    const dx = delta?.dx ?? ctx.playerPos.x - ctx.entity.pos.x;
+    const dz = delta?.dz ?? ctx.playerPos.z - ctx.entity.pos.z;
     const dy = Math.abs(ctx.playerPos.y - ctx.entity.pos.y);
     const d = Math.hypot(dx, dz);
     ctx.blackboard.set('moveYaw', Math.atan2(-dx, -dz));

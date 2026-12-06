@@ -1811,6 +1811,43 @@ img {
   opacity: 0.82;
   margin-top: 3px;
 }
+/* 行星尺寸：三档并排，窄屏自动换行；默认隐藏，选择行星后展开 */
+.planet-size-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+}
+.planet-size-btn {
+  flex: 1 1 150px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.planet-size-btn.active {
+  background: linear-gradient(#668ca6, #3e647c);
+  border-color: #a8d4ef #243846 #243846 #a8d4ef;
+}
+.planet-journey {
+  position: absolute;
+  left: 12px;
+  top: 84px;
+  padding: 7px 10px;
+  color: #d8ecff;
+  background: rgba(10, 20, 30, 0.58);
+  border: 1px solid rgba(150, 205, 240, 0.28);
+  font-size: 11px;
+  line-height: 1.55;
+  pointer-events: none;
+  text-shadow: 1px 1px 0 #101820;
+}
+@media (max-width: 700px) {
+  .planet-journey {
+    top: 76px;
+    left: 8px;
+    font-size: 10px;
+  }
+}
 
 /* 方块库数量 */
 .palette-count {

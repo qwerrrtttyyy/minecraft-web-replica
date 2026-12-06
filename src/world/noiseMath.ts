@@ -42,6 +42,102 @@ export function makePermutation(seed: number): Uint8Array {
   return out;
 }
 
+/**
+ * 行星周期值噪声：仅 planet 生成器使用。
+ * periodX / periodZ 是噪声空间内的整数晶格周期；对晶格坐标取模后再插值，
+ * 因此 x=period 与 x=0 的噪声值及一阶平滑导数连续。y 不周期（竖直方向无需回绕）。
+ */
+export function makePeriodicNoiseFunctions(perm: Uint8Array) {
+  const mod = (n: number, p: number) => ((n % p) + p) % p;
+  const hash2 = (x: number, y: number, px: number, pz: number): number =>
+    perm[(perm[mod(x, px) & 255] + mod(y, pz)) & 255] / 255;
+  const hash3 = (x: number, y: number, z: number, px: number, pz: number): number =>
+    perm[(perm[(perm[mod(x, px) & 255] + y) & 255] + mod(z, pz)) & 255] / 255;
+  const smooth = (xf: number) => xf * xf * (3 - 2 * xf);
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+  const noise2 = (x: number, z: number, px: number, pz: number): number => {
+    const xi = Math.floor(x);
+    const zi = Math.floor(z);
+    const u = smooth(x - xi);
+    const v = smooth(z - zi);
+    const a = hash2(xi, zi, px, pz);
+    const b = hash2(xi + 1, zi, px, pz);
+    const c = hash2(xi, zi + 1, px, pz);
+    const d = hash2(xi + 1, zi + 1, px, pz);
+    const val = a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    return val * 2 - 1;
+  };
+
+  const noise3 = (x: number, y: number, z: number, px: number, pz: number): number => {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const zi = Math.floor(z);
+    const u = smooth(x - xi);
+    const v = smooth(y - yi);
+    const w = smooth(z - zi);
+    const c00 = lerp(hash3(xi, yi, zi, px, pz), hash3(xi + 1, yi, zi, px, pz), u);
+    const c10 = lerp(hash3(xi, yi + 1, zi, px, pz), hash3(xi + 1, yi + 1, zi, px, pz), u);
+    const c01 = lerp(hash3(xi, yi, zi + 1, px, pz), hash3(xi + 1, yi, zi + 1, px, pz), u);
+    const c11 = lerp(hash3(xi, yi + 1, zi + 1, px, pz), hash3(xi + 1, yi + 1, zi + 1, px, pz), u);
+    return lerp(lerp(c00, c10, v), lerp(c01, c11, v), w) * 2 - 1;
+  };
+
+  const fbm2 = (x: number, z: number, px: number, pz: number, octaves: number, lacunarity = 2, gain = 0.5) => {
+    let sum = 0;
+    let amp = 1;
+    let freq = 1;
+    let norm = 0;
+    for (let i = 0; i < octaves; i++) {
+      sum += noise2(x * freq, z * freq, px * freq, pz * freq) * amp;
+      norm += amp;
+      amp *= gain;
+      freq *= lacunarity;
+    }
+    return sum / norm;
+  };
+
+  const ridged2 = (x: number, z: number, px: number, pz: number, octaves: number, lacunarity = 2, gain = 0.5) => {
+    let sum = 0;
+    let amp = 1;
+    let freq = 1;
+    let norm = 0;
+    for (let i = 0; i < octaves; i++) {
+      const r = 1 - Math.abs(noise2(x * freq, z * freq, px * freq, pz * freq));
+      sum += r * r * amp;
+      norm += amp;
+      amp *= gain;
+      freq *= lacunarity;
+    }
+    return sum / norm;
+  };
+
+  const fbm3 = (
+    x: number,
+    y: number,
+    z: number,
+    px: number,
+    pz: number,
+    octaves: number,
+    lacunarity = 2,
+    gain = 0.5,
+  ) => {
+    let sum = 0;
+    let amp = 1;
+    let freq = 1;
+    let norm = 0;
+    for (let i = 0; i < octaves; i++) {
+      sum += noise3(x * freq, y * freq, z * freq, px * freq, pz * freq) * amp;
+      norm += amp;
+      amp *= gain;
+      freq *= lacunarity;
+    }
+    return sum / norm;
+  };
+
+  return { noise2, noise3, fbm2, ridged2, fbm3 };
+}
+
 export function makeNoiseFunctions(perm: Uint8Array): NoiseFunctions {
   const hash2 = (x: number, y: number): number => perm[(perm[x & 255] + y) & 255] / 255;
   const hash3 = (x: number, y: number, z: number): number => perm[(perm[(perm[x & 255] + y) & 255] + z) & 255] / 255;

@@ -190,6 +190,14 @@ export interface CraftAPI {
 
   world: {
     seed(): number;
+    /** 世界拓扑与尺寸；旧无限世界返回 { type:'infinite' } */
+    info(): { type: 'infinite' | 'planet'; size?: number };
+    /** 任意连续坐标 → 当前世界的规范 X/Z */
+    canonical(x: number, z: number): { x: number; z: number };
+    /** 两点在 X/Z 平面上的最短环形距离 */
+    distance(x1: number, z1: number, x2: number, z2: number): number;
+    /** 纬度 0（赤道）~1（极地）；无限世界恒为 0 */
+    latitude(z: number): number;
     getBlock(x: number, y: number, z: number): number;
     setBlock(x: number, y: number, z: number, id: number): boolean;
     /** 生成期装饰写入：不记录存档差分、不标脏（需 world:write 权限） */
@@ -454,6 +462,10 @@ export function createCraftAPI(d: APIDeps): CraftAPI {
     photo: d.photo,
     world: {
       seed: () => d.world.generator.seed,
+      info: () => d.world.planet.descriptor,
+      canonical: (x, z) => ({ x: d.world.planet.wrapBlock(x), z: d.world.planet.wrapBlock(z) }),
+      distance: (x1, z1, x2, z2) => Math.hypot(d.world.planet.blockDelta(x1, x2), d.world.planet.blockDelta(z1, z2)),
+      latitude: (z) => d.world.planet.latitude(z),
       getBlock: (x, y, z) => d.world.getBlock(x, y, z),
       setBlock: (x, y, z, id) => d.world.setBlock(x, y, z, id),
       decorate: (x, y, z, id) => d.world.setBlockGeneratedWithLight(x, y, z, id),
