@@ -121,6 +121,8 @@ async function boot() {
 
   // 调试 / 基准参数必须在创建渲染器之前解析：MSAA 只能在上下文创建时决定
   const qs = new URLSearchParams(location.search);
+  /** 性能对照开关：?perf=off 在同一构建内恢复 D1–D4 的旧行为（真机 A/B 用） */
+  const perfProfile = qs.get('perf') === 'off' ? 'off' : 'on';
   const aaParam = qs.get('aa');
   let engine: Engine;
   try {
@@ -351,7 +353,10 @@ async function boot() {
         : settings.genThreads === 'auto'
           ? undefined
           : settings.genThreads,
-    maxChunks: maxChunksParam != null ? Number(maxChunksParam) : undefined,
+    maxChunks: maxChunksParam != null ? Number(maxChunksParam) : perfProfile === 'off' ? 512 : undefined,
+    retentionMargin: perfProfile === 'off' ? 8 : undefined,
+    minResidencySec: perfProfile === 'off' ? 10 : undefined,
+    applyBudgetMs: perfProfile === 'off' ? 0 : undefined,
     camera: engine.camera,
   });
   // 开发者设置：网格化线程（URL 调试参数优先，其次才看设置页）
@@ -2953,6 +2958,7 @@ async function boot() {
       regenerated: world.regeneratedCount,
       resident: chunks.residentCount,
       maxResident: chunks.maxResident,
+      apply: chunks.meshApplyStats,
       time: world.time,
     }),
     startGame,

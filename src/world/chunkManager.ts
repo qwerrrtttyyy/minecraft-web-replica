@@ -13,7 +13,7 @@ import {
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { EventService } from '../services/events';
-import { selectEvictions } from './chunkRetention';
+import { resolveResidencyPolicy, selectEvictions } from './chunkRetention';
 import type { IWorldGenerator, TerrainOptions } from './generator';
 import { packVertexLights, unpackVertexLights, type VertexLightMode } from './lightPacking';
 import MeshWorker from './mesh.worker?worker&inline';
@@ -102,12 +102,6 @@ const VIEW_DOT_THRESHOLD = 0.2;
 export const BACKLOG_LIMIT = 80;
 /** initialLoad 等待 Worker 的兜底超时（ms），超时自动降级主线程 */
 const LOAD_TIMEOUT_MS = 15000;
-/** 视距之外的驻留区块上限（可通过 ?maxChunks=N 覆盖） */
-const DEFAULT_MAX_RESIDENT = 512;
-/** 缓冲区硬外沿相对视距的额外圈数：超出后无条件卸载 */
-const DEFAULT_RETENTION_MARGIN = 8;
-/** 区块最短驻留时间（秒）：缓冲区 LRU 淘汰的前置条件 */
-const DEFAULT_MIN_RESIDENCY_SEC = 10;
 /** 卸载扫描节流（秒）：驻留决策 O(存活区块)，不需要每帧重算 */
 const EVICT_SCAN_INTERVAL_SEC = 0.25;
 /** 每帧网格落地预算：单次 applyPacked 不可抢占，预算只阻止「连续 apply」 */
@@ -459,20 +453,18 @@ export class ChunkManager implements System {
     options: ChunkManagerOptions = {},
   ) {
     this.renderDistance = renderDistance;
-    const requestedCap = options.maxChunks ?? DEFAULT_MAX_RESIDENT;
-    const requestedMargin = options.retentionMargin ?? DEFAULT_RETENTION_MARGIN;
-    const requestedResidency = options.minResidencySec ?? DEFAULT_MIN_RESIDENCY_SEC;
-    this.maxResident = Number.isFinite(requestedCap) ? Math.max(1, Math.floor(requestedCap)) : DEFAULT_MAX_RESIDENT;
-    this.retentionMargin = Number.isFinite(requestedMargin)
-      ? Math.max(2, Math.floor(requestedMargin))
-      : DEFAULT_RETENTION_MARGIN;
-    this.minResidencySec = Number.isFinite(requestedResidency)
-      ? Math.max(0, requestedResidency)
-      : DEFAULT_MIN_RESIDENCY_SEC;
+    this.mobileMode = options.mobile ?? false;
+    const policy = resolveResidencyPolicy(this.mobileMode, {
+      maxResident: options.maxChunks,
+      retentionMargin: options.retentionMargin,
+      minResidencySec: options.minResidencySec,
+    });
+    this.maxResident = policy.maxResident;
+    this.retentionMargin = policy.retentionMargin;
+    this.minResidencySec = policy.minResidencySec;
     this.greedyOption = options.greedy ?? true;
     this.mergeEmissiveOption = options.mergeEmissive ?? true;
     this.packedLightingOption = options.packedLighting ?? true;
-    this.mobileMode = options.mobile ?? false;
     this.applyBudgetMs =
       options.applyBudgetMs ??
       (this.mobileMode ? APPLY_BUDGET_MOBILE_MS : APPLY_BUDGET_DESKTOP_MS);
@@ -785,7 +777,7 @@ export class ChunkManager implements System {
   }
   /** 运行时诊断 / 基准：网格落地队列的积压、峰值与预算命中情况 */
   get meshApplyStats() {
-    return { pending: this.applyQueue.size, ...this.applyStats };
+    return { queued: this.applyQueue.size, ...this.applyStats };
   }
   /** 运行时诊断：所有 Worker 是否都已确认当前配置 */
   get configReady(): boolean {
@@ -1114,16 +1106,21 @@ export class ChunkManager implements System {
       if (msg.type === 'result') {
         // D1：结果先入最近优先队列，由 flushApply() 按每帧预算落地，
         // 避免一次收割把几十个 section 的 GPU 几何创建全压进同一帧。
-        this.applyQueue.enqueue({
-          key,
-          cx: msg.cx,
-          sy: msg.sy ?? 0,
-          cz: msg.cz,
-          mesh: msg.mesh,
-          stats: msg.stats,
-          configRevision: msg.configRevision,
-        });
-        if (this.applyQueue.size > this.applyStats.peak) this.applyStats.peak = this.applyQueue.size;
+        if (this.world.getChunk(msg.cx, msg.cz)?.generated) {
+          this.applyQueue.enqueue({
+            key,
+            cx: msg.cx,
+            sy: msg.sy ?? 0,
+            cz: msg.cz,
+            mesh: msg.mesh,
+            stats: msg.stats,
+            configRevision: msg.configRevision,
+          });
+          if (this.applyQueue.size > this.applyStats.peak) this.applyStats.peak = this.applyQueue.size;
+        } else {
+          // 区块已卸载：这份结果作废，不占队列（累计工作量仍然记）
+          this.accumulate(msg.stats);
+        }
       } else {
         console.error('[mesher] 区块网格化失败，主线程补算：', msg.message);
         try {
@@ -1615,6 +1612,7 @@ export class ChunkManager implements System {
       const deadline = performance.now() + LOAD_TIMEOUT_MS;
       while (this.inFlight.size > 0 && performance.now() < deadline) {
         this.drainResults();
+        this.flushApply(Number.POSITIVE_INFINITY);
         await new Promise((r) => setTimeout(r, 0));
       }
       if (this.inFlight.size > 0) {
