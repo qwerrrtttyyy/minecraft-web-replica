@@ -89,17 +89,18 @@ export const AIR: BlockId = 0;
 /**
  * mod 方块自动分配的起始 id。
  * 230~255 已被「热带风光」内置方块占满，256~280 又被「荒芜的大陆」占用
- * （`cracked_dirt` 256 … `ember_rock` 280），「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 281（容量 65255）。
+ * （`cracked_dirt` 256 … `ember_rock` 280），「沙漠与绿洲」再占 281~290
+ * （`dune_sand` 281 … `night_blooming_cactus` 290）——「id 只追加」是硬规则，
+ * 内置段不能后移，因此 mod 起点顺延到 291（容量 65245）。
  */
-export const MOD_BLOCK_ID_START = 281;
+export const MOD_BLOCK_ID_START = 291;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（281~65535，共 65255 个） */
+/** mod 方块槽位总数（291~65535，共 65245 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -1330,4 +1331,68 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   plant('wisp_torch', '鬼火火把', undefined, { lightEmission: 12, hardness: 0.1 });
   cube('wisp_lantern', '鬼火灯笼', {}, { sound: 'glass', hardness: 0.5, lightEmission: 14 });
   cube('ember_rock', '余烬岩', {}, { sound: 'stone', hardness: 1.6, lightEmission: 5 });
+  // ---- 沙漠与绿洲（1.6.6，id 281~290 末位追加，旧存档 edits 差分保持有效） ----
+  // 荒芜的大陆用满 256~280，本段从 281 起、夜开仙人掌收尾于 290；
+  // mod 分配器起点随之后移到 291（容量 65245）。
+  // 沙丘 3：沙丘沙（下落）/ 风蚀岩（砂岩风蚀纹理）/ 沙玻璃（半透明透光建材）
+  cube('dune_sand', '沙丘沙', {}, { sound: 'sand', hardness: 0.35, falling: true });
+  cube('wind_carved_rock', '风蚀岩', {}, { sound: 'stone', hardness: 1.8, drops: [{ name: 'sand' }] });
+  cube(
+    'sand_glass',
+    '沙玻璃',
+    {},
+    {
+      opaque: false,
+      transparentPass: true,
+      cullSame: true,
+      sound: 'glass',
+      hardness: 0.4,
+      drops: [{ name: 'item:glass', chance: 0.15 }],
+    },
+  );
+  // 绿洲 5：绿洲棕榈（树）/ 棕榈苗 / 芦苇（十字面，蔓延主体）/ 椰枣丛 / 绿洲花（染色）
+  cube(
+    'oasis_palm',
+    '绿洲棕榈',
+    { top: 'oasis_palm_top', bottom: 'oasis_palm_top', side: 'oasis_palm_side' },
+    { sound: 'wood', hardness: 1.4 },
+  );
+  plant('oasis_palm_sapling', '棕榈苗');
+  plant(
+    'oasis_reed',
+    '芦苇',
+    [
+      { name: 'item:wheat_seeds', chance: 0.1 },
+      { name: 'item:stick', chance: 0.2 },
+    ],
+    { crossHeight: 0.95 },
+  );
+  cube(
+    'date_palm',
+    '椰枣丛',
+    { top: 'date_palm_top', bottom: 'date_palm_top', side: 'date_palm_side' },
+    {
+      opaque: false,
+      cullSame: true,
+      sound: 'plant',
+      hardness: 0.4,
+      drops: [{ name: 'item:date_palm', min: 1, max: 3 }],
+    },
+  );
+  plant('oasis_flower', '绿洲花', undefined, { tint: true, crossHeight: 0.6 });
+  // 沙漠植物 2：沙漠仙人掌（高株）/ 夜开仙人掌（夜间发光花，签名块）
+  plant(
+    'desert_cactus',
+    '沙漠仙人掌',
+    [
+      { name: 'desert_cactus', chance: 0.3 },
+      { name: 'item:cactus_spine', chance: 0.2 },
+    ],
+    { crossHeight: 1, hardness: 0.4 },
+  );
+  plant('night_blooming_cactus', '夜开仙人掌', [{ name: 'item:moonlight_flower', chance: 0.5 }], {
+    lightEmission: 9,
+    crossHeight: 0.8,
+    hardness: 0.2,
+  });
 }
