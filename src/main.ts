@@ -34,7 +34,7 @@ import {
   qualityScale,
   type RandomTickSpeed,
 } from './core/options';
-import { NEW_MOBS } from './core/tuning';
+import { GEO, NEW_MOBS } from './core/tuning';
 import { type BlockId, blockKey, clamp, type GameMode } from './core/types';
 import { RELEASE, VERSION } from './core/version';
 import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from './core/village';
@@ -102,6 +102,18 @@ import { DustStormSystem } from './world/dustStorm';
 import { seasonAt, weatherAt } from './world/ecology';
 import { FireSystem, isHeatBlock } from './world/fire';
 import { DefaultGenerator } from './world/generator';
+import {
+  GeoWriteQueue,
+  classifyZone,
+  clearTransientWrites,
+  eruptionWrites,
+  quakeWrites,
+  tsunamiWrites,
+  tsunamiProgressFor,
+  volcanoPhaseFor,
+  type GeoWrite,
+} from './world/geoHazards';
+import { type GeoPhase, GeologySystem } from './world/geology';
 import { HeatSystem } from './world/heat';
 import { HeatWaveSystem } from './world/heatWave';
 import { WarmthSystem } from './world/warmth';
@@ -584,6 +596,46 @@ async function boot() {
   dustStorm.enabled = settings.weather && settings.dustStorm;
   const dustStormIntensity = () => (dustStorm.enabled ? dustStorm.current.intensity : 0);
 
+  // 地质活动（地脉苏醒）：地震 / 火山 / 海啸共用一份应力真源，镜像寒潮的确定性周期骨架。
+  // 震中地带由 generator.biomeAt 注入，系统本身不 import 生成器内部实现。
+  const geology = new GeologySystem({
+    seed,
+    getTime: () => ({ dayCount: sky.dayCount }),
+    getFocus: () => ({ x: player.pos.x, z: player.pos.z }),
+    classify: (x, z) => classifyZone(generator.biomeAt?.(x, z) ?? 'ocean'),
+    // 读档只恢复阶段表现，不重发 start 事件 → 不重复排入地形破坏
+    restoreFromSave: saved !== null,
+    events,
+  });
+  geology.enabled = settings.weather && settings.geology;
+  /** 分帧写入队列：灾害集中改写不会一次性拉爆脏区块 / Greedy 重网格 */
+  const geoQueue = new GeoWriteQueue();
+  /** 瞬时水面坐标：消退时写回 air（record=false），读档后不重放、不残留 */
+  let geoTransient: GeoWrite[] = [];
+  /** 主震伤害节拍：只在 playing 且总闸开启时累积 */
+  let geoDamageAcc = 0;
+  const geoMaterialId = (m: GeoWrite['material']): number | undefined =>
+    m === 'air' ? AIR : registry.byNameGet(m)?.id;
+  const applyGeoWrite = (w: GeoWrite): void => {
+    // 关键守卫：未生成区块直接跳过。否则 world.setBlock → ensureChunk 会在主线程
+    // 同步跑一遍完整地形生成，绕过 Worker 流式管线与背压，一帧内拉爆。
+    const cx = Math.floor(w.x / 16);
+    const cz = Math.floor(w.z / 16);
+    if (!world.getChunk(cx, cz)?.generated) return;
+    const id = geoMaterialId(w.material);
+    if (id === undefined) return;
+    world.setBlock(w.x, w.y, w.z, id, w.record);
+  };
+  /** 单次灾害事件总入队上限：三类改写共用，避免叠加突破预算 */
+  const enqueueGeoWrites = (...groups: readonly GeoWrite[][]): void => {
+    let left = GEO.maxWritesPerEvent;
+    for (const group of groups) {
+      if (left <= 0) break;
+      geoQueue.enqueue(group.slice(0, left));
+      left -= Math.min(group.length, left);
+    }
+  };
+
   // 温暖系统（PR5）：靠近热源积累温暖，提供轻量回血增益与视觉表现。
   // 热源判定在此集中：火 / 营火 / 灯笼 / 蜡烛，或燃烧中的熔炉（不写回 warmth.ts）。
   const warmth = new WarmthSystem({
@@ -755,6 +807,7 @@ async function boot() {
   coldWave.enabled = settings.weather && settings.coldWave;
   heatWave.enabled = settings.weather && settings.heatWave;
   dustStorm.enabled = settings.weather && settings.dustStorm;
+  geology.enabled = settings.weather && settings.geology;
   chunks.transparentSortEnabled = settings.sortTransparent;
 
   const tntList: PrimedTnt[] = [];
@@ -1289,6 +1342,7 @@ async function boot() {
       coldWave.enabled = settings.weather && settings.coldWave;
       heatWave.enabled = settings.weather && settings.heatWave;
       dustStorm.enabled = settings.weather && settings.dustStorm;
+      geology.enabled = settings.weather && settings.geology;
       hud.toast(v ? '天气与季节：开启' : '天气与季节：关闭（天气将转晴，寒潮一并停止）');
       persistOptions(settings);
       markDirty();
@@ -1318,6 +1372,13 @@ async function boot() {
       settings.dustStorm = v;
       dustStorm.enabled = settings.weather && settings.dustStorm;
       hud.toast(v ? '沙尘暴：开启' : '沙尘暴：关闭（沙尘将平息）');
+      persistOptions(settings);
+      markDirty();
+    },
+    onGeology: (v) => {
+      settings.geology = v;
+      geology.enabled = settings.weather && settings.geology;
+      hud.toast(v ? '地质活动：开启' : '地质活动：关闭（已落盘地形不回滚）');
       persistOptions(settings);
       markDirty();
     },
@@ -1395,6 +1456,83 @@ async function boot() {
     onResetBindings: () => input.resetBindings(),
     isSurvival: () => survival.isSurvival,
     getCount: (s) => survival.countStack(s),
+  });
+
+  // ---- 地质活动：事件 → 分帧改写队列 / 表现 ----
+  // 持久破坏 record=true 写进 edits 差分；波前水面 record=false，消退时再写回 air。
+  // 用 world.surfaceHeight 而非 generator.surfaceHeight：前者会考虑 edits 差分与玩家搭建的平台，
+  // 否则灾害裂缝会挖在「自然地形高度」上，对已被玩家改造过的地表错位。
+  const geoSurfaceAt = (x: number, z: number) => world.surfaceHeight(x, z);
+  events.on('geo:quake:warning', ({ epicenter, magnitude }) => {
+    sound.thunder();
+    particles.burst(
+      epicenter.x,
+      geoSurfaceAt(epicenter.x, epicenter.z) + 2,
+      epicenter.z,
+      [0.55, 0.5, 0.46],
+      isMobile ? 8 : 16,
+      3,
+      1.2,
+      1.8,
+    );
+    hud.toast(`地动预警 · 震级 ${Math.round(magnitude * 100)}%`);
+  });
+  events.on('geo:tsunami:warning', () => hud.toast('海啸预警 · 海水正在退去'));
+  events.on('geo:eruption:start', ({ center }) => {
+    particles.burst(
+      center.x,
+      geoSurfaceAt(center.x, center.z) + 2,
+      center.z,
+      [1, 0.42, 0.12],
+      isMobile ? 10 : 20,
+      2.5,
+      2.2,
+      2.2,
+    );
+    hud.toast('火山苏醒 · 远离火山口');
+  });
+  events.on('geo:quake:start', ({ epicenter, intensity, kind }) => {
+    const quake = quakeWrites(seed ^ 0x51f3, epicenter, intensity, geoSurfaceAt);
+    if (kind === 'eruption') {
+      const eruption = eruptionWrites(seed ^ 0x7a2c, epicenter, intensity, geoSurfaceAt);
+      enqueueGeoWrites(quake, eruption);
+    } else if (kind === 'tsunami') {
+      const { persistent, transient } = tsunamiWrites(seed ^ 0x3d91, epicenter, 1, intensity, geoSurfaceAt);
+      enqueueGeoWrites(quake, persistent, transient);
+      // 只记录真正入队的波前条目，消退时精确写回 air
+      geoTransient = transient.slice(0, Math.max(0, GEO.maxWritesPerEvent - quake.length - persistent.length));
+    } else {
+      enqueueGeoWrites(quake);
+    }
+    particles.burst(
+      epicenter.x,
+      geoSurfaceAt(epicenter.x, epicenter.z) + 1,
+      epicenter.z,
+      [0.45, 0.42, 0.4],
+      isMobile ? 12 : 24,
+      4,
+      2.4,
+      1.6,
+    );
+  });
+  events.on('geo:tsunami:landfall', ({ front, intensity }) => {
+    particles.burst(
+      front.x,
+      geoSurfaceAt(front.x, front.z) + 2,
+      front.z,
+      [0.6, 0.78, 0.9],
+      isMobile ? 14 : Math.round(28 * intensity),
+      6,
+      2.6,
+      1.8,
+    );
+  });
+  events.on('geo:quake:end', () => {
+    if (geoTransient.length > 0) {
+      geoQueue.enqueue(clearTransientWrites(geoTransient));
+      geoTransient = [];
+    }
+    geoDamageAcc = 0;
   });
 
   // 极寒寒潮：预警 / 来袭 / 消退给明确文字反馈；插件也能通过 ctx.events 订阅这三个事件
@@ -2615,6 +2753,7 @@ async function boot() {
       `植物能量: ${plants.tracked} 株 / 开花 ${plants.charged} / 均值 ${plants.avgEnergy} / 土壤 ${plants.soilAvg}`,
       `季节: ${seasonAt(sky.dayCount)} / 天气: ${weather.current.kind} / 形态: ${weather.current.form} / 亮度: ${weather.current.darkness.toFixed(2)} / 第 ${sky.dayCount} 天`,
       `极寒: ${coldWave.current.phase} / 强度 ${Math.round(coldWaveIntensity() * 100)}% / 第 ${coldWave.current.cycle + 1} 轮`,
+      `地质: ${geology.current.phase} / ${geology.current.kind} / 应力 ${Math.round(geology.current.stress * 100)}% / 火山 ${volcanoPhaseFor(geology.current)} / 波前 ${Math.round(tsunamiProgressFor(geology.current) * 100)}% / 队列 ${geoQueue.length} / 第 ${geology.current.cycle + 1} 轮`,
       `风: ${wind.current.dz === 1 ? '南' : wind.current.dz === -1 ? '北' : wind.current.dx === 1 ? '东' : '西'}  强度 ${wind.current.strength.toFixed(2)}  阵风 ${wind.current.gust.toFixed(2)}  蜜蜂 ${entities.entities.filter((e) => e.type.id === 'bee').length}`,
       `运行时诊断: ${diagStr}`,
       `性能: ${perf.format(3)}${scheduler.budget > 0 ? ` · 软预算 ${scheduler.budget}ms` : ' · 软预算关'}`,
@@ -2679,6 +2818,39 @@ async function boot() {
       coldWave.update(dt);
       heatWave.update(dt);
       dustStorm.update(dt);
+    },
+  });
+  scheduler.add({
+    name: 'geology',
+    phase: 'simulate',
+    priority: 6,
+    update: (dt) => {
+      // 暂停 / 死亡 / 加载时不推进地质活动，避免恢复瞬间阶段跳变
+      if (mode !== 'playing') return;
+      geology.update(dt);
+      // 总闸关闭：尚未落盘的持久改写不再执行，避免「关了开关地形还在变」；
+      // 只保留瞬时水面的 air 写回（update 刚发的 end 事件会排入），防止残留水块。
+      if (!geology.enabled && geoQueue.length > 0) {
+        const cleanup = geoQueue.peek().filter((w) => !w.record && w.material === 'air');
+        geoQueue.clear();
+        geoQueue.enqueue(cleanup);
+      }
+      // 分帧消费写入队列：事件同帧排入大量条目也只按预算改写
+      geoQueue.step(GEO.writesPerFrame, applyGeoWrite);
+      // 生存挑战：主震范围内按节拍掉血（走 survival.damage 的无敌帧）
+      const snap = geology.current;
+      if (snap.phase !== 'active' || snap.kind === 'none') {
+        geoDamageAcc = 0;
+        return;
+      }
+      const dx = player.pos.x - snap.epicenter.x;
+      const dz = player.pos.z - snap.epicenter.z;
+      if (Math.hypot(dx, dz) > GEO.damageRadius) return;
+      geoDamageAcc += dt;
+      if (geoDamageAcc >= GEO.damageInterval) {
+        geoDamageAcc = 0;
+        survival.damage(GEO.damage, '地震', true, 'quake');
+      }
     },
   });
   scheduler.add({
@@ -3075,6 +3247,14 @@ async function boot() {
     coldWaveSetForced: (phase: ColdWavePhase | null) => {
       coldWave.forced = phase;
     },
+    /** 地质活动真源：阶段 / 震中 / 灾害类型，供 F3 与插件只读观测 */
+    geology,
+    /** 测试钩子：强制地质阶段（null 恢复按 seed + 天数推导） */
+    geologySetForced: (phase: GeoPhase | null) => {
+      geology.forced = phase;
+    },
+    /** 测试钩子：当前分帧写入队列剩余条目 */
+    geoQueueLength: () => geoQueue.length,
     services: container,
     events,
     plugins,

@@ -1,4 +1,5 @@
 import type { BlockId, Vec3Like } from '../../core/types';
+import type { GeoKind, GeoPoint } from '../../world/geology';
 import type { WeatherSnapshot } from '../../world/weather';
 
 /**
@@ -129,6 +130,42 @@ export interface GameEvents {
   'dust:storm:start': { day: number; intensity: number };
   /** 沙尘暴结束：回到平静 */
   'dust:storm:end': { day: number; intensity: number };
+  // ---- 地质活动（地脉苏醒） ----
+  /** 每轮应力周期切换：插件 / 诊断只读观测 */
+  'geo:stress': { day: number; cycle: number; stress: number };
+  /** 前震预警 / 主震 / 平息：kind 标明本轮派生出的灾害类型 */
+  'geo:quake:warning': {
+    day: number;
+    intensity: number;
+    magnitude: number;
+    epicenter: GeoPoint;
+    kind: GeoKind;
+  };
+  'geo:quake:start': {
+    day: number;
+    intensity: number;
+    magnitude: number;
+    epicenter: GeoPoint;
+    kind: GeoKind;
+  };
+  'geo:quake:end': { day: number; intensity: number; epicenter: GeoPoint; kind: GeoKind };
+  /** 火山苏醒（warning 阶段）/ 平息 */
+  'geo:eruption:start': { day: number; intensity: number; center: GeoPoint };
+  'geo:eruption:end': { day: number; intensity: number; center: GeoPoint };
+  /** 海啸退潮预警 / 波前登岸 / 消退 */
+  'geo:tsunami:warning': {
+    day: number;
+    intensity: number;
+    front: GeoPoint;
+    direction: number;
+  };
+  'geo:tsunami:landfall': {
+    day: number;
+    intensity: number;
+    front: GeoPoint;
+    direction: number;
+  };
+  'geo:tsunami:end': { day: number; intensity: number; front: GeoPoint };
   // ---- 内容更新：弓箭 ----
   /** 玩家射出箭矢（发射点，非落点） */
   'bow:shoot': { x: number; y: number; z: number };

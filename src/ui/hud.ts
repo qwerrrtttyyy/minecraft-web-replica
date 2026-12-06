@@ -92,6 +92,8 @@ export interface HUDOptions {
   /** 实验性玩法：热浪 */
   onHeatWave: (v: boolean) => void;
   onDustStorm: (v: boolean) => void;
+  /** 实验性玩法：地质活动（地震 / 火山 / 海啸总闸） */
+  onGeology: (v: boolean) => void;
   /** 实验性玩法：透明通道距离排序 */
   onSortTransparent: (v: boolean) => void;
   /** 实验性玩法：JEI 物品管理器 */
@@ -301,6 +303,7 @@ export class HUD {
   private villageRow?: HTMLButtonElement;
   private heatWaveRow?: HTMLButtonElement;
   private dustStormRow?: HTMLButtonElement;
+  private geologyRow?: HTMLButtonElement;
   private sortRow?: HTMLButtonElement;
   private jeiRow?: HTMLButtonElement;
   private vanillaUIRow?: HTMLButtonElement;
@@ -1339,6 +1342,11 @@ export class HUD {
       this.syncOptions(this.opts.getOptions());
     });
     gamerules.appendChild(this.dustStormRow);
+    this.geologyRow = this.optionRow('地质活动', () => {
+      this.opts.onGeology(!this.opts.getOptions().geology);
+      this.syncOptions(this.opts.getOptions());
+    });
+    gamerules.appendChild(this.geologyRow);
     this.sortRow = this.optionRow('透明排序', () => {
       this.opts.onSortTransparent(!this.opts.getOptions().sortTransparent);
       this.syncOptions(this.opts.getOptions());
@@ -1502,6 +1510,7 @@ export class HUD {
     if (this.villageRow) this.setRowVal(this.villageRow, o.villageContent ? '开' : '关', !o.villageContent);
     if (this.heatWaveRow) this.setRowVal(this.heatWaveRow, o.heatWave ? '开' : '关', !o.heatWave);
     if (this.dustStormRow) this.setRowVal(this.dustStormRow, o.dustStorm ? '开' : '关', !o.dustStorm);
+    if (this.geologyRow) this.setRowVal(this.geologyRow, o.geology ? '开' : '关', !o.geology);
     if (this.sortRow) this.setRowVal(this.sortRow, o.sortTransparent ? '开' : '关', !o.sortTransparent);
     if (this.jeiRow) this.setRowVal(this.jeiRow, o.jei ? '开' : '关', !o.jei);
     if (this.vanillaUIRow) this.setRowVal(this.vanillaUIRow, o.vanillaUI ? '开' : '关', !o.vanillaUI);
