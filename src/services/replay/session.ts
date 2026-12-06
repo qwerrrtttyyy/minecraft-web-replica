@@ -22,13 +22,9 @@
 import { type BlockId, type EditSource, parseBlockKey } from '../../core/types';
 import { MAX_BLOCK_ID } from '../../world/blocks';
 import { EditLog, type NetEdit } from './editLog';
+import { decodeEntityDespawn, decodeEntityMove, decodeEntitySpawn, type EntityNetEvent } from './entitySync';
+import type { OutboundClass } from './outboundBudget';
 import { decodePositionsMessage, encodePositionsMessage, type NetPosition } from './position';
-import {
-  decodeEntityDespawn,
-  decodeEntityMove,
-  decodeEntitySpawn,
-  type EntityNetEvent,
-} from './entitySync';
 import {
   decodeControl,
   decodeEditsMessage,
@@ -66,6 +62,16 @@ const RESYNC_RETRY_HEARTBEATS = 2;
 /** 房间默认人数上限（含宿主不计入在线名单，仅计访客） */
 export const DEFAULT_ROOM_CAPACITY = 8;
 
+/**
+ * 慢 peer 阈值（PR-4）：编辑水位落后宿主超过这个值就认定它消费不过来，
+ * 只给它发关键帧（表现层全部降级）。取 240 是「明显落后」而非瞬时抖动——
+ * 正常 500ms 心跳 + 补发下几乎不会命中。
+ */
+export const SLOW_LAG_EDITS = 240;
+
+/** 分类出站发送器：由宿主传输聚合器实现（广播或定向）；未注入时退回普通 send/sendTo */
+export type OutboundSender = (data: Uint8Array, cls: OutboundClass, peerId?: string) => void;
+
 export interface HostSessionOptions {
   readonly transport: NetTransport;
   /** 房间可容纳的访客上限（默认 8）；满房后新 HELLO 会被拒收 */
@@ -82,6 +88,11 @@ export interface HostSessionOptions {
    * 实现必须不触发外发钩子——广播由 `commitRemote()` 显式做，否则会二次回环。
    */
   readonly applyLocal?: (k: string, id: BlockId, source: EditSource) => void;
+  /**
+   * 分类出站出口（PR-4）：位置 / 实体增量 / 历史补发经它发送，由传输层做预算与慢 peer 降级。
+   * 未注入时这些帧退回普通广播（旧行为不变）。
+   */
+  readonly sendOut?: OutboundSender;
 }
 
 export class HostSession {
@@ -106,6 +117,7 @@ export class HostSession {
   private readonly applyLocal: HostSessionOptions['applyLocal'];
   private readonly selfId: string;
   private readonly onPeerPosition: HostSessionOptions['onPeerPosition'];
+  private readonly sendOut: OutboundSender | undefined;
   private closed = false;
 
   constructor(opts: HostSessionOptions) {
@@ -113,15 +125,23 @@ export class HostSession {
     this.applyLocal = opts.applyLocal;
     this.selfId = opts.selfId ?? 'host';
     this.onPeerPosition = opts.onPeerPosition;
+    this.sendOut = opts.sendOut;
     this.capacity = opts.capacity ?? DEFAULT_ROOM_CAPACITY;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
+  }
+
+  /** 分类发送：注入时走预算通道，否则退回广播（兼容回环测试与旧装配） */
+  private out(data: Uint8Array, cls: OutboundClass, peerId?: string): void {
+    if (this.sendOut) this.sendOut(data, cls, peerId);
+    else if (peerId !== undefined && this.transport.sendTo) this.transport.sendTo(peerId, data);
+    else this.transport.send(data);
   }
 
   /** 本机位置出口：采样器驱动，广播一条 POSITION（id 为本端标识） */
   publishPosition(pos: Omit<NetPosition, 'id'>): void {
     if (this.closed) return;
     const frame = encodePositionsMessage(MESSAGE_TYPE.POSITION, [{ ...pos, id: this.selfId }]);
-    if (frame) this.transport.send(frame);
+    if (frame) this.out(frame, 'position');
   }
 
   /** 本机主动改动出口：分配 seq → 记录 → 广播（对应 World.editHook） */
@@ -151,6 +171,18 @@ export class HostSession {
   /** 内存占用量级（近窗 + 压缩表条目数），给 UI / 测试看 */
   get bufferedEdits(): number {
     return this.windowEdits.length + this.compacted.size;
+  }
+
+  /**
+   * 慢 peer 判定（PR-4）：编辑水位落后宿主超过 `SLOW_LAG_EDITS` 的对端只收关键帧。
+   * 传输聚合器读它做降级；判定只看水位差，不做时间平滑（补发机制本身已抗抖动）。
+   */
+  slowPeers(): Set<string> {
+    const out = new Set<string>();
+    for (const [peerId, reported] of this.reported) {
+      if (this.log.head - reported > SLOW_LAG_EDITS) out.add(peerId);
+    }
+    return out;
   }
 
   /** 被丢弃的坏帧计数（含协议版本不符） */
@@ -233,7 +265,7 @@ export class HostSession {
       // 位置不是权威状态：不做范围校验（量化层已饱和），只通知渲染面
       for (const p of positions) this.onPeerPosition?.(p.id || from, p);
       // 同一 body 原样重封成 POSITION 广播——省一次重编码，也保证帧格式一致
-      this.transport.send(encodeMessage(MESSAGE_TYPE.POSITION, msg.body));
+      this.out(encodeMessage(MESSAGE_TYPE.POSITION, msg.body), 'position');
     }
   }
 
@@ -268,17 +300,8 @@ export class HostSession {
     if ((this.resyncCooldown.get(peerId) ?? 0) > 0) return;
     const missing = this.collectMissing(reported);
     if (missing.length === 0) return;
-    this.sendToPeer(peerId, encodeEditsMessage(MESSAGE_TYPE.EDIT, missing));
+    this.out(encodeEditsMessage(MESSAGE_TYPE.EDIT, missing), 'resync', peerId);
     this.resyncCooldown.set(peerId, RESYNC_RETRY_HEARTBEATS);
-  }
-
-  /** 定向发送：宿主聚合传输支持时精确投递给某个 peer；否则退回广播（兼容回环测试）。 */
-  private sendToPeer(peerId: string, data: Uint8Array): void {
-    if (this.transport.sendTo) {
-      this.transport.sendTo(peerId, data);
-      return;
-    }
-    this.transport.send(data);
   }
 
   /**

@@ -200,6 +200,12 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
 - **vitest**：直接消费 `src` TS 源码的 Vitest 全量（`fire` / `warmth` / `campfire` /
   `survival-saturation` / `ai` / `logic` / `terrain` / `crafting`），不依赖 CJS 快照，
   已挂入 `verify`。
+- **multiplayer（v1.7.1「独乐不如众乐」PR-1~4，Vitest 全量内联）**：联机协议帧编解码 /
+  多访客房间（满房拒收、成员快照、水位补发）/ 位置与实体帧 / 出站预算
+  （critical 豁免、窗口滚动、per-peer 计量、慢 peer 只收关键帧）/ 内存核对
+  （编辑史单份、预算跟踪随 removePeer 收缩）。带宽对照为确定性合成基准
+  （`test/multiplayer-experiment.test.ts`：1 宿主 + N 访客回环星型，四档 arm），
+  数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §13；真实帧率 / 内存仍需真机复测。
 - **test:mesher-hotspot**（`npm run test:mesher-hotspot`，已挂入 `verify`）：生产路径输出护栏。
   脚本用 seed 2026 的 24 区块（`SnapshotMeshSource` + Greedy 默认配置）打包四通道几何，
   硬断言是**逐通道顶点总数**（`opaque 133020 / emissive 0 / transparent 552 / water 7832`）——

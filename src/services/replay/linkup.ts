@@ -15,18 +15,19 @@
  */
 
 import type { BlockId, EditSource } from '../../core/types';
-import { DEFAULT_PEER, HostTransport } from './hostTransport';
-import { acquireWorldSimulation } from './policy';
-import type { NetPosition } from './position';
 import {
+  type DropLike,
   ENTITY_KIND,
+  type EntityNetEvent,
   encodeEntityDespawn,
   encodeEntitySpawn,
   HostEntityBroadcaster,
-  type DropLike,
-  type EntityNetEvent,
   type MobLike,
 } from './entitySync';
+import { DEFAULT_PEER, HostTransport } from './hostTransport';
+import { OutboundBudget, type OutboundStats } from './outboundBudget';
+import { acquireWorldSimulation } from './policy';
+import type { NetPosition } from './position';
 import { decodeSignals, encodeSignals, ManualSignaling, RtcTransport, type SignalMessage } from './rtcTransport';
 import { DEFAULT_ROOM_CAPACITY, GuestSession, HostSession } from './session';
 import type { NetTransport } from './transport';
@@ -59,10 +60,17 @@ export interface LinkStatus {
   readonly peers: readonly string[];
   /** 人数上限（未开房为 0） */
   readonly capacity: number;
+  /** 出站预算统计（PR-4；未配置预算时为 null） */
+  readonly outbound: OutboundStats | null;
+  /** 被判定为「慢」的 peer（只收关键帧） */
+  readonly slowPeers: readonly string[];
   readonly logs: readonly string[];
 }
 
 const LOG_LIMIT = 8;
+
+/** 空集合共享实例：慢 peer 未命中时避免每次 new Set */
+const NO_SLOW_PEERS: ReadonlySet<string> = new Set<string>();
 
 /**
  * 编排只需要世界的两个面：本机编辑外发钩子、远端编辑回放入口。
@@ -118,6 +126,11 @@ export interface MultiplayerLinkOptions {
   readonly pumpIntervalMs?: number;
   /** 位置采样间隔（毫秒）：生产默认 66（约 15Hz）；单测传 0 关掉定时器，手动调 `samplePosition()` */
   readonly positionIntervalMs?: number;
+  /**
+   * 出站预算（PR-4）：非关键帧的 per-peer 窗口配额。默认已启用（1s 窗口 / 64KiB）；
+   * 传 `{ maxBytesPerWindow: 0 }` 可关闭限制（仅计数）。
+   */
+  readonly outbound?: { readonly windowMs?: number; readonly maxBytesPerWindow?: number };
   /** 房间默认选项（宿主侧） */
   readonly room?: RoomOptions;
 }
@@ -184,6 +197,8 @@ export class MultiplayerLink {
   private readonly pumpIntervalMs: number;
   private readonly positionIntervalMs: number;
   private readonly roomOptions: RoomOptions | undefined;
+  /** 出站预算（PR-4）：整个编排生命周期共享一份，peer 窗口随 removePeer 清理 */
+  private readonly outboundBudget: OutboundBudget;
   /** 本次开房生效的人数上限（未开房为 0） */
   private capacity = 0;
   private pumpTimer = 0;
@@ -204,6 +219,7 @@ export class MultiplayerLink {
     this.pumpIntervalMs = opts.pumpIntervalMs ?? 500;
     this.positionIntervalMs = opts.positionIntervalMs ?? 66;
     this.roomOptions = opts.room;
+    this.outboundBudget = new OutboundBudget(opts.outbound ?? {});
   }
 
   get role(): LinkRole {
@@ -229,6 +245,8 @@ export class MultiplayerLink {
       createPeerTransport: factory
         ? (peerId, signaling) => factory('host', false, peerId === DEFAULT_PEER ? undefined : peerId, signaling)
         : undefined,
+      budget: this.outboundBudget,
+      slowPeers: () => this.host?.slowPeers() ?? NO_SLOW_PEERS,
     });
     this.hostTransport = hostTransport;
     // 立即建立默认对端通道：本机编辑才有出口，dispose 也有传输可关（单访客兼容路径）
@@ -237,6 +255,11 @@ export class MultiplayerLink {
       transport: hostTransport,
       capacity,
       selfId: 'host',
+      // 位置 / 补发走分类出站：预算与慢 peer 降级都在传输层生效
+      sendOut: (data, cls, peerId) => {
+        if (peerId !== undefined) hostTransport.sendOutTo(peerId, data, cls);
+        else hostTransport.sendOut(data, cls);
+      },
       // 访客位置到达：只记录给渲染面，不写世界、不参与权威
       onPeerPosition: (peerId, pos) => {
         this.remotePositions.set(peerId, pos);
@@ -335,7 +358,10 @@ export class MultiplayerLink {
    */
   sendEntityFrame(data: Uint8Array): void {
     if (!this.isActive) return;
-    this.transport?.send(data);
+    const t = this.transport;
+    // 实体增量是非关键帧：多访客下经预算与慢 peer 降级；单访客路径不变
+    if (t instanceof HostTransport) t.sendOut(data, 'entity');
+    else t?.send(data);
   }
 
   /**
@@ -514,6 +540,8 @@ export class MultiplayerLink {
       members: this.host?.memberList ?? [],
       peers: this.hostTransport?.peerIds ?? [],
       capacity,
+      outbound: this.hostTransport?.outboundStats() ?? null,
+      slowPeers: this.host ? [...this.host.slowPeers()] : [],
       logs: [...this.logs],
     };
   }

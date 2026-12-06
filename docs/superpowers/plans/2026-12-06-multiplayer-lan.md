@@ -148,13 +148,16 @@
 ### PR-4: 多访客性能与稳定性
 
 **Files:**
-- Modify: `src/services/replay/*.ts`、`src/core/options.ts`（可选设置行）、`src/ui/hud.ts`、`docs/EXPERIMENTS.md`、`docs/TESTING.md`
-- Test: `test/multiplayer-*.test.ts`、`test/perf`
+- Add: `src/services/replay/outboundBudget.ts`、`test/multiplayer-budget.test.ts`、`test/multiplayer-experiment.test.ts`
+- Modify: `src/services/replay/hostTransport.ts`、`src/services/replay/session.ts`、`src/services/replay/linkup.ts`、`docs/EXPERIMENTS.md`、`docs/TESTING.md`
+- 与原计划的差异：不新增 `core/options.ts` 设置行——预算阈值（窗口 1s / 64KiB、慢 peer 水位差 240）作为内部常量并在 EXPERIMENTS §13 说明；UI 只在联机状态里暴露 outbound / slowPeers 计数，不给终端用户旋钮。
 
-- [ ] **Step 1: 广播预算** 宿主出站分类配额（编辑 / 位置 / 实体），超限按「位置 → 实体增量 → 历史补发」优先级丢弃并计数；慢 peer 降频 / 只收关键帧。
-- [ ] **Step 2: 内存** 编辑史单份；per-peer 仅存水位 / 队列小状态；成员列表有上限。
-- [ ] **Step 3: 实测** 扩展 `test/experiment-*.mjs`：1 宿主 + 3 访客下的帧率 / 内存 / 带宽对照单人基线；strict 口径不得劣化，超标先降同步频率 / 动态分辨率兜底。
-- [ ] **Step 4: 文档** EXPERIMENTS / TESTING 记录数据；新增设置走完整链路（持久化 + URL + `applyAllSettings`）。
+- [x] **Step 1: 广播预算** `OutboundBudget` per-peer 滚动窗口（默认 1s / 64KiB）：critical（编辑 / 成员 / 房间控制）恒放行不占配额；resync / position / entity 超限丢弃并计数。`HostTransport.sendOut / sendOutTo` 分类出口 + `slowPeers()`（水位差 > 240）只收关键帧。
+- [x] **Step 2: 内存** 编辑史仍单份（4 访客 vs 单人 `bufferedEdits` 差 ≤ 4 条）；per-peer 只有预算窗口与水位小状态，`removePeer` / `forget` 同步收缩；成员上限沿用 capacity=8。
+- [x] **Step 3: 实测** 合成基准 `test/multiplayer-experiment.test.ts`（回环星型，1 宿主 + N 访客四档 arm：单人基线 / 三人无预算 / 三人正常预算 / 三人极小预算），数据落 EXPERIMENTS §13；strict 口径未动。帧率 / 内存真机对照仍需浏览器组复测（本机无 Chromium）。
+- [x] **Step 4: 文档** EXPERIMENTS §13 + TESTING multiplayer 条目；无新增设置，故无设置链路改动。
+
+**实施记录（本地待提交）**：预算与慢 peer 降级落在传输 / 会话装配层，渲染与单机路径零变化；单测 12 项 + 合成基准 4 项全绿。
 
 ---
 

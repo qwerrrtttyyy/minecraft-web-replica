@@ -11,6 +11,7 @@
  * 单访客向后兼容：`DEFAULT_PEER` 是内部默认键，其传输不设信令标签，编码结果与 v3 一致。
  */
 
+import type { OutboundBudget, OutboundClass, OutboundStats } from './outboundBudget';
 import { ManualSignaling, RtcTransport, type SignalMessage } from './rtcTransport';
 import type { MessageHandler, NetTransport, TransportState } from './transport';
 
@@ -25,6 +26,15 @@ export interface HostTransportOptions {
    * 单测注入内存假传输即可离线跑通整条编排。
    */
   readonly createPeerTransport?: (peerId: string, signaling: ManualSignaling) => NetTransport;
+  /**
+   * 出站预算（PR-4）：非关键帧按 per-peer 窗口配额放行；未配置时退化为全量广播（旧行为）。
+   */
+  readonly budget?: OutboundBudget;
+  /**
+   * 慢 peer 判定（PR-4）：由宿主会话按「编辑水位差」提供。命中的 peer 只收关键帧，
+   * 位置 / 实体增量 / 历史补发全部跳过——丢的只是表现层，权威编辑仍定向补发。
+   */
+  readonly slowPeers?: () => ReadonlySet<string>;
 }
 
 interface PeerEntry {
@@ -38,11 +48,15 @@ export class HostTransport implements NetTransport {
   private readonly peers = new Map<string, PeerEntry>();
   private readonly log: ((line: string) => void) | undefined;
   private readonly factory: HostTransportOptions['createPeerTransport'];
+  private readonly budget: OutboundBudget | undefined;
+  private readonly slowPeers: (() => ReadonlySet<string>) | undefined;
   private handler: MessageHandler | null = null;
 
   constructor(opts: HostTransportOptions = {}) {
     this.log = opts.log;
     this.factory = opts.createPeerTransport;
+    this.budget = opts.budget;
+    this.slowPeers = opts.slowPeers;
   }
 
   /** 建立（或取回）一个 peer 通道；幂等。返回底层传输便于测试断言。 */
@@ -89,6 +103,7 @@ export class HostTransport implements NetTransport {
     if (!entry) return;
     entry.transport.close();
     this.peers.delete(peerId);
+    this.budget?.forget(peerId);
   }
 
   /** 全部 peer 的内部键（含默认 peer） */
@@ -111,6 +126,37 @@ export class HostTransport implements NetTransport {
 
   send(data: Uint8Array): void {
     for (const { transport } of this.peers.values()) transport.send(data);
+  }
+
+  /**
+   * 分类广播（PR-4）：critical 恒发；其余类别先过慢 peer 降级、再过预算。
+   * 未配置预算与慢 peer 判定时与 `send()` 等价（旧路径零变化）。
+   */
+  sendOut(data: Uint8Array, cls: OutboundClass): void {
+    if (!this.budget && !this.slowPeers) {
+      this.send(data);
+      return;
+    }
+    const slow = this.slowPeers?.();
+    for (const [peerId, { transport }] of this.peers) {
+      if (slow?.has(peerId)) continue; // 慢 peer 只收关键帧
+      if (this.budget && !this.budget.charge(peerId, data.length, cls)) continue;
+      transport.send(data);
+    }
+  }
+
+  /** 定向分类投递（历史补发用）：只针对单个 peer 记账 */
+  sendOutTo(peerId: string, data: Uint8Array, cls: OutboundClass): void {
+    const entry = this.peers.get(peerId);
+    if (!entry) return;
+    if (this.slowPeers?.().has(peerId)) return;
+    if (this.budget && !this.budget.charge(peerId, data.length, cls)) return;
+    entry.transport.send(data);
+  }
+
+  /** 出站预算统计（诊断 / 面板 / 实验读它） */
+  outboundStats(): OutboundStats | null {
+    return this.budget?.stats() ?? null;
   }
 
   /** 定向投递给指定 peer（补发 / 满房拒收）；未知 peer 静默丢弃 */
