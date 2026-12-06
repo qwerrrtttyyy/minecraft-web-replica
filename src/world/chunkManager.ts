@@ -8,6 +8,7 @@ import {
   SECTION_HEIGHT,
   SECTIONS,
   type System,
+  WORLD_HEIGHT,
   sectionKey,
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
@@ -514,9 +515,9 @@ export class ChunkManager implements System {
   private readonly sortIntervalSec: number;
   private backpressureAcc = 0;
   private sortDirty = true;
-  /** 列级「是否已有任意 section 网格」：meshCount / 诊断统计用，避免每次遍历 5 个 section */
+  /** 列级「是否已有任意 section 网格」：meshCount / 诊断统计用，避免每次遍历全部 section */
   private readonly meshedColumns = new Set<string>();
-  /** 自愈扫描节流：每 0.25s 一次，不必每帧翻 512 列 × 5 段 */
+  /** 自愈扫描节流：每 0.25s 一次，不必每帧翻 512 列 × 16 段 */
   private healAcc = 0;
   /** 卸载扫描节流：与自愈同频，驻留策略不必每帧重算 */
   private evictAcc = 0;
@@ -809,7 +810,7 @@ export class ChunkManager implements System {
   get meshCount() {
     return this.meshedColumns.size;
   }
-  /** 已网格化的 section 数（诊断用：一列最多 5 个） */
+  /** 已网格化的 section 数（诊断用：一列最多 SECTIONS 个，当前为 16） */
   get sectionMeshCount() {
     return this.meshes.size;
   }
@@ -1021,6 +1022,31 @@ export class ChunkManager implements System {
     return list;
   }
 
+  /** 首次网格化前判断 section 自身是否全空；全空段不可能产生属于本段的面。 */
+  private isEmptySection(cx: number, cz: number, sy: number): boolean {
+    const chunk = this.world.getChunk(cx, cz);
+    if (!chunk?.generated) return false;
+    const y0 = sy * SECTION_HEIGHT;
+    for (let y = 0; y < SECTION_HEIGHT; y++) {
+      const wy = y0 + y;
+      if (wy >= WORLD_HEIGHT) break;
+      for (let z = 0; z < CHUNK_SIZE; z++) {
+        for (let x = 0; x < CHUNK_SIZE; x++) {
+          if (chunk.getBlockId(x, wy, z) !== 0) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /** 记录一个无几何空段，保持自愈扫描 / 卸载 / 诊断的既有记账语义。 */
+  private rememberEmptySection(key: string, cx: number, cz: number): void {
+    this.meshes.set(key, { quads: 0 });
+    const firstOfColumn = !this.meshedColumns.has(chunkKey(cx, cz));
+    this.meshedColumns.add(chunkKey(cx, cz));
+    if (firstOfColumn) this.events.emit('chunk:meshed', { cx, cz });
+  }
+
   /**
    * 请求一个区块的网格；同一 key 在途时复用记录（代次去重）。
    * wantPromise=false（流式调度的常态）时不分配 Promise，只有预载等待才要。
@@ -1029,6 +1055,12 @@ export class ChunkManager implements System {
     const key = sectionKey(cx, sy, cz);
     const existing = this.inFlight.get(key);
     if (existing) return wantPromise ? (existing.promise ?? this.adoptInFlight(existing)) : null;
+    // 高度扩到 256 后，地表以上绝大多数 section 全是空气。首次请求直接记账，
+    // 避免为每列多发送 10+ 份快照；已有旧网格的刷新不能走这条捷径。
+    if (!this.meshes.has(key) && this.isEmptySection(cx, cz, sy)) {
+      this.rememberEmptySection(key, cx, cz);
+      return wantPromise ? Promise.resolve() : null;
+    }
     const generation = ++this.generation;
     const configRevision = this.configRevision;
     let resolve: () => void = () => {};
@@ -1293,7 +1325,7 @@ export class ChunkManager implements System {
     this.residentVertices += quads * 4;
     this.meshedColumns.add(chunkKey(cx, cz));
     this.sortDirty = true;
-    // 事件保持「每列一次」的旧语义：插件监听它做区块级刷新，5 段各发一次会放大 5 倍
+    // 事件保持「每列一次」的旧语义：插件监听它做区块级刷新，各 section 各发一次会放大通知量
     if (firstOfColumn) this.events.emit('chunk:meshed', { cx, cz });
   }
 
@@ -1629,7 +1661,7 @@ export class ChunkManager implements System {
       this.world.light.invalidate(chunk.cx, chunk.cz);
       this.world.unloadChunk(key);
       for (let sy = 0; sy < SECTIONS; sy++) this.world.dirty.delete(sectionKey(chunk.cx, sy, chunk.cz));
-      // deferredDirty 存的是 section key，卸载时要整列 5 个都清掉
+      // deferredDirty 存的是 section key，卸载时要整列全部 section 都清掉
       for (let sy = 0; sy < SECTIONS; sy++) this.deferredDirty.delete(sectionKey(chunk.cx, sy, chunk.cz));
       this.events.emit('chunk:unloaded', { cx: chunk.cx, cz: chunk.cz });
     }
@@ -1705,7 +1737,7 @@ export class ChunkManager implements System {
         const colX = cx + dx;
         const colZ = cz + dz;
         for (let sy = 0; sy < SECTIONS; sy++) this.world.dirty.delete(sectionKey(colX, sy, colZ));
-        // 一列 5 个 section 都完成才算这一列预载完成，进度按列走
+        // 一列全部 section 都完成才算这一列预载完成，进度按列走
         const parts: Promise<void>[] = [];
         for (let sy = 0; sy < SECTIONS; sy++) {
           parts.push(this.requestMesh(colX, colZ, sy, true) as Promise<void>);

@@ -33,6 +33,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 2   | `npm run test:permtable`          | 权限表与 `CraftAPI` 写入口一致性机械校验                                                                                                                                                                                                                      | —      |
 | 2a  | `npm run check:mods`              | 数据 mod 静态校验：`mods/*/mod.json` schema、跨 mod 重名、生成物与源同步、图集容量预检                                                                                                                                                                      | —      |
 | 2b  | `npm run test:mods`               | 数据 mod 分发层：manifest 校验 / 构建期生成器 / 静态校验 / demo mod                                                                                                                                                                                          | ✓      |
+| 2c  | `npm run test:continent`          | 大陆：256 格高度 / 稀有板块与 3 高地群系 / 高原消耗与寒冷 / 四种生物                                                                                                                                                                                        | ✓      |
 | 3   | `npm run wasm:check`              | 内联 WASM 二进制完整性（构建产物校验）                                                                                                                                                                                                                        | —      |
 | 4   | `npm run lint`                    | Biome 静态门禁（语法硬错误 / no-explicit-any / 未使用变量）                                                                                                                                                                                                   | —      |
 | 5   | `npm run typecheck`               | `tsgo --noEmit`（strict）                                                                                                                                                                                                                                     | —      |
@@ -166,7 +167,7 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   入水终端下沉 `-waterSink` 与水平 `exp(-8*dt)` 衰减、出水恢复重力，以及
   `DropManager.update(dt, pos, false)` 不推进 age（暂停期间掉落物不过期）。
 - **terrain-system**：方块是否末位追加（id 45~147，92~97 保留给插件；火光地基
-  174~177）、`TERRAIN_STAGES` 顺序契约、`BIOME_PROFILES` 是否覆盖 35 个群系
+  174~177）、`TERRAIN_STAGES` 顺序契约、`BIOME_PROFILES` 是否覆盖 38 个群系
   （含花丘 / 冰川与 4 个深邃之海海洋群系）并驱动地表 / 装饰 / 树种 / 水下植物，
   以及黏土（浅海床，深邃之海起海洋群系共享）、灰化土（针叶林地表）、仙人掌（沙漠 / 恶地）、甘蔗（临水浅岸）、
   新花卉（草甸 / 森林 / 针叶林）、白桦 / 云杉 / 金合欢 / 樱花（对应群系）、

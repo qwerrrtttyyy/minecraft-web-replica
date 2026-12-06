@@ -83,7 +83,11 @@ export type BiomeId =
   | 'snowpeak'
   // 遥远的地平线：远山脊 / 礁屿群岛（末尾追加，既有 33 项顺序不动）
   | 'distant_ridge'
-  | 'skerry';
+  | 'skerry'
+  // 1.7.0 大陆：3 个大陆高地群系（末尾追加，既有 35 项顺序不动）
+  | 'continental_plateau'
+  | 'cloud_peaks'
+  | 'continental_forest';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -123,6 +127,10 @@ export interface TerrainOptions {
   worldType?: WorldType;
   /** 地形生成方式：经典高度场 / 3D 密度场（仅默认世界生效） */
   terrainMode?: TerrainMode;
+  /** 1.7.0 大陆：稀有大陆板块数量，0 关闭；旧档缺省 1 */
+  continents?: number;
+  /** 1.7.0 大陆：大陆山体抬升倍率；旧档缺省 1 */
+  continentHeight?: number;
 }
 
 export const DEFAULT_TERRAIN: TerrainOptions = {
@@ -135,6 +143,8 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
   riverDepth: 7,
   spawnUplift: 3,
   spawnRadius: 82,
+  continents: 1,
+  continentHeight: 1,
   treeDensity: {
     plains: 0.08,
     forest: 0.42,
@@ -1023,6 +1033,58 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     floaters: [{ name: 'lily_pad', weight: 1 }],
     lilyChance: 0.05,
   },
+  // ---- 1.7.0 大陆：稀有大陆板块的高地群系，追加在末尾，既有 profile 不变 ----
+  continental_plateau: {
+    surface: 'grass',
+    filler: 'dirt',
+    plants: [
+      { name: 'tall_grass', weight: 0.025 },
+      { name: 'fern', weight: 0.012 },
+      { name: 'sage', weight: 0.008 },
+      { name: 'edelweiss', weight: 0.006 },
+      { name: 'gentian', weight: 0.004 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [{ species: 'spruce', weight: 1 }],
+  },
+  cloud_peaks: {
+    surface: 'snow',
+    filler: 'stone',
+    plants: [
+      { name: 'edelweiss', weight: 0.004 },
+      { name: 'snow_lily', weight: 0.003 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [{ species: 'spruce', weight: 1 }],
+    cavePlants: [
+      { name: 'glow_moss', weight: 0.4 },
+      { name: 'glow_lichen', weight: 0.25 },
+    ],
+    caveChance: 0.04,
+  },
+  continental_forest: {
+    surface: 'podzol',
+    filler: 'dirt',
+    plants: [
+      { name: 'fern', weight: 0.035 },
+      { name: 'tall_fern', weight: 0.025 },
+      { name: 'sweet_berry_bush', weight: 0.01 },
+      { name: 'lingonberry_bush', weight: 0.012 },
+      { name: 'moss_carpet', weight: 0.015 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [
+      { species: 'spruce', weight: 0.55 },
+      { species: 'oak', weight: 0.3 },
+      { species: 'birch', weight: 0.15 },
+    ],
+  },
 };
 
 export interface ColumnBase {
@@ -1030,6 +1092,8 @@ export interface ColumnBase {
   biome: BiomeId;
   temperature: number;
   humidity: number;
+  /** 1.7.0 大陆板块权重 0~1；非大陆列为 0，未开启大陆的旧档也保持 0 */
+  continental?: number;
 }
 
 /** 矿脉描述：只替换石头，biome 存在时限定群系（绿宝石仅高山） */

@@ -40,6 +40,9 @@ export const SMELT_RECIPES: Record<string, string> = {
   // 荒芜的大陆：枯木烧成木炭（荒芜大陆的燃料闭环）；骨片磨成骨粉
   dead_log: 'charcoal',
   bone_shard: 'bone_meal',
+  // 1.7.0 大陆：鹿肉 / 野牛肉可烤熟
+  venison: 'cooked_venison',
+  bison_meat: 'cooked_bison_meat',
 };
 
 /** 燃料表：燃料可烧炼的物品件数（原版比例） */

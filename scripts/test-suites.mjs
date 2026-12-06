@@ -216,6 +216,12 @@ export const SUITES = [
     cmd: 'npm run test:distant-horizon',
     label: '遥远的地平线：远山/礁屿群系 / 方块段 303~306 / 超视距 LOD',
   },
+  {
+    id: 'continent',
+    group: 'gameplay',
+    cmd: 'npm run test:continent',
+    label: '大陆：256 格高度 / 稀有大陆 / 3 高地群系 / 四种生物',
+  },
   { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
   { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
   { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归 + A2-6 穿戴闭环' },

@@ -13,7 +13,7 @@ import { parseDependency } from '../services/plugins/semver';
  */
 
 /**
- * section 化后 dirty / inFlight 都按 section key 计数（每列最多 5 段），
+ * section 化后 dirty / inFlight 都按 section key 计数（每列最多 16 段），
  * 与 chunkManager.BACKLOG_LIMIT 保持一致。诊断模块只读快照，不 import 业务模块，
  * 因此在此镜像该常量；改动 chunkManager.BACKLOG_LIMIT 时必须同步。
  */

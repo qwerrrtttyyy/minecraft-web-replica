@@ -44,7 +44,7 @@ export class LightEngine {
   private touched = new Set<string>();
   /**
    * 本轮光照实际改动的 y 范围：flush 只标脏覆盖这段的 section，
-   * 避免「改一格就把整列 5 段全部重网格」。BFS 弹出/直写时都会更新。
+   * 避免「改一格就把整列全部 section 重网格」。BFS 弹出/直写时都会更新。
    */
   private touchedY0 = WORLD_HEIGHT;
   private touchedY1 = -1;
