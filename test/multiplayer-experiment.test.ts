@@ -60,7 +60,8 @@ class BudgetedHostTransport implements NetTransport {
   }
 
   sendOutTo(peerId: string, data: Uint8Array, cls: OutboundClass): void {
-    if (this.slowPeers().has(peerId)) return;
+    // 与生产 HostTransport.sendOutTo 对齐：resync 豁免慢 peer 降级（防新加入者死锁）
+    if (cls !== 'resync' && this.slowPeers().has(peerId)) return;
     if (!this.peerIds.includes(peerId)) return;
     if (!this.budget.charge(peerId, data.length, cls)) return;
     this.wire.sendTo!(peerId, data);

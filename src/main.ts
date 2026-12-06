@@ -39,7 +39,7 @@ import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, vil
 import { type DiagnosticReport, type DiagnosticSnapshot, DiagnosticsRunner } from './diagnostics/RuntimeDiagnostics';
 import { canPickup, registerBasketball } from './entity/basketball';
 import { DropManager } from './entity/droppedItem';
-import { EntityManager } from './entity/entity';
+import { disposeModel, EntityManager } from './entity/entity';
 import { FallingSystem } from './entity/falling';
 import { buildBasketball } from './entity/models';
 import { ArrowManager } from './entity/projectile';
@@ -2166,6 +2166,7 @@ async function boot() {
     entities,
     drops,
     createRemoteEntityObject: (event) => {
+      // 掉落物网格是缓存共享的，只借不还（不能 dispose）；生物每实例独立建模，离场要释放
       if (event.kind === ENTITY_KIND.DROP) return { object: drops.createItemMesh(event.typeId) };
       const model = entities.getType(event.typeId)?.build() ?? null;
       if (!model) return null;
@@ -2173,6 +2174,7 @@ async function boot() {
       return {
         object: model.group,
         animate: (phase, moving) => model.animate(phase, moving),
+        dispose: () => disposeModel(model.group),
       };
     },
     // 插件自有的逐帧能力（如联机远端玩家插值）经此复用主调度器；返回注销函数
@@ -2633,10 +2635,12 @@ async function boot() {
     update: (dt, t) => {
       // 手柄每帧轮询：暂停时也要读 Start 键（processEdges 处理恢复）
       input.pollGamepad(dt);
-      arrows.update(dt, mode === 'playing');
       // 联机访客不本地推进生物 / 掉落物 / AI：生成、移动与死亡一律由宿主结算后经
       // 实体帧下发；与下方世界系统共用同一策略开关，占用 / 归还语义一致。
       if (worldSimulationPolicy.simulateWorldSystems) {
+        // 箭矢命中同样只在宿主侧结算：否则访客会把冻结实体的 hp 打空，
+        // 产生只有本地可见的幽灵掉血 / 受击闪光（审查 F3）
+        arrows.update(dt, mode === 'playing');
         drops.update(dt, player.pos, mode === 'playing');
       }
       if (mode === 'playing') {

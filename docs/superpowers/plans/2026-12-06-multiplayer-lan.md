@@ -177,6 +177,21 @@
 
 ---
 
+### 审查后修复（五段合入后整体审查，本地）
+
+对 `6a3a3b8..HEAD` 整体审查出 7 项，已全部修复并补回归（新增 6 项用例，全量 558 绿）：
+
+- [x] **F1 慢 peer 补发死锁**：`HostTransport.sendOutTo` 对 `resync` 豁免 slowPeers 降级（预算仍计），实验假传输语义同步对齐；新增预算层回归用例。
+- [x] **F2 实体源接线失效**：`syncHostEntities` 从 setup 期挪到 `onHost` 回调（hostRoom 之后），linkup 内加幂等；测试按生产顺序补回归。
+- [x] **F3 幽灵伤害**：`arrows.update` 纳入 `simulateWorldSystems` 门控。
+- [x] **F4 GPU 泄漏**：`disposeModel` 导出复用，远端实体池 / 玩家渲染器离场与 despawn 全链路释放；装配工厂仅对生物提供 dispose（掉落物网格共享）。
+- [x] **F5 despawn 编码**：body 长度改 UTF-8 字节数，非 ASCII netId 往返回归。
+- [x] **F6 朝向阶梯**：镜像池拆分 targetYaw 与当前角，两帧间无新 MOVE 帧也继续趋近。
+- [x] **F7 关房语义**：宿主 dispose 发 `ROOM_CLOSED`（访客退出仍 BYE）。
+- 顺带：N04 任务卡断言更新为协议 v4 + MEMBERS / ROOM_CLOSED（自 PR-1 起一直 FAIL）。
+
+---
+
 ## 明确不做（本轮）
 
 - **自动发现 / 真局域网监听**：浏览器平台不具备，且违背项目「无服务器」原则。

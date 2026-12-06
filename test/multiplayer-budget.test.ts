@@ -114,6 +114,18 @@ describe('宿主聚合传输分类发送（HostTransport.sendOut）', () => {
     expect(sinks.get('a')!.sent).toHaveLength(1); // 关键帧仍定向到它
   });
 
+  it('慢 peer 的定向补发不被降级拦截（resync 豁免，防追不上水位死锁）', () => {
+    // 新加入者 reported=0，编辑数超阈值即判慢；若连 resync 也拦掉就永远追不上
+    const budget = new OutboundBudget({ windowMs: 1000, maxBytesPerWindow: 1024, now: () => 0 });
+    const { ht, sinks } = setup({ budget, slow: new Set(['a']) });
+    ht.sendOutTo('a', new Uint8Array([9]), 'resync');
+    expect(sinks.get('a')!.sent).toHaveLength(1); // 权威补发必须到达
+    ht.sendOutTo('a', new Uint8Array([8]), 'entity'); // 非关键仍被降级
+    expect(sinks.get('a')!.sent).toHaveLength(1);
+    ht.sendOutTo('a', new Uint8Array([7, 7, 7, 7, 7, 7, 7, 7, 7, 7]), 'position'); // 同上
+    expect(sinks.get('a')!.sent).toHaveLength(1);
+  });
+
   it('定向补发只给指定 peer 记账；removePeer 后预算跟踪同步收缩', () => {
     const budget = new OutboundBudget({ windowMs: 1000, maxBytesPerWindow: 10, now: () => 0 });
     const { ht, sinks } = setup({ budget });

@@ -205,6 +205,9 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   （critical 豁免、窗口滚动、per-peer 计量、慢 peer 只收关键帧）/ 内存核对
   （编辑史单份、预算跟踪随 removePeer 收缩）/ 房间短码指纹与局域网面板
   （`test/multiplayer-roomcode.test.ts`，jsdom：按钮流程、投递路径、QR 降级）。
+  审查修复回归：慢 peer 定向补发豁免降级（防新加入者水位死锁）、syncHostEntities
+  生产顺序（未开房静默 / 开房接线 / 幂等 / 反接线还原）、非 ASCII netId despawn
+  往返、镜像池朝向持续趋近与离场 dispose 契约（实体池 + 远端玩家渲染器）。
   带宽对照为确定性合成基准（`test/multiplayer-experiment.test.ts`：1 宿主 + N 访客
   回环星型，四档 arm），数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §13；真实帧率 /
   内存与扫码识别仍需真机复测。

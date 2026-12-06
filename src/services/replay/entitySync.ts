@@ -142,7 +142,11 @@ export function decodeEntitySpawn(msg: DecodedMessage): EntitySpawnEvent | null 
 }
 
 export function encodeEntityDespawn(kind: number, netId: string): Uint8Array | null {
-  const body = new Uint8Array(2 + netId.length);
+  // 长度前缀按 UTF-8 字节算：非 ASCII netId 的码元数小于字节数，用 netId.length
+  // 分配会写越界并被 writeString 静默丢弃，整帧丢失败（审查 F5）
+  const idBytes = textEncoder.encode(netId);
+  if (idBytes.length === 0 || idBytes.length > 255) return null;
+  const body = new Uint8Array(2 + idBytes.length);
   body[0] = kind;
   const next = writeString(body, 1, netId);
   if (next === null || next !== body.length) return null;

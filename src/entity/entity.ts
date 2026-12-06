@@ -1323,8 +1323,11 @@ function rayBox(
  * 释放一个实体模型的 GPU 资源。
  * 模型在 build() 时为每个实例新建 BoxGeometry / MeshLambertMaterial（部分带 CanvasTexture），
  * 且 eyeL.clone() 这类复例会共享同一份 geometry / material，因此先去重再 dispose。
+ *
+ * 导出给远端镜像侧复用（RemotePlayerRenderer / RemoteEntityPool）：访客看宿主世界
+ * 每生成一只生物就是一份独立几何材质，离场必须走同一套释放，否则显存只增不减。
  */
-function disposeModel(root: THREE.Object3D): void {
+export function disposeModel(root: THREE.Object3D): void {
   const geos = new Set<THREE.BufferGeometry>();
   const mats = new Set<THREE.Material>();
   root.traverse((obj) => {

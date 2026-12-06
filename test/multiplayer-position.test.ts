@@ -296,6 +296,27 @@ describe('远端玩家渲染（RemotePlayerRenderer）', () => {
     expect(scene.children).toHaveLength(0);
   });
 
+  it('离场与卸载都调用模型自身的 dispose（GPU 资源释放契约）', () => {
+    const { latest, models, renderer } = setup();
+    latest.set('g-1', pos({ id: 'g-1', x: 0, y: 40, z: 0 }));
+    renderer.update(0.016);
+    let disposed = 0;
+    models[0].dispose = () => {
+      disposed += 1;
+    };
+    latest.delete('g-1');
+    renderer.update(0.016); // 源表消失 → 摘除并释放
+    expect(disposed).toBe(1);
+
+    latest.set('g-2', pos({ id: 'g-2', x: 1, y: 40, z: 1 }));
+    renderer.update(0.016);
+    models[1].dispose = () => {
+      disposed += 1;
+    };
+    renderer.dispose();
+    expect(disposed).toBe(2);
+  });
+
   it('yaw 沿圆周取最短路径（0 与 2π 之间不绕远）', () => {
     const { latest, models, renderer } = setup();
     latest.set('a', pos({ id: 'a', yaw: 0.1 }));

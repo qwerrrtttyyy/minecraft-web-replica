@@ -21,6 +21,8 @@ const APPROACH_RATE = 12;
 export interface RemoteAvatarModel {
   readonly group: THREE.Group;
   update(pos: THREE.Vector3, yaw: number, walkPhase: number, moving: boolean, swing: number, pitch: number): void;
+  /** 释放该实例自己的 GPU 资源；PlayerModel 每实例新建材质，离场必须调 */
+  dispose?(): void;
 }
 
 interface RemoteAvatar {
@@ -57,6 +59,7 @@ export class RemotePlayerRenderer {
     for (const [id, avatar] of this.avatars) {
       if (!latest.has(id)) {
         this.scene.remove(avatar.model.group);
+        avatar.model.dispose?.();
         this.avatars.delete(id);
       }
     }
@@ -90,9 +93,12 @@ export class RemotePlayerRenderer {
     }
   }
 
-  /** 卸载：摘掉全部模型 */
+  /** 卸载：摘掉全部模型并释放各自 GPU 资源 */
   dispose(): void {
-    for (const avatar of this.avatars.values()) this.scene.remove(avatar.model.group);
+    for (const avatar of this.avatars.values()) {
+      this.scene.remove(avatar.model.group);
+      avatar.model.dispose?.();
+    }
     this.avatars.clear();
   }
 }

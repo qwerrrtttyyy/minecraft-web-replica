@@ -16,6 +16,11 @@ export interface RemoteEntityLike {
   readonly object: THREE.Object3D;
   /** 有则按相位驱动（生物摆腿 / 扇翅）；掉落物不需要 */
   animate?(phase: number, moving: boolean): void;
+  /**
+   * 释放模型自己的 GPU 资源（几何 / 材质）。仅「每实例独立建模」的对象提供
+   * （生物）；掉落物网格是缓存共享的，绝不能 dispose。
+   */
+  dispose?(): void;
 }
 
 export type EntityFactory = (event: EntitySpawnEvent) => RemoteEntityLike | null;
@@ -24,8 +29,8 @@ interface Entry {
   readonly like: RemoteEntityLike;
   /** 目标点（最新一帧网络位置） */
   readonly pos: THREE.Vector3;
-  /** 当前朝向角（插值后）；渲染时 +π 与本地 Entity 保持一致 */
-  yaw: number;
+  /** 目标朝向角（最新一帧网络值，不参与插值状态） */
+  targetYaw: number;
   /** 动画相位：只在有位移时累加，停住即停腿 */
   animPhase: number;
 }
@@ -60,7 +65,7 @@ export class RemoteEntityPool {
     this.entries.set(event.netId, {
       like,
       pos: new THREE.Vector3(event.x, event.y, event.z),
-      yaw: event.yaw,
+      targetYaw: event.yaw,
       animPhase: 0,
     });
     const entry = this.entries.get(event.netId)!;
@@ -73,6 +78,7 @@ export class RemoteEntityPool {
     const entry = this.entries.get(event.netId);
     if (!entry) return;
     this.scene.remove(entry.like.object);
+    entry.like.dispose?.();
     this.entries.delete(event.netId);
   }
 
@@ -82,7 +88,7 @@ export class RemoteEntityPool {
       const entry = this.entries.get(r.netId);
       if (!entry) continue; // 尚未收到 spawn 的增量直接忽略（帧序保证 spawn 先到）
       entry.pos.set(r.x, r.y, r.z);
-      entry.yaw = r.yaw;
+      entry.targetYaw = r.yaw;
     }
   }
 
@@ -97,9 +103,10 @@ export class RemoteEntityPool {
       obj.position.x += (entry.pos.x - obj.position.x) * alpha;
       obj.position.y += (entry.pos.y - obj.position.y) * alpha;
       obj.position.z += (entry.pos.z - obj.position.z) * alpha;
-      const dyaw = ((entry.yaw - currentYaw(obj)) % twoPi + twoPi * 1.5) % twoPi - Math.PI;
-      entry.yaw = currentYaw(obj) + dyaw * alpha;
-      obj.rotation.y = entry.yaw + Math.PI;
+      // 目标角与当前角分离：每帧都从 targetYaw 重算差值，两帧之间没有新 MOVE 帧也继续转
+      const cur = currentYaw(obj);
+      const dyaw = ((((entry.targetYaw - cur) % twoPi) + twoPi * 1.5) % twoPi) - Math.PI;
+      obj.rotation.y = cur + dyaw * alpha + Math.PI;
 
       const speed = Math.hypot(obj.position.x - prevX, obj.position.z - prevZ) / Math.max(dt, 1e-4);
       if (speed > ANIM_SPEED) entry.animPhase += dt * 7;
@@ -108,7 +115,10 @@ export class RemoteEntityPool {
   }
 
   dispose(): void {
-    for (const entry of this.entries.values()) this.scene.remove(entry.like.object);
+    for (const entry of this.entries.values()) {
+      this.scene.remove(entry.like.object);
+      entry.like.dispose?.();
+    }
     this.entries.clear();
   }
 }

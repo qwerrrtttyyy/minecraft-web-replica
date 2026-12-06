@@ -32,7 +32,8 @@ export interface HostTransportOptions {
   readonly budget?: OutboundBudget;
   /**
    * 慢 peer 判定（PR-4）：由宿主会话按「编辑水位差」提供。命中的 peer 只收关键帧，
-   * 位置 / 实体增量 / 历史补发全部跳过——丢的只是表现层，权威编辑仍定向补发。
+   * 位置 / 实体增量全部跳过——丢的只是表现层。但**定向补发不受降级影响**：
+   * resync 是权威编辑，拦掉它会让该 peer 永远追不上水位（见 sendOutTo）。
    */
   readonly slowPeers?: () => ReadonlySet<string>;
 }
@@ -149,7 +150,10 @@ export class HostTransport implements NetTransport {
   sendOutTo(peerId: string, data: Uint8Array, cls: OutboundClass): void {
     const entry = this.peers.get(peerId);
     if (!entry) return;
-    if (this.slowPeers?.().has(peerId)) return;
+    // 补发豁免慢 peer 降级：新加入者 reported 从 0 起，编辑数超阈值即被判慢，
+    // 若连 resync 也拦掉就形成死锁（永远追不上、永远慢）。预算仍然生效，
+    // 超大补发不会挤暴窗口，只是不会被「表现层降级」误伤。
+    if (cls !== 'resync' && this.slowPeers?.().has(peerId)) return;
     if (this.budget && !this.budget.charge(peerId, data.length, cls)) return;
     entry.transport.send(data);
   }

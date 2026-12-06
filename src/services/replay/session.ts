@@ -176,6 +176,8 @@ export class HostSession {
   /**
    * 慢 peer 判定（PR-4）：编辑水位落后宿主超过 `SLOW_LAG_EDITS` 的对端只收关键帧。
    * 传输聚合器读它做降级；判定只看水位差，不做时间平滑（补发机制本身已抗抖动）。
+   * 注意：新加入者 reported=0，房间编辑数超阈值即被判慢——定向补发（resync）在
+   * HostTransport.sendOutTo 里豁免此判定，否则它永远追不上水位（死锁）。
    */
   slowPeers(): Set<string> {
     const out = new Set<string>();

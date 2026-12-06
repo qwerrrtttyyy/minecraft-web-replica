@@ -81,6 +81,14 @@ describe('实体帧编解码', () => {
     expect(out).toEqual({ kind: ENTITY_KIND.MOB, netId: 'm:creeper:7' });
   });
 
+  it('移除帧：非 ASCII netId（UTF-8 多字节）也完整往返', () => {
+    // 旧实现按码元数分配 body，多字节 netId 会写越界、静默丢帧（审查 F5）
+    const frame = encodeEntityDespawn(ENTITY_KIND.MOB, 'm:猪:1')!;
+    expect(frame).not.toBeNull();
+    const out = decodeEntityDespawn(decodeMessage(frame)!)!;
+    expect(out.netId).toBe('m:猪:1');
+  });
+
   it('位移帧：多条记录顺序与量化误差', () => {
     const frame = encodeEntityMove([
       { netId: 'm:pig:1', x: 10.5, y: 40, z: -2.25, yaw: 0.5 },
@@ -320,6 +328,43 @@ describe('访客镜像池（RemoteEntityPool）', () => {
     expect(pool.size).toBe(0);
     expect(scene.children).toHaveLength(0);
     pool.dispose();
+  });
+
+  it('yaw 逐帧平滑趋近目标角（两帧之间无新 MOVE 也继续转）', () => {
+    const scene = new THREE.Scene();
+    const likes: FakeLike[] = [];
+    const pool = new RemoteEntityPool(scene, () => {
+      const l = new FakeLike();
+      likes.push(l);
+      return l;
+    });
+    pool.applySpawn(spawnEvent({ yaw: 0 }));
+    pool.applyMove([{ netId: 'm:pig:1', x: 10, y: 64, z: 10, yaw: Math.PI / 2 }]);
+    const obj = likes[0].object;
+    pool.update(0.016);
+    const afterFirst = obj.rotation.y - Math.PI; // currentYaw
+    expect(Math.abs(afterFirst)).toBeGreaterThan(0.01); // 第一步已离开 0
+    for (let i = 0; i < 40; i++) pool.update(0.016);
+    // 旧实现在第二帧把目标角覆盖成当前角，朝向会永远停在第一小步（审查 F6）
+    expect(Math.abs(obj.rotation.y - (Math.PI / 2 + Math.PI))).toBeLessThan(0.03);
+    pool.dispose();
+  });
+
+  it('despawn / dispose 调用模型自身的 dispose（GPU 资源释放契约）', () => {
+    const scene = new THREE.Scene();
+    let disposed = 0;
+    const pool = new RemoteEntityPool(scene, () => ({
+      object: new THREE.Group(),
+      dispose: () => {
+        disposed += 1;
+      },
+    }));
+    pool.applySpawn(spawnEvent());
+    pool.applyDespawn({ kind: ENTITY_KIND.MOB, netId: 'm:pig:1' });
+    expect(disposed).toBe(1);
+    pool.applySpawn(spawnEvent());
+    pool.dispose();
+    expect(disposed).toBe(2);
   });
 });
 

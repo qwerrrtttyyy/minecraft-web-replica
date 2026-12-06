@@ -367,9 +367,11 @@ export class MultiplayerLink {
   /**
    * 接线宿主实体源（PR-3）：生成 / 移除即时发帧，位移增量交给广播器周期扫描。
    * 仅在「已是宿主且活跃」时生效；返回反接线函数（把钩子还原为 null）。
+   * 幂等：重复调用（如多次点「开房」）不会叠加 broadcaster 定时器。
    */
   syncHostEntities(source: HostEntitySource): () => void {
     if (!this.isActive || !this.host) return () => {};
+    if (this.stopEntitySync) return this.stopEntitySync;
     source.setMobSpawned((e) => {
       const frame = encodeEntitySpawn(ENTITY_KIND.MOB, e.netId, e.typeId, e.pos, e.yaw, {
         baby: !!e.baby,
@@ -562,7 +564,8 @@ export class MultiplayerLink {
       this.world.editHook = this.priorHook;
     }
     this.publisher = null;
-    this.host?.close();
+    // 宿主卸载 = 关房：发 ROOM_CLOSED 让全房间按「房间已关」处理；访客退出仍发 BYE
+    this.host?.close(true);
     this.guest?.close();
     this.transport?.close();
     this.hostTransport = null;

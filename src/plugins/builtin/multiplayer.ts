@@ -28,7 +28,12 @@ export const multiplayerPlugin: PluginDefinition = {
     const link = new MultiplayerLink();
     const panel = new MultiplayerPanel({
       link,
-      onHost: (capacity) => link.hostRoom(world, { capacity }),
+      onHost: (capacity) => {
+        link.hostRoom(world, { capacity });
+        // 实体源接线必须在开房成功之后：syncHostEntities 内部要求 isActive，
+        // setup 期调用只会拿到空操作（审查 F2）；重复开房时它自身幂等
+        link.syncHostEntities(hostEntitySource);
+      },
       onJoin: (code) => link.joinRoom(world, code),
       // 已连接：把对方回传的信令投回去（宿主按 peer 标签路由）；未连接等同加入
       onDeliver: (code) => (link.isActive ? link.submitCode(code) : link.joinRoom(world, code)),
@@ -105,7 +110,6 @@ export const multiplayerPlugin: PluginDefinition = {
         d.drops.onItemRemoved = cb ? (i) => cb(i.netId) : null;
       },
     };
-    link.syncHostEntities(hostEntitySource);
 
     ctx.onDispose(() => {
       unregister();
