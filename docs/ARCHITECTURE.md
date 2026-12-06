@@ -524,6 +524,15 @@ Worker 都确认当前 `revision` 后才为 true。运行时注册方块 / 纹�
 `stageNames` 是对外可读的契约，`test/terrain-system.test.ts` 直接断言阶段顺序与
 配置表驱动的自然生成位置。
 
+**世界类型与地形方式（地形生成更新）**：`TerrainOptions.worldType` 取 `default` / `flat`，
+`terrainMode` 取 `heightfield` / `density`，取值与展示文案统一收在
+`src/world/worldTypes.ts`。超平坦世界在 `runStage` 中改走固定地层（基岩 + 2 层泥土 +
+草方块）与独立的平坦地表装饰，并跳过矿脉 / 晶洞 / 树木 / 结构；`biomeAt` 恒为 `plains`、
+`surfaceHeight` 恒为 3。3D 密度场在经典高度场之上叠加 `applyDensityTerrain()`：近地表以下
+用两组 3D 噪声掏立体洞穴，陡坡在 h+3 以上堆岩檐，平地偶发悬空岩块；h 顶面与 h+1 / h+2
+保持可站立 / 净空契约。两项选择随存档 `worldType` / `terrainMode` 保存，Worker 通过
+`workerConfig.options` 复刻同一份生成器。
+
 ### 8.7 植物生态与能量体系（v1.4.1）
 
 `Botany`（`src/world/botany.ts`）是独立于地形生成的运行时生态层：

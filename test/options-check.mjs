@@ -171,7 +171,7 @@ try {
   );
   ok(
     '3D 实验分组只保留密度地形与导入动作',
-    exp3dRows.includes('3D 密度场地形（新区块）') &&
+    exp3dRows.includes('3D 密度场地形（创建世界默认）') &&
       !exp3dRows.includes('8 位顶点光照') &&
       !exp3dRows.includes('材质包'),
     exp3dRows.filter((x) => x.includes('密度') || x.includes('材质') || x.includes('顶点光照')).join(','),

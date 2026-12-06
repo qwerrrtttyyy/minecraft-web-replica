@@ -276,7 +276,9 @@ export class Player implements System, PhysicsBody {
           const above = this.world.getBlock(x, h + 1, z);
           const above2 = this.world.getBlock(x, h + 2, z);
           const clear = (id: number) => !this.registry.isSolid(id);
-          if (h <= SEA_LEVEL || !this.registry.isSolid(top) || !clear(above) || !clear(above2)) continue;
+          // 超平坦世界的地表固定在海平面以下，不能套用“必须高于海平面”的陆地筛选
+          if (this.world.generator.worldType !== 'flat' && h <= SEA_LEVEL) continue;
+          if (!this.registry.isSolid(top) || !clear(above) || !clear(above2)) continue;
           // 第一轮只接受正上方能看到天空、且不是沙滩/沙漠/海洋的位置
           if (preferOpenSky) {
             if (this.world.getSkyLight(x, h + 1, z) < 15) continue;

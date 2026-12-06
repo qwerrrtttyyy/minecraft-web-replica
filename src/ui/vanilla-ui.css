@@ -70,6 +70,24 @@
   color: #fff;
   text-shadow: 1px 1px 0 #2f4018;
 }
+/* 世界创建页：卡片 / 模式按钮的选中态（原版灰面板下必须显式给绿色，否则看不出选了哪个） */
+.vanilla-ui .create-card.active,
+.vanilla-ui .create-mode-btn.active {
+  background: #7a9a4f;
+  border-color: #b7d48a #3f5626 #3f5626 #b7d48a;
+  box-shadow:
+    inset -2px -2px 0 #5a7a36,
+    inset 2px 2px 0 #9cbb6e;
+  color: #fff;
+  text-shadow: 1px 1px 0 #2f4018;
+}
+.vanilla-ui .create-card.active .create-card-desc {
+  color: #eef6dd;
+  opacity: 0.92;
+}
+.vanilla-ui .create-card.disabled {
+  opacity: 0.5;
+}
 .vanilla-ui .mc-btn-small {
   font-size: 11px;
 }
