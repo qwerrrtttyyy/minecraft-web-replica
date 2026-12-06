@@ -8,6 +8,8 @@
  * 语义约定（与真实网络一致，避免测试通过而实机翻车）：
  *  - `send` 是**异步投递**：消息不会在 send 调用栈里同步到达对端。
  *  - 宿主侧 `send` 是**广播**：一次调用投给所有已连接访客（星型拓扑）。
+ *  - 多访客（v4）下宿主可选用 `sendTo` 精确投给某一个 peer（定向补发 / 满房拒收）；
+ *    未实现的传输自动退回广播，保证旧路径不变。
  *  - 消息可能丢失 / 乱序 / 重复，由上层（会话层或应用层）兜住。
  *  - `onMessage` 只注册一次，重复注册视为替换。
  */
@@ -25,6 +27,8 @@ export interface NetTransport {
   readonly selfId: string;
   /** 交给对端一条已编码好的消息（字节内容由协议层决定） */
   send(data: Uint8Array): void;
+  /** 可选：定向投给指定 peer（多访客宿主用）；不实现则上层退回广播 */
+  sendTo?(peerId: string, data: Uint8Array): void;
   onMessage(handler: MessageHandler): void;
   close(): void;
   /** 可选：连接状态快照（真实 RTC 与回环都实现，测试假传输可不实现） */
@@ -48,16 +52,24 @@ class LoopbackEndpoint implements NetTransport {
 
   send(data: Uint8Array): void {
     if (this.closed) return;
-    for (const peer of this.peers) {
-      const payload = data.slice();
-      queueMicrotask(() => {
-        // 只看「发送那一刻是否已关闭」（send 入口已判），close 之后已在途的消息照常投递
-        if (this.bus.shouldDrop()) return;
-        const target = peer.ep;
-        if (!target || target.closed) return;
-        target.handler?.(this.selfId, payload);
-      });
-    }
+    for (const peer of this.peers) this.deliver(peer, data);
+  }
+
+  sendTo(peerId: string, data: Uint8Array): void {
+    if (this.closed) return;
+    const target = this.peers.find((p) => p.id === peerId);
+    if (target) this.deliver(target, data);
+  }
+
+  private deliver(peer: PeerRef, data: Uint8Array): void {
+    const payload = data.slice();
+    queueMicrotask(() => {
+      // 只看「发送那一刻是否已关闭」（send 入口已判），close 之后已在途的消息照常投递
+      if (this.bus.shouldDrop()) return;
+      const target = peer.ep;
+      if (!target || target.closed) return;
+      target.handler?.(this.selfId, payload);
+    });
   }
 
   onMessage(handler: MessageHandler): void {

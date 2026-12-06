@@ -1,8 +1,9 @@
 /**
- * 联机面板（v1.6.0-beta.3 M3）。
+ * 联机面板（v1.6.0-beta.3 M3；v1.7.1-alpha.1「独乐不如众乐」扩展为多访客房间）。
  *
  * 只做「人工搬运信令」这一步：创建房间 → 复制 base64 文本 → 发给对方；
  * 加入房间 → 粘贴对方文本。没有服务器、没有账号，双方各复制一次即可连通。
+ * 多访客下宿主的每位访客各占一条通道、各自一份待发信令（面板按 peer 分槽展示）。
  *
  * 面板本身不含协议逻辑，全部委托给 `MultiplayerLink`（可单测）与两个剪贴板动作。
  * 视觉沿用既有 `.plugin-panel` / `.mc-textarea` / `.opt-row` 规范，不新增样式。
@@ -18,8 +19,8 @@ const h = (tag: string, cls?: string, text?: string): HTMLElement => {
 
 export interface MultiplayerPanelOptions {
   readonly link: MultiplayerLink;
-  /** 创建房间（宿主） */
-  readonly onHost: () => void;
+  /** 创建房间（宿主）；参数为人数上限 */
+  readonly onHost: (capacity: number) => void;
   /** 加入房间（访客），返回投递的信令条数 */
   readonly onJoin: (code: string) => number;
   /** 把文本写进剪贴板（失败时抛错，由面板提示降级方案） */
@@ -36,6 +37,12 @@ export class MultiplayerPanel {
   private guestCode!: HTMLTextAreaElement;
   private statusEl!: HTMLElement;
   private logEl!: HTMLElement;
+  private memberEl!: HTMLElement;
+  /** 多访客：每位访客一份待发信令（避免把 A 的 answer 发给了 B） */
+  private peerBox!: HTMLElement;
+  private peerAreas: { peerId: string; textarea: HTMLTextAreaElement }[] = [];
+  private peerKey = '';
+  private capacityInput!: HTMLInputElement;
   private timer = 0;
 
   constructor(opts: MultiplayerPanelOptions) {
@@ -51,6 +58,16 @@ export class MultiplayerPanel {
     const pasteBtn = h('button', 'mc-btn mc-btn-small', '粘贴') as HTMLButtonElement;
     pasteBtn.addEventListener('click', () => void this.onPasteClick());
     actions.append(hostBtn, joinBtn, pasteBtn);
+    // 人数上限：仅宿主开房时生效，默认与会话层一致（8）
+    const capLabel = h('label', 'mp-cap', '人数上限 ') as HTMLLabelElement;
+    this.capacityInput = h('input', 'mc-input') as HTMLInputElement;
+    this.capacityInput.type = 'number';
+    this.capacityInput.min = '1';
+    this.capacityInput.max = '32';
+    this.capacityInput.step = '1';
+    this.capacityInput.value = '8';
+    capLabel.appendChild(this.capacityInput);
+    actions.appendChild(capLabel);
     this.root.appendChild(actions);
 
     this.root.appendChild(h('div', 'mp-label', '① 把这串发给对方（宿主）'));
@@ -68,13 +85,15 @@ export class MultiplayerPanel {
 
     this.statusEl = h('div', 'cooking-note', '');
     this.logEl = h('div', 'mp-log', '');
-    this.root.append(this.statusEl, this.logEl);
+    this.memberEl = h('div', 'cooking-note', '');
+    this.peerBox = h('div', 'mp-peers');
+    this.root.append(this.statusEl, this.memberEl, this.logEl, this.peerBox);
 
     this.root.appendChild(
       h(
         'div',
         'cooking-note',
-        '联机是可选模式：不创建房间时，游戏与未安装本功能时完全一致。当前为点对点，仅支持 1 名访客。',
+        '联机是可选模式：不创建房间时，游戏与未安装本功能时完全一致。同一网络下把信令发给对方即可加入，人数上限可在创建房间时设定。',
       ),
     );
 
@@ -101,7 +120,9 @@ export class MultiplayerPanel {
   }
 
   private onHostClick(): void {
-    this.opts.onHost();
+    const raw = Number.parseInt(this.capacityInput.value, 10);
+    const capacity = Number.isInteger(raw) && raw >= 1 ? Math.min(raw, 32) : 8;
+    this.opts.onHost(capacity);
     this.refresh();
   }
 
@@ -114,12 +135,16 @@ export class MultiplayerPanel {
   }
 
   private async onCopyClick(): Promise<void> {
-    const text = this.link.code();
+    await this.copyText(this.link.code(), this.hostCode);
+  }
+
+  /** 复制指定文本；剪贴板不可用时退回手动全选 */
+  private async copyText(text: string, fallback: HTMLTextAreaElement): Promise<void> {
     try {
       await this.opts.onCopy(text);
       this.flash('已复制，发给对方');
     } catch {
-      this.hostCode.select();
+      fallback.select();
       this.flash('剪贴板不可用：请手动全选复制');
     }
   }
@@ -141,6 +166,8 @@ export class MultiplayerPanel {
     const s = this.link.status();
     this.hostCode.value = this.link.code();
     this.renderStatus(s);
+    this.renderMembers(s);
+    this.renderPeerSlots(s);
   }
 
   private renderStatus(s: LinkStatus): void {
@@ -150,5 +177,50 @@ export class MultiplayerPanel {
       // 持续出现通常意味着两端协议版本不一致——摆在状态栏上省得猜
       (s.rejected > 0 ? ` · 丢弃帧 ${s.rejected}` : '');
     this.logEl.textContent = s.logs.join('\n');
+  }
+
+  /** 房间成员（多访客）：未开房时不显示 */
+  private renderMembers(s: LinkStatus): void {
+    if (s.role === 'none') {
+      this.memberEl.textContent = '';
+      return;
+    }
+    const cap = s.capacity > 0 ? `/${s.capacity}` : '';
+    const names = s.members.length > 0 ? s.members.map((m) => m.name).join('、') : '暂无访客';
+    this.memberEl.textContent =
+      s.role === 'host'
+        ? `在线 ${s.members.length}${cap} 人：${names}`
+        : `房间里 ${s.members.length}${cap} 人：${names}`;
+  }
+
+  /**
+   * 多访客下每位访客一份待发信令。只有成员名单变化时才重建 DOM，
+   * 其余时候只更新文本框内容（避免 300ms 轮询整块重建）。
+   */
+  private renderPeerSlots(s: LinkStatus): void {
+    if (s.role !== 'host' || s.peers.length <= 1) {
+      this.peerBox.textContent = '';
+      this.peerAreas = [];
+      this.peerKey = '';
+      return;
+    }
+    const key = s.peers.join(',');
+    if (key !== this.peerKey) {
+      this.peerKey = key;
+      this.peerBox.textContent = '';
+      this.peerAreas = s.peers.map((peerId) => {
+        const row = h('div', 'mp-peer');
+        row.appendChild(h('div', 'mp-label', `发给 ${peerId} 的那串`));
+        const textarea = h('textarea', 'mc-textarea mp-code') as HTMLTextAreaElement;
+        textarea.readOnly = true;
+        const btn = h('button', 'mc-btn mc-btn-small', '复制这份') as HTMLButtonElement;
+        btn.addEventListener('click', () => void this.copyText(this.link.code(peerId), textarea));
+        row.append(textarea, btn);
+        this.peerBox.appendChild(row);
+        return { peerId, textarea };
+      });
+      this.peerBox.prepend(h('div', 'mp-label', '多位访客：请分别复制各自那串'));
+    }
+    for (const area of this.peerAreas) area.textarea.value = this.link.code(area.peerId);
   }
 }

@@ -1,0 +1,177 @@
+# 独乐不如众乐（多人联机增强）Implementation Plan
+
+**Goal:** 把已有的「双人基础协作」推进为「多人同乐」：宿主持有多个访客（每对端一条 PeerConnection）、房间生命周期与成员管理、玩家位置同步、生物与掉落物实体同步，并在前端补一个**类 Java 交互流程的「对局域网开放」入口 + 扫码加入**。世界模拟仍以宿主为唯一权威，单机关闭时行为逐项不变。
+
+**Architecture:** 全部基于 **流光盘合入后的 `origin/main`** 新起分支（见 Task 0）。改造分四层，沿用既有分层不推倒重来：
+
+- **传输层**：宿主侧从「单条 `RtcTransport`」升级为「每访客一条 `RTCPeerConnection` + DataChannel」，由一个宿主传输聚合器对外暴露既有 `NetTransport` 语义（`send` 广播、`onMessage(from, data)`）。访客侧仍为单条（星型，访客之间不直连）。`LoopbackBus.star()` 已原生支持多 peer，测试设施无需新造。
+- **会话层**：`HostSession` 的单一 `reported` 水位改为 **per-peer 水位表**（`Map<peerId, {reported, cooldown}>`）；HELLO/WELCOME/PROGRESS/CLIENT_EDIT 全部按 `from` 归属。编辑史（近窗 + 压缩表 + seq）保持**全房间共享一份**，避免 N 倍内存。
+- **协议层**：`PROTOCOL_VERSION` 3 → 4，新增房间 / 成员 / 位置 / 实体消息类型；信封与帧结构不变（详见 PR-1）。
+- **交互层**：暂停菜单新增「对局域网开放」入口（单人口径），面板从「一次性创建/加入」升级为「房间视图」（宿主看成员列表，访客看加入状态），并支持把房间码渲染为二维码供扫码加入。
+
+**Tech Stack:** TypeScript 5.6 + three.js 0.170；Vite 6 单文件构建；Vitest / tsgo / Biome 2；WebRTC DataChannel（`iceServers: []`，同网段 host candidate 直连）。除二维码外不新增运行时依赖（二维码方案见 PR-5）。
+
+**决策来源（已确认）：**
+
+- 主题：多人联机增强（「独乐不如众乐」）。
+- 范围：多访客、房间、玩家位置、生物 + 掉落物实体、性能、局域网入口 + 扫码加入。
+- 版本：**方案 B** —— 流光盘两段合入时不单独占 alpha 号，作为 `1.7.1-alpha.1` 的前置内容进入；联机增强同样落在 `1.7.1-alpha.1`（CHANGELOG 单条目内先「流光（续）」后「独乐不如众乐」，alpha 期可分批提交）。
+- 基线：**流光盘合入后的 `origin/main`**；五段交付，一次只合一个 PR。
+- 「局域网」定位：交互流程仿真（平台限制见 PR-5），底层仍是 WebRTC + 人工信令。
+
+## Global Constraints
+
+- **前置**：Task 0 完成、流光盘进入 main 后才开分支；基线一律以 `origin/main` 为准，动手前先 fetch 核对。
+- **一次只合一个 PR**；每个 PR 从最新 main 开，合并前 rebase main。代理只改代码，统一验证由用户执行。
+- **单机零变化**：`core:multiplayer` 是可选模式。不创建房间时不挂 `editHook`、不建连接；已连接时的卸载纪律（单槽位还原、模拟占用归还）在多 PC 下同样成立。
+- **宿主唯一权威**：世界系统（火焰 / 作物 / 下落 / TNT）只由宿主推进，访客 `worldSimulationPolicy` 停模拟；多访客各自原子占用。`commitRemote` 四道闸原样保留。
+- **确定性红线**：随机一律哈希；禁 `Math.random`；运行期 `entity.id` 不得进入报价 / 同步 key（位置 / 实体同步 key 必须稳定，见 PR-2/PR-3）。
+- **协议兼容**：bump `PROTOCOL_VERSION` 后旧版帧被丢弃并计数（现有机制），CHANGELOG 注明「两端须同版本」。
+- **性能红线**：strict 口径不得劣化；额外成本由动态分辨率 governor 兜底。多访客广播扇出必须有预算上限与丢弃策略。
+- 纹理 / 资源仍全部程序化；不引入外部资源文件；他人未提交工作（`.atomcode/memory.md`、FIRELIGHT-HUNGER 文档等）全程不 add / 不 stash / 不覆盖，提交一律显式 `git add <paths>`。
+- 浏览器实景组本机无 Chromium，由 CI 覆盖；Node 侧以 `verify:node` 为准。
+
+## Review Focus
+
+1. **每对端一条 PeerConnection 的归属**：宿主聚合器的 `send` 必须广播给**所有已连接访客**；`onMessage(from)` 的 `from` 必须一一对应到具体 peer（PC / DC 与 peerId 不能串台）。
+2. **per-peer 水位独立性**：A 访客卡顿不得拖累 B 的补发；`HELLO` 只重置对应 peer 的 `reported`，不清零全局。
+3. **共享编辑史单份性**：seq / 近窗 / 压缩表只存一份；补发按 peer 各取所需，禁止复制 N 份历史。
+4. **信令分组**：多套 offer/answer/candidate 按 peer 正确路由，完美协商（impolite/polite）在每条 PC 上独立成立；房间码文本不混投不同 peer 的信令。
+5. **卸载与断线**：任一访客断开不影响其他访客与宿主；`close()` 幂等；房间关闭向所有成员广播 BYE。
+6. **位置 / 实体同步不改模拟**：同步是表现层，不反向推动世界系统、不写入确定性 key；访客停模拟策略不被绕过。
+7. **默认档零变化**：未开房时联机模块内存 / CPU 开销为零（惰性创建）。
+8. **协议版本**：bump 后旧版能被识别并计数；坏帧不中断会话。
+
+---
+
+### Task 0: 前置——流光盘合入 main（用户操作，代理备好分支）
+
+**Files:** 无（分支操作 + `origin/main`）
+
+- [ ] **Step 1: 核对分支差距**
+  Run: `git rev-list --left-right --count origin/main...origin/feat/post-fx`（预期 main 独有 1 / 分支独有 3）；`...feat/water-vivid`（预期 main 独有 1 / 分支独有 5）。
+  Expected: 与实测一致；改动面无重叠（热带风光动 world/block，流光盘动 gfx/render），冲突集中在 `version.ts` / `CHANGELOG.md` / `README.md` / `package.json`。
+- [ ] **Step 2: rebase 与合入**
+  `feat/post-fx` rebase 到 `origin/main`（解版本类冲突）→ PR-A 合入；再 `feat/water-vivid` rebase 到新 main → PR-B 合入。**合并由用户执行**。
+- [ ] **Step 3: 确立基线**
+  记录合入后的 `origin/main` HEAD，作为本轮所有分支起点；VERSION 推进到 `1.7.1-alpha.1`。
+
+---
+
+### PR-1: 多访客 + 房间（传输聚合 / per-peer 会话 / 协议 v4 / 房间模型与面板）
+
+**Files:**
+- Create: `src/services/replay/hostTransport.ts`
+- Modify: `src/services/replay/session.ts`、`linkup.ts`、`rtcTransport.ts`、`protocol.ts`、`transport.ts`（语义说明）
+- Modify: `src/ui/multiplayerPanel.ts`、`src/plugins/builtin/multiplayer.ts`
+- Test: `test/multiplayer-session.test.ts`、`test/multiplayer-linkup.test.ts`、`test/multiplayer-rtc.test.ts`
+
+**Interfaces:**
+- Produces: `HostTransport implements NetTransport`（内部 `Map<peerId, RtcTransport>`）；`HostSession` 支持 per-peer 状态；房间对象 `{ id, members, capacity }`；面板房间视图。
+- Consumes: 既有 `NetTransport` 契约、`ManualSignaling`、完美协商（每条 PC 独立 impolite=false）。
+
+- [ ] **Step 1: 宿主传输聚合器**
+  每个 peer 一条 `RtcTransport`（`selfId='host'`、`polite=false`）；`send` 广播给全部 open 的 peer；`onMessage` 透传 `(peerId, data)`；`close()` 关闭全部。
+- [ ] **Step 2: `HostSession` per-peer 水位**
+  `reported` / `resyncCooldown` 改 `Map<peerId, number>`；HELLO 只重置对应 from；PROGRESS 按 from 更新与补发；`collectMissing(have)` 不变；编辑史单份共享。
+- [ ] **Step 3: 信令按 peer 分组**
+  `SignalMessage` 增可选 `peer` 标签；编解码兼容无标签旧文本（向后兼容）；多访客房间码 = 带标签数组，投递按标签路由，无标签落默认 peer。
+- [ ] **Step 4: 协议 v4**
+  `PROTOCOL_VERSION = 4`；新增成员 / 房间关闭类型常量（取值在本任务内定并写入 docs）；信封与帧结构不变。
+- [ ] **Step 5: 房间模型**
+  宿主 `{ id, members: Map<peerId,name>, capacity }`；上限默认 8（待定，可设置）；离开广播 `MEMBER_LEFT`；关房广播 `ROOM_CLOSED`；超限拒绝加入。
+- [ ] **Step 6: 面板房间视图**
+  保留「创建 / 加入」底层动作；新增成员列表与连接状态、人数显示；宿主显示房间码区域（二维码在 PR-5 加）。
+- [ ] **Step 7: 验证**
+  用例：`LoopbackBus.star(host,[a,b])` 双访客不同水位分别补发；一人 HELLO 不影响另一人；三人房间成员增删；一人断开不影响他人回放；关房全员 BYE。
+  Run: `npx vitest run test/multiplayer-*.test.ts test/net-codec.test.ts && npm run typecheck && npm run lint`
+
+---
+
+### PR-2: 玩家位置同步
+
+**Files:**
+- Create: `src/services/replay/position.ts`
+- Modify: `src/services/replay/protocol.ts`、`session.ts` / `linkup.ts`、`src/player/player.ts`（或主循环注入点）、`src/main.ts`
+- Test: `test/multiplayer-position.test.ts`
+
+**Interfaces:**
+- Produces: `POSITION` 紧凑二进制帧（短 id + float32 ×5：x,y,z,yaw,pitch，约 24B）；远端玩家渲染入口。
+- Consumes: `Player.pos` / `eyePosition()` / `viewDirection()`；既有 `events`（`player:move`）。
+
+- [ ] **Step 1: 位置帧** 独立于整数 netCodec；默认 15Hz（可配置），停顿超阈值停发；key 用 `peerId`，不用 entity.id。
+- [ ] **Step 2: 收发与表现** 访客发自身位置 → 宿主转发给其他访客（携带来源）；两端渲染远端玩家（最简模型，先不做装备 / 皮肤），插值平滑、丢帧外推限幅。
+- [ ] **Step 3: 验证** 帧往返编解码；多人位置不串台；断线清理远端表现；位置同步不触碰世界系统。
+  Run: `npx vitest run test/multiplayer-*.test.ts`
+
+---
+
+### PR-3: 实体同步（生物 + 掉落物）
+
+**Files:**
+- Create: `src/services/replay/entitySync.ts`
+- Modify: `src/entity/entity.ts`、`src/entity/droppedItem.ts`、`src/services/replay/linkup.ts`
+- Test: `test/multiplayer-entity.test.ts`
+
+**Interfaces:**
+- Produces: `ENTITY` 消息（生成 / 移除 / 位置与状态增量）；访客侧镜像实体池。
+- Consumes: 既有 `EntitySystem` 与 `CraftAPI.registerEntity` 扩展点；确定性 tuning。
+
+- [ ] **Step 1: 权威划分** 宿主唯一模拟：生成 / AI / 受伤 / 掉落全在宿主结算并广播；访客只渲染与播放动画，不本地推进 AI（与 `worldSimulationPolicy` 同构，需明确占用 / 归还）。
+- [ ] **Step 2: 同步粒度** 首期：位置 / 朝向 / 动画状态 + 生成 / 移除；不同步寻路与 AI 中间态。生物与掉落物同批（掉落物 = 宿主 `rollDrops` 结果同步）。
+- [ ] **Step 3: 稳定身份** 核实现有实体 id 是否运行期自增；若不稳定的引入稳定句柄（确定性红线）。
+- [ ] **Step 4: 验证** 宿主刷怪访客看到同一实体；伤害 / 掉落一致；同步开关关闭时访客零开销。
+  Run: `npx vitest run test/multiplayer-*.test.ts` + 既有实体用例
+
+---
+
+### PR-4: 多访客性能与稳定性
+
+**Files:**
+- Modify: `src/services/replay/*.ts`、`src/core/options.ts`（可选设置行）、`src/ui/hud.ts`、`docs/EXPERIMENTS.md`、`docs/TESTING.md`
+- Test: `test/multiplayer-*.test.ts`、`test/perf`
+
+- [ ] **Step 1: 广播预算** 宿主出站分类配额（编辑 / 位置 / 实体），超限按「位置 → 实体增量 → 历史补发」优先级丢弃并计数；慢 peer 降频 / 只收关键帧。
+- [ ] **Step 2: 内存** 编辑史单份；per-peer 仅存水位 / 队列小状态；成员列表有上限。
+- [ ] **Step 3: 实测** 扩展 `test/experiment-*.mjs`：1 宿主 + 3 访客下的帧率 / 内存 / 带宽对照单人基线；strict 口径不得劣化，超标先降同步频率 / 动态分辨率兜底。
+- [ ] **Step 4: 文档** EXPERIMENTS / TESTING 记录数据；新增设置走完整链路（持久化 + URL + `applyAllSettings`）。
+
+---
+
+### PR-5: 局域网联机按钮 + 扫码加入
+
+**Files:**
+- Modify: `src/ui/multiplayerPanel.ts`、`src/plugins/builtin/multiplayer.ts`、暂停菜单 / HUD 入口、`docs/ARCHITECTURE.md`、`README.md`、`CHANGELOG.md`
+- Create: `src/ui/qrCode.ts`（或等效轻量方案）
+- Test: 面板逻辑用例（如可测）
+
+**Java 式流程映射（Web 现实）：**
+
+1. 单人游戏打开暂停菜单 → 新增按钮「对局域网开放」。
+2. 点击后创建房间：面板显示**房间码**（短码 + 完整 base64 信令），并可渲染**二维码**供同伴扫码加入；文案语义等同 Java「本地世界已在端口 XXXXX 上开放」。
+3. 同伴在自己机器「联机 → 加入」粘贴房间码，或用手机 / 另一设备扫码填入。
+4. 同网段由 WebRTC host candidate 直连，无需 STUN；宿主面板实时显示已加入成员。
+
+**平台限制（如实写入 UI 文案与文档）：** 浏览器没有 UDP 监听 / mDNS 自动发现，做不到 Java 那种「多人列表自动出现」；本方案是**交互流程仿真**，底层仍是 WebRTC + 人工信令。二维码只是把房间码编码，不引入服务器。
+
+- [ ] **Step 1: 入口与房间码** 暂停菜单按钮；面板房间视图（PR-1 已铺垫）；房间码生成 / 展示。
+- [ ] **Step 2: 扫码** 选轻量方案：优先几 KB 量级、可动态 import 的纯 JS 生成器（或 Canvas 自绘），记录构建体积增量；**不引入重型依赖**。
+- [ ] **Step 3: 加入路径** 粘贴 / 扫码 → Task 1 的加入流程。
+- [ ] **Step 4: 文案与文档** 明示「同一网络」「手动粘贴或扫码一次」；CHANGELOG 写「独乐不如众乐」条目（含「流光（续）」）。
+- [ ] **Step 5: 验证** 面板符合既有 `.plugin-panel` 视觉规范；Node 侧用例；CI 浏览器组由用户执行。
+
+---
+
+## 明确不做（本轮）
+
+- **自动发现 / 真局域网监听**：浏览器平台不具备，且违背项目「无服务器」原则。
+- **服务器 / 账号 / 房间列表 / STUN 打洞**。
+- **冲突解决**：沿用「seq 定序 + 同格最后写入」免冲突设计。
+- **断线重连续传**：留后续里程碑（房间模型的 `reported` 语义已为它预留）。
+- **访客之间直连**（网状）：保持星型，宿主权威。
+- **实时阴影贴图 / SSR / planar 反射 / 折射 / 焦散**。
+- **后处理默认开启**。
+
+## 交付节奏
+
+Task 0 → PR-1 → PR-2 → PR-3 → PR-4 → PR-5，共五段，一次只合一个。每段结束跑 `npm run verify:node`，CI 浏览器组由用户执行。

@@ -2262,3 +2262,28 @@ img {
 .trade-chip:hover {
   border-color: #4a4a4a;
 }
+/* 联机面板：多访客时每位访客一份待发信令 */
+.mp-peers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mp-peer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mp-peer .mc-btn {
+  align-self: flex-start;
+}
+.mp-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #d8d8d8;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mp-cap .mc-input {
+  width: 56px;
+}

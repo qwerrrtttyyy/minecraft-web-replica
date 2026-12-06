@@ -18,6 +18,11 @@ import type { MessageHandler, NetTransport } from './transport';
 export interface SignalMessage {
   readonly description?: RTCSessionDescriptionInit;
   readonly candidate?: RTCIceCandidateInit;
+  /**
+   * 多访客（v4）的对端标签：宿主据此把消息路由到正确的 PeerConnection。
+   * 单访客时省略，编码结果与 v3 逐字节一致（向后兼容）。
+   */
+  readonly peer?: string;
 }
 
 /** 手工信令通道：队列 + 投递口。搬运方式（剪贴板 / localStorage / 二维码）不影响协议。 */
@@ -92,6 +97,8 @@ export interface RtcTransportOptions {
   readonly signaling: ManualSignaling;
   /** 主动建通道的一方传 false（impolite），另一方传 true */
   readonly polite: boolean;
+  /** 本端信令标签：多访客时宿主为每个 peer 建一条传输并带上标签；单访客省略 */
+  readonly tag?: string;
   readonly config?: RTCConfiguration;
   readonly log?: (line: string) => void;
 }
@@ -106,6 +113,7 @@ export class RtcTransport implements NetTransport {
   readonly selfId: string;
   private readonly peerId: string;
   private readonly polite: boolean;
+  private readonly tag: string | undefined;
   private readonly log: ((line: string) => void) | undefined;
   private readonly signalingChannel: ManualSignaling;
   private readonly pc: RTCPeerConnection;
@@ -123,6 +131,7 @@ export class RtcTransport implements NetTransport {
     this.selfId = opts.selfId;
     this.peerId = opts.peerId;
     this.polite = opts.polite;
+    this.tag = opts.tag;
     this.log = opts.log;
     this.signalingChannel = opts.signaling;
     this.pc = new RTCPeerConnection(opts.config);
@@ -138,7 +147,7 @@ export class RtcTransport implements NetTransport {
     this.pc.onicecandidate = (e) => {
       // 已连通后候选再无意义：不再入队，免得信令文本无限变长
       if (e.candidate && this.pc.connectionState !== 'connected') {
-        this.signalingChannel.produce({ candidate: e.candidate.toJSON() });
+        this.pushSignal({ candidate: e.candidate.toJSON() });
       }
     };
     this.signalingChannel.onMessage((m) => void this.applySignal(m));
@@ -166,12 +175,17 @@ export class RtcTransport implements NetTransport {
       this.makingOffer = true;
       await this.pc.setLocalDescription();
       const desc = this.pc.localDescription;
-      if (desc) this.signalingChannel.produce({ description: desc.toJSON() });
+      if (desc) this.pushSignal({ description: desc.toJSON() });
     } catch (err) {
       this.emitLog(`发起协商失败：${String(err)}`);
     } finally {
       this.makingOffer = false;
     }
+  }
+
+  /** 本机产生的信令统一出口：带上本端标签，供多访客宿主按 peer 路由。 */
+  private pushSignal(msg: SignalMessage): void {
+    this.signalingChannel.produce(this.tag ? { ...msg, peer: this.tag } : msg);
   }
 
   private async applySignal(msg: SignalMessage): Promise<void> {
@@ -198,7 +212,7 @@ export class RtcTransport implements NetTransport {
       if (desc.type === 'offer') {
         await this.pc.setLocalDescription();
         const answer = this.pc.localDescription;
-        if (answer) this.signalingChannel.produce({ description: answer.toJSON() });
+        if (answer) this.pushSignal({ description: answer.toJSON() });
       }
     } catch (err) {
       this.emitLog(`处理远端描述失败：${String(err)}`);

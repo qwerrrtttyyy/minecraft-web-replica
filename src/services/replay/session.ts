@@ -21,14 +21,17 @@ import { EditLog, type NetEdit } from './editLog';
 import {
   decodeControl,
   decodeEditsMessage,
+  decodeMembersMessage,
   decodeMessage,
   encodeControl,
   encodeEditsMessage,
+  encodeMembersMessage,
   encodeMessage,
   encodePendingEditsMessage,
   HELLO_BODY,
   MESSAGE_TYPE,
   PROGRESS_BODY,
+  type RoomMember,
   WELCOME_BODY,
 } from './protocol';
 import type { NetTransport } from './transport';
@@ -49,9 +52,13 @@ const HISTORY_WINDOW = 2000;
 const COMPACT_CELL_LIMIT = 200_000;
 /** 补发帧可能丢失：连续多少个心跳未收到进度推进就重发同一批 */
 const RESYNC_RETRY_HEARTBEATS = 2;
+/** 房间默认人数上限（含宿主不计入在线名单，仅计访客） */
+export const DEFAULT_ROOM_CAPACITY = 8;
 
 export interface HostSessionOptions {
   readonly transport: NetTransport;
+  /** 房间可容纳的访客上限（默认 8）；满房后新 HELLO 会被拒收 */
+  readonly capacity?: number;
   /**
    * 把（访客提交的）新编辑写进宿主自己的世界。
    * 实现必须不触发外发钩子——广播由 `commitRemote()` 显式做，否则会二次回环。
@@ -65,19 +72,26 @@ export class HostSession {
   private readonly windowEdits: NetEdit[] = [];
   /** 压缩表：更早的编辑只留「每格最后一次写入」，供落后很多的访客重建状态 */
   private readonly compacted = new Map<string, NetEdit>();
-  /** 访客上报的已应用水位：只有 `seq > reported` 的编辑才需要补发 */
-  private reported = 0;
+  /**
+   * 各访客上报的已应用水位：只有 `seq > reported[peer]` 的编辑才需要向该 peer 补发。
+   * 多访客下彼此独立——A 卡顿不能拖累 B 的补发。
+   */
+  private readonly reported = new Map<string, number>();
+  /** 补发冷却：防止每个心跳都向同一 peer 重发同一批，又保证丢帧后能重试 */
+  private readonly resyncCooldown = new Map<string, number>();
+  /** 在线成员名单（peerId -> 昵称），随 HELLO 增减并向全房间广播 */
+  private readonly members = new Map<string, string>();
+  private readonly capacity: number;
   private rejectedFrames = 0;
   private warnedAboutRejection = false;
   private readonly transport: NetTransport;
   private readonly applyLocal: HostSessionOptions['applyLocal'];
-  /** 补发冷却：防止每个心跳都重发同一批，又保证丢帧后能重试 */
-  private resyncCooldown = 0;
   private closed = false;
 
   constructor(opts: HostSessionOptions) {
     this.transport = opts.transport;
     this.applyLocal = opts.applyLocal;
+    this.capacity = opts.capacity ?? DEFAULT_ROOM_CAPACITY;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
 
@@ -115,14 +129,33 @@ export class HostSession {
     return this.rejectedFrames;
   }
 
-  close(): void {
+  /** 在线成员快照（不含宿主） */
+  get memberList(): RoomMember[] {
+    return [...this.members.entries()].map(([id, name]) => ({ id, name }));
+  }
+
+  /**
+   * 关闭会话。`roomClosed=true` 向全房间广播 ROOM_CLOSED（房主主动关房），
+   * 否则沿用 BYE（兼容旧版单访客语义）。
+   */
+  close(roomClosed = false): void {
     if (this.closed) return;
     this.closed = true;
-    this.transport.send(encodeMessage(MESSAGE_TYPE.BYE));
+    this.transport.send(encodeMessage(roomClosed ? MESSAGE_TYPE.ROOM_CLOSED : MESSAGE_TYPE.BYE));
     this.transport.close();
   }
 
-  private onMessage(_from: string, data: Uint8Array): void {
+  /** 某个 peer 掉线：移出名单并广播最新成员快照（不影响其他 peer） */
+  dropPeer(peerId: string): void {
+    if (!this.members.has(peerId)) return;
+    this.members.delete(peerId);
+    this.reported.delete(peerId);
+    this.resyncCooldown.delete(peerId);
+    if (this.closed) return;
+    this.transport.send(encodeMembersMessage(MESSAGE_TYPE.MEMBERS, this.memberList));
+  }
+
+  private onMessage(from: string, data: Uint8Array): void {
     if (this.closed) return;
     const msg = decodeMessage(data);
     if (!msg) {
@@ -130,15 +163,28 @@ export class HostSession {
       return;
     }
     if (msg.type === MESSAGE_TYPE.HELLO) {
+      const body = decodeControl<{ name?: string }>(msg);
+      const name = typeof body?.name === 'string' && body.name.length > 0 ? body.name : GUEST_NAME;
+      if (!this.members.has(from) && this.members.size >= this.capacity) {
+        // 满房：定向拒收（不广播，避免误伤其他在线访客），对方按房间已关处理
+        this.onNotice?.(`房间已满（上限 ${this.capacity}），已拒绝新访客`);
+        this.transport.sendTo?.(from, encodeMessage(MESSAGE_TYPE.ROOM_CLOSED));
+        return;
+      }
       // 新加入者默认什么都没拿到：reported 归零，等它的 PROGRESS 心跳把缺口报上来
-      this.reported = 0;
+      this.reported.set(from, 0);
+      this.resyncCooldown.set(from, 0);
+      this.members.set(from, name);
       this.transport.send(encodeControl(MESSAGE_TYPE.WELCOME, WELCOME_BODY(this.log.head)));
+      this.transport.send(encodeMembersMessage(MESSAGE_TYPE.MEMBERS, this.memberList));
     } else if (msg.type === MESSAGE_TYPE.PROGRESS) {
       const body = decodeControl<{ have: number }>(msg);
       const have = body && Number.isInteger(body.have) ? body.have : 0;
-      if (have > this.reported) this.reported = have;
-      if (this.resyncCooldown > 0) this.resyncCooldown -= 1;
-      this.resync();
+      const prev = this.reported.get(from) ?? 0;
+      if (have > prev) this.reported.set(from, have);
+      const cool = this.resyncCooldown.get(from) ?? 0;
+      if (cool > 0) this.resyncCooldown.set(from, cool - 1);
+      this.resync(from);
     } else if (msg.type === MESSAGE_TYPE.CLIENT_EDIT) {
       let edits: ReturnType<typeof decodeEditsMessage> = null;
       try {
@@ -175,13 +221,23 @@ export class HostSession {
    * 不乐观推进 `reported`——只有访客 PROGRESS 真正前移才更新水位；
    * 补发帧若丢失，几个心跳后冷却归零会重发同一批。
    */
-  private resync(): void {
-    if (this.reported >= this.log.head) return;
-    if (this.resyncCooldown > 0) return;
-    const missing = this.collectMissing(this.reported);
+  private resync(peerId: string): void {
+    const reported = this.reported.get(peerId) ?? 0;
+    if (reported >= this.log.head) return;
+    if ((this.resyncCooldown.get(peerId) ?? 0) > 0) return;
+    const missing = this.collectMissing(reported);
     if (missing.length === 0) return;
-    this.transport.send(encodeEditsMessage(MESSAGE_TYPE.EDIT, missing));
-    this.resyncCooldown = RESYNC_RETRY_HEARTBEATS;
+    this.sendToPeer(peerId, encodeEditsMessage(MESSAGE_TYPE.EDIT, missing));
+    this.resyncCooldown.set(peerId, RESYNC_RETRY_HEARTBEATS);
+  }
+
+  /** 定向发送：宿主聚合传输支持时精确投递给某个 peer；否则退回广播（兼容回环测试）。 */
+  private sendToPeer(peerId: string, data: Uint8Array): void {
+    if (this.transport.sendTo) {
+      this.transport.sendTo(peerId, data);
+      return;
+    }
+    this.transport.send(data);
   }
 
   /**
@@ -230,6 +286,8 @@ export class GuestSession {
   private outgoing: { k: string; id: BlockId; source: EditSource }[] = [];
   private flushScheduled = false;
   private rejectedFrames = 0;
+  /** 宿主广播的在线成员名单（不含自己也会列出，便于 UI 展示） */
+  private members: RoomMember[] = [];
 
   private readonly transport: NetTransport;
   private readonly world: SessionWorld;
@@ -288,6 +346,11 @@ export class GuestSession {
     return this.closed;
   }
 
+  /** 房间在线成员快照（来自宿主的 MEMBERS 帧） */
+  get memberList(): readonly RoomMember[] {
+    return this.members;
+  }
+
   /** 被丢弃的坏帧计数（含协议版本不符） */
   get rejected(): number {
     return this.rejectedFrames;
@@ -335,7 +398,13 @@ export class GuestSession {
         }
         break;
       }
+      case MESSAGE_TYPE.MEMBERS: {
+        const members = decodeMembersMessage(msg);
+        if (members) this.members = members;
+        break;
+      }
       case MESSAGE_TYPE.BYE:
+      case MESSAGE_TYPE.ROOM_CLOSED:
         this.closed = true;
         this.transport.close();
         break;
