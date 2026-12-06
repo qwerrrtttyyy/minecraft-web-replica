@@ -131,6 +131,11 @@ const checks = [
       suites.includes("id: 'block-id-budget'"),
     'scripts/test-suites.mjs 应登记五组测试',
   ],
+  [
+    'verify 与 verify:node 均包含 prairie',
+    pkg.scripts.verify.includes('test:prairie') && pkg.scripts['verify:node'].includes('test:prairie'),
+    '两条 verify 链均应包含 test:prairie',
+  ],
 ];
 
 let failed = 0;
