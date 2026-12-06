@@ -2709,6 +2709,8 @@ async function boot() {
       coldWave.update(dt);
       heatWave.update(dt);
       dustStorm.update(dt);
+      // 1.6.6 沙漠与绿洲：沙暴与沙尘暴同一灾害调度阶段推进（确定性周期，seed + 游戏日派生）
+      sandStorm.update(dt);
     },
   });
   scheduler.add({
