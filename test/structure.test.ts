@@ -32,6 +32,8 @@ describe('structure', () => {
       DUNGEON_PALETTE,
       SHIPWRECK_PALETTE,
       OCEAN_RUINS_PALETTE,
+      TROPIC_RUIN_PALETTE,
+      WASTELAND_RUIN_PALETTE,
       paletteFor,
       buildStructure,
       STRUCTURE_BLOCK_NAMES,
@@ -63,6 +65,13 @@ describe('structure', () => {
       'snowy_taiga',
       'desert',
       'glacier',
+      // 热带风光：棕榈岛滩 / 红树林（末位追加）
+      'palm_beach',
+      'mangrove',
+      // 荒芜的大陆：荒原 / 枯木林 / 盐碱滩（末位追加）
+      'wasteland',
+      'dead_forest',
+      'salt_flat',
     ];
     const BANNED = [
       'coal_ore',
@@ -95,7 +104,7 @@ describe('structure', () => {
 
     // 1) 模板种类与常量
     ok(
-      '六种结构种类顺序固定（深邃之海追加沉船 / 海底遗迹，热带风光追加火山遗迹）',
+      '七种结构种类顺序固定（深邃之海追加沉船 / 海底遗迹，热带风光追加火山遗迹，荒芜的大陆追加荒芜遗迹）',
       assert.deepStrictEqual(STRUCTURE_KINDS, [
         'village_house',
         'mineshaft',
@@ -103,6 +112,7 @@ describe('structure', () => {
         'shipwreck',
         'ocean_ruins',
         'tropical_ruin',
+        'wasteland_ruin',
       ]) === undefined,
     );
     ok(
@@ -131,8 +141,8 @@ describe('structure', () => {
 
     // 2) 群系配色覆盖与回退
     ok(
-      '配色表覆盖 19 个陆地群系且排除 ocean / beach',
-      Object.keys(STRUCTURE_PALETTES).length === 19 &&
+      '配色表覆盖 22 个陆地群系且排除 ocean / beach',
+      Object.keys(STRUCTURE_PALETTES).length === 22 &&
         LAND_BIOMES.every((b) => !!STRUCTURE_PALETTES[b]) &&
         !STRUCTURE_PALETTES.ocean &&
         !STRUCTURE_PALETTES.beach,
@@ -159,6 +169,29 @@ describe('structure', () => {
         OCEAN_RUINS_PALETTE.floor === 'dark_prismarine' &&
         OCEAN_RUINS_PALETTE.accent === 'mossy_prismarine',
     );
+    ok(
+      '荒芜的大陆配色：荒芜遗迹风化砖断塔 + 鬼火灯笼；荒芜三群系村庄配色齐全',
+      TROPIC_RUIN_PALETTE.wall === 'volcanic_rock' &&
+        WASTELAND_RUIN_PALETTE.wall === 'ruin_bricks' &&
+        WASTELAND_RUIN_PALETTE.floor === 'charred_soil' &&
+        WASTELAND_RUIN_PALETTE.accent === 'ruin_mossy' &&
+        WASTELAND_RUIN_PALETTE.light === 'wisp_lantern' &&
+        STRUCTURE_PALETTES.wasteland.wall === 'dead_planks' &&
+        STRUCTURE_PALETTES.dead_forest.wall === 'dead_log' &&
+        STRUCTURE_PALETTES.salt_flat.floor === 'salt_block',
+    );
+    {
+      const ruin = buildStructure('wasteland_ruin', WASTELAND_RUIN_PALETTE);
+      ok('荒芜遗迹模板 7×7 断塔', ruin.width === 7 && ruin.depth === 7 && ruin.blocks.length > 30);
+      ok(
+        '荒芜遗迹含远古石碑 / 骸骨 / 余烬岩与鬼火灯笼，且只引用账本内方块',
+        ruin.blocks.some((b) => b.block === 'ancient_idol') &&
+          ruin.blocks.some((b) => b.block === 'bone_shard') &&
+          ruin.blocks.some((b) => b.block === 'ember_rock') &&
+          ruin.blocks.some((b) => b.block === 'wisp_lantern') &&
+          ruin.blocks.every((b) => STRUCTURE_BLOCK_NAMES.has(b.block)),
+      );
+    }
 
     // 3) 模板边界、确定性与名称集合一致
     {
@@ -169,6 +202,8 @@ describe('structure', () => {
           DUNGEON_PALETTE,
           SHIPWRECK_PALETTE,
           OCEAN_RUINS_PALETTE,
+          TROPIC_RUIN_PALETTE,
+          WASTELAND_RUIN_PALETTE,
         ]),
       ];
       for (const kind of STRUCTURE_KINDS) {

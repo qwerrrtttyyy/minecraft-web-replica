@@ -149,6 +149,12 @@ export const SUITES = [
     cmd: 'npm run test:tropic',
     label: '热带风光：群系 / 方块段 / 中暑 / 结构 / 花卉',
   },
+  {
+    id: 'wasteland',
+    group: 'gameplay',
+    cmd: 'npm run test:wasteland',
+    label: '荒芜的大陆：群系 / 方块段 / 干燥 / 沙尘暴 / 结构',
+  },
   { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
   { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
   { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归 + A2-6 穿戴闭环' },

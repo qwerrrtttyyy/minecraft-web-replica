@@ -73,8 +73,8 @@ describe('tropic', () => {
       TROPIC_NAMES.every((n, i) => reg.byNameGet(n)?.id === 230 + i),
     );
     ok(
-      '230~255 用满后 mod 分配器起点后移到 256、容量 65280',
-      MOD_BLOCK_ID_START === 256 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65280,
+      '230~255 用满且荒芜的大陆续用 256~280 后 mod 分配器起点后移到 281、容量 65255',
+      MOD_BLOCK_ID_START === 281 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65255,
     );
     ok('棕榈灯 14 级光源（海滩小屋主光源）', reg.byNameGet('palm_lantern')?.lightEmission === 14);
     ok(

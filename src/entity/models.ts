@@ -761,6 +761,137 @@ export function buildParrot(): MobModel {
   };
 }
 
+/** 秃鹫（荒芜的大陆）：深褐食腐猛禽，宽翼缓拍 + 秃头红颈，盘旋剪影一眼可辨 */
+export function buildVulture(): MobModel {
+  const group = new THREE.Group();
+  const bodyM = lambert(0x4a3a30);
+  const darkM = lambert(0x322620);
+  const headM = lambert(0xc8a888);
+  const neckM = lambert(0xb05848);
+  const beakM = lambert(0x8a7a5a);
+  const eyeM = lambert(0x141414);
+  const wingMat = new THREE.MeshBasicMaterial({
+    color: 0x3a2c24,
+    transparent: true,
+    opacity: 0.88,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  // 身体：敦实的深褐盒，背部隆起
+  const body = box(0.44, 0.4, 0.62, bodyM);
+  body.position.y = 0.55;
+  const back = box(0.36, 0.14, 0.4, darkM);
+  back.position.set(0, 0.78, -0.05);
+  // 秃头 + 红颈：食腐者的标志性配色
+  const neck = box(0.2, 0.18, 0.14, neckM);
+  neck.position.set(0, 0.72, 0.32);
+  const head = box(0.26, 0.22, 0.24, headM);
+  head.position.set(0, 0.85, 0.38);
+  const beak = box(0.1, 0.09, 0.18, beakM);
+  beak.position.set(0, 0.83, 0.54);
+  beak.rotation.x = 0.35;
+  const eyeL = box(0.05, 0.05, 0.02, eyeM);
+  eyeL.position.set(-0.09, 0.9, 0.5);
+  const eyeR = box(0.05, 0.05, 0.02, eyeM);
+  eyeR.position.set(0.09, 0.9, 0.5);
+  // 尾羽：身后展开的扇形深色薄板
+  const tail = box(0.34, 0.03, 0.26, darkM);
+  tail.position.set(0, 0.5, -0.44);
+  tail.rotation.x = 0.22;
+  // 宽双翼：展幅明显大于鹦鹉，缓拍
+  const wingL = box(0.62, 0.03, 0.34, wingMat);
+  wingL.position.set(-0.44, 0.62, 0);
+  const wingR = box(0.62, 0.03, 0.34, wingMat);
+  wingR.position.set(0.44, 0.62, 0);
+  group.add(body, back, neck, head, beak, eyeL, eyeR, tail, wingL, wingR);
+  return {
+    group,
+    animate(phase, moving) {
+      // 盘旋感：缓慢大振幅 + 轻微整体侧倾
+      const flap = Math.sin(phase * 3.2) * 0.45;
+      wingL.rotation.z = 0.28 + flap;
+      wingR.rotation.z = -0.28 - flap;
+      group.rotation.z = Math.sin(phase * 0.9) * 0.08;
+      tail.rotation.x = 0.22 + (moving ? Math.sin(phase * 1.6) * 0.06 : 0);
+    },
+  };
+}
+
+/** 蝎子（荒芜的大陆）：扁平暗甲身 + 双钳 + 上翘带毒囊的尾节，夜行敌对 */
+export function buildScorpion(): MobModel {
+  const group = new THREE.Group();
+  const shellM = lambert(0x5a2e20);
+  const shellLight = lambert(0x7a4030);
+  const clawM = lambert(0x6a3828);
+  const eyeM = lambert(0xe8d060);
+  // 扁宽甲身：三段前体 + 头甲
+  const body = box(0.5, 0.14, 0.4, shellM);
+  body.position.y = 0.16;
+  const backSeg = box(0.4, 0.12, 0.26, shellLight);
+  backSeg.position.set(0, 0.16, -0.3);
+  const head = box(0.34, 0.1, 0.2, shellM);
+  head.position.set(0, 0.16, 0.26);
+  // 双钳：前侧两把小钳
+  const clawL = box(0.14, 0.1, 0.18, clawM);
+  clawL.position.set(-0.26, 0.14, 0.4);
+  const clawR = box(0.14, 0.1, 0.18, clawM);
+  clawR.position.set(0.26, 0.14, 0.4);
+  // 眼点：暗夜里的黄绿微光
+  const eyeL = box(0.05, 0.05, 0.02, eyeM);
+  eyeL.position.set(-0.08, 0.22, 0.36);
+  const eyeR = box(0.05, 0.05, 0.02, eyeM);
+  eyeR.position.set(0.08, 0.22, 0.36);
+  // 尾：五节上翘的尾干（用阶梯小盒近似），末端毒囊 + 螫针
+  const tailSegs: THREE.Mesh[] = [];
+  for (let k = 0; k < 5; k++) {
+    const seg = box(0.12, 0.1, 0.14, k === 4 ? clawM : shellM);
+    seg.position.set(0, 0.2 + k * 0.14, -0.42 - k * 0.08);
+    tailSegs.push(seg);
+    group.add(seg);
+  }
+  const venom = box(0.16, 0.14, 0.16, shellLight);
+  venom.position.set(0, 0.95, -0.74);
+  const sting = box(0.04, 0.16, 0.04, eyeM);
+  sting.position.set(0, 1.08, -0.74);
+  sting.rotation.x = -0.4;
+  // 八条短腿（四对）
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.3, 0.18],
+    [0.3, 0.18],
+    [-0.32, 0.02],
+    [0.32, 0.02],
+    [-0.3, -0.14],
+    [0.3, -0.14],
+    [-0.26, -0.3],
+    [0.26, -0.3],
+  ] as const) {
+    const leg = limb(0.04, 0.16, 0.04, shellM);
+    leg.position.set(x, 0.1, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, backSeg, head, clawL, clawR, eyeL, eyeR, venom, sting);
+  return {
+    group,
+    animate(phase, moving) {
+      // 尾干整体起伏：戒备时高高弓起
+      const arch = Math.sin(phase * 2.4) * 0.12;
+      for (let k = 0; k < tailSegs.length; k++) {
+        tailSegs[k].rotation.x = -0.2 - k * 0.12 + (moving ? arch : arch * 0.4);
+      }
+      venom.position.y = 0.95 + (moving ? arch * 2 : arch * 0.8);
+      sting.position.y = 1.08 + (moving ? arch * 2 : arch * 0.8);
+      const open = moving ? Math.sin(phase * 8) * 0.3 : Math.sin(phase * 1.5) * 0.05;
+      clawL.rotation.y = open;
+      clawR.rotation.y = -open;
+      legs.forEach((leg, i) => {
+        leg.rotation.x = moving ? Math.sin(phase * 7 + i * 0.9) * 0.4 : 0;
+      });
+    },
+  };
+}
+
 /** 篮球：橙色低多边形球体 + 程序化像素分格线，零外部资源 */
 export function buildBasketball(): MobModel {
   const group = new THREE.Group();

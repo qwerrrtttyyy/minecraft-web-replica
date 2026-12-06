@@ -10,9 +10,11 @@ import {
   NEW_MOBS,
   PARROT,
   POPULATION,
+  SCORPION,
   TRADER,
   VILLAGER,
   VILLAGES,
+  VULTURE,
 } from '../core/tuning';
 import { CHUNK_SIZE } from '../core/types';
 import { villageHash } from '../core/village';
@@ -38,6 +40,7 @@ import {
   buildPufferfish,
   buildRabbit,
   buildSalmon,
+  buildScorpion,
   buildSheep,
   buildSkeleton,
   buildSpider,
@@ -45,6 +48,7 @@ import {
   buildTrader,
   buildTropicalFish,
   buildVillager,
+  buildVulture,
   buildZombie,
   type MobModel,
 } from './models';
@@ -114,6 +118,9 @@ type FishType = (typeof FISH_TYPES)[number];
 
 /** 热带风光：专属生物只在热带群系刷新（biomeAt 由组装根注入 generator.columnInfo） */
 const TROPIC_BIOMES: readonly string[] = ['palm_beach', 'mangrove', 'volcano'];
+
+/** 荒芜的大陆：专属生物只在荒芜群系刷新（秃鹫 / 蝎子与热带侧同款 biomeAt 注入） */
+const WASTELAND_BIOMES: readonly string[] = ['wasteland', 'dead_forest', 'salt_flat'];
 
 /** 球面滚动轴：模块级复用 Vector3，避免每帧分配 */
 const ROLL_AXIS = new THREE.Vector3();
@@ -771,6 +778,35 @@ export class EntityManager {
       dayOnly: true,
       drops: [{ name: 'item:feather', min: 1, max: 2 }],
     });
+    // ---- 荒芜的大陆：秃鹫（荒芜上空盘旋的食腐者）与蝎子（夜行敌对） ----
+    this.registerType({
+      id: 'vulture',
+      label: '秃鹫',
+      width: VULTURE.width,
+      height: VULTURE.height,
+      speed: VULTURE.speed,
+      build: buildVulture,
+      health: VULTURE.health,
+      flying: true,
+      dayOnly: true,
+      drops: [
+        { name: 'item:feather', min: 1, max: 2 },
+        { name: 'item:bone_meal', chance: 0.5 },
+      ],
+    });
+    this.registerType({
+      id: 'scorpion',
+      label: '蝎子',
+      width: SCORPION.width,
+      height: SCORPION.height,
+      speed: SCORPION.speed,
+      build: buildScorpion,
+      health: SCORPION.health,
+      hostile: true,
+      damage: SCORPION.damage,
+      attackRange: SCORPION.attackRange,
+      drops: [{ name: 'item:bone_meal', min: 1, max: 2 }],
+    });
     // 1.6.3 村民与村庄：绑村生成（不走玩家附近随机刷）、不占普通种群配额、
     // 受惊逃跑、可交易。职业字段本批不启用，仅在 EntityType 上预留。
     this.registerType({
@@ -1193,6 +1229,53 @@ export class EntityManager {
     return false;
   }
 
+  /**
+   * 荒芜的大陆：在荒芜群系（wasteland / dead_forest / salt_flat）上空刷新秃鹫。
+   * 镜像鹦鹉的白天飞行刷新框架，落点取地表上方 3~7 格（秃鹫盘旋高度更高）。
+   */
+  private trySpawnVulture(playerPos: THREE.Vector3, biomeAt: (x: number, z: number) => string): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.length >= POPULATION.cap) return false;
+    if (this.entities.filter((e) => e.type.id === 'vulture').length >= VULTURE.cap) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 10 + Math.random() * 20;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      if (!WASTELAND_BIOMES.includes(biomeAt(x, z))) continue;
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= 1) continue;
+      this.spawn('vulture', x + 0.5, h + 3 + Math.random() * 4, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 荒芜的大陆：夜间在荒芜群系地表刷新蝎子（敌对，不进全局敌对池）。
+   * 敌对总量仍受「同屏敌对 < 4」约束，白天由 maintainPopulation 的日照清退自然消失。
+   */
+  private trySpawnScorpion(playerPos: THREE.Vector3, biomeAt: (x: number, z: number) => string): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.length >= POPULATION.cap) return false;
+    if (this.entities.filter((e) => e.type.hostile).length >= 4) return false;
+    if (this.entities.filter((e) => e.type.id === 'scorpion').length >= SCORPION.cap) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 10 + Math.random() * 14;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      if (!WASTELAND_BIOMES.includes(biomeAt(x, z))) continue;
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= 1) continue;
+      if (!this.world.isSolidAt(x, h, z)) continue;
+      if (this.world.registry.get(this.world.getBlock(x, h + 1, z)).liquid) continue;
+      this.spawn('scorpion', x + 0.5, h + 1, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
   /** 维持种群：夜晚在生存模式额外生成敌对生物，白天清退 */
   maintainPopulation(
     dt: number,
@@ -1229,6 +1312,11 @@ export class EntityManager {
     if (opts.daylight > 0.6 && !opts.wet && opts.biomeAt) {
       this.trySpawnCrab(playerPos, opts.biomeAt);
       this.trySpawnParrot(playerPos, opts.biomeAt);
+    }
+    // 荒芜的大陆：白天在荒芜群系上空补秃鹫；夜间在荒芜群系地表补蝎子（敌对）
+    if (opts.biomeAt) {
+      if (opts.daylight > 0.6 && !opts.wet) this.trySpawnVulture(playerPos, opts.biomeAt);
+      else if (opts.daylight < 0.35 && opts.survival) this.trySpawnScorpion(playerPos, opts.biomeAt);
     }
 
     // 村民绑村补员（与玩家附近随机刷无关，不占上方配额）

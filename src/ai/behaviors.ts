@@ -65,6 +65,78 @@ export const parrotBehavior = {
   },
 } as const;
 
+/** 秃鹫（荒芜的大陆）：宽翼缓拍的飞行盘旋，节奏比鹦鹉更慢更稳 */
+export const vultureBehavior = {
+  root: {
+    type: 'action',
+    name: 'fly',
+    nodeType: 'Wander',
+    speed: 1.6,
+    idleMin: 2.5,
+    idleMax: 4.5,
+    walkMin: 3,
+    walkMax: 5,
+  },
+} as const;
+
+/** 蝎子（荒芜的大陆）：夜行敌对——近距离追击蛰刺，远距离贴地潜行 */
+export const scorpionBehavior = {
+  root: {
+    type: 'selector',
+    name: 'scorpion_root',
+    children: [
+      {
+        type: 'sequence',
+        name: 'combat',
+        children: [
+          {
+            type: 'condition',
+            name: 'can_see_player',
+            nodeType: 'DistanceLt',
+            target: 'player',
+            dist: 18,
+            horizontal: true,
+          },
+          {
+            type: 'parallel',
+            name: 'chase_attack',
+            children: [
+              {
+                type: 'action',
+                name: 'chase',
+                nodeType: 'ChasePlayer',
+                speed: 1.35,
+                stopDist: 0,
+                speedFar: 1.35,
+                speedClose: 1.1,
+                closeDist: 2,
+              },
+              {
+                type: 'action',
+                name: 'attack',
+                nodeType: 'AttackPlayer',
+                damage: 2,
+                cooldown: 1.2,
+                attackRange: 1.6,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        type: 'action',
+        name: 'wander',
+        nodeType: 'Wander',
+        speed: 1.35,
+        idleMin: 2,
+        idleMax: 4.5,
+        walkMin: 2,
+        walkMax: 4,
+      },
+    ],
+  },
+} as const;
+
 export const zombieBehavior = {
   root: {
     type: 'selector',

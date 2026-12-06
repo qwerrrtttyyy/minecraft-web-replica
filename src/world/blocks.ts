@@ -88,17 +88,18 @@ export const AIR: BlockId = 0;
 
 /**
  * mod 方块自动分配的起始 id。
- * 230~255 已被「热带风光」内置方块占满（`palm_log` 230 … `mangrove_sapling` 255），
- * 「id 只追加」是硬规则，内置段不能后移，因此 mod 起点顺延到 256（容量 65280）。
+ * 230~255 已被「热带风光」内置方块占满，256~280 又被「荒芜的大陆」占用
+ * （`cracked_dirt` 256 … `ember_rock` 280），「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 281（容量 65255）。
  */
-export const MOD_BLOCK_ID_START = 256;
+export const MOD_BLOCK_ID_START = 281;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（256~65535，共 65280 个） */
+/** mod 方块槽位总数（281~65535，共 65255 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -418,11 +419,19 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     orchid: 0.7,
     sage: 0.62,
     pitcher_plant: 0.78,
-    // 1.6.4 热带风光
+    // v1.6.4 热带风光
     palm_sapling: 0.72,
     mangrove_sapling: 0.72,
     tropical_grass: 0.88,
     tiki_torch: 1,
+    // v1.6.5 荒芜的大陆
+    dead_branch: 0.5,
+    dead_sapling: 0.66,
+    dead_grass: 0.8,
+    dry_shrub: 0.62,
+    wither_rose: 0.55,
+    pale_lily: 0.6,
+    wisp_torch: 1,
   };
 
   const plant = (name: string, label: string, drops?: DropSpec[], extra: Partial<BlockInput> = {}) =>
@@ -1257,4 +1266,68 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   );
   plant('tiki_torch', '提基火把', undefined, { lightEmission: 14, hardness: 0.1 });
   plant('mangrove_sapling', '红树树苗');
+  // ---- 荒芜的大陆（1.6.5，id 256~280 末位追加，旧存档 edits 差分保持有效） ----
+  // 25 个内置 id 首次进入 16 位区段：256 之前已被热带风光用满，本段从 256 起、
+  // 余烬岩收尾于 280；mod 分配器起点随之后移到 281（容量 65255）。
+  // 荒芜土 8：干裂土 / 枯败土 / 荒黏土 / 粗岩 / 灰沙（下落）/ 灰烬层 / 焦土 / 盐壳
+  cube('cracked_dirt', '干裂土', {}, { sound: 'dirt', hardness: 0.55, drops: [{ name: 'barren_clay' }] });
+  cube('withered_soil', '枯败土', {}, { sound: 'dirt', hardness: 0.5, drops: [{ name: 'dirt' }] });
+  cube('barren_clay', '荒黏土', {}, { sound: 'dirt', hardness: 0.6 });
+  cube('coarse_stone', '粗岩', {}, { sound: 'stone', hardness: 2.2, drops: [{ name: 'cobblestone' }] });
+  cube('dust_sand', '灰沙', {}, { sound: 'sand', hardness: 0.4, falling: true });
+  cube('ash_layer', '灰烬层', {}, { sound: 'sand', hardness: 0.3 });
+  cube('charred_soil', '焦土', {}, { sound: 'dirt', hardness: 0.5, drops: [{ name: 'barren_clay' }] });
+  cube('salt_crust', '盐壳', {}, { sound: 'glass', hardness: 0.4, drops: [{ name: 'item:salt' }] });
+  // 盐与骨 2：盐块（压缩建材）/ 骨片（地表骸骨散落）
+  cube('salt_block', '盐块', {}, { sound: 'glass', hardness: 0.8 });
+  cube(
+    'bone_shard',
+    '骨片',
+    {},
+    { sound: 'stone', hardness: 0.9, drops: [{ name: 'item:bone_meal', min: 1, max: 2 }] },
+  );
+  // 枯木 5：原木 / 木板 / 枯叶 / 枯枝 / 树苗（枯木林主体，鬼火火把的材料来源）
+  cube(
+    'dead_log',
+    '枯木',
+    { top: 'dead_log_top', bottom: 'dead_log_top', side: 'dead_log_side' },
+    { sound: 'wood', hardness: 1.6 },
+  );
+  cube('dead_planks', '枯木板', {}, { sound: 'wood', hardness: 1.4 });
+  cube(
+    'dead_leaves',
+    '枯叶',
+    {},
+    {
+      opaque: false,
+      cullSame: true,
+      sound: 'plant',
+      hardness: 0.15,
+      drops: [
+        { name: 'dead_branch', chance: 0.12 },
+        { name: 'dead_sapling', chance: 0.05 },
+        { name: 'dead_leaves', chance: 0.3 },
+      ],
+    },
+  );
+  plant('dead_branch', '枯枝', [{ name: 'dead_branch' }, { name: 'item:stick', chance: 0.3 }]);
+  plant('dead_sapling', '枯木苗');
+  // 遗迹 3：风化砖 / 苔纹风化砖 / 远古石碑（荒芜遗迹与荒芜村庄配色）
+  cube('ruin_bricks', '风化砖', {}, { sound: 'stone', hardness: 1.8 });
+  cube('ruin_mossy', '苔纹风化砖', {}, { sound: 'stone', hardness: 1.8 });
+  cube(
+    'ancient_idol',
+    '远古石碑',
+    { top: 'ancient_idol_top', bottom: 'ruin_bricks', side: 'ancient_idol_side' },
+    { sound: 'stone', hardness: 2.5, drops: [{ name: 'ruin_bricks', min: 1, max: 2 }] },
+  );
+  // 荒芜植物 4：枯草（染色）/ 旱丛 / 凋零玫瑰（签名黑花）/ 苍白百合
+  plant('dead_grass', '枯草', [{ name: 'item:wheat_seeds', chance: 0.08 }], { tint: true });
+  plant('dry_shrub', '旱丛', [{ name: 'item:stick', chance: 0.4 }]);
+  plant('wither_rose', '凋零玫瑰');
+  plant('pale_lily', '苍白百合');
+  // 照明与发光 3：鬼火火把（十字面）/ 鬼火灯笼 / 余烬岩（荒芜大陆的冷色光）
+  plant('wisp_torch', '鬼火火把', undefined, { lightEmission: 12, hardness: 0.1 });
+  cube('wisp_lantern', '鬼火灯笼', {}, { sound: 'glass', hardness: 0.5, lightEmission: 14 });
+  cube('ember_rock', '余烬岩', {}, { sound: 'stone', hardness: 1.6, lightEmission: 5 });
 }

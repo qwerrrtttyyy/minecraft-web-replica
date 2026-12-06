@@ -9,12 +9,14 @@ import {
   fishBehavior,
   parrotBehavior,
   pigBehavior,
+  scorpionBehavior,
   sheepBehavior,
   skeletonBehavior,
   spiderBehavior,
   squidBehavior,
   traderBehavior,
   villagerBehavior,
+  vultureBehavior,
   zombieBehavior,
 } from './ai/behaviors';
 import { createCraftAPI } from './api';
@@ -90,11 +92,13 @@ import { JeiPanel } from './ui/jei';
 import { createOrientationGate } from './ui/orientationGate';
 import { TradePanel } from './ui/trade';
 import { WasmRuntime } from './wasm/runtime';
+import { AriditySystem } from './world/aridity';
 import { AIR, BlockRegistry, registerBuiltinBlocks } from './world/blocks';
 import { Botany } from './world/botany';
 import { ChunkManager } from './world/chunkManager';
 import { ColdSystem, environmentPenalty } from './world/cold';
 import { type ColdWavePhase, ColdWaveSystem } from './world/coldWave';
+import { DustStormSystem } from './world/dustStorm';
 import { seasonAt, weatherAt } from './world/ecology';
 import { FireSystem, isHeatBlock } from './world/fire';
 import { DefaultGenerator } from './world/generator';
@@ -427,6 +431,9 @@ async function boot() {
   aiService.registerType('bee', beeBehavior as any);
   aiService.registerType('crab', crabBehavior as any);
   aiService.registerType('parrot', parrotBehavior as any);
+  // 荒芜的大陆：秃鹫盘旋 / 蝎子夜行追击行为树
+  aiService.registerType('vulture', vultureBehavior as any);
+  aiService.registerType('scorpion', scorpionBehavior as any);
   // 深邃之海：鱼类巡游行为树（速度取各自 NEW_MOBS 数值）
   aiService.registerType('cod', fishBehavior(NEW_MOBS.cod.speed) as any);
   aiService.registerType('salmon', fishBehavior(NEW_MOBS.salmon.speed) as any);
@@ -564,6 +571,15 @@ async function boot() {
   });
   heatWave.enabled = settings.weather && settings.heatWave;
   const heatWaveIntensity = () => (heatWave.enabled ? heatWave.current.intensity : 0);
+  // 沙尘暴系统（荒芜的大陆）：镜像寒潮 / 热浪的确定性周期灾害，干燥应激节拍 / HUD 共用同一份强度
+  const WASTELAND_ARID_BIOMES: readonly string[] = ['wasteland', 'dead_forest', 'salt_flat'];
+  const dustStorm = new DustStormSystem({
+    seed,
+    getTime: () => ({ dayCount: sky.dayCount }),
+    events,
+  });
+  dustStorm.enabled = settings.weather && settings.dustStorm;
+  const dustStormIntensity = () => (dustStorm.enabled ? dustStorm.current.intensity : 0);
 
   // 温暖系统（PR5）：靠近热源积累温暖，提供轻量回血增益与视觉表现。
   // 热源判定在此集中：火 / 营火 / 灯笼 / 蜡烛，或燃烧中的熔炉（不写回 warmth.ts）。
@@ -624,6 +640,23 @@ async function boot() {
     hurt: (amount, cause, kind) => {
       survival.damage(amount, cause, false, kind);
     },
+  });
+  // 干燥应激系统（荒芜的大陆）：荒芜群系白日持续抽干水分（走 exhaustion 池），
+  // 树荫 / 泡水缓解，沙尘暴期叠加。镜像中暑侧的观测口径。
+  const aridity = new AriditySystem({
+    survival,
+    observe: () => ({
+      arid: WASTELAND_ARID_BIOMES.includes(
+        generator.biomeAt?.(Math.floor(player.pos.x), Math.floor(player.pos.z)) ?? '',
+      ),
+      daylight: sky.daylight,
+      sheltered: isSheltered(),
+      inWater: registry.get(
+        world.getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 1), Math.floor(player.pos.z)),
+      ).liquid,
+      enabled: settings.weather,
+      storm: dustStormIntensity(),
+    }),
   });
   // 风场系统（愿春风永续）：方向 / 强度 / 阵风的唯一运行时真源。
   // 区块 shader、花粉粒子、生态规则都读同一份 current，避免「花往东摆、花粉往西飘」。
@@ -718,6 +751,7 @@ async function boot() {
   weather.enabled = settings.weather;
   coldWave.enabled = settings.weather && settings.coldWave;
   heatWave.enabled = settings.weather && settings.heatWave;
+  dustStorm.enabled = settings.weather && settings.dustStorm;
   chunks.transparentSortEnabled = settings.sortTransparent;
 
   const tntList: PrimedTnt[] = [];
@@ -1251,6 +1285,7 @@ async function boot() {
       weather.enabled = v;
       coldWave.enabled = settings.weather && settings.coldWave;
       heatWave.enabled = settings.weather && settings.heatWave;
+      dustStorm.enabled = settings.weather && settings.dustStorm;
       hud.toast(v ? '天气与季节：开启' : '天气与季节：关闭（天气将转晴，寒潮一并停止）');
       persistOptions(settings);
       markDirty();
@@ -1273,6 +1308,13 @@ async function boot() {
       settings.heatWave = v;
       heatWave.enabled = settings.weather && settings.heatWave;
       hud.toast(v ? '热浪：开启' : '热浪：关闭（热浪将平息）');
+      persistOptions(settings);
+      markDirty();
+    },
+    onDustStorm: (v) => {
+      settings.dustStorm = v;
+      dustStorm.enabled = settings.weather && settings.dustStorm;
+      hud.toast(v ? '沙尘暴：开启' : '沙尘暴：关闭（沙尘将平息）');
       persistOptions(settings);
       markDirty();
     },
@@ -1542,6 +1584,7 @@ async function boot() {
     coldWave.enabled = settings.weather && settings.coldWave;
     entities.villageEnabled = settings.villageContent;
     heatWave.enabled = settings.weather && settings.heatWave;
+    dustStorm.enabled = settings.weather && settings.dustStorm;
     chunks.transparentSortEnabled = settings.sortTransparent;
     applyVanillaUI(settings.vanillaUI);
   };
@@ -2632,6 +2675,7 @@ async function boot() {
       if (mode !== 'playing') return;
       coldWave.update(dt);
       heatWave.update(dt);
+      dustStorm.update(dt);
     },
   });
   scheduler.add({
@@ -2805,6 +2849,7 @@ async function boot() {
       if (mode !== 'playing') return;
       cold.update(dt);
       heat.update(dt);
+      aridity.update(dt);
     },
   });
   scheduler.add({
