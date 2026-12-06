@@ -32,6 +32,7 @@ import type {
   PluginRecord,
   PluginService,
   PluginStats,
+  WorldgenColumnPayload,
 } from '../services/plugins';
 import type { WasmBenchmark, WasmModuleInfo, WasmRuntime, WasmStats, WasmStatus } from '../wasm/runtime';
 import type { BlockDefinition, BlockInput, BlockRegistry } from '../world/blocks';
@@ -193,6 +194,8 @@ export interface CraftAPI {
     setBlock(x: number, y: number, z: number, id: number): boolean;
     /** 生成期装饰写入：不记录存档差分、不标脏（需 world:write 权限） */
     decorate(x: number, y: number, z: number, id: number): boolean;
+    /** 当前正在 emit worldgen:column 时的活跃列载荷；生成期写入应走此处，不记存档差分。 */
+    getGenPayload(): WorldgenColumnPayload | null;
     surfaceHeight(x: number, z: number): number;
     /** 该坐标的群系；自定义生成器未实现时返回 'unknown' */
     biomeAt(x: number, z: number): BiomeId | 'unknown';
@@ -454,6 +457,7 @@ export function createCraftAPI(d: APIDeps): CraftAPI {
       getBlock: (x, y, z) => d.world.getBlock(x, y, z),
       setBlock: (x, y, z, id) => d.world.setBlock(x, y, z, id),
       decorate: (x, y, z, id) => d.world.setBlockGeneratedWithLight(x, y, z, id),
+      getGenPayload: () => d.world.getGenPayload(),
       surfaceHeight: (x, z) => d.world.surfaceHeight(x, z),
       biomeAt: (x, z) => d.world.generator.biomeAt?.(x, z) ?? 'unknown',
       terrain: (x, z) => d.world.generator.columnInfo?.(x, z) ?? null,

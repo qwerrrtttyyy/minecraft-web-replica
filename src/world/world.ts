@@ -159,7 +159,14 @@ export class World {
    * 因此远端回放在本机不会被二次广播（防回环）。
    */
   editHook?: ((k: string, id: BlockId, source: EditSource) => void) | undefined;
+  /** 生成期正在 emit worldgen:column 时的活跃载荷；WASM/JS 插件在此窗口内的 mc_world_set 会被路由到这里，不记存档差分、不标脏、不触发光照。 */
+  private _genPayload: WorldgenColumnPayload | null = null;
   private bedrockId: BlockId;
+
+  /** 当前是否处于 worldgen:column  emit 窗口（供 carriers 路由生成期写入）。 */
+  getGenPayload(): WorldgenColumnPayload | null {
+    return this._genPayload;
+  }
 
   constructor(
     readonly registry: BlockRegistry,
@@ -377,7 +384,12 @@ export class World {
           chunk.setBlockId(lx, y, lz, id);
         },
       };
-      this.extensions.emit(EXTENSION_POINTS.WORLDGEN_COLUMN, payload);
+      this._genPayload = payload;
+      try {
+        this.extensions.emit(EXTENSION_POINTS.WORLDGEN_COLUMN, payload);
+      } finally {
+        this._genPayload = null;
+      }
     }
     // 应用玩家编辑差分（分桶后不再扫描全档，也不再逐条 split 坐标字符串）
     const x0 = cx * CS;

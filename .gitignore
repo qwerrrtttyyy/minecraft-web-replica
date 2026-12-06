@@ -43,5 +43,8 @@ coverage/
 /MinecraftTS-*.zip
 /minecraft-web-replica问题分析_精简版.txt
 
+# Rust 插件 V2 编译产物（cargo build 现场再生；base64 内联已提交进 src/plugins/rustV2）
+native/rust-plugin-v2/target/
+
 # 多文件产物
 dist-web

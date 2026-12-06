@@ -146,7 +146,14 @@ export function activateHostCarrier(
         return (x, z) => scope.world.surfaceHeight(x, z);
       case 'mc_world_set':
         return (x, y, z, id) => {
-          scope.world.setBlock(x, y, z, id);
+          // 生成期 worldgen:column  emit 窗口内的写入走 payload.set：不记存档差分、不标脏、
+          // 不触发光照增量更新（与 JS 生成期装饰语义一致）。其余写入走普通 setBlock。
+          const payload = scope.world.getGenPayload?.();
+          if (payload) {
+            payload.set(x, y, z, id);
+            return 1;
+          }
+          return scope.world.setBlock(x, y, z, id) ? 1 : 0;
         };
       case 'mc_wasm_call':
         return (ptr, len, a = 0, b = 0, c = 0) => {
