@@ -308,7 +308,7 @@ v1.1.2 未捕获，冒出 `NotAllowedError` 页面异常；`lockFailed` / `dragg
 | 诊断     | `npm run test:diagnostics`    | 运行时诊断组 20 组断言（健康快照 + 异常注入）                                                      |
 | 地形体系 | `npm run test:terrain-system` | 方块扩充 + 阶段管线 + 群系配置表 20 组                                                             |
 | 实景     | `npm run test:smoke`          | Chromium 桌面 + 移动端，含服务/插件/诊断/Config ACK 断言                                           |
-| 视觉     | `npm run test:visual`         | 昼夜 / 火光 / 全部内置方块展示墙                                                                   |
+| 视觉     | `npm run test:visual`         | 昼夜 / 火光 / 全部内置方块展示墙；后处理三档切换与泛光对照断言（28 项）                            |
 | 一键     | `npm run verify`              | 以上全部                                                                                           |
 
 测试体系（快照机制、固定种子、新增测试规则）见 [TESTING.md](TESTING.md)。
@@ -651,6 +651,32 @@ painter **之后**追加注册，既有 tile 索引（0..63 及其后各段）�
 `test/smelting.test.ts` 覆盖熔炉配方 / 燃料 / 状态机 / 存档往返，并扩展兔肉配方与
 `crafting_table` / `bookshelf` 燃料；`terrain-system-check` / `botany-rules-check` 的
 方块总数 152→156。`check:version` 校验 `VERSION` / `RELEASE` 在唯一版本源与三处声明中一致（现行值见 `src/core/version.ts`）。
+
+### 8.10 后处理链（v1.6.4「流光」）
+
+`src/gfx/postFx.ts` 是可选的渲染管线层：引擎主循环按 `RenderPipeline` 接口分支，
+`post.active` 为假时仍走 `renderer.render()` 直出，**默认路径与本版本之前逐像素一致、
+零额外开销**。链序固定：
+
+```
+RenderPass → UnrealBloomPass → OutputPass → GradePass(自写 shader)
+```
+
+- `OutputPass` 是色彩空间收口：renderer 全程 `NoToneMapping + SRGBColorSpace`，
+  tone mapping / sRGB 转换只在 composer 里做一次；调色（饱和 / 对比 / 染色 / 暗角）
+  在 OutputPass 之后的 sRGB 空间进行，不做二次色彩空间变换。
+- **预设三档**：`off`（默认，惰性初始化，切回即释放全部 RT）/ `vanilla`（仅微饱和对比，
+  bloom 关闭）/ `vivid`（泛光 + 调色 + 暗角）。参数集中在 `POST_FX_PRESET_PARAMS`，
+  实例侧保留 `params` 快照供昼夜调制与测试微调。
+- **mood 联动**：主循环每帧把 `Sky.visualState()` 的 daylight / weatherDarkness /
+  weatherFlash 写入 `setMood()`，指数平滑后驱动染色与泛光。bloom 强度昼夜自适应
+  （夜里 `threshold=0.35`、白天抬到 `0.85` 并收强度），避免正午天空被整片洗白。
+- **设置链路**：`Options.postFx`（localStorage 白名单校验）→ HUD 视频页「画面效果」
+  循环行 → URL `?post=off|vanilla|vivid` 覆盖（仅实验用）。
+- **验证**：`test:visual` 在同一页面内切档断言「默认关闭且直出 / vivid 生效 /
+  关 bloom 对照出泛光净贡献 / 切回关闭档回基线 / 切换不改天空模拟状态」；
+  受控 ABBA 数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §11 与 `test/experiment-post.mjs`。
+- **门控约定**：`off` 档完全绕过 composer 直出；`vanilla` 与 `vivid` 均走 composer，`underwater` 畸变与 `flash` 提亮仅 `vivid` 生效（水面观感升级见 PR-B）。
 
 ## 9. 后续路线（带验收标准）
 

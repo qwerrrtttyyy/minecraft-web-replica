@@ -1,4 +1,12 @@
-import type { FrameTarget, GenThreads, MesherThreads, Options, QualityMode, RandomTickSpeed } from '../core/options';
+import type {
+  FrameTarget,
+  GenThreads,
+  MesherThreads,
+  Options,
+  PostFxPreset,
+  QualityMode,
+  RandomTickSpeed,
+} from '../core/options';
 import { COLD, WARMTH } from '../core/tuning';
 import { type BlockId, clamp, type GameMode } from '../core/types';
 import { ENGINE_NAME, PLUGIN_API_VERSION, RELEASE, VERSION } from '../core/version';
@@ -41,6 +49,8 @@ export interface HUDOptions {
   onOptionsClose: () => void;
   getOptions: () => Options;
   onQuality: (v: QualityMode) => void;
+  /** 画面效果预设（后处理链档位：关闭 / 原彩 / 灵动视效） */
+  onPostFx: (v: PostFxPreset) => void;
   /** 动态分辨率开关（auto 画质下允许 governor 逐帧调分辨率） */
   onDynamicResolution: (v: boolean) => void;
   /** 目标帧率档（governor 的预算来源） */
@@ -140,6 +150,12 @@ const QUALITY_CHOICES: { value: QualityMode; label: string }[] = [
   { value: 'high', label: '高' },
   { value: 'balanced', label: '均衡' },
   { value: 'power', label: '省电' },
+];
+/** 画面效果预设候选（关闭 = 默认零开销；灵动视效含泛光 / 调色 / 暗角；入水扭曲见 PR-B） */
+const POST_FX_CHOICES: { value: PostFxPreset; label: string }[] = [
+  { value: 'off', label: '关闭' },
+  { value: 'vanilla', label: '原彩' },
+  { value: 'vivid', label: '灵动视效' },
 ];
 const THREAD_CHOICES: { value: MesherThreads; label: string }[] = [
   { value: 'auto', label: '自动' },
@@ -253,6 +269,8 @@ export class HUD {
   private touchSensSlider!: HTMLInputElement;
   private touchSensVal!: HTMLElement;
   private qualityRow!: HTMLButtonElement;
+  /** 画面效果预设循环行（后处理链档位） */
+  private postFxRow!: HTMLButtonElement;
   /** 动态分辨率开关行（auto 画质下生效） */
   private dynamicResRow!: HTMLButtonElement;
   /** 目标帧率循环行 */
@@ -1127,6 +1145,13 @@ export class HUD {
       (v) => this.opts.onQuality(v),
     );
     video.appendChild(this.qualityRow);
+    this.postFxRow = this.cycleRow(
+      '画面效果',
+      POST_FX_CHOICES,
+      () => this.opts.getOptions().postFx,
+      (v) => this.opts.onPostFx(v),
+    );
+    video.appendChild(this.postFxRow);
     this.dynamicResRow = this.optionRow('动态分辨率', () => {
       this.opts.onDynamicResolution(!this.opts.getOptions().dynamicResolution);
       this.syncOptions(this.opts.getOptions());
@@ -1447,6 +1472,7 @@ export class HUD {
     this.setRowVal(this.debugRow, o.debugOverlay ? '开' : '关', !o.debugOverlay);
     this.setRowVal(this.greedyRow, o.greedy ? '开' : '关', !o.greedy);
     this.setRowVal(this.qualityRow, choiceLabel(QUALITY_CHOICES, o.quality));
+    this.setRowVal(this.postFxRow, choiceLabel(POST_FX_CHOICES, o.postFx));
     this.setRowVal(this.dynamicResRow, o.dynamicResolution ? '开' : '关', !o.dynamicResolution);
     this.setRowVal(this.frameTargetRow, choiceLabel(FRAME_TARGET_CHOICES, o.frameTarget));
     this.setRowVal(this.threadsRow, choiceLabel(THREAD_CHOICES, o.mesherThreads));

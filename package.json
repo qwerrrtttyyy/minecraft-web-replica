@@ -89,6 +89,7 @@
     "test:experiment-light": "npm run build && node test/experiment-light-layout.mjs",
     "test:experiments3d": "vitest run test/3d-experiments.test.ts",
     "test:experiment-gameplay": "node test/experiment-gameplay.cjs",
+    "test:post-fx-logic": "vitest run test/postFx-logic.test.ts",
     "build:wasm": "node scripts/build-wasm.mjs",
     "wasm:check": "node scripts/build-wasm.mjs --check",
     "test:wasm": "vitest run test/wasm.test.ts",
