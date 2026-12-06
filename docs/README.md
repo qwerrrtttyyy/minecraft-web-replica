@@ -12,6 +12,7 @@
 | [PROJECT-EXPERIENCE.md](PROJECT-EXPERIENCE.md)     | 改代码前必读：硬规则索引与常见排查指针                                             |
 | [TESTING.md](TESTING.md)                           | 测试体系、Vitest 入口、各测试组职责与断言数                                        |
 | [EXPERIMENTS.md](EXPERIMENTS.md)                   | 3D 优化的受控实验：设置 / 原始数据 / 结论与复现                                    |
+| [RUST_PLUGIN_V2.md](RUST_PLUGIN_V2.md)             | Rust 插件 V2：两种 WASM 载体、编译层服务注册、worldgen:column 矿脉扩展             |
 | [agent/RUNBOOK.md](agent/RUNBOOK.md)               | 运作手册：开发流程、基线命令、运行时诊断、常见问题                                 |
 | [agent/tasks/](agent/tasks/)                       | 任务卡（`touch.allow` / `outputs` 契约），用 `python3 docs/agent/validate.py` 校验 |
 | [agents/issue-tracker.md](agents/issue-tracker.md) | Issue / 规格的存放位置与 `gh` CLI 操作手册                                         |

@@ -26,6 +26,13 @@ export const TOKENS = {
   PanelHost: token<PanelHost>('panel-host'),
   /** v1.6.0-beta.3：世界实例。联机插件经此挂载编辑外发钩子（editHook），不碰引擎内部 */
   World: token<World>('world'),
+  /**
+   * Rust 插件 V2 的编译层 WASM 服务门面（v1.6.3 实验性）。
+   * 服务集合由 native/rust-plugin-v2/services/manifest.json 在构建期静态声明，
+   * 组装根按清单 provide；运行时不开放动态注册。结构类型避免与插件模块循环依赖。
+   */
+  RustV2Services:
+    token<Readonly<Record<string, Readonly<Record<string, (...args: number[]) => number>>>>>('rust-v2-services'),
   /** 性能监控服务（逐系统耗时采样） */
   Perf: token<PerfService>('perf'),
   /** 帧预算调度器（分阶段 / 优先级 / 软帧预算） */

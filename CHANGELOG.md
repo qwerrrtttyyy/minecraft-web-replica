@@ -4,6 +4,19 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [Unreleased]
+
+### 实验性特性
+
+- **Rust 插件 V2**：在既有插件体系 V2 下新增 Rust→WASM 插件（宿主运行时不动，B 路线）。
+  两个 crate 覆盖两种载体——`calc`（`wasm:module`，零 import 确定性矿脉场）与 `host`
+  （`wasm:host`，订阅 `worldgen:column` 写银/锡/紫水晶矿脉）；工具链为 `rustc --target
+  wasm32-unknown-unknown` + C ABI（不用 wasm-bindgen，保持多语言通用）。「用 WASM 注册
+  服务」限定在编译层：`services/manifest.json` 静态声明服务，组装根按清单 provide 进容器，
+  运行时不开放动态注册。复用 `settings.experimental` 开关整组启用/停用，启用失败容错回滚。
+  产物 base64 随源码提交、CI 无需 Rust 工具链；设计见 `docs/RUST_PLUGIN_V2.md`，
+  回归入口 `npm run test:plugin-rust-v2`。
+
 ## [1.6.4] 热带风光 - 2026-12-05
 
 > 版本回溯：本条目原以 `1.7.0-alpha.1` 记录（PR #81 → main `ec4d15e`，未打 tag）；
