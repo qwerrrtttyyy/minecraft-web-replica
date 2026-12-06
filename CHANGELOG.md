@@ -297,6 +297,17 @@
   必须入对应权限、只读集合不得入表、未分类即失败；顶层方法必须挂权限或列入
   `SAFE_TOP_LEVEL`（version / release / batch / batchAsync）。新增 API 方法时静默漏权会直接 CI 失败。
 
+### 性能
+
+- **熔炉面板背包格签名去重**：主循环每帧调 `refresh()`，原实现每帧清空重绑
+  全部背包格 DOM（数十次创建 + 事件监听）。现按材料列表签名（JSON 序列化）
+  跳过未变化的重建；数量 / 种类变化仍立即重建。烧炉面板开启期间不再有
+  持续布局抖动（行为由 `test/furnace.test.ts` 五项回归锁定）。
+- **脏队列构建池化**：`ChunkManager` 派发前把 `world.dirty` 转 `DirtyEntry[]`，
+  entry 与列表按下标复用、解析走新的 `parseSectionKeyInto` 暂存数组，消除
+  快速移动时每帧等量分配。合成微基准（min-of-7）：dirty=64 时
+  0.049 → 0.034 ms/帧，分配 128 → 0/帧。
+
 ### 兼容性
 
 - 非批处理路径行为逐项不变；插件视图白名单同步加入 `batch` / `batchAsync`。
@@ -315,9 +326,9 @@
   engine 只读视图（活值转发、句柄不可见）用例。
 - `test/permission-table-check.cjs`：**68 条权限路径 · 16 个命名空间全量分类 · 顶层 16 项**全过
   （含 engine 视图与 EngineView interface 双向一致）。
-- `npm run test:vitest` 全量 **489 项 / 74 文件**全过；`typecheck` 0 error；`biome check`
-  0 error；`build` 单文件产物通过；`check:version` / `check:docs` / `run-verify --check`
-  （75 用例 / 7 分组清单自检）全过。
+- `npm run test:vitest` 全量 **494 项 / 75 文件**全过（新增 `test/furnace.test.ts` 五项）；
+  `typecheck` 0 error；`biome check` 0 error；`build` 单文件产物通过；
+  `check:version` / `check:docs` / `run-verify --check`（75 用例 / 7 分组清单自检）全过。
 
 ## [1.6.5-alpha.2] 飘摇的植物 - 2026-12-06
 
