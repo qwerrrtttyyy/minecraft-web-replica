@@ -84,7 +84,7 @@ export type BiomeId =
   | 'deep_ocean'
   | 'coral_reef'
   | 'kelp_forest'
-  // 1.7.0-alpha.1 热带风光：3 个热带群系（末尾追加，既有 24 项顺序不动；存档 / 诊断按字符串记录 biome 名）
+  // 1.6.4 热带风光：3 个热带群系（末尾追加，既有 24 项顺序不动；存档 / 诊断按字符串记录 biome 名）
   | 'frozen_ocean'
   | 'palm_beach'
   | 'mangrove'

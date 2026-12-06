@@ -418,7 +418,7 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     orchid: 0.7,
     sage: 0.62,
     pitcher_plant: 0.78,
-    // v1.7.0-alpha.1 热带风光
+    // 1.6.4 热带风光
     palm_sapling: 0.72,
     mangrove_sapling: 0.72,
     tropical_grass: 0.88,

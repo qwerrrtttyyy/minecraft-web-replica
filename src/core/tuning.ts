@@ -757,7 +757,7 @@ export const TRADER_TRADES: readonly TradeOffer[] = [
 ];
 
 /**
- * 中暑数值中心（1.7.0-alpha.1 热带风光）：镜像 COLD 的热端对偶。
+ * 中暑数值中心（1.6.4 热带风光）：镜像 COLD 的热端对偶。
  * - tempThreshold：列温度超过该值才开始积累暴晒惩罚；
  * - noonPenalty：正午满日晒的基准每秒热应激（按温度超出幅度线性缩放）；
  * - shelterMultiplier：树荫 / 屋檐下的衰减（复用寒冷侧同款遮蔽判定）；
@@ -772,7 +772,7 @@ export const HEAT = {
 } as const;
 
 /**
- * 热浪数值中心（1.7.0-alpha.1 热带风光）：镜像 COLD_WAVE 的周期性热浪。
+ * 热浪数值中心（1.6.4 热带风光）：镜像 COLD_WAVE 的周期性热浪。
  * 字段语义与 COLD_WAVE 一致；penalty 是热浪期每秒额外热应激。
  */
 export const HEAT_WAVE = {

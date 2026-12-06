@@ -61,7 +61,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 「愿春风永续」内容更新后：新增 8 种花卉（插件 id 190~197）、蜜蜂实体与风场系统；
 `test:wind` / `test:bee` / `test:ocean` / `test:ids` 挂入 verify；插件植物共 22 种。
 
-1.7.0-alpha.1「热带风光」更新后：`test:terrain-system` 扩为 **140 组**（**27 群系**，新增棕榈岛滩 / 红树林 / 火山岛），末位追加热带段 `palm_log` … `mangrove_sapling`（id **230~255**），内置方块总数 **227**、最大 id **255**；因 230~255 被内置占满，mod 分配器起点后移到 **256**（容量 **65280**）；新增 `test:tropic`（45 项）挂入 verify 与 verify:node；插件植物 28 种（新增 92~97 热带花卉洞位）。
+1.6.4「热带风光」更新后：`test:terrain-system` 扩为 **140 组**（**27 群系**，新增棕榈岛滩 / 红树林 / 火山岛），末位追加热带段 `palm_log` … `mangrove_sapling`（id **230~255**），内置方块总数 **227**、最大 id **255**；因 230~255 被内置占满，mod 分配器起点后移到 **256**（容量 **65280**）；新增 `test:tropic`（45 项）挂入 verify 与 verify:node；插件植物 28 种（新增 92~97 热带花卉洞位）。
 
 **执行顺序**：纯逻辑测试全部由 Vitest 直吃 `src` TS，无快照前置；`npm run test:vitest` 覆盖全部 `test/*.test.ts`，`verify:node` 为本地 Node 侧门禁。
 

@@ -495,7 +495,7 @@ describe('terrain-system', () => {
         'coral_reef',
         'kelp_forest',
         'frozen_ocean',
-        // 1.7.0-alpha.1 热带风光：3 个热带群系（第 25~27 个，末尾追加）
+        // 1.6.4 热带风光：3 个热带群系（第 25~27 个，末尾追加）
         'palm_beach',
         'mangrove',
         'volcano',

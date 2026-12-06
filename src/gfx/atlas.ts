@@ -3709,7 +3709,7 @@ export class TextureAtlas {
       };
     this.painters.set('crab_leg', crabLegPainter(0xc4453a, 0xf2e8dc, false));
     this.painters.set('cooked_crab_leg', crabLegPainter(0xb0543a, 0xf2ddb8, true));
-    // ---- 1.7.0-alpha.1 热带风光：棕榈 / 椰子 / 红树林 / 火山 / 沙滩装饰，追加在末尾保持既有 tile 索引不变 ----
+    // ---- 1.6.4 热带风光：棕榈 / 椰子 / 红树林 / 火山 / 沙滩装饰，追加在末尾保持既有 tile 索引不变 ----
     // 棕榈原木：浅色木质 + 环状叶鞘节疤（侧面横带，区别于纵向纹的温带树）
     this.painters.set('palm_log_side', (p, rng) => {
       fillNoise(p, rng, 0xb9985e, 6);

@@ -119,7 +119,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 「愿春风永续」落地后：插件植物扩为 22 种（新增 8 种花卉 id **190~197**），生态规则扩为 16 条（+ 凋落物循环 1 条）；新增 `test:wind` / `test:bee` / `test:ids`，均挂入 `verify` 与 `verify:node`；图集从 16×16 扩到 32×32（1024 槽）。
 
 16 位方块 id 迁移后：`Chunk.data` 由 `Uint8Array` 换成 `Uint16Array`（光照仍 8 位），`MAX_BLOCK_ID` 255 → **65535**，mod 槽位 26 → **65306**（热带风光合入后起点移到 256、容量 65280，见上）；图集 GRID 32 → **64**（4096 槽，`SIZE` 512 → 1024，内缩像素恒定 0.64px）；Worker 协议 `PROTOCOL_VERSION` 2 → 3，联机 `idFlags` 的 system 标志位从 bit8 上移到 **bit16**；greedy mask key 改为 `id | ao<<16 | sky<<18 | blk<<22`。新增 `test:atlas-equivalence` / `test:mesher-16bit` / `test:id-range`，均挂入 `verify` / `verify:node` / CI 阶段 5。id 上限校验统一取 `MAX_BLOCK_ID`（`editLog` / `session` / `botany` / `save` 四处不再写死 255），`test:id-range` 用 id=300 覆盖「edit log 回放 → 联机编解码 → 存档往返」全链路。
-「热带风光」（1.7.0-alpha.1）落地后：`test:terrain-system` 扩为 **140 组**（**27 群系**，新增棕榈岛滩 / 红树林 / 火山岛）；末位追加热带段 id **230~255**（棕榈木套件 6 / 椰子系 3 / 红树林系 4 / 火山系 5 / 贝壳装饰 4 / 照明底座 4），内置方块总数 **227**、最大 id **255**；因 230~255 已被内置占满，**mod 分配器起点后移到 256、容量 65280**（`MAX_BLOCK_ID` 仍为 65535）；新增 `test:tropic`（45 项）挂入 `verify` 与 `verify:node`。
+「热带风光」（1.6.4）落地后：`test:terrain-system` 扩为 **140 组**（**27 群系**，新增棕榈岛滩 / 红树林 / 火山岛）；末位追加热带段 id **230~255**（棕榈木套件 6 / 椰子系 3 / 红树林系 4 / 火山系 5 / 贝壳装饰 4 / 照明底座 4），内置方块总数 **227**、最大 id **255**；因 230~255 已被内置占满，**mod 分配器起点后移到 256、容量 65280**（`MAX_BLOCK_ID` 仍为 65535）；新增 `test:tropic`（45 项）挂入 `verify` 与 `verify:node`。
 
 1.6.1-alpha.1 机制深化：`PlantTrait.beeAttract` 蜜蜂引力、花田条带聚类（`planFlowerCluster`，flower_forest 显式装饰）、蜜蜂-花正循环（授粉蓄满 → 邻格扩散）、雨雪随风斜飘。
 
