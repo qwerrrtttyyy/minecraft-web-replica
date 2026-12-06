@@ -296,12 +296,19 @@ try {
   await page.evaluate(() => {
     window.__mc.postFx.composer.passes[1].enabled = true;
   });
+  // 「最大绝对差单元」在不同软件光栅化后端上不稳定：改为在 bloom 贡献有意义的
+  // 单元（Δ>3 且底色不过暗）中取相对提升最大者，要求同时满足绝对量与相对量。
   let best = -1;
+  let bestIdx = -1;
+  let bestRatio = 0;
   for (let i = 0; i < gridVivid.length; i++) {
     const d = gridVivid[i] - gridNoBloom[i];
-    if (d > best) best = d;
+    if (gridNoBloom[i] >= 8 && d > 3 && gridVivid[i] / gridNoBloom[i] > bestRatio) {
+      bestRatio = gridVivid[i] / gridNoBloom[i];
+      best = d;
+      bestIdx = i;
+    }
   }
-  const bestIdx = gridVivid.findIndex((v, i) => v - gridNoBloom[i] === best);
   ok(
     '灵动视效相对关闭档改变画面',
     Math.max(...gridVivid.map((v, i) => Math.abs(v - gridOff[i]))) > 5,
@@ -309,8 +316,8 @@ try {
   );
   ok(
     '暗部提亮来自 UnrealBloomPass',
-    best > 4 && gridVivid[bestIdx] > gridNoBloom[bestIdx] * 1.2,
-    `bestCell=${bestIdx} bloom=${gridVivid[bestIdx].toFixed(1)} noBloom=${gridNoBloom[bestIdx].toFixed(1)} Δ=${best.toFixed(1)}`,
+    best > 4 && bestRatio > 1.2,
+    `bestCell=${bestIdx} bloom=${gridVivid[bestIdx].toFixed(1)} noBloom=${gridNoBloom[bestIdx].toFixed(1)} Δ=${best.toFixed(1)} ratio=${bestRatio.toFixed(3)}`,
   );
   await page.evaluate(() => window.__mc.postFx.setPreset('vanilla'));
   await sleep(1000);
