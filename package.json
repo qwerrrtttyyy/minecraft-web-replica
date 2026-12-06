@@ -54,7 +54,7 @@
     "test:content-registries": "vitest run test/content-registries.test.ts",
     "test:texture-spec": "vitest run test/texture-spec.test.ts",
     "test:retention": "vitest run test/chunk-retention.test.ts test/mesh-config-race.test.ts",
-    "test:terrain-system": "vitest run test/terrain-system.test.ts",
+    "test:terrain-system": "vitest run test/terrain-system.test.ts test/world-creation.test.ts",
     "test:content": "vitest run test/content-update.test.ts",
     "test:structure": "vitest run test/structure.test.ts",
     "test:photo": "vitest run test/photo.test.ts",
