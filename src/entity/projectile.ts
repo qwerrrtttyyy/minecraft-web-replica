@@ -15,40 +15,64 @@ import type { EntityManager } from './entity';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** 投射物可选参数：初速 / 重力 / 击退倍率 / 贴图 tile / 命中粒子颜色 */
+export interface ProjectileOpts {
+  speed?: number;
+  gravity?: number;
+  knockback?: number;
+  tile?: string;
+  color?: [number, number, number];
+}
+
 export class ArrowManager {
   private readonly arrows: Arrow[] = [];
   private readonly geo: THREE.BufferGeometry;
   private readonly mat: THREE.MeshBasicMaterial;
   private readonly dir = new THREE.Vector3();
+  /** 非箭投射物（如雪球）的几何与材质按需懒加载并共享 */
+  private readonly projectiles = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.MeshBasicMaterial }>();
 
   constructor(
     private readonly scene: THREE.Scene,
-    atlas: TextureAtlas,
+    private readonly atlas: TextureAtlas,
     private readonly world: World,
     private readonly entities: EntityManager,
     private readonly events: EventService,
     private readonly particles: Particles,
   ) {
-    this.geo = atlas.makeItemGeometry('arrow');
-    this.mat = new THREE.MeshBasicMaterial({
-      map: atlas.texture,
-      vertexColors: true,
-      alphaTest: 0.5,
-    });
+    const arrow = this.projectileFor('arrow');
+    this.geo = arrow.geo;
+    this.mat = arrow.mat;
+  }
+
+  private projectileFor(tile: string): { geo: THREE.BufferGeometry; mat: THREE.MeshBasicMaterial } {
+    let p = this.projectiles.get(tile);
+    if (!p) {
+      p = {
+        geo: this.atlas.makeItemGeometry(tile),
+        mat: new THREE.MeshBasicMaterial({ map: this.atlas.texture, vertexColors: true, alphaTest: 0.5 }),
+      };
+      this.projectiles.set(tile, p);
+    }
+    return p;
   }
 
   get count(): number {
     return this.arrows.length;
   }
 
-  /** 从眼睛位置沿视线射出一支箭；damage 为命中生物造成的伤害 */
-  shoot(origin: THREE.Vector3, direction: THREE.Vector3, damage = RANGED.arrowDamage): void {
+  /** 从眼睛位置沿视线射出投射物；damage 为命中生物造成的伤害，opts 覆盖初速 / 重力 / 击退 / 外观 */
+  shoot(origin: THREE.Vector3, direction: THREE.Vector3, damage = RANGED.arrowDamage, opts: ProjectileOpts = {}): void {
+    const proj = this.projectileFor(opts.tile ?? 'arrow');
     const dir = this.dir.copy(direction).normalize();
     const arrow = new Arrow(
       origin.clone().addScaledVector(dir, 0.6),
-      dir.clone().multiplyScalar(RANGED.arrowSpeed),
+      dir.clone().multiplyScalar(opts.speed ?? RANGED.arrowSpeed),
       damage,
-      new THREE.Mesh(this.geo, this.mat),
+      new THREE.Mesh(proj.geo, proj.mat),
+      opts.gravity ?? RANGED.arrowGravity,
+      opts.knockback ?? 1,
+      opts.color ?? [0.9, 0.25, 0.2],
     );
     arrow.mesh.scale.setScalar(0.16);
     arrow.orient();
@@ -78,8 +102,11 @@ export class ArrowManager {
 
   dispose(): void {
     this.clear();
-    this.geo.dispose();
-    this.mat.dispose();
+    for (const p of this.projectiles.values()) {
+      p.geo.dispose();
+      p.mat.dispose();
+    }
+    this.projectiles.clear();
   }
 }
 
@@ -95,6 +122,9 @@ class Arrow {
     readonly vel: THREE.Vector3,
     readonly damage: number,
     mesh: THREE.Mesh,
+    private readonly gravity: number = RANGED.arrowGravity,
+    private readonly knockback = 1,
+    private readonly hitColor: [number, number, number] = [0.9, 0.25, 0.2],
   ) {
     this.mesh = mesh;
     this.mesh.position.copy(pos);
@@ -106,7 +136,7 @@ class Arrow {
   }
 
   update(dt: number, world: World, entities: EntityManager, particles: Particles, events: EventService): void {
-    this.vel.y -= RANGED.arrowGravity * dt;
+    this.vel.y -= this.gravity * dt;
     this.step.copy(this.vel).multiplyScalar(dt);
     const dist = this.step.length();
     if (dist > 1e-6) {
@@ -115,12 +145,12 @@ class Arrow {
       const entityHit = entities.raycast(this.pos, this.step, dist);
       const useEntity = entityHit && (!blockHit || entityHit.dist < blockHit.dist);
       if (useEntity) {
-        entityHit!.entity.hurt(this.damage, this.pos.x, this.pos.z);
+        entityHit!.entity.hurt(this.damage, this.pos.x, this.pos.z, this.knockback);
         particles.burst(
           entityHit!.entity.pos.x,
           entityHit!.entity.pos.y + entityHit!.entity.height * 0.6,
           entityHit!.entity.pos.z,
-          [0.9, 0.25, 0.2],
+          this.hitColor,
           8,
           0.14,
           2.2,
