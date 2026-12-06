@@ -164,24 +164,16 @@
 ### PR-5: 局域网联机按钮 + 扫码加入
 
 **Files:**
-- Modify: `src/ui/multiplayerPanel.ts`、`src/plugins/builtin/multiplayer.ts`、暂停菜单 / HUD 入口、`docs/ARCHITECTURE.md`、`README.md`、`CHANGELOG.md`
-- Create: `src/ui/qrCode.ts`（或等效轻量方案）
-- Test: 面板逻辑用例（如可测）
+- Add: `src/services/replay/roomCode.ts`、`src/ui/qrCode.ts`、`test/multiplayer-roomcode.test.ts`
+- Modify: `src/ui/multiplayerPanel.ts`、`src/plugins/builtin/multiplayer.ts`、`src/ui/styles.css`（`.mp-qr`）、`CHANGELOG.md`、`README.md`、`docs/ARCHITECTURE.md`、`docs/EXPERIMENTS.md`、`docs/TESTING.md`、`package.json` / lock（`qr-creator`）
 
-**Java 式流程映射（Web 现实）：**
+- [x] **Step 1: 入口与房间码** 暂停菜单「联机」→ 按钮改「对局域网开放」；面板展示房间短码（FNV-1a 6 hex，口头核对）+ 完整 base64 信令；文案对齐 Java「本地世界已开放」语义。
+- [x] **Step 2: 扫码** `qr-creator@1.0.0`（MIT，gzip ≈4.75KB）动态 import，仅宿主开房且码非空时加载；无 canvas / 超长（>2800B）/ 加载失败容器内文字降级；构建增量实测 dist +16,569B（+1.2%），记入 EXPERIMENTS §14。
+- [x] **Step 3: 加入路径** 粘贴房间码「加入房间」（未连接=joinRoom）；新增③「投递」区（已连接=submitCode，宿主按 peer 标签路由、访客投给房主），把「两次搬运」做成显式按钮。
+- [x] **Step 4: 文案与文档** 面板/README/ARCHITECTURE 明示平台限制（无 UDP/mDNS、交互流程仿真、同一网络、手工搬运一次）；CHANGELOG 补全「独乐不如众乐」五段条目。
+- [x] **Step 5: 验证** 面板沿用 `.plugin-panel` / `.mc-*` 规范（仅新增 `.mp-qr` 一条样式）；`test/multiplayer-roomcode.test.ts` 7 项（短码锚定值 / jsdom 按钮流程 / 投递 / QR 三态降级）；浏览器组（真实扫码识别率）由用户执行。
 
-1. 单人游戏打开暂停菜单 → 新增按钮「对局域网开放」。
-2. 点击后创建房间：面板显示**房间码**（短码 + 完整 base64 信令），并可渲染**二维码**供同伴扫码加入；文案语义等同 Java「本地世界已在端口 XXXXX 上开放」。
-3. 同伴在自己机器「联机 → 加入」粘贴房间码，或用手机 / 另一设备扫码填入。
-4. 同网段由 WebRTC host candidate 直连，无需 STUN；宿主面板实时显示已加入成员。
-
-**平台限制（如实写入 UI 文案与文档）：** 浏览器没有 UDP 监听 / mDNS 自动发现，做不到 Java 那种「多人列表自动出现」；本方案是**交互流程仿真**，底层仍是 WebRTC + 人工信令。二维码只是把房间码编码，不引入服务器。
-
-- [ ] **Step 1: 入口与房间码** 暂停菜单按钮；面板房间视图（PR-1 已铺垫）；房间码生成 / 展示。
-- [ ] **Step 2: 扫码** 选轻量方案：优先几 KB 量级、可动态 import 的纯 JS 生成器（或 Canvas 自绘），记录构建体积增量；**不引入重型依赖**。
-- [ ] **Step 3: 加入路径** 粘贴 / 扫码 → Task 1 的加入流程。
-- [ ] **Step 4: 文案与文档** 明示「同一网络」「手动粘贴或扫码一次」；CHANGELOG 写「独乐不如众乐」条目（含「流光（续）」）。
-- [ ] **Step 5: 验证** 面板符合既有 `.plugin-panel` 视觉规范；Node 侧用例；CI 浏览器组由用户执行。
+**实施记录（本地待提交）**：流程上发现并补上了原面板缺失的一环——宿主/访客都没有「把对方回传信令投回去」的入口（PR-1 只覆盖了「加入」与「复制」，双向搬运只能靠再点一次「加入房间」碰运气）；本次以 `onDeliver` 显式补齐，这是 Java 式单向开放体验能闭环的关键。
 
 ---
 

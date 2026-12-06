@@ -1,14 +1,17 @@
 /**
- * 联机面板（v1.6.0-beta.3 M3；v1.7.1-alpha.1「独乐不如众乐」扩展为多访客房间）。
+ * 联机面板（v1.6.0-beta.3 M3；v1.7.1-alpha.1「独乐不如众乐」多访客房间 +
+ * PR-5 局域网开放流程的 Web 仿真）。
  *
- * 只做「人工搬运信令」这一步：创建房间 → 复制 base64 文本 → 发给对方；
- * 加入房间 → 粘贴对方文本。没有服务器、没有账号，双方各复制一次即可连通。
- * 多访客下宿主的每位访客各占一条通道、各自一份待发信令（面板按 peer 分槽展示）。
+ * 形态对齐 Java「对局域网开放」：宿主开房 → 拿房间码（文本 + 二维码）发给同伴；
+ * 同伴粘贴加入；此后每收到对方一批回传信令就「投递」回去，双向各一次即可连通。
+ * 浏览器没有 UDP 监听 / mDNS 自动发现——底层仍是 WebRTC + 人工信令，文案如实说明。
  *
- * 面板本身不含协议逻辑，全部委托给 `MultiplayerLink`（可单测）与两个剪贴板动作。
+ * 面板本身不含协议逻辑，全部委托给 `MultiplayerLink`（可单测）与剪贴板动作。
  * 视觉沿用既有 `.plugin-panel` / `.mc-textarea` / `.opt-row` 规范，不新增样式。
  */
 import type { LinkStatus, MultiplayerLink } from '../services/replay/linkup';
+import { roomShortCode } from '../services/replay/roomCode';
+import { renderRoomQr } from './qrCode';
 
 const h = (tag: string, cls?: string, text?: string): HTMLElement => {
   const el = document.createElement(tag);
@@ -19,10 +22,15 @@ const h = (tag: string, cls?: string, text?: string): HTMLElement => {
 
 export interface MultiplayerPanelOptions {
   readonly link: MultiplayerLink;
-  /** 创建房间（宿主）；参数为人数上限 */
+  /** 对局域网开放（宿主）；参数为人数上限 */
   readonly onHost: (capacity: number) => void;
-  /** 加入房间（访客），返回投递的信令条数 */
+  /** 加入房间（访客，未连接时）；返回投递的信令条数 */
   readonly onJoin: (code: string) => number;
+  /**
+   * 投递对方回传的这串（已连接时）：宿主按 peer 标签路由，访客投给房主。
+   * 装配层负责在未连接时退回加入语义。
+   */
+  readonly onDeliver: (code: string) => number;
   /** 把文本写进剪贴板（失败时抛错，由面板提示降级方案） */
   readonly onCopy: (text: string) => Promise<void>;
   /** 从剪贴板读文本；不支持时返回 null */
@@ -35,13 +43,20 @@ export class MultiplayerPanel {
   private readonly opts: MultiplayerPanelOptions;
   private hostCode!: HTMLTextAreaElement;
   private guestCode!: HTMLTextAreaElement;
+  private returnCode!: HTMLTextAreaElement;
+  private returnLabel!: HTMLElement;
+  private deliverBtn!: HTMLButtonElement;
   private statusEl!: HTMLElement;
   private logEl!: HTMLElement;
   private memberEl!: HTMLElement;
+  private shortCodeEl!: HTMLElement;
+  private qrBox!: HTMLElement;
   /** 多访客：每位访客一份待发信令（避免把 A 的 answer 发给了 B） */
   private peerBox!: HTMLElement;
   private peerAreas: { peerId: string; textarea: HTMLTextAreaElement }[] = [];
   private peerKey = '';
+  /** 上次画出二维码的房间码载荷；不变不重绘（300ms 轮询下省掉重复绘制） */
+  private lastQrPayload = '';
   private capacityInput!: HTMLInputElement;
   private timer = 0;
 
@@ -51,7 +66,7 @@ export class MultiplayerPanel {
     this.root = h('div', 'plugin-panel mp-panel');
 
     const actions = h('div', 'mp-actions');
-    const hostBtn = h('button', 'mc-btn mc-btn-small', '创建房间') as HTMLButtonElement;
+    const hostBtn = h('button', 'mc-btn mc-btn-small', '对局域网开放') as HTMLButtonElement;
     hostBtn.addEventListener('click', () => this.onHostClick());
     const joinBtn = h('button', 'mc-btn mc-btn-small', '加入房间') as HTMLButtonElement;
     joinBtn.addEventListener('click', () => this.onJoinClick());
@@ -70,18 +85,34 @@ export class MultiplayerPanel {
     actions.appendChild(capLabel);
     this.root.appendChild(actions);
 
-    this.root.appendChild(h('div', 'mp-label', '① 把这串发给对方（宿主）'));
+    this.shortCodeEl = h('div', 'cooking-note', '');
+    this.root.appendChild(this.shortCodeEl);
+
+    this.root.appendChild(h('div', 'mp-label', '① 把这串发给同伴（或让他们扫二维码）'));
     this.hostCode = h('textarea', 'mc-textarea mp-code') as HTMLTextAreaElement;
     this.hostCode.readOnly = true;
-    this.hostCode.placeholder = '点击「创建房间」后生成';
+    this.hostCode.placeholder = '点击「对局域网开放」后生成';
     const copyBtn = h('button', 'mc-btn mc-btn-small', '复制这串') as HTMLButtonElement;
     copyBtn.addEventListener('click', () => void this.onCopyClick());
     this.root.append(this.hostCode, copyBtn);
+    this.qrBox = h('div', 'mp-qr');
+    this.root.appendChild(this.qrBox);
 
-    this.root.appendChild(h('div', 'mp-label', '② 粘贴对方发来的内容（访客）'));
+    this.root.appendChild(h('div', 'mp-label', '② 粘贴对方发来的房间码'));
     this.guestCode = h('textarea', 'mc-textarea mp-code') as HTMLTextAreaElement;
-    this.guestCode.placeholder = '把对方那串完整粘贴到这里，再点「加入房间」';
+    this.guestCode.placeholder = '对方那串完整粘贴到这里（扫码得到的那串也行），再点「加入房间」';
     this.root.appendChild(this.guestCode);
+
+    this.returnLabel = h('div', 'mp-label', '③ 同伴回传的这串（粘进来投递）');
+    this.root.appendChild(this.returnLabel);
+    this.returnCode = h('textarea', 'mc-textarea mp-code') as HTMLTextAreaElement;
+    this.returnCode.placeholder = '每收到对方一批新信令就粘到这里，点「投递」';
+    const pasteReturnBtn = h('button', 'mc-btn mc-btn-small', '粘贴') as HTMLButtonElement;
+    pasteReturnBtn.addEventListener('click', () => void this.onPasteReturnClick());
+    this.deliverBtn = h('button', 'mc-btn mc-btn-small', '投递') as HTMLButtonElement;
+    this.deliverBtn.disabled = true;
+    this.deliverBtn.addEventListener('click', () => this.onDeliverClick());
+    this.root.append(this.returnCode, pasteReturnBtn, this.deliverBtn);
 
     this.statusEl = h('div', 'cooking-note', '');
     this.logEl = h('div', 'mp-log', '');
@@ -93,7 +124,7 @@ export class MultiplayerPanel {
       h(
         'div',
         'cooking-note',
-        '联机是可选模式：不创建房间时，游戏与未安装本功能时完全一致。同一网络下把信令发给对方即可加入，人数上限可在创建房间时设定。',
+        '同一网络下：点「对局域网开放」当宿主，或粘贴对方的房间码「加入房间」，之后各自把对方回传的这串「投递」回来。浏览器没有 Java 那种局域网自动发现，需要手工搬运一次信令（可扫码），详见联机面板说明。',
       ),
     );
 
@@ -127,11 +158,17 @@ export class MultiplayerPanel {
   }
 
   private onJoinClick(): void {
-    const code = this.guestCode.value;
-    const n = this.opts.onJoin(code);
+    const n = this.opts.onJoin(this.guestCode.value);
     this.refresh();
     if (n === 0) this.flash('没解析到有效信令：请确认粘贴的是对方完整的那一串');
     else this.flash(`已投递 ${n} 条信令，等待通道建立…`);
+  }
+
+  private onDeliverClick(): void {
+    const n = this.opts.onDeliver(this.returnCode.value);
+    this.refresh();
+    if (n === 0) this.flash('没解析到有效信令：请确认粘贴的是对方完整的那一串');
+    else this.flash(`已投递 ${n} 条信令`);
   }
 
   private async onCopyClick(): Promise<void> {
@@ -150,12 +187,20 @@ export class MultiplayerPanel {
   }
 
   private async onPasteClick(): Promise<void> {
+    await this.fillFromClipboard(this.guestCode, '对方那串');
+  }
+
+  private async onPasteReturnClick(): Promise<void> {
+    await this.fillFromClipboard(this.returnCode, '回传的这串');
+  }
+
+  private async fillFromClipboard(target: HTMLTextAreaElement, what: string): Promise<void> {
     const text = await this.opts.onPaste();
     if (text === null) {
-      this.flash('剪贴板不可读：请直接粘贴到输入框');
+      this.flash(`剪贴板不可读：请直接粘贴到输入框（${what}）`);
       return;
     }
-    this.guestCode.value = text;
+    target.value = text;
   }
 
   private flash(text: string): void {
@@ -168,6 +213,9 @@ export class MultiplayerPanel {
     this.renderStatus(s);
     this.renderMembers(s);
     this.renderPeerSlots(s);
+    this.renderRoomHeader(s);
+    this.renderReturn(s);
+    void this.renderQr(s);
   }
 
   private renderStatus(s: LinkStatus): void {
@@ -191,6 +239,44 @@ export class MultiplayerPanel {
       s.role === 'host'
         ? `在线 ${s.members.length}${cap} 人：${names}`
         : `房间里 ${s.members.length}${cap} 人：${names}`;
+  }
+
+  /** 宿主：房间短码（口头核对用）。访客：留空 */
+  private renderRoomHeader(s: LinkStatus): void {
+    if (s.role !== 'host') {
+      this.shortCodeEl.textContent = '';
+      return;
+    }
+    const code = this.link.code();
+    this.shortCodeEl.textContent = code
+      ? `房间短码 ${roomShortCode(code)}（口头核对用，不参与连接）`
+      : '房间已开放：等你把房间码发给第一位同伴';
+  }
+
+  /** 回传区：只有已连接（任一角色）才可投递 */
+  private renderReturn(s: LinkStatus): void {
+    const active = s.role !== 'none';
+    this.deliverBtn.disabled = !active;
+    this.returnLabel.textContent =
+      s.role === 'guest' ? '③ 把宿主的后续信令粘进来投回去' : '③ 同伴回传的这串（粘进来投递）';
+  }
+
+  /**
+   * 宿主二维码：房间码是累积串，握手期间会持续变长，只在载荷变化时重绘。
+   * 画不了（无 canvas / 超长 / 库加载失败）时容器内留文字降级。
+   */
+  private renderQr(s: LinkStatus): Promise<boolean> {
+    if (s.role !== 'host') {
+      if (this.lastQrPayload !== '') {
+        this.lastQrPayload = '';
+        this.qrBox.textContent = '';
+      }
+      return Promise.resolve(true);
+    }
+    const payload = this.link.code();
+    if (payload === '' || payload === this.lastQrPayload) return Promise.resolve(true);
+    this.lastQrPayload = payload;
+    return renderRoomQr(this.qrBox, payload);
   }
 
   /**

@@ -756,6 +756,11 @@ id 字典序），`list()` 暴露 priority。内置扩展包现含 16 条生态�
 
 纯逻辑适配层在 `src/player/playerHooks.ts`，Player 只调用其中函数，玩法全部留给插件。
 
+**联机插件**（`core:multiplayer`，1.7.1-alpha.1）：经 `PanelHost.register` 挂暂停菜单
+「联机」面板，协议与会话在 `src/services/replay/`（传输 / 信令 / 会话 / 宿主聚合 /
+出站预算 / 房间码），渲染镜像在 `src/entity/remoteEntities.ts` / `remotePlayers.ts`。面板不新增核心接口，只经
+PanelHost、帧系统与插件事件接入；房间短码 / 二维码为纯前端展示（qrCode 动态 import）。
+
 **确定性掉落接缝**：`rollDrops(specs, ctx)` 是掉落判定的唯一接缝——测试直接对纯函数
 断言概率 / 区间 / 条件，玩家与实体只是两个 adapter（分别以 `b:x,y,z` 与 `e:id:serial`
 为来源标识），新增掉落来源不必改判定逻辑。

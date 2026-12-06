@@ -30,6 +30,8 @@ export const multiplayerPlugin: PluginDefinition = {
       link,
       onHost: (capacity) => link.hostRoom(world, { capacity }),
       onJoin: (code) => link.joinRoom(world, code),
+      // 已连接：把对方回传的信令投回去（宿主按 peer 标签路由）；未连接等同加入
+      onDeliver: (code) => (link.isActive ? link.submitCode(code) : link.joinRoom(world, code)),
       onCopy: copyText,
       onPaste: pasteText,
     });

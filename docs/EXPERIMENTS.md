@@ -624,3 +624,26 @@ npm run test:experiments3d
   per-peer 预算窗口随 `removePeer` / `forget` 同步收缩，不留历史 peer。
 - strict 口径未动：本轮改动全部位于联机装配与会话发送路径；单机渲染 / 模拟零变化
   （`worldSimulationPolicy` 门控自 PR-3 起生效），帧率对照留真机复测。
+
+## 14. 局域网按钮 + 扫码：依赖与构建体积（v1.7.1 PR-5，2026-12-06）
+
+**背景**：Java 式「对局域网开放 → 他人加入」在浏览器里没有 UDP / mDNS 支撑，本段是
+交互流程仿真：同一套 WebRTC + 人工信令之上，把「开房 / 房间码 / 二维码 / 投递」做成
+明确按钮与文案。测量目标只有一个——新增 QR 生成器带来的构建增量。
+
+**方案**：`qr-creator@1.0.0`（MIT，基于 kazuhikoarase qrcode-generator 裁剪版，
+官方口径 12.2 KB minified / 4.75 KB gzipped），**动态 import**：仅在宿主开房且房间码
+非空时加载，首屏不常驻。无 canvas 2D / 文本超 QR V40-L 容量 / 库加载失败时容器内降级
+为文字提示，「复制文本房间码」始终是保底路径。
+
+**构建实测**（`npm run build`，dist 单文件，同一命令前后对比）：
+
+| 口径 | 变更前 | 变更后 | 增量 |
+| --- | --- | --- | --- |
+| `dist/index.html`（字节） | 1,363,526 | 1,380,095 | **+16,569 B（约 +1.2%）** |
+
+增量为 qr-creator minified 库体 + 面板/短码逻辑；PWA precache 条目数不变（5 条）。
+无运行时网络请求、无新增设置项、strict 性能口径不涉及（纯 UI 文本绘制，不进渲染循环）。
+
+**验证**：`test/multiplayer-roomcode.test.ts` 7 项（短码确定性锚定值、面板 jsdom
+流程、QR 降级三态）；真实扫码识别率与移动端相机体验由用户在浏览器组复测。

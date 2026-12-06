@@ -107,6 +107,7 @@
     "test:snapshot-retired": "node test/snapshot-retired-check.cjs"
   },
   "dependencies": {
+    "qr-creator": "^1.0.0",
     "three": "0.170.0"
   },
   "devDependencies": {

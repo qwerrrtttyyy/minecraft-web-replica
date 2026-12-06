@@ -2287,3 +2287,13 @@ img {
 .mp-cap .mc-input {
   width: 56px;
 }
+/* 房间二维码容器：canvas 由 qr-creator 动态创建；白描边当静区提升扫码识别率 */
+.mp-qr {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
+}
+.mp-qr canvas {
+  outline: 4px solid #f0f0f0;
+  image-rendering: pixelated;
+}
