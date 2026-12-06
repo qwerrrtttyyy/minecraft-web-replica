@@ -11,6 +11,8 @@ export class AIService {
   private enabled = true;
   /** 每帧 AI 更新预算（毫秒），超时下帧继续，不阻塞渲染。 */
   private readonly budgetMs = 2;
+  /** TickContext 按实体缓存复用（见 ctxFor） */
+  private readonly ctxCache = new WeakMap<object, TickContext>();
 
   constructor(
     private readonly world: {
@@ -63,31 +65,50 @@ export class AIService {
     const start = Date.now();
     for (const comp of this.components.values()) {
       if (!comp.enabled) continue;
-      const e = comp.entity as any;
-      comp.blackboard.set('onGround', e.onGround === true);
-      if (typeof e.hp === 'number') comp.blackboard.set('hp', e.hp);
-      if (typeof e.maxHp === 'number') comp.blackboard.set('maxHp', e.maxHp);
-      const ctx = this.makeCtx(comp.entity, dt);
-      comp.tick(dt, ctx);
+      const e = comp.entity as unknown as { onGround?: unknown; hp?: unknown; maxHp?: unknown };
+      // 值变化才写黑板：原实现每帧对同值重复 map.set
+      const onGround = e.onGround === true;
+      if (comp.blackboard.get<boolean>('onGround') !== onGround) comp.blackboard.set('onGround', onGround);
+      if (typeof e.hp === 'number' && comp.blackboard.get<number>('hp') !== e.hp) comp.blackboard.set('hp', e.hp);
+      if (typeof e.maxHp === 'number' && comp.blackboard.get<number>('maxHp') !== e.maxHp) {
+        comp.blackboard.set('maxHp', e.maxHp);
+      }
+      comp.tick(dt, this.ctxFor(comp, dt));
       if (Date.now() - start >= this.budgetMs) break;
     }
   }
 
-  private makeCtx(entity: EntityLike, dt: number): TickContext {
-    const comp = this.components.get(entity)!;
-    const rng = (label = 'default'): number => mulberry32(hashSeed(this.seed, entity.id, label))();
-    return {
-      entity,
-      world: this.world,
-      playerPos: this.frameCtx.playerPos,
-      daylight: this.frameCtx.daylight,
-      playerDead: this.frameCtx.playerDead,
-      rng,
-      events: this.events,
-      api: this.api,
-      blackboard: comp.blackboard,
-      dt,
-    } as TickContext;
+  /**
+   * TickContext 按实体缓存复用（原实现每组件每帧新建对象 + rng 闭包）。
+   * 行为树节点都在 tick 内即时读取 ctx，无跨帧持有（已核对 actions / conditions /
+   * decorators / composites / Perception），因此逐帧只更新会变化的字段即可。
+   */
+  private ctxFor(comp: AIComponent, dt: number): TickContext {
+    const entity = comp.entity;
+    let ctx = this.ctxCache.get(entity);
+    if (!ctx) {
+      const rng = (label = 'default'): number => mulberry32(hashSeed(this.seed, entity.id, label))();
+      ctx = {
+        entity,
+        world: this.world,
+        playerPos: this.frameCtx.playerPos,
+        daylight: this.frameCtx.daylight,
+        playerDead: this.frameCtx.playerDead,
+        rng,
+        events: this.events,
+        api: this.api,
+        blackboard: comp.blackboard,
+        dt,
+      } as TickContext;
+      this.ctxCache.set(entity, ctx);
+    } else {
+      ctx.playerPos = this.frameCtx.playerPos;
+      ctx.daylight = this.frameCtx.daylight;
+      ctx.playerDead = this.frameCtx.playerDead;
+      ctx.api = this.api;
+      ctx.dt = dt;
+    }
+    return ctx;
   }
 
   enable(): void {
