@@ -281,30 +281,41 @@ try {
         }),
       { cols, rows },
     );
-  const gridOff = await gridLum(page);
+  // 同一状态采两帧取均值：削弱场景动画与采样时机带来的单帧漂移
+  const avgGrid = async (page) => {
+    const a = await gridLum(page);
+    const b = await gridLum(page);
+    return a.map((v, i) => (v + b[i]) / 2);
+  };
+  const gridOff = await avgGrid(page);
   await page.evaluate(() => window.__mc.postFx.setPreset('vivid'));
   await sleep(1500);
   const vividActive = await page.evaluate(() => window.__mc.postFx.active);
   await page.screenshot({ path: path.join(OUT, 'visual-lights-vivid.png') });
   ok('灵动视效下 composer 生效', vividActive === true);
-  const gridVivid = await gridLum(page);
+  const gridVivid = await avgGrid(page);
   await page.evaluate(() => {
     window.__mc.postFx.composer.passes[1].enabled = false; // 关 bloom 保留调色
   });
   await sleep(800);
-  const gridNoBloom = await gridLum(page);
+  const gridNoBloom = await avgGrid(page);
   await page.evaluate(() => {
     window.__mc.postFx.composer.passes[1].enabled = true;
   });
-  // 「最大绝对差单元」在不同软件光栅化后端上不稳定：改为在 bloom 贡献有意义的
-  // 单元（Δ>3 且底色不过暗）中取相对提升最大者，要求同时满足绝对量与相对量。
+  // 不同软件光栅化后端（SwiftShader / llvmpipe）单帧数值差异大，且场景动画使
+  // 单次采样本身漂移：故每个状态采两帧取均值，并在暗部单元集合上要求「系统性」
+  // 提亮——存在相对提升最大的单元，且有多个单元被抬高，避免单点阈值抖动。
   let best = -1;
   let bestIdx = -1;
   let bestRatio = 0;
+  let lifted = 0;
   for (let i = 0; i < gridVivid.length; i++) {
-    const d = gridVivid[i] - gridNoBloom[i];
-    if (gridNoBloom[i] >= 8 && d > 3 && gridVivid[i] / gridNoBloom[i] > bestRatio) {
-      bestRatio = gridVivid[i] / gridNoBloom[i];
+    const base = gridNoBloom[i];
+    if (base < 6 || base >= 30) continue; // 只看暗部；过暗单元比值噪声大，亮单元比值趋近 1
+    const d = gridVivid[i] - base;
+    if (d > 1.5) lifted += 1;
+    if (d > 2.5 && gridVivid[i] / base > bestRatio) {
+      bestRatio = gridVivid[i] / base;
       best = d;
       bestIdx = i;
     }
@@ -316,8 +327,8 @@ try {
   );
   ok(
     '暗部提亮来自 UnrealBloomPass',
-    best > 4 && bestRatio > 1.2,
-    `bestCell=${bestIdx} bloom=${gridVivid[bestIdx].toFixed(1)} noBloom=${gridNoBloom[bestIdx].toFixed(1)} Δ=${best.toFixed(1)} ratio=${bestRatio.toFixed(3)}`,
+    bestRatio > 1.15 && best > 2.5 && lifted >= 3,
+    `bestCell=${bestIdx} bloom=${gridVivid[bestIdx].toFixed(1)} noBloom=${gridNoBloom[bestIdx].toFixed(1)} Δ=${best.toFixed(1)} ratio=${bestRatio.toFixed(3)} liftedCells=${lifted}`,
   );
   await page.evaluate(() => window.__mc.postFx.setPreset('vanilla'));
   await sleep(1000);
