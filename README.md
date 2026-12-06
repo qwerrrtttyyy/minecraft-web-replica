@@ -667,6 +667,7 @@ CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
 - 📜 [更新日志](CHANGELOG.md) · [行为准则](CODE_OF_CONDUCT.md) · [安全策略](SECURITY.md)
 - 🔒 发现安全漏洞请按 [SECURITY.md](SECURITY.md) 私密报告，**不要**公开提 Issue
 
-AI 辅助的贡献同样欢迎：请由提交者逐行核验、如实标注 `Co-authored-by`，并对照硬规则自查。
+完全由 AI 编写的贡献同样欢迎（本项目是纯 AI 实验项目）：遵守硬规则、在提交信息或
+PR 描述中如实标注 AI 参与即可。
 
 内容由 AI 生成

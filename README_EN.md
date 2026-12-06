@@ -152,8 +152,10 @@ Details in the Chinese README § 版本规范. Full history in [CHANGELOG.md](CH
 
 Contributions welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) first — it lists the
 hard rules (block ids are append-only, never bump version numbers in PRs, worker-side data
-purity, …) derived from `docs/PROJECT-EXPERIENCE.md`. AI-assisted contributions are welcome
-with human verification and proper `Co-authored-by` attribution.
+purity, …) derived from `docs/PROJECT-EXPERIENCE.md`. This project is a pure-AI experiment
+(everything is AI-generated, humans only set direction); fully AI-written contributions are
+welcome as long as they follow the hard rules and are clearly labeled (e.g. `Co-authored-by`)
+in the commit message or PR description.
 
 - 🐛 [Bug report](../../issues/new?template=bug_report.yml) · [Feature request](../../issues/new?template=feature_request.yml)
 - 🔒 Security issues: see [SECURITY.md](SECURITY.md) — do **not** file public issues
