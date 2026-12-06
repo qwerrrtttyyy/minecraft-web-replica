@@ -294,9 +294,10 @@ async function boot() {
   sound.setEnabled(settings.sound);
   plugins.setExperimental(settings.experimental);
   if (qs.get('terrain') === 'density') settings.densityTerrain = true;
-  // 画面效果预设：URL ?post=off|vanilla|vivid 覆盖（实验与截图用）
+  // 画面效果预设：URL ?post=off|vanilla|vivid 覆盖（实验与截图用，不写入 localStorage）
   const postParam = qs.get('post');
-  if (isPostFxPreset(postParam)) settings.postFx = postParam;
+  let urlPostFxOverride: PostFxPreset | null = null;
+  if (isPostFxPreset(postParam)) urlPostFxOverride = postParam;
   const packedLighting = qs.get('lighting') !== 'float2';
   let activeTexturePackName = '经典（程序化）';
   let texturePackImportSeq = 0;
@@ -666,7 +667,8 @@ async function boot() {
   player.viewBob = settings.viewBob;
   player.autoJump = settings.autoJump;
   applyQuality(settings.quality);
-  postFx.setPreset(settings.postFx);
+  // URL ?post= 覆盖优先于持久化设置，但 URL 值本身不写入 localStorage
+  postFx.setPreset(urlPostFxOverride ?? settings.postFx);
   chunks.setGenThreads(settings.genThreads);
   // 实验性玩法初始值（从 localStorage / 存档还原后立即推送到子系统）
   botany.setTickSpeed(settings.randomTickSpeed);
@@ -1481,7 +1483,7 @@ async function boot() {
     player.autoJump = settings.autoJump;
     if (touch) touch.lookScale = settings.touchSensitivity;
     applyQuality(settings.quality);
-    postFx.setPreset(settings.postFx);
+    postFx.setPreset(urlPostFxOverride ?? settings.postFx);
     debugOn = settings.debugOverlay;
     if (!debugOn) hud.setDebug(null);
     chunks.greedy = settings.greedy;
@@ -2863,14 +2865,17 @@ async function boot() {
     name: 'post-fx',
     phase: 'post',
     priority: 9,
-    update: () => {
+    update: (dt) => {
       if (!postFx.active) return;
       const vs = sky.visualState();
-      postFx.setMood({
-        daylight: vs.daylight,
-        weatherDarkness: vs.weatherDarkness,
-        flash: vs.weatherFlash,
-      });
+      postFx.setMood(
+        {
+          daylight: vs.daylight,
+          weatherDarkness: vs.weatherDarkness,
+          flash: vs.weatherFlash,
+        },
+        dt,
+      );
       // 入水扭曲与天空的水下大气、HUD 叠层共用同一真源 player.eyeInWater
       postFx.setUnderwater(player.eyeInWater && (mode === 'playing' || mode === 'paused') ? 1 : 0);
     },

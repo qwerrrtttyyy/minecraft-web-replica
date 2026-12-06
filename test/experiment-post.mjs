@@ -261,6 +261,33 @@ try {
   fs.writeFileSync(path.join(OUT, 'post-exp-results.json'), JSON.stringify({ summary, results }, null, 2));
   console.log('\n===== 摘要 =====');
   console.log(JSON.stringify(summary, null, 2));
+
+  // ---- 受控实验有效性闸门（docs/experience/experiment-diagnostics.md）----
+  const NF_GATE = 1.5; // 两轮 off 之间的帧间差，应远小于 effect 差异
+  const requiredRounds = ['off1', 'vanilla', 'off2', 'vivid'];
+  const requiredScenes = ['day', 'night'];
+  const qScales = new Set(Object.values(results).map((r) => (r && r.q ? r.q.scale : null)));
+  if (qScales.size !== 1 || !qScales.has(1)) {
+    errors.push(
+      `实验门禁失败：qScale 不统一或不等于 1（${[...qScales].join(', ')}），四轮 MAD 不可比，请固定画质并关闭动态分辨率`,
+    );
+  }
+  if (typeof summary.noiseFloor.day === 'number' && summary.noiseFloor.day > NF_GATE) {
+    errors.push(`实验门禁失败：白昼噪声底 ${summary.noiseFloor.day.toFixed(2)} 超过阈值 ${NF_GATE}，场景未稳定`);
+  }
+  if (typeof summary.noiseFloor.night === 'number' && summary.noiseFloor.night > NF_GATE) {
+    errors.push(`实验门禁失败：夜晚噪声底 ${summary.noiseFloor.night.toFixed(2)} 超过阈值 ${NF_GATE}，场景未稳定`);
+  }
+  for (const r of requiredRounds) {
+    for (const s of requiredScenes) {
+      if (!results[`${r}:${s}`]) {
+        errors.push(`实验门禁失败：缺少场景 ${r}:${s}`);
+      }
+    }
+  }
+  console.log(
+    `[experiment-post] 门禁：qScale=${[...qScales].join(',')} noiseFloor(day=${summary.noiseFloor.day.toFixed(2)},night=${summary.noiseFloor.night.toFixed(2)}) gate=${NF_GATE}`,
+  );
   if (errors.length) {
     console.error(`\n运行期错误 ${errors.length} 条：`);
     for (const e of errors) console.error(` - ${e}`);

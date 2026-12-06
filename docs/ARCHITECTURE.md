@@ -663,8 +663,8 @@ RenderPass → UnrealBloomPass → OutputPass → GradePass(自写 shader)
 ```
 
 - `OutputPass` 是色彩空间收口：renderer 全程 `NoToneMapping + SRGBColorSpace`，
-  tone mapping / sRGB 转换只在 composer 里做一次；调色（饱和 / 对比 / 染色 / 暗角 /
-  入水扭曲）在 OutputPass 之后的 sRGB 空间进行，不做二次色彩空间变换。
+  tone mapping / sRGB 转换只在 composer 里做一次；调色（饱和 / 对比 / 染色 / 暗角）
+  在 OutputPass 之后的 sRGB 空间进行，不做二次色彩空间变换。
 - **预设三档**：`off`（默认，惰性初始化，切回即释放全部 RT）/ `vanilla`（仅微饱和对比，
   bloom 关闭）/ `vivid`（泛光 + 调色 + 暗角）。参数集中在 `POST_FX_PRESET_PARAMS`，
   实例侧保留 `params` 快照供昼夜调制与测试微调。
@@ -676,7 +676,7 @@ RenderPass → UnrealBloomPass → OutputPass → GradePass(自写 shader)
 - **验证**：`test:visual` 在同一页面内切档断言「默认关闭且直出 / vivid 生效 /
   关 bloom 对照出泛光净贡献 / 切回关闭档回基线 / 切换不改天空模拟状态」；
   受控 ABBA 数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §11 与 `test/experiment-post.mjs`。
-- **门控约定**：水面观感升级跟随 `vivid` 档启用，`?water=legacy` 留旧对照（PR-B）。
+- **门控约定**：`off` 档完全绕过 composer 直出；`vanilla` 与 `vivid` 均走 composer，`underwater` 畸变与 `flash` 提亮仅 `vivid` 生效（水面观感升级见 PR-B）。
 
 ## 9. 后续路线（带验收标准）
 

@@ -129,10 +129,14 @@ export class PostFX {
   private pixelRatio = 1;
 
   private time = 0;
+  /** 目标 mood（由 setMouth 写入），render 按 dt 平滑逼近 */
+  private moodTarget = { daylight: 1, darkness: 1, flash: 0, lowSun: 0 };
   /** 平滑后的 mood（避免切换天气 / 昼夜跳变时画面闪动） */
   private moodCur = { daylight: 1, darkness: 1, flash: 0, lowSun: 0 };
   private underwater = 0;
   private underwaterTarget = 0;
+  /** 首次 setMouth 时是否已把 moodCur snap 到目标（避免夜局以白天启动再慢慢变暗） */
+  private _moodInited = false;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples = 0) {
     this.renderer = renderer;
@@ -180,23 +184,39 @@ export class PostFX {
     }
   }
 
-  /** 每帧写入环境情绪（主循环调用；未启用时静默忽略） */
-  setMood(mood: PostFxMood): void {
+  /** 每帧写入环境情绪（主循环调用；未启用时静默忽略）。
+   *  `dt` 为秒；按真实时间平滑（而非按帧），并在首次调用时把 moodCur snap 到目标，
+   *  这样夜局开局即呈夜色，不会先闪白再慢慢变暗。 */
+  setMood(mood: PostFxMood, dt: number = 1 / 60): void {
     if (!this.active) return;
     const daylight = THREE.MathUtils.clamp(mood.daylight, 0, 1);
     const darkness = THREE.MathUtils.clamp(mood.weatherDarkness, 0, 1.2);
     const flash = THREE.MathUtils.clamp(mood.flash ?? 0, 0, 1);
     // 太阳低角度（晨昏）时偏暖；输入缺省时用 daylight 与中午的距离近似
     const lowSun = THREE.MathUtils.clamp(1 - Math.abs(mood.sunElevation ?? daylight * 2 - 1), 0, 1);
-    this.moodCur.daylight += (daylight - this.moodCur.daylight) * 0.05;
-    this.moodCur.darkness += (darkness - this.moodCur.darkness) * 0.05;
-    this.moodCur.flash += (flash - this.moodCur.flash) * 0.25;
-    this.moodCur.lowSun += (lowSun - this.moodCur.lowSun) * 0.05;
+    const step = Math.min(1, dt * 60) * 0.05;
+    const flashStep = Math.min(1, dt * 60) * 0.25;
+    if (!this._moodInited) {
+      this.moodCur = { daylight, darkness, flash, lowSun };
+      this.moodTarget = { daylight, darkness, flash, lowSun };
+      this._moodInited = true;
+      return;
+    }
+    this.moodTarget = { daylight, darkness, flash, lowSun };
+    this.moodCur.daylight += (daylight - this.moodCur.daylight) * step;
+    this.moodCur.darkness += (darkness - this.moodCur.darkness) * step;
+    this.moodCur.flash += (flash - this.moodCur.flash) * flashStep;
+    this.moodCur.lowSun += (lowSun - this.moodCur.lowSun) * step;
   }
 
   /** 入水程度 0~1（主循环按玩家头部是否浸水写入） */
   setUnderwater(v: number): void {
     this.underwaterTarget = THREE.MathUtils.clamp(v, 0, 1);
+  }
+
+  /** 供测试/诊断读取当前平滑后的 mood（副本，外部改动不影响内部）。 */
+  getMood(): Readonly<{ daylight: number; darkness: number; flash: number; lowSun: number }> {
+    return { ...this.moodCur };
   }
 
   /** 渲染一帧；仅在 active 时调用 */
@@ -211,7 +231,8 @@ export class PostFX {
       const night = 1 - daylight;
       const storm = THREE.MathUtils.clamp(1 - darkness, 0, 0.6);
       u.uSaturation.value = THREE.MathUtils.clamp(
-        this.params.saturation * (1 - 0.18 * night - 0.25 * storm + 0.05 * lowSun + 0.15 * flash),
+        this.params.saturation *
+          (1 - 0.18 * night - 0.25 * storm + 0.05 * lowSun + 0.15 * (this.preset === 'vivid' ? flash : 0)),
         0.5,
         1.6,
       );
@@ -222,9 +243,14 @@ export class PostFX {
         tint.b += 0.05 * night + 0.02 * flash;
         tint.r -= 0.03 * night;
         tint.b += 0.02 * storm;
+        // 闪电瞬时提亮（不只换色）：亮度随 flash 指数收敛
+        const bright = 1 + flash * 0.6;
+        tint.r *= bright;
+        tint.g *= bright;
+        tint.b *= bright;
       }
       u.uTime.value = this.time;
-      u.uUnderwater.value = this.underwater;
+      u.uUnderwater.value = this.preset === 'vivid' ? this.underwater : 0;
     }
     if (this.bloom && this.bloom.enabled) {
       // 昼夜自适应：夜里压低阈值、加强强度（灯光在暗背景上更明显）；

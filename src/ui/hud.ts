@@ -151,7 +151,7 @@ const QUALITY_CHOICES: { value: QualityMode; label: string }[] = [
   { value: 'balanced', label: '均衡' },
   { value: 'power', label: '省电' },
 ];
-/** 画面效果预设候选（关闭 = 默认零开销；灵动视效含泛光 / 调色 / 暗角与新水面） */
+/** 画面效果预设候选（关闭 = 默认零开销；灵动视效含泛光 / 调色 / 暗角；入水扭曲见 PR-B） */
 const POST_FX_CHOICES: { value: PostFxPreset; label: string }[] = [
   { value: 'off', label: '关闭' },
   { value: 'vanilla', label: '原彩' },
