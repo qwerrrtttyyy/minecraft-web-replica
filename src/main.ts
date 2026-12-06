@@ -103,6 +103,7 @@ import { type WeatherKind, weatherFactor } from './world/weather';
 import { WeatherSystem } from './world/weatherSystem';
 import { WindSystem } from './world/wind';
 import { World } from './world/world';
+import type { TerrainMode, WorldType } from './world/worldTypes';
 
 /**
  * 组装根（composition root）。
@@ -226,6 +227,8 @@ async function boot() {
   }
   const pendingSeed = sessionStorage.getItem('mc-ts-new-seed');
   const pendingModeRaw = sessionStorage.getItem('mc-ts-new-mode');
+  const pendingWorldTypeRaw = sessionStorage.getItem('mc-ts-new-world-type');
+  const pendingTerrainRaw = sessionStorage.getItem('mc-ts-new-terrain');
   // H02：卸载镜像（同步写 localStorage）可能比主后端最后一次自动保存更新
   if (saved && pendingSeed === null) {
     try {
@@ -244,9 +247,13 @@ async function boot() {
   let seed: number;
   let gameMode: GameMode = saved?.mode ?? 'survival';
   if (pendingSeed !== null) {
-    seed = Number(pendingSeed) || randomSeed();
+    // 允许种子 0：只有无法解析成有限数字时才回退随机种子
+    const parsedSeed = Number(pendingSeed);
+    seed = Number.isFinite(parsedSeed) ? parsedSeed : randomSeed();
     sessionStorage.removeItem('mc-ts-new-seed');
     sessionStorage.removeItem('mc-ts-new-mode');
+    sessionStorage.removeItem('mc-ts-new-world-type');
+    sessionStorage.removeItem('mc-ts-new-terrain');
     saved = null;
     gameMode = pendingModeRaw === 'creative' ? 'creative' : 'survival';
   } else {
@@ -298,6 +305,24 @@ async function boot() {
   const postParam = qs.get('post');
   let urlPostFxOverride: PostFxPreset | null = null;
   if (isPostFxPreset(postParam)) urlPostFxOverride = postParam;
+  // v1.7 地形生成更新：世界类型 / 地形生成方式随世界创建页选择，并写入存档；
+  // 旧档缺省「默认世界 + 经典高度场」，实验性密度开关只作为未指定时的默认值。
+  let worldType: WorldType;
+  let terrainMode: TerrainMode;
+  if (pendingSeed !== null) {
+    worldType = pendingWorldTypeRaw === 'flat' ? 'flat' : 'default';
+    terrainMode =
+      pendingTerrainRaw === 'density'
+        ? 'density'
+        : pendingTerrainRaw === 'heightfield'
+          ? 'heightfield'
+          : settings.densityTerrain
+            ? 'density'
+            : 'heightfield';
+  } else {
+    worldType = saved?.worldType ?? 'default';
+    terrainMode = saved?.terrainMode ?? (settings.densityTerrain ? 'density' : 'heightfield');
+  }
   const packedLighting = qs.get('lighting') !== 'float2';
   let activeTexturePackName = '经典（程序化）';
   let texturePackImportSeq = 0;
@@ -332,7 +357,11 @@ async function boot() {
   };
 
   // ---- 世界 ----
-  const generator = new DefaultGenerator(seed, registry, { densityTerrain: settings.densityTerrain });
+  const generator = new DefaultGenerator(seed, registry, {
+    worldType,
+    terrainMode,
+    densityTerrain: terrainMode === 'density',
+  });
   const world = new World(registry, generator, events, extensions);
   // 联机（v1.6.0-beta.3）经 TOKENS.World 取用世界实例：宿主侧挂 editHook 广播本机编辑，
   // 访客侧用 applyRemoteEdit 回放。核心本身不感知联机是否存在。
@@ -742,6 +771,8 @@ async function boot() {
       version: 3,
       seed,
       mode: survival.mode,
+      worldType,
+      terrainMode,
       palette,
       edits: entries,
       player: {
@@ -984,7 +1015,7 @@ async function boot() {
       syncUseMode();
       void startGame(false);
     },
-    onNewWorld: (s, m) => void newWorld(s, m),
+    onNewWorld: (s, m, worldType, terrainMode) => void newWorld(s, m, worldType, terrainMode),
     onResume: () => resumeGame(),
     onQuitToTitle: () => quitToTitle(),
     onSlot: (i) => {
@@ -1746,7 +1777,12 @@ async function boot() {
     markDirty();
   }
 
-  async function newWorld(s?: number, m?: GameMode) {
+  async function newWorld(
+    s?: number,
+    m?: GameMode,
+    nextWorldType: WorldType = 'default',
+    nextTerrainMode: TerrainMode = 'heightfield',
+  ) {
     drops.clear();
     sound.unlock();
     await provider.clear();
@@ -1754,6 +1790,8 @@ async function boot() {
     suppressUnloadSave = true;
     sessionStorage.setItem('mc-ts-new-seed', String(s ?? randomSeed()));
     sessionStorage.setItem('mc-ts-new-mode', m ?? 'survival');
+    sessionStorage.setItem('mc-ts-new-world-type', nextWorldType);
+    sessionStorage.setItem('mc-ts-new-terrain', nextWorldType === 'flat' ? 'heightfield' : nextTerrainMode);
     location.reload();
   }
 
@@ -2536,7 +2574,7 @@ async function boot() {
         : `模式: 创造${player.fly ? '（飞行）' : ''}`,
       `渲染距离: ${chunks.renderDistance}${isMobile ? '（移动端）' : ''}`,
       `脱困次数: ${player.unstuckCount}  透明排序条目: ${chunks.transparentOrderCount}`,
-      `实验: 地形 ${settings.densityTerrain ? 'density' : 'classic'} · 光照 ${chunks.lightingMode} (${chunks.vertexLightBytes} B/顶点) · 材质 ${activeTexturePackName}`,
+      `实验: 地形 ${worldType === 'flat' ? 'flat' : terrainMode === 'density' ? 'density' : 'classic'} · 光照 ${chunks.lightingMode} (${chunks.vertexLightBytes} B/顶点) · 材质 ${activeTexturePackName}`,
     ].join('\n');
   }
 
@@ -2970,6 +3008,9 @@ async function boot() {
     coldWave,
     weatherParticles,
     photo,
+    /** 当前世界创建选项（测试 / 调试可读） */
+    worldType,
+    terrainMode,
     /** 测试钩子：强制天气（null 恢复历法推导） */
     weatherSetForced: (kind: WeatherKind | null) => {
       weather.forced = kind;
