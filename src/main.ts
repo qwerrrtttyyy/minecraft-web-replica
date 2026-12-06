@@ -40,6 +40,7 @@ import { DropManager } from './entity/droppedItem';
 import { EntityManager } from './entity/entity';
 import { FallingSystem } from './entity/falling';
 import { buildBasketball } from './entity/models';
+import { clearModelResourceCache } from './entity/modelResources';
 import { ArrowManager } from './entity/projectile';
 import { PrimedTnt } from './entity/tnt';
 import { TextureAtlas } from './gfx/atlas';
@@ -2933,6 +2934,9 @@ async function boot() {
     photo?.dispose(); // 先归还相机 / 渲染钩子并移除摄影模式的全局监听
     diagnostics.dispose();
     chunks.dispose();
+    // 实体共享模型资源（geometry / material / texture）由 modelResources 缓存，
+    // 页面卸载时统一释放，避免每个实例离场重复 dispose 共享引用。
+    clearModelResourceCache();
     engine.dispose();
   };
   addEventListener('pagehide', (e) => {

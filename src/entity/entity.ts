@@ -832,7 +832,8 @@ export class EntityManager {
     if (i >= 0) this.entities.splice(i, 1);
     this.aiService?.detach?.(e);
     this.scene.remove(e.model.group);
-    // 模型材质/几何是每个实例新建的，离场时必须释放，否则反复刷新种群会持续泄漏 GPU 资源
+    // 模型几何 / 材质 / 纹理由 modelResources 进程级共享，单个实例离场不得释放；
+    // 页面卸载时由 clearModelResourceCache() 统一释放。
     disposeModel(e.model.group);
     this.events.emit('entity:despawn', { type: e.type.id, id: e.id });
   }
@@ -1304,24 +1305,14 @@ function rayBox(
 
 /**
  * 释放一个实体模型的 GPU 资源。
- * 模型在 build() 时为每个实例新建 BoxGeometry / MeshLambertMaterial（部分带 CanvasTexture），
- * 且 eyeL.clone() 这类复例会共享同一份 geometry / material，因此先去重再 dispose。
+ *
+ * E1：实体模型资源（geometry / material / texture）由 modelResources 进程级共享，
+ * 单个实例离场不得 dispose，否则会破坏同类型的其他实例。Group / Mesh 本身由
+ * EntityManager 从场景移除，共享资源在页面卸载时由 clearModelResourceCache()
+ * 统一释放。
+ *
+ * 此函数保留仅为了调用站点兼容，实现为空。
  */
-function disposeModel(root: THREE.Object3D): void {
-  const geos = new Set<THREE.BufferGeometry>();
-  const mats = new Set<THREE.Material>();
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!(mesh as unknown as { isMesh?: boolean }).isMesh) return;
-    if (mesh.geometry) geos.add(mesh.geometry);
-    const m = mesh.material;
-    if (Array.isArray(m)) for (const one of m) mats.add(one);
-    else if (m) mats.add(m);
-  });
-  for (const g of geos) g.dispose();
-  for (const m of mats) {
-    const map = (m as THREE.MeshLambertMaterial).map;
-    if (map) map.dispose();
-    m.dispose();
-  }
+function disposeModel(_root: THREE.Object3D): void {
+  // intentionally empty: shared resources are not per-instance disposed
 }
