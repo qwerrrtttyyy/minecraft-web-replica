@@ -24,6 +24,12 @@ import { MAX_BLOCK_ID } from '../../world/blocks';
 import { EditLog, type NetEdit } from './editLog';
 import { decodePositionsMessage, encodePositionsMessage, type NetPosition } from './position';
 import {
+  decodeEntityDespawn,
+  decodeEntityMove,
+  decodeEntitySpawn,
+  type EntityNetEvent,
+} from './entitySync';
+import {
   decodeControl,
   decodeEditsMessage,
   decodeMembersMessage,
@@ -314,6 +320,8 @@ export interface GuestSessionOptions {
   readonly peerId?: string;
   /** 远端位置出口（渲染别的玩家用）；宿主与其他访客的位置都从这里过 */
   readonly onRemotePosition?: (peerId: string, pos: NetPosition) => void;
+  /** 实体事件出口（PR-3）：生物 / 掉落物的生成、移除、位移，交给镜像池 */
+  readonly onEntityEvent?: (event: EntityNetEvent) => void;
 }
 
 export class GuestSession {
@@ -333,6 +341,7 @@ export class GuestSession {
   private readonly name: string;
   private readonly peerId: string;
   private readonly onRemotePosition: GuestSessionOptions['onRemotePosition'];
+  private readonly onEntityEvent: GuestSessionOptions['onEntityEvent'];
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
@@ -340,6 +349,7 @@ export class GuestSession {
     this.name = opts.name ?? GUEST_NAME;
     this.peerId = opts.peerId ?? GUEST_NAME;
     this.onRemotePosition = opts.onRemotePosition;
+    this.onEntityEvent = opts.onEntityEvent;
     opts.transport.onMessage((_from, data) => this.onMessage(data));
   }
 
@@ -461,6 +471,21 @@ export class GuestSession {
           positions = null;
         }
         if (positions) for (const p of positions) this.onRemotePosition?.(p.id, p);
+        break;
+      }
+      case MESSAGE_TYPE.ENTITY_SPAWN: {
+        const event = decodeEntitySpawn(msg);
+        if (event) this.onEntityEvent?.({ kind: 'spawn', event });
+        break;
+      }
+      case MESSAGE_TYPE.ENTITY_DESPAWN: {
+        const event = decodeEntityDespawn(msg);
+        if (event) this.onEntityEvent?.({ kind: 'despawn', event });
+        break;
+      }
+      case MESSAGE_TYPE.ENTITY_MOVE: {
+        const records = decodeEntityMove(msg);
+        if (records) this.onEntityEvent?.({ kind: 'move', records });
         break;
       }
       case MESSAGE_TYPE.BYE:

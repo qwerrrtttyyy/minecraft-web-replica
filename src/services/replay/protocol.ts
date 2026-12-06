@@ -20,7 +20,8 @@ import type { NetEdit } from './editLog';
  * 信封版本。v3：方块 id 从 8 位扩到 16 位，system 标志位从 bit8 上移到 bit16
  * （见 `editsToRecords` / `decodeEditsMessage`），旧版帧不再兼容。
  * v4：多访客「独乐不如众乐」——新增 MEMBERS / ROOM_CLOSED 控制帧，
- * 以及 POSITION / CLIENT_POSITION 高频位置帧（body 布局见 position.ts），
+ * POSITION / CLIENT_POSITION 位置帧（布局见 position.ts），
+ * 以及 ENTITY_SPAWN / ENTITY_DESPAWN / ENTITY_MOVE 实体帧（布局见 entitySync.ts）；
  * 两端须同版本（旧版帧照旧被丢弃并计数）。
  */
 export const PROTOCOL_VERSION = 4;
@@ -48,6 +49,12 @@ export const MESSAGE_TYPE = {
   POSITION: 10,
   /** 访客上报自己的位置（不带权威，宿主转译成 POSITION 广播） */
   CLIENT_POSITION: 11,
+  /** 实体生成（宿主权威）：body 布局见 entitySync.ts；kind 区分生物 / 掉落物 */
+  ENTITY_SPAWN: 12,
+  /** 实体移除（宿主权威） */
+  ENTITY_DESPAWN: 13,
+  /** 实体批量位移增量（宿主权威，只发变化的） */
+  ENTITY_MOVE: 14,
 } as const;
 
 const MAGIC_0 = 0x4d; /* 'M' */

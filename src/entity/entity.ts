@@ -107,6 +107,8 @@ export interface EntityContext {
 }
 
 let NEXT_ID = 1;
+/** 网络句柄序号：只用于生成 netId，与本地 id / spawnSerial 互不干扰 */
+let NEXT_NET_ID = 1;
 
 /** 深邃之海：鱼类实体 id（NEW_MOBS 权重抽取与种群统计都用这张小表） */
 const FISH_TYPES = ['cod', 'salmon', 'tropical_fish', 'pufferfish'] as const;
@@ -120,6 +122,11 @@ const ROLL_AXIS = new THREE.Vector3();
 
 export class Entity implements PhysicsBody {
   readonly id = NEXT_ID++;
+  /**
+   * 网络稳定句柄（v1.7.1-alpha.1 PR-3）：宿主 spawn 时分配、房间内唯一。
+   * 协议帧只用 netId——运行期自增的 `id` 不入网（它是本地对象主键，跨端不同步）。
+   */
+  readonly netId: string;
   pos = new THREE.Vector3();
   vel = new THREE.Vector3();
   width: number;
@@ -165,7 +172,9 @@ export class Entity implements PhysicsBody {
     y: number,
     z: number,
     private events: EventService,
+    netId?: string,
   ) {
+    this.netId = netId ?? `m:${type.id}:${NEXT_NET_ID++}`;
     this.width = type.width;
     this.height = type.height;
     this.pos.set(x, y, z);
@@ -523,6 +532,12 @@ export class EntityManager {
   villageEnabled = true;
   /** 掉落回调，由主装配接到可见掉落物管理器（带死亡坐标与来源串） */
   onDrop: ((name: string, count: number, x: number, y: number, z: number, source: string) => void) | null = null;
+  /**
+   * 生成 / 移除广播钩子（v1.7.1-alpha.1 PR-3）：宿主侧联机同步器订阅，
+   * 访客侧镜像池不订阅（镜像的生命周期来自网络帧）。
+   */
+  onEntitySpawned: ((e: Entity) => void) | null = null;
+  onEntityDespawned: ((e: Entity) => void) | null = null;
   /** 世界种子：掉落判定必须可复现 */
   private readonly seed: number;
   /** 最近一次 update / maintainPopulation 的日照，供 nightOnly 掉落使用 */
@@ -816,14 +831,15 @@ export class EntityManager {
     this.aiService = ai;
   }
 
-  spawn(typeId: string, x: number, y: number, z: number): Entity | null {
+  spawn(typeId: string, x: number, y: number, z: number, netId?: string): Entity | null {
     const type = this.types.get(typeId);
     if (!type) return null;
-    const e = new Entity(type, x, y, z, this.events);
+    const e = new Entity(type, x, y, z, this.events, netId);
     this.entities.push(e);
     this.scene.add(e.model.group);
     this.aiService?.attach(e, typeId);
     this.events.emit('entity:spawn', { type: typeId, id: e.id });
+    this.onEntitySpawned?.(e);
     return e;
   }
 
@@ -835,6 +851,7 @@ export class EntityManager {
     // 模型材质/几何是每个实例新建的，离场时必须释放，否则反复刷新种群会持续泄漏 GPU 资源
     disposeModel(e.model.group);
     this.events.emit('entity:despawn', { type: e.type.id, id: e.id });
+    this.onEntityDespawned?.(e);
   }
 
   /** 死亡：发事件 + 掉落 */

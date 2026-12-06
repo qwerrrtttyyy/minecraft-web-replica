@@ -48,6 +48,12 @@ const quantizeAxis = (v: number): number => clamp(Math.round(v * POS_SCALE), -0x
 
 const dequantizeAxis = (q: number): number => q / POS_SCALE;
 
+/** y 量化：格数 u8（世界高 80 格，边界饱和） */
+export const quantizeY = (v: number): number => clamp(Math.round(v), 0, 255);
+
+/** 实体帧复用同一套量化与边界，避免两处各自近似「看得见但走不齐」 */
+export { decodeYaw, dequantizeAxis, encodeYaw, quantizeAxis };
+
 /** yaw → [0,255]：0 表示朝 -Z（three.js 习惯），随数值增大逆时针 */
 const encodeYaw = (yaw: number): number => {
   const t = ((yaw % HALF_TURN) + HALF_TURN) % HALF_TURN;
@@ -79,7 +85,7 @@ export function encodePositionsMessage(type: number, positions: readonly NetPosi
     rec[2 + idBytes.length] = (qx >> 8) & 0xff;
     rec[3 + idBytes.length] = qz & 0xff;
     rec[4 + idBytes.length] = (qz >> 8) & 0xff;
-    rec[5 + idBytes.length] = clamp(Math.round(p.y), 0, 255);
+    rec[5 + idBytes.length] = quantizeY(p.y);
     rec[6 + idBytes.length] = encodeYaw(p.yaw);
     rec[7 + idBytes.length] = encodePitch(p.pitch);
     rec[8 + idBytes.length] = p.moving ? 1 : 0;

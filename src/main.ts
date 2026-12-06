@@ -32,7 +32,7 @@ import {
   qualityScale,
   type RandomTickSpeed,
 } from './core/options';
-import { NEW_MOBS } from './core/tuning';
+import { BREED, NEW_MOBS } from './core/tuning';
 import { type BlockId, blockKey, clamp, type GameMode } from './core/types';
 import { RELEASE, VERSION } from './core/version';
 import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from './core/village';
@@ -78,7 +78,8 @@ import {
 } from './save/save';
 import { createServices, TOKENS } from './services';
 import { PluginSaveBag } from './services/plugins/saveBag';
-// 联机（v1.6.0-beta.3）：火焰 / 作物 / 下落 / TNT 只在宿主侧推进，访客只接收权威变化
+// 联机：实体帧类型常量（PR-3）；火焰 / 作物 / 下落 / TNT 等确定性系统只在宿主侧推进（v1.6.0-beta.3）
+import { ENTITY_KIND } from './services/replay/entitySync';
 import { worldSimulationPolicy } from './services/replay/policy';
 import { PanelHost } from './services/ui/PanelHost';
 import type { CraftingHost, CraftingMaterial } from './ui/crafting';
@@ -2161,6 +2162,19 @@ async function boot() {
     survival,
     registry,
     scene: engine.scene,
+    // 联机实体镜像（PR-3）：宿主侧数据源与访客侧建模工厂
+    entities,
+    drops,
+    createRemoteEntityObject: (event) => {
+      if (event.kind === ENTITY_KIND.DROP) return { object: drops.createItemMesh(event.typeId) };
+      const model = entities.getType(event.typeId)?.build() ?? null;
+      if (!model) return null;
+      if (event.baby) model.group.scale.setScalar(BREED.babyScale);
+      return {
+        object: model.group,
+        animate: (phase, moving) => model.animate(phase, moving),
+      };
+    },
     // 插件自有的逐帧能力（如联机远端玩家插值）经此复用主调度器；返回注销函数
     addFrameSystem: (spec) => {
       scheduler.add(spec);
@@ -2619,50 +2633,54 @@ async function boot() {
     update: (dt, t) => {
       // 手柄每帧轮询：暂停时也要读 Start 键（processEdges 处理恢复）
       input.pollGamepad(dt);
-      // 掉落物只在 playing 推进 age / 物理 / 拾取；暂停时调用会直接返回
-      drops.update(dt, player.pos, mode === 'playing');
       arrows.update(dt, mode === 'playing');
+      // 联机访客不本地推进生物 / 掉落物 / AI：生成、移动与死亡一律由宿主结算后经
+      // 实体帧下发；与下方世界系统共用同一策略开关，占用 / 归还语义一致。
+      if (worldSimulationPolicy.simulateWorldSystems) {
+        drops.update(dt, player.pos, mode === 'playing');
+      }
       if (mode === 'playing') {
         // 冻结玩家而不是世界：摄影模式只跳过玩家更新（含玩家侧相机写入），
         // 天气 / 实体 / 火焰 / 植物 / AI 继续推进，区块中心仍跟着玩家。
         if (!photo?.active && canWritePlayerCamera(engine.cameraOwner)) player.update(dt);
-        aiService.update(dt, { playerPos: player.pos, daylight: sky.daylight, playerDead: survival.dead });
-        entities.update(dt, {
-          playerPos: player.pos,
-          daylight: sky.daylight,
-          playerDead: survival.dead,
-          playing: mode === 'playing',
-          hurtPlayer: (amount, cause, kind) => survival.damage(amount, cause, true, kind),
-          explode: (x, y, z, radius) => explode(x, y, z, radius),
-        });
-        // 篮球走近自动拾取（无地面掉落物系统的降级方案，Q3）
-        // 倒序原地遍历：despawn 会从数组里删除元素，倒序不会被索引位移带偏，
-        // 也省掉每帧一次整个实体数组的浅拷贝。
-        const entityList = entities.entities;
-        for (let ei = entityList.length - 1; ei >= 0; ei--) {
-          const e = entityList[ei];
-          if (!e || e.type.id !== 'basketball') continue;
-          const dx = e.pos.x - player.pos.x;
-          const dz = e.pos.z - player.pos.z;
-          const dy = e.pos.y - player.pos.y;
-          const speed = Math.hypot(e.vel.x, e.vel.y, e.vel.z);
-          if (!canPickup(Math.hypot(dx, dz), dy, speed, e.pickupCooldown)) continue;
-          const { x, y, z } = e.pos;
-          entities.despawn(e);
-          const picked = survival.addItem('basketball', 1);
-          sound.pickup();
-          if (picked) hud.toast('篮球已收回');
-          events.emit('basketball:pickup', { x, y, z });
-        }
-        entities.maintainPopulation(dt, player.pos, {
-          survival: survival.isSurvival,
-          daylight: sky.daylight,
-          flowerAt: (x, y, z) => botany.isFlowerAt(x, y, z),
-          wet: weather.current.form !== 'none',
-          biomeAt: (x, z) => generator.columnInfo?.(x, z)?.biome ?? 'ocean',
-        });
-        // 以下系统会改世界：联机访客跳过本地推进，避免两端各跑一条时间线而分歧
+        // 联机访客跳过整段：AI / 实体推进 / 种群补充 / TNT / 下落都只收宿主结果
         if (worldSimulationPolicy.simulateWorldSystems) {
+          aiService.update(dt, { playerPos: player.pos, daylight: sky.daylight, playerDead: survival.dead });
+          entities.update(dt, {
+            playerPos: player.pos,
+            daylight: sky.daylight,
+            playerDead: survival.dead,
+            playing: mode === 'playing',
+            hurtPlayer: (amount, cause, kind) => survival.damage(amount, cause, true, kind),
+            explode: (x, y, z, radius) => explode(x, y, z, radius),
+          });
+          // 篮球走近自动拾取（无地面掉落物系统的降级方案，Q3）
+          // 倒序原地遍历：despawn 会从数组里删除元素，倒序不会被索引位移带偏，
+          // 也省掉每帧一次整个实体数组的浅拷贝。
+          const entityList = entities.entities;
+          for (let ei = entityList.length - 1; ei >= 0; ei--) {
+            const e = entityList[ei];
+            if (!e || e.type.id !== 'basketball') continue;
+            const dx = e.pos.x - player.pos.x;
+            const dz = e.pos.z - player.pos.z;
+            const dy = e.pos.y - player.pos.y;
+            const speed = Math.hypot(e.vel.x, e.vel.y, e.vel.z);
+            if (!canPickup(Math.hypot(dx, dz), dy, speed, e.pickupCooldown)) continue;
+            const { x, y, z } = e.pos;
+            entities.despawn(e);
+            const picked = survival.addItem('basketball', 1);
+            sound.pickup();
+            if (picked) hud.toast('篮球已收回');
+            events.emit('basketball:pickup', { x, y, z });
+          }
+          entities.maintainPopulation(dt, player.pos, {
+            survival: survival.isSurvival,
+            daylight: sky.daylight,
+            flowerAt: (x, y, z) => botany.isFlowerAt(x, y, z),
+            wet: weather.current.form !== 'none',
+            biomeAt: (x, z) => generator.columnInfo?.(x, z)?.biome ?? 'ocean',
+          });
+          // 以下系统会改世界：同样只在宿主侧推进
           for (let ti = tntList.length - 1; ti >= 0; ti--) {
             const tnt = tntList[ti];
             tnt.update(dt);
@@ -2675,14 +2693,16 @@ async function boot() {
         furnacePanel.refresh();
       } else if (mode === 'title') {
         cinematic(t);
-        entities.update(dt, {
-          playerPos: player.pos,
-          daylight: sky.daylight,
-          playerDead: true,
-          playing: false,
-          hurtPlayer: () => false,
-          explode: () => {},
-        });
+        if (worldSimulationPolicy.simulateWorldSystems) {
+          entities.update(dt, {
+            playerPos: player.pos,
+            daylight: sky.daylight,
+            playerDead: true,
+            playing: false,
+            hurtPlayer: () => false,
+            explode: () => {},
+          });
+        }
       }
     },
   });

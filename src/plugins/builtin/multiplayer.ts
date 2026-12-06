@@ -1,7 +1,8 @@
+import { RemoteEntityPool } from '../../entity/remoteEntities';
 import { RemotePlayerRenderer } from '../../entity/remotePlayers';
 import { TOKENS } from '../../services';
 import type { PluginDefinition } from '../../services/plugins';
-import { MultiplayerLink } from '../../services/replay/linkup';
+import { type HostEntitySource, MultiplayerLink } from '../../services/replay/linkup';
 import { MultiplayerPanel } from '../../ui/multiplayerPanel';
 
 /**
@@ -62,10 +63,55 @@ export const multiplayerPlugin: PluginDefinition = {
       moving: Math.hypot(d.player.vel.x, d.player.vel.z) > 0.6,
     }));
 
+    // 远端实体镜像（PR-3）：访客侧只按网络帧增删 / 插值，不本地推进 AI。
+    // 建模工厂由组装根注入（生物复用同款 MobModel 构建器，掉落物复用共享网格）。
+    const entityPool = new RemoteEntityPool(d.scene, d.createRemoteEntityObject);
+    const unsubscribeEntityEvents = link.onEntityEvent((event) => {
+      if (event.kind === 'spawn') entityPool.applySpawn(event.event);
+      else if (event.kind === 'despawn') entityPool.applyDespawn(event.event);
+      else entityPool.applyMove(event.records);
+    });
+    const removeEntityFrameSystem = d.addFrameSystem({
+      name: 'multiplayer.remote-entities',
+      phase: 'render',
+      priority: 6,
+      update: (dt) => entityPool.update(dt),
+    });
+    // 宿主侧数据源：只在已开房且活跃时接线（link 内部判断），离开时由 link.dispose 收线
+    const hostEntitySource: HostEntitySource = {
+      listMobs: () =>
+        d.entities.entities.map((e) => ({
+          netId: e.netId,
+          typeId: e.type.id,
+          pos: e.pos,
+          yaw: e.yaw,
+          baby: e.baby,
+        })),
+      listDrops: () => d.drops.items.map((i) => ({ netId: i.netId, name: i.name, pos: i.pos })),
+      setMobSpawned: (cb) => {
+        d.entities.onEntitySpawned = cb
+          ? (e) => cb({ netId: e.netId, typeId: e.type.id, pos: e.pos, yaw: e.yaw, baby: e.baby })
+          : null;
+      },
+      setMobDespawned: (cb) => {
+        d.entities.onEntityDespawned = cb ? (e) => cb(e.netId) : null;
+      },
+      setDropSpawned: (cb) => {
+        d.drops.onItemSpawned = cb ? (i) => cb({ netId: i.netId, name: i.name, pos: i.pos }) : null;
+      },
+      setDropRemoved: (cb) => {
+        d.drops.onItemRemoved = cb ? (i) => cb(i.netId) : null;
+      },
+    };
+    link.syncHostEntities(hostEntitySource);
+
     ctx.onDispose(() => {
       unregister();
       removeFrameSystem();
+      removeEntityFrameSystem();
+      unsubscribeEntityEvents();
       renderer.dispose();
+      entityPool.dispose();
       panel.dispose();
       link.dispose();
     });

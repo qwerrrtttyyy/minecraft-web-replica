@@ -18,6 +18,15 @@ import type { BlockId, EditSource } from '../../core/types';
 import { DEFAULT_PEER, HostTransport } from './hostTransport';
 import { acquireWorldSimulation } from './policy';
 import type { NetPosition } from './position';
+import {
+  ENTITY_KIND,
+  encodeEntityDespawn,
+  encodeEntitySpawn,
+  HostEntityBroadcaster,
+  type DropLike,
+  type EntityNetEvent,
+  type MobLike,
+} from './entitySync';
 import { decodeSignals, encodeSignals, ManualSignaling, RtcTransport, type SignalMessage } from './rtcTransport';
 import { DEFAULT_ROOM_CAPACITY, GuestSession, HostSession } from './session';
 import type { NetTransport } from './transport';
@@ -113,6 +122,19 @@ export interface MultiplayerLinkOptions {
   readonly room?: RoomOptions;
 }
 
+/**
+ * 宿主实体源（PR-3）：只要求「可读列表 + 可挂生成 / 移除钩子」。
+ * 由组装根把 `EntityManager` / `DropManager` 适配过来（或测试注入假源）。
+ */
+export interface HostEntitySource {
+  listMobs(): readonly MobLike[];
+  listDrops(): readonly DropLike[];
+  setMobSpawned(cb: ((e: MobLike) => void) | null): void;
+  setMobDespawned(cb: ((netId: string) => void) | null): void;
+  setDropSpawned(cb: ((d: DropLike) => void) | null): void;
+  setDropRemoved(cb: ((netId: string) => void) | null): void;
+}
+
 /** 本端位置采样值（渲染层从 Player 每帧读） */
 export interface PositionSample {
   readonly x: number;
@@ -172,6 +194,10 @@ export class MultiplayerLink {
   private lastSent: PositionSample | null = null;
   /** 他端最新位置（渲染层每帧读）；键 = peerId */
   private readonly remotePositions = new Map<string, NetPosition>();
+  /** 实体事件监听者（镜像池订阅）；仅访客侧有事件流入 */
+  private readonly entityListeners = new Set<(event: EntityNetEvent) => void>();
+  /** syncHostEntities 的反接线函数（dispose 时自动调用） */
+  private stopEntitySync: (() => void) | null = null;
 
   constructor(opts: MultiplayerLinkOptions = {}) {
     this.transportFactory = opts.transportFactory;
@@ -249,6 +275,7 @@ export class MultiplayerLink {
       onRemotePosition: (peerId, pos) => {
         this.remotePositions.set(peerId, pos);
       },
+      onEntityEvent: (event) => this.emitEntityEvent(event),
     });
     this.guest = session;
     this.priorHook = world.editHook;
@@ -288,6 +315,70 @@ export class MultiplayerLink {
   /** 他端最新位置表（渲染层每帧读取；不消费、不逐出，掉线由渲染层超时剔除） */
   getRemotePositions(): ReadonlyMap<string, NetPosition> {
     return this.remotePositions;
+  }
+
+  /** 订阅实体事件（镜像池用）；返回退订函数 */
+  onEntityEvent(listener: (event: EntityNetEvent) => void): () => void {
+    this.entityListeners.add(listener);
+    return () => {
+      this.entityListeners.delete(listener);
+    };
+  }
+
+  private emitEntityEvent(event: EntityNetEvent): void {
+    for (const listener of [...this.entityListeners]) listener(event);
+  }
+
+  /**
+   * 原始数据出口：实体帧只有宿主广播（访客不上报实体），因此不加方向参数。
+   * 未开房 / 无传输时静默丢弃，避免面板空转时产生无意义报错。
+   */
+  sendEntityFrame(data: Uint8Array): void {
+    if (!this.isActive) return;
+    this.transport?.send(data);
+  }
+
+  /**
+   * 接线宿主实体源（PR-3）：生成 / 移除即时发帧，位移增量交给广播器周期扫描。
+   * 仅在「已是宿主且活跃」时生效；返回反接线函数（把钩子还原为 null）。
+   */
+  syncHostEntities(source: HostEntitySource): () => void {
+    if (!this.isActive || !this.host) return () => {};
+    source.setMobSpawned((e) => {
+      const frame = encodeEntitySpawn(ENTITY_KIND.MOB, e.netId, e.typeId, e.pos, e.yaw, {
+        baby: !!e.baby,
+      });
+      if (frame) this.sendEntityFrame(frame);
+    });
+    source.setMobDespawned((netId) => {
+      const frame = encodeEntityDespawn(ENTITY_KIND.MOB, netId);
+      if (frame) this.sendEntityFrame(frame);
+    });
+    source.setDropSpawned((d) => {
+      const frame = encodeEntitySpawn(ENTITY_KIND.DROP, d.netId, d.name, d.pos, 0);
+      if (frame) this.sendEntityFrame(frame);
+    });
+    source.setDropRemoved((netId) => {
+      const frame = encodeEntityDespawn(ENTITY_KIND.DROP, netId);
+      if (frame) this.sendEntityFrame(frame);
+    });
+    const broadcaster = new HostEntityBroadcaster(
+      (data) => this.sendEntityFrame(data),
+      () => source.listMobs(),
+      () => source.listDrops(),
+    );
+    broadcaster.start();
+    const stop = (): void => {
+      broadcaster.stop();
+      source.setMobSpawned(null);
+      source.setMobDespawned(null);
+      source.setDropSpawned(null);
+      source.setDropRemoved(null);
+      if (this.stopEntitySync === stop) this.stopEntitySync = null;
+    };
+    // dispose 时由 link 自己收线，调用方不必记得归还
+    this.stopEntitySync = stop;
+    return stop;
   }
 
   /** 单次位置采样（定时器驱动；测试可直接调） */
@@ -433,6 +524,9 @@ export class MultiplayerLink {
     this.positionProvider = null;
     this.lastSent = null;
     this.remotePositions.clear();
+    this.stopEntitySync?.();
+    this.stopEntitySync = null;
+    this.entityListeners.clear();
     this.releaseSimulation?.();
     this.releaseSimulation = null;
     // editHook 是单槽位：只在「当前仍是我们挂的那个」时还原，避免踩掉其他占用者

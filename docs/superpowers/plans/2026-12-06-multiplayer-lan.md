@@ -110,7 +110,7 @@
 - [x] **Step 3: 验证** 帧往返编解码；多人位置不串台；断线清理远端表现；位置同步不触碰世界系统。
   Run: `npx vitest run test/multiplayer-*.test.ts`
 
-**实施记录（本地待提交）：**
+**实施记录（本地已提交 `a10b852`）：**
 - Step 1 布局比原计划更省：id(len+utf8) + x/z 定点 i16(1/16 格) + y u8(格) + yaw/pitch u8 + flags u8，单人约 13~35B（原 float32×5 约 24B 起）；15Hz 由 `positionIntervalMs` 控制，位移/角度低于门限不发。
 - Step 2 渲染复用 `PlayerModel`（与本地玩家同一模型），指数平滑趋近 + yaw 圆周最短路径；未做丢帧外推（15Hz 连续采样下趋近已足够，外推会在卡顿时造假动作）。宿主/访客共用同一张远端位置表。
 - 装配面：`BuiltinDeps` 新增 `scene` 与 `addFrameSystem()`，远端玩家渲染经主调度器随帧驱动；面板开关不影响位置同步。
@@ -128,11 +128,20 @@
 - Produces: `ENTITY` 消息（生成 / 移除 / 位置与状态增量）；访客侧镜像实体池。
 - Consumes: 既有 `EntitySystem` 与 `CraftAPI.registerEntity` 扩展点；确定性 tuning。
 
-- [ ] **Step 1: 权威划分** 宿主唯一模拟：生成 / AI / 受伤 / 掉落全在宿主结算并广播；访客只渲染与播放动画，不本地推进 AI（与 `worldSimulationPolicy` 同构，需明确占用 / 归还）。
-- [ ] **Step 2: 同步粒度** 首期：位置 / 朝向 / 动画状态 + 生成 / 移除；不同步寻路与 AI 中间态。生物与掉落物同批（掉落物 = 宿主 `rollDrops` 结果同步）。
-- [ ] **Step 3: 稳定身份** 核实现有实体 id 是否运行期自增；若不稳定的引入稳定句柄（确定性红线）。
-- [ ] **Step 4: 验证** 宿主刷怪访客看到同一实体；伤害 / 掉落一致；同步开关关闭时访客零开销。
-  Run: `npx vitest run test/multiplayer-*.test.ts` + 既有实体用例
+- [x] **Step 1: 权威划分** 宿主唯一模拟：生成 / AI / 受伤 / 掉落全在宿主结算并广播；访客只渲染与播放动画，不本地推进 AI（与 `worldSimulationPolicy` 同构，需明确占用 / 归还）。
+  - 落地：`main.ts` gameplay 系统把 `aiService.update` / `entities.update` / 篮球拾取 / `maintainPopulation` / TNT / 下落、以及非 playing 的 `drops.update`、title 屏的实体推进全部收进 `simulateWorldSystems` 门控；占用的获取 / 归还沿用 `acquireWorldSimulation(false)`（joinRoom 时挂、dispose 时还），无新增第二套开关。
+- [x] **Step 2: 同步粒度** 首期：位置 / 朝向 / 动画状态 + 生成 / 移除；不同步寻路与 AI 中间态。生物与掉落物同批（掉落物 = 宿主 `rollDrops` 结果同步）。
+  - 落地：生成 / 移除经钩子即时发帧；位移由 `HostEntityBroadcaster` 每 200ms 扫描一次，阈值（1/32 格、0.05rad）内不发；访客侧 `RemoteEntityPool` 只做趋近插值与摆腿动画。
+- [x] **Step 3: 稳定身份** 核实现有实体 id 是否运行期自增；若不稳定的引入稳定句柄（确定性红线）。
+  - 结论：`Entity.id` / `spawnSerial` 都是运行期自增，不能入网。已引入 `netId`（生物 `m:<type>:<n>`、掉落物 `d:<n>`），协议帧只用 netId；跨端重建模型时用注入工厂按 typeId 重建。
+- [x] **Step 4: 验证** 宿主刷怪访客看到同一实体；伤害 / 掉落一致；同步开关关闭时访客零开销。
+  - Run: `npx vitest run test/multiplayer-entity.test.ts`（20 项：三类帧编解码与坏帧拒绝 / 广播器阈值与快照清理 / 镜像池增删插值 / 会话层星型投递 / link 钩子接线与 dispose 收线）+ 全量 `npx vitest run`（77 文件 529 项）。
+  - 浏览器端到端（真实刷怪、伤害与掉落一致性）由用户执行。
+
+**实施记录（本地已提交）：**
+- 新增 `src/services/replay/entitySync.ts`（ENTITY_SPAWN/DESPAWN/MOVE 编解码 + `HostEntityBroadcaster`）与 `src/entity/remoteEntities.ts`（`RemoteEntityPool`）；`entity.ts` / `droppedItem.ts` 仅加 `netId` 与四个生成 / 移除钩子，行为对单机零变化。
+- 装配面：`BuiltinDeps` 新增 `entities` / `drops` / `createRemoteEntityObject()`（mob 复用同款 MobModel 构建器 + `BREED.babyScale` 幼崽缩放，drop 复用共享网格），插件不感知建模细节。
+- 遗留：实体移动端增量里 baby 成长（age 跨 growTime）暂按生成时的 baby 标记定死，后续如需可在移动帧加 flags；访客射箭等本地表现层行为仍本地推进（不在本轮实体权威范围）。
 
 ---
 
