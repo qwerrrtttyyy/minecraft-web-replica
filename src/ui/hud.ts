@@ -234,6 +234,8 @@ export class HUD {
   private xpBar!: HTMLElement;
   private xpFill!: HTMLElement;
   private xpLevel!: HTMLElement;
+  private chargeWrap!: HTMLElement;
+  private chargeFill!: HTMLElement;
   private heartsRow!: HTMLElement;
   private hungerRow!: HTMLElement;
   private breathRow!: HTMLElement;
@@ -592,7 +594,13 @@ export class HUD {
     this.xpBar = h('div', 'xp-bar');
     this.xpFill = h('div', 'xp-fill');
     this.xpBar.appendChild(this.xpFill);
-    this.xpWrap.append(this.xpLevel, this.xpBar);
+    // 攻击蓄力条（Java 版 1.9+ 战斗机制）：经验条下方细条，满蓄高亮提示
+    this.chargeWrap = h('div', 'charge-wrap');
+    this.chargeWrap.style.cssText = 'width:100%;height:3px;background:rgba(0,0,0,.4);overflow:hidden;';
+    this.chargeFill = h('div', 'charge-fill');
+    this.chargeFill.style.cssText = 'height:100%;width:0%;background:#8a8f98;';
+    this.chargeWrap.appendChild(this.chargeFill);
+    this.xpWrap.append(this.xpLevel, this.xpBar, this.chargeWrap);
     this.gameHud.appendChild(this.xpWrap);
 
     // 快捷栏
@@ -928,6 +936,13 @@ export class HUD {
   setExperience(level: number, progress: number) {
     this.xpLevel.textContent = String(Math.max(0, Math.floor(level)));
     this.xpFill.style.width = `${Math.max(0, Math.min(1, progress)) * 100}%`;
+  }
+
+  /** 攻击蓄力条（0~1）；由组装根每帧调用，满蓄时变为高亮色 */
+  setAttackCharge(progress: number) {
+    const p = Math.max(0, Math.min(1, progress));
+    this.chargeFill.style.width = `${p * 100}%`;
+    this.chargeFill.style.background = p >= 1 ? '#f2e394' : '#8a8f98';
   }
 
   setMining(state: MiningState | null) {

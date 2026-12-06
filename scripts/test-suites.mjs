@@ -160,6 +160,18 @@ export const SUITES = [
   { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归 + A2-6 穿戴闭环' },
   { id: 'tools', group: 'gameplay', cmd: 'npm run test:tools', label: 'A2-7 工具档位 / 采集等级 / 耐久' },
   { id: 'hooks', group: 'gameplay', cmd: 'npm run test:hooks', label: '玩家扩展点' },
+  {
+    id: 'combat',
+    group: 'gameplay',
+    cmd: 'npm run test:combat',
+    label: 'PR-1 战斗核心：蓄力 / 暴击 / 击退 / 横扫系数',
+  },
+  {
+    id: 'ranged',
+    group: 'gameplay',
+    cmd: 'npm run test:ranged',
+    label: 'PR-2 弓蓄力曲线 / 初速伤害映射 / 雪球物品与配方',
+  },
   { id: 'smelting', group: 'gameplay', cmd: 'npm run test:smelting', label: '熔炉烧炼' },
 
   // ---- 7. 浏览器实景（整组必须在同一个 xvfb-run 会话内）----

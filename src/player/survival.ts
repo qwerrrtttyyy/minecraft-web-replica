@@ -76,6 +76,8 @@ export const ITEMS: Record<string, ItemDefinition> = {
   flint: { name: 'flint', label: '燧石', tile: 'flint', food: NEW_ITEMS.flint.food },
   bow: { name: 'bow', label: '弓', tile: 'bow', food: NEW_ITEMS.bow.food },
   arrow: { name: 'arrow', label: '箭', tile: 'arrow', food: NEW_ITEMS.arrow.food },
+  /** 雪球：0 伤害但击退拉满的投掷物（PR-2；复用雪块贴图，不新增图集） */
+  snowball: { name: 'snowball', label: '雪球', tile: 'snow' },
   /** 堆肥 / 动物掉落的有机肥：给土壤补 35 养分 */
   fertilizer: { name: 'fertilizer', label: '肥料', tile: 'fertilizer' },
   /** 骷髅掉落的骨粉：补 55 养分并给目标植物 15 能量 */
