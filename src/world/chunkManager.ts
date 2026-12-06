@@ -138,6 +138,8 @@ export interface ChunkManagerOptions {
    * （?perf=off 对照与加载页使用）。
    */
   applyBudgetMs?: number;
+  /** 透明排序节流（秒），默认 0.25；?perf=off 用 0.1 恢复旧行为 */
+  transparentSortIntervalSec?: number;
 }
 
 /**
@@ -423,6 +425,8 @@ export class ChunkManager implements System {
   private camWorld = new THREE.Vector3();
   private lastSortCam = new THREE.Vector3(Infinity, Infinity, Infinity);
   private sortAcc = 0;
+  /** 透明排序检查间隔（秒）：0.25s 足够，相机位移 > 0.25 格仍会立即重排 */
+  private readonly sortIntervalSec: number;
   private backpressureAcc = 0;
   private sortDirty = true;
   /** 列级「是否已有任意 section 网格」：meshCount / 诊断统计用，避免每次遍历 5 个 section */
@@ -468,6 +472,7 @@ export class ChunkManager implements System {
     this.applyBudgetMs =
       options.applyBudgetMs ??
       (this.mobileMode ? APPLY_BUDGET_MOBILE_MS : APPLY_BUDGET_DESKTOP_MS);
+    this.sortIntervalSec = options.transparentSortIntervalSec ?? 0.25;
     this.camera = options.camera ?? null;
     this.materials = {
       // 明暗走 aShade 单分量，不再需要 vertexColors
@@ -1241,7 +1246,8 @@ export class ChunkManager implements System {
   /**
    * 透明通道（玻璃/水）按几何包围球中心 + mesh 位置到相机距离远→近排序，
    * 递增写入 renderOrder，解决「透明原点是区块坐标而非真实几何中心」导致的叠加穿帮。
-   * 相机位移超 0.25 格或网格变化（sortDirty）时才重算，平时 0.1s 节流一次。
+   * 相机位移超 0.25 格或网格变化（sortDirty）时才重算，平时按 sortIntervalSec 节流
+   * （默认 0.25s；转动视角不改变距离排序，不需要每帧检查）。
    */
   private sortTransparent(): void {
     if (!this.camera) return;
@@ -1305,7 +1311,7 @@ export class ChunkManager implements System {
       if (!this.sortWasEnabled) this.sortDirty = true;
       this.sortWasEnabled = true;
       this.sortAcc += dt;
-      if (this.sortAcc >= 0.1) {
+      if (this.sortAcc >= this.sortIntervalSec) {
         this.sortAcc = 0;
         this.sortTransparent();
       }
@@ -1336,9 +1342,10 @@ export class ChunkManager implements System {
         if (Math.abs(chunk.cx - cx) > margin || Math.abs(chunk.cz - cz) > margin) continue;
         // 生成在途时结果落地会自己标脏，不必在这里重复入队
         if (this.pendingGen.has(genKey(chunk.cx, chunk.cz))) continue;
+        // 等待预算落地的结果尚未建立网格，但已在队列里：不必重复生成
         for (let sy = 0; sy < SECTIONS; sy++) {
           const key = sectionKey(chunk.cx, sy, chunk.cz);
-          if (!this.meshes.has(key) && !this.inFlight.has(key) && !this.world.dirty.has(key)) {
+          if (!this.meshes.has(key) && !this.inFlight.has(key) && !this.applyQueue.has(key) && !this.world.dirty.has(key)) {
             this.world.dirty.add(key);
           }
         }

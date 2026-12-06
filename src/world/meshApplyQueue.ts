@@ -33,6 +33,10 @@ export class MeshApplyQueue {
     return this.items.size;
   }
 
+  has(key: string): boolean {
+    return this.items.has(key);
+  }
+
   enqueue(item: PendingMeshApply): void {
     this.items.set(item.key, item);
   }

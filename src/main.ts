@@ -126,7 +126,11 @@ async function boot() {
   const aaParam = qs.get('aa');
   let engine: Engine;
   try {
-    engine = new Engine(app, { aa: aaParam === 'msaa' || aaParam === 'ssaa' ? aaParam : 'off' });
+    engine = new Engine(app, {
+      aa: aaParam === 'msaa' || aaParam === 'ssaa' ? aaParam : 'off',
+      // ?perf=off 恢复移动端旧的 DPR 1.5 上限做真机 A/B
+      maxPixelRatio: perfProfile === 'off' ? 1.5 : undefined,
+    });
   } catch {
     uiRoot.innerHTML =
       '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e8e8e8;font-size:15px;background:#1a1a22;padding:24px;text-align:center">当前浏览器不支持 WebGL，无法运行本演示。请更换现代浏览器（Chrome / Edge / Safari / Firefox）。</div>';
@@ -359,6 +363,7 @@ async function boot() {
     retentionMargin: perfProfile === 'off' ? 8 : undefined,
     minResidencySec: perfProfile === 'off' ? 10 : undefined,
     applyBudgetMs: perfProfile === 'off' ? 0 : undefined,
+    transparentSortIntervalSec: perfProfile === 'off' ? 0.1 : undefined,
     camera: engine.camera,
   });
   // 开发者设置：网格化线程（URL 调试参数优先，其次才看设置页）
@@ -704,6 +709,13 @@ async function boot() {
   let saveAcc = 0;
   let debugAcc = 0;
   let wasUnderwater = false;
+  // D4：HUD 生存条 / 挖掘裂纹降频；?perf=off 用 0 恢复每帧更新
+  let hudStatsAcc = 0;
+  let hudMiningAcc = 0;
+  let lastMiningStage = -1;
+  let lastCrackKey = '';
+  const hudStatsInterval = perfProfile === 'off' ? 0 : 1 / 15;
+  const hudMiningInterval = perfProfile === 'off' ? 0 : 1 / 20;
   let paletteReturn: 'game' | 'menu' = 'game';
   /** 合成界面的来源：关闭后回到菜单还是直接恢复游戏 */
   let craftingReturn: 'game' | 'menu' = 'game';
@@ -2793,11 +2805,16 @@ async function boot() {
       // 天空的水下大气：暂停时保持入水状态（sky.update 暂停期间不推进），回档后不闪烁
       sky.setUnderwater(player.eyeInWater && (mode === 'playing' || mode === 'paused'));
       if (mode === 'playing' || mode === 'paused' || mode === 'dead') {
-        hud.setSurvival({
-          ...survival,
-          weather: weather.current.kind,
-          wave: { phase: coldWave.current.phase, intensity: coldWaveIntensity() },
-        });
+        // HUD 生存条：数值变化慢，15Hz 足够；?perf=off 每帧更新
+        hudStatsAcc += dt;
+        if (hudStatsInterval === 0 || hudStatsAcc >= hudStatsInterval) {
+          hudStatsAcc = 0;
+          hud.setSurvival({
+            ...survival,
+            weather: weather.current.kind,
+            wave: { phase: coldWave.current.phase, intensity: coldWaveIntensity() },
+          });
+        }
         const mining =
           mode === 'playing' && player.miningProgress !== null && player.miningBlock
             ? {
@@ -2807,10 +2824,27 @@ async function boot() {
                 targetKey: blockKey(hlTarget?.x ?? 0, hlTarget?.y ?? 0, hlTarget?.z ?? 0),
               }
             : null;
-        hud.setMining(mining);
-        // 目标丢失 / 换块 / 松开挖掘时当帧清除，阶段变化才换 UV
-        crackOverlay.set(mining && hlTarget ? hlTarget : null, mining?.stage ?? 0);
+        // 挖掘 HUD：阶段切换 / 目标变化立即更新（不能延迟），其余按 20Hz 节流
+        const miningStage = mining?.stage ?? -1;
+        hudMiningAcc += dt;
+        if (
+          hudMiningInterval === 0 ||
+          miningStage !== lastMiningStage ||
+          hudMiningAcc >= hudMiningInterval
+        ) {
+          hudMiningAcc = 0;
+          lastMiningStage = miningStage;
+          hud.setMining(mining);
+        }
+        // 裂纹贴片：只在「无→有 / 阶段变化 / 有→无」时重设，同阶段内不重复
+        const crackKey = mining && hlTarget ? `${mining.targetKey}:${mining.stage}` : '';
+        if (crackKey !== lastCrackKey || hudMiningInterval === 0) {
+          lastCrackKey = crackKey;
+          crackOverlay.set(mining && hlTarget ? hlTarget : null, mining?.stage ?? 0);
+        }
       } else {
+        lastMiningStage = -1;
+        lastCrackKey = '';
         crackOverlay.set(null, 0);
       }
       if (mode === 'playing') {
