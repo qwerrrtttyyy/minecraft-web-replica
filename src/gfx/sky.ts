@@ -66,6 +66,8 @@ export class Sky implements System {
   readonly hemi: THREE.HemisphereLight;
   /** 当前太阳颜色（日出/日落偏暖），区块 shader 用它给天空光染色 */
   readonly sunTint = new THREE.Color(0xffffff);
+  /** 天空代表色（地平线为主、混入天顶，已乘天气变暗因子）：水面伪环境反射用 */
+  readonly skyColor = new THREE.Color(0xc4ddff);
   private fog: THREE.Fog;
   private group = new THREE.Group();
   private emitAcc = 0;
@@ -400,6 +402,8 @@ export class Sky implements System {
     this.tmpSun.set(0xfff2c0).lerp(this.cSunset, dusk);
     (u.uSunColor.value as THREE.Color).copy(this.tmpSun);
     this.sunTint.copy(this.tmpSun);
+    // 水面反射取「地平线为主、混入天顶」的代表色；与天穹 shader 共用同一份天气因子
+    this.skyColor.copy(this.tmpHorizon).lerp(this.tmpTop, 0.45).multiplyScalar(wf);
 
     // 跟随相机
     this.group.position.copy(this.camera.position);
