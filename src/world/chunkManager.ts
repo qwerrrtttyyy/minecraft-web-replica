@@ -17,6 +17,7 @@ import { selectEvictions } from './chunkRetention';
 import type { IWorldGenerator, TerrainOptions } from './generator';
 import { packVertexLights, unpackVertexLights, type VertexLightMode } from './lightPacking';
 import MeshWorker from './mesh.worker?worker&inline';
+import { MeshApplyQueue } from './meshApplyQueue';
 import { meshChunk } from './mesher';
 import { buildMeshConfig, buildMeshSnapshot, WorldMeshSource } from './meshSource';
 import {
@@ -109,6 +110,11 @@ const DEFAULT_RETENTION_MARGIN = 8;
 const DEFAULT_MIN_RESIDENCY_SEC = 10;
 /** 卸载扫描节流（秒）：驻留决策 O(存活区块)，不需要每帧重算 */
 const EVICT_SCAN_INTERVAL_SEC = 0.25;
+/** 每帧网格落地预算：单次 applyPacked 不可抢占，预算只阻止「连续 apply」 */
+const APPLY_BUDGET_MOBILE_MS = 3;
+const APPLY_BUDGET_DESKTOP_MS = 6;
+/** 即使单次 apply 很便宜，也限制一帧最多落地多少 section，避免低预算下无限循环 */
+const MAX_APPLY_PER_FRAME = 12;
 
 export interface ChunkManagerOptions {
   /** 强制主线程同步网格化（对照基准 / 调试 / file:// 回退） */
@@ -133,6 +139,11 @@ export interface ChunkManagerOptions {
   retentionMargin?: number;
   /** 区块最短驻留秒数（缓冲区 LRU 淘汰前置条件），默认 10 */
   minResidencySec?: number;
+  /**
+   * 每帧网格落地预算（ms）。默认移动端 3 / 桌面 6；0 或 Infinity = 不限制
+   * （?perf=off 对照与加载页使用）。
+   */
+  applyBudgetMs?: number;
 }
 
 /**
@@ -406,6 +417,11 @@ export class ChunkManager implements System {
   private pendingGen = new Map<string, PendingGen>();
   private pendingResults: WorkerResponse[] = [];
   private totals: MeshStats & { chunks: number } = { quads: 0, vertices: 0, merged: 0, ms: 0, chunks: 0 };
+  /** 每帧网格落地预算（ms）：0 / Infinity = 不限制 */
+  readonly applyBudgetMs: number;
+  /** Worker 结果先进队列，再由 flushApply() 按预算落地 */
+  private readonly applyQueue = new MeshApplyQueue();
+  private readonly applyStats = { applied: 0, peak: 0, budgetMisses: 0 };
 
   // ---- 透明通道按几何距离排序（解决玻璃/水叠加穿帮） ----
   private camera: THREE.Camera | null = null;
@@ -457,6 +473,9 @@ export class ChunkManager implements System {
     this.mergeEmissiveOption = options.mergeEmissive ?? true;
     this.packedLightingOption = options.packedLighting ?? true;
     this.mobileMode = options.mobile ?? false;
+    this.applyBudgetMs =
+      options.applyBudgetMs ??
+      (this.mobileMode ? APPLY_BUDGET_MOBILE_MS : APPLY_BUDGET_DESKTOP_MS);
     this.camera = options.camera ?? null;
     this.materials = {
       // 明暗走 aShade 单分量，不再需要 vertexColors
@@ -763,6 +782,10 @@ export class ChunkManager implements System {
       vertices: this.residentVertices,
       chunks: this.meshedColumns.size,
     };
+  }
+  /** 运行时诊断 / 基准：网格落地队列的积压、峰值与预算命中情况 */
+  get meshApplyStats() {
+    return { pending: this.applyQueue.size, ...this.applyStats };
   }
   /** 运行时诊断：所有 Worker 是否都已确认当前配置 */
   get configReady(): boolean {
@@ -1089,11 +1112,18 @@ export class ChunkManager implements System {
         continue;
       }
       if (msg.type === 'result') {
-        if (this.world.getChunk(msg.cx, msg.cz)?.generated) {
-          const firstOfColumn = !this.meshedColumns.has(chunkKey(msg.cx, msg.cz));
-          this.applyPacked(key, msg.cx, msg.sy, msg.cz, msg.mesh);
-          this.accumulate(msg.stats, firstOfColumn);
-        }
+        // D1：结果先入最近优先队列，由 flushApply() 按每帧预算落地，
+        // 避免一次收割把几十个 section 的 GPU 几何创建全压进同一帧。
+        this.applyQueue.enqueue({
+          key,
+          cx: msg.cx,
+          sy: msg.sy ?? 0,
+          cz: msg.cz,
+          mesh: msg.mesh,
+          stats: msg.stats,
+          configRevision: msg.configRevision,
+        });
+        if (this.applyQueue.size > this.applyStats.peak) this.applyStats.peak = this.applyQueue.size;
       } else {
         console.error('[mesher] 区块网格化失败，主线程补算：', msg.message);
         try {
@@ -1167,6 +1197,51 @@ export class ChunkManager implements System {
   }
 
   /**
+   * D1：按每帧预算落地排队中的网格结果。
+   *
+   * 最近优先：相机附近的 section 先上屏，移动时的视觉收敛更快；
+   * 单次 applyPacked 不可抢占，预算只阻止「连续 apply」，所以最坏帧仍是
+   * 一次 apply 的成本。budget 非有限值（预载 / ?perf=off）时一次清空。
+   */
+  private flushApply(budgetMs = this.applyBudgetMs): void {
+    if (this.applyQueue.size === 0) return;
+    const unlimited = !Number.isFinite(budgetMs) || budgetMs <= 0;
+    let x: number;
+    let z: number;
+    if (this.camera) {
+      const cam = this.camera.getWorldPosition(this.camWorld);
+      x = cam.x;
+      z = cam.z;
+    } else {
+      x = this.centerX * CHUNK_SIZE + CHUNK_SIZE / 2;
+      z = this.centerZ * CHUNK_SIZE + CHUNK_SIZE / 2;
+    }
+    const start = performance.now();
+    const maxItems = unlimited ? Number.POSITIVE_INFINITY : MAX_APPLY_PER_FRAME;
+    let applied = 0;
+    while (applied < maxItems) {
+      const item = this.applyQueue.takeNearest(x, z);
+      if (!item) break;
+      if (isStaleConfigRevision(item.configRevision, this.configRevision)) {
+        // 入队后配置又变了：这份几何基于旧方块元数据，重新入队更稳妥
+        this.world.dirty.add(item.key);
+        continue;
+      }
+      // 区块可能在排队期间被卸载：此时落地会留下无人释放的场景网格
+      if (!this.world.getChunk(item.cx, item.cz)?.generated) continue;
+      const firstOfColumn = !this.meshedColumns.has(chunkKey(item.cx, item.cz));
+      this.applyPacked(item.key, item.cx, item.sy, item.cz, item.mesh);
+      this.accumulate(item.stats, firstOfColumn);
+      applied++;
+      if (!unlimited && performance.now() - start >= budgetMs) {
+        if (this.applyQueue.size > 0) this.applyStats.budgetMisses++;
+        break;
+      }
+    }
+    this.applyStats.applied += applied;
+  }
+
+  /**
    * 透明通道（玻璃/水）按几何包围球中心 + mesh 位置到相机距离远→近排序，
    * 递增写入 renderOrder，解决「透明原点是区块坐标而非真实几何中心」导致的叠加穿帮。
    * 相机位移超 0.25 格或网格变化（sortDirty）时才重算，平时 0.1s 节流一次。
@@ -1217,6 +1292,7 @@ export class ChunkManager implements System {
     if (this.timeAdvances && !this.loading) this.world.playTime += dt;
     this.drainResults();
     if (this.loading) return;
+    this.flushApply();
     // 透明排序开关：关闭瞬间把透明/水网格复位到默认 renderOrder（对照未排序效果），
     // 只复位一次；重新开启后由 sortTransparent() 恢复按距离排序。
     if (!this.transparentSortEnabled && this.sortWasEnabled) {
@@ -1469,6 +1545,7 @@ export class ChunkManager implements System {
     for (const rec of this.inFlight.values()) rec.resolve();
     this.inFlight.clear();
     this.deferredDirty.clear();
+    this.applyQueue.clear();
     this.teardownGenWorkers();
     this.pendingResults.length = 0;
     for (const [key, m] of this.meshes) {
@@ -1545,6 +1622,8 @@ export class ChunkManager implements System {
         this.fallbackToMain();
       }
       this.drainResults();
+      // 预载不设预算：loading 页没有帧率压力，一次落地完才能保证首屏完整
+      this.flushApply(Number.POSITIVE_INFINITY);
       onProgress?.(1);
     } finally {
       this.loading = false;
