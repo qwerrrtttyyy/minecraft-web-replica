@@ -143,6 +143,18 @@ export const SUITES = [
     cmd: 'npm run test:tropic',
     label: '热带风光：群系 / 方块段 / 中暑 / 结构 / 花卉',
   },
+  {
+    id: 'snowpeak',
+    group: 'gameplay',
+    cmd: 'npm run test:snowpeak',
+    label: '山地之王：雪峰群系 / 方块段 256~263 / 生成实证',
+  },
+  {
+    id: 'distant-horizon',
+    group: 'gameplay',
+    cmd: 'npm run test:distant-horizon',
+    label: '遥远的地平线：远山/礁屿群系 / 方块段 264~267 / 超视距 LOD',
+  },
   { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
   { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
   { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归 + A2-6 穿戴闭环' },

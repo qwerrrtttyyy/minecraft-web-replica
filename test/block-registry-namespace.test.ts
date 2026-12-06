@@ -50,20 +50,20 @@ function emptyRegistry(): BlockRegistry {
 }
 
 describe('block-registry-namespace', () => {
-  it('a. mod 方块不传 id：从 256 起按注册顺序递增', () => {
+  it('a. mod 方块不传 id：从 MOD_BLOCK_ID_START 起按注册顺序递增', () => {
     const reg = emptyRegistry();
     const first = reg.register(modBlock('my_mod:ruby_block'));
     const second = reg.register(modBlock('my_mod:sapphire_block'));
     const third = reg.register(modBlock('other_mod:tin_block'));
 
-    expect(MOD_BLOCK_ID_START).toBe(256);
-    expect(first.id).toBe(256);
-    expect(second.id).toBe(257);
-    expect(third.id).toBe(258);
+    expect(MOD_BLOCK_ID_START).toBe(268);
+    expect(first.id).toBe(MOD_BLOCK_ID_START);
+    expect(second.id).toBe(MOD_BLOCK_ID_START + 1);
+    expect(third.id).toBe(MOD_BLOCK_ID_START + 2);
     // 名字（含命名空间）即唯一键，byNameGet 精确匹配
     expect(reg.byNameGet('my_mod:ruby_block')).toBe(first);
-    expect(reg.get(256)).toBe(first);
-    expect(reg.get(257).name).toBe('my_mod:sapphire_block');
+    expect(reg.get(MOD_BLOCK_ID_START)).toBe(first);
+    expect(reg.get(MOD_BLOCK_ID_START + 1).name).toBe('my_mod:sapphire_block');
   });
 
   it('b. mod 方块传了 id：抛错并提示由注册表分配', () => {
@@ -73,7 +73,7 @@ describe('block-registry-namespace', () => {
     );
     // 抛错后不占用 id，也不落名字
     expect(reg.byNameGet('my_mod:ruby_block')).toBeUndefined();
-    expect(reg.get(256).name).toBe('air');
+    expect(reg.get(MOD_BLOCK_ID_START).name).toBe('air');
   });
 
   it('c. 不含 `:` 且不传 id：走原有内置自增路径', () => {
@@ -87,7 +87,7 @@ describe('block-registry-namespace', () => {
     expect(c.id).toBe(100);
     expect(reg.register(modBlock('delta_block')).id).toBe(101);
     // mod 分配器与内置自增互不干扰
-    expect(reg.register(modBlock('my_mod:x')).id).toBe(256);
+    expect(reg.register(modBlock('my_mod:x')).id).toBe(MOD_BLOCK_ID_START);
   });
 
   it('d. 名字格式非法：空 modid / 空 name / 多个冒号 / 非法字符', () => {
@@ -97,7 +97,7 @@ describe('block-registry-namespace', () => {
     expect(() => reg.register(modBlock('a:b:c'))).toThrow(/冒号只能出现一次/);
     expect(() => reg.register(modBlock('my mod:ruby'))).toThrow(/modid 段含非法字符/);
     expect(() => reg.register(modBlock('my_mod:ruby block'))).toThrow(/name 段含非法字符/);
-    expect(reg.get(256).name).toBe('air');
+    expect(reg.get(MOD_BLOCK_ID_START).name).toBe('air');
   });
 
   it('e. 分配器到上限后抛明确错误（不靠真注册满 65280 个）', () => {
@@ -110,12 +110,12 @@ describe('block-registry-namespace', () => {
     expect(reg.register(modBlock('my_mod:last_slot')).id).toBe(MAX_BLOCK_ID);
     expect(() => reg.register(modBlock('my_mod:one_too_many'))).toThrow(
       new RegExp(
-        `mod 方块 id 已用尽: my_mod:one_too_many 无法分配（256~65535 共 ${MOD_BLOCK_ID_CAPACITY} 个槽位，mod 方块总数上限 ${MOD_BLOCK_ID_CAPACITY}）`,
+        `mod 方块 id 已用尽: my_mod:one_too_many 无法分配（${MOD_BLOCK_ID_START}~${MAX_BLOCK_ID} 共 ${MOD_BLOCK_ID_CAPACITY} 个槽位，mod 方块总数上限 ${MOD_BLOCK_ID_CAPACITY}）`,
       ),
     );
     // 账本自洽：容量 = 上限 − 起点 + 1
     expect(MOD_BLOCK_ID_CAPACITY).toBe(MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1);
-    expect(MOD_BLOCK_ID_START).toBe(256);
+    expect(MOD_BLOCK_ID_START).toBe(268);
   });
 
   it('f. 两个 mod 用相同 `<modid>:<name>`：重名抛错', () => {
@@ -123,7 +123,7 @@ describe('block-registry-namespace', () => {
     reg.register(modBlock('my_mod:ruby_block'));
     expect(() => reg.register(modBlock('my_mod:ruby_block'))).toThrow(/方块名重复: my_mod:ruby_block/);
     // 不同命名空间同名 local 段是合法的
-    expect(reg.register(modBlock('other_mod:ruby_block')).id).toBe(257);
+    expect(reg.register(modBlock('other_mod:ruby_block')).id).toBe(MOD_BLOCK_ID_START + 1);
   });
 
   it('g. 确定性：同一组注册顺序跑两次，分配结果完全一致', () => {
@@ -135,7 +135,7 @@ describe('block-registry-namespace', () => {
     const first = runOnce();
     const second = runOnce();
     expect(second).toEqual(first);
-    expect(first.map(([, id]) => id)).toEqual([256, 257, 258, 259, 260]);
+    expect(first.map(([, id]) => id)).toEqual(Array.from({ length: 5 }, (_, i) => MOD_BLOCK_ID_START + i));
   });
 
   it('h. 内置占满 1~255 后：带内置的注册表上 mod 方块从 256 起分配', () => {

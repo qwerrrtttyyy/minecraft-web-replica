@@ -89,9 +89,11 @@ export const AIR: BlockId = 0;
 /**
  * mod 方块自动分配的起始 id。
  * 230~255 已被「热带风光」内置方块占满（`palm_log` 230 … `mangrove_sapling` 255），
- * 「id 只追加」是硬规则，内置段不能后移，因此 mod 起点顺延到 256（容量 65280）。
+ * 256~263 又被「山地之王」内置方块占满（`gneiss` 256 … `frost_grass` 263），
+ * 264~267 又被「遥远的地平线」内置方块占满（`ridge_stone` 264 … `skerry_coral` 267），
+ * 「id 只追加」是硬规则，内置段不能后移，因此 mod 起点顺延到 268（容量 65268）。
  */
-export const MOD_BLOCK_ID_START = 256;
+export const MOD_BLOCK_ID_START = 268;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
@@ -423,6 +425,11 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     mangrove_sapling: 0.72,
     tropical_grass: 0.88,
     tiki_torch: 1,
+    // 1.6.5 山地之王·雪峰植物
+    snowpeak_flower: 0.55,
+    frost_grass: 0.82,
+    // 1.6.6 遥远的地平线·远山脊石南
+    ridge_heather: 0.6,
   };
 
   const plant = (name: string, label: string, drops?: DropSpec[], extra: Partial<BlockInput> = {}) =>
@@ -1257,4 +1264,29 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   );
   plant('tiki_torch', '提基火把', undefined, { lightEmission: 14, hardness: 0.1 });
   plant('mangrove_sapling', '红树树苗');
+  // ---- 山地之王「雪峰之巅」（id 256~263 末位追加；内置 1..255 已用满，新内置从 256 起，
+  //      mod 分配器起点随之顺延到 264） ----
+  // 山岩建材：片麻岩 / 片岩——雪线下的层状变质岩
+  cube('gneiss', '片麻岩', {}, { id: 256, sound: 'stone', hardness: 1.8 });
+  cube('schist', '片岩', {}, { id: 257, sound: 'stone', hardness: 1.6 });
+  // 霜岩：雪峰岩层主体（冷灰蓝带霜苔），霜岩砖是人工建材
+  cube('frost_stone', '霜岩', {}, { id: 258, sound: 'stone', hardness: 1.8 });
+  cube('frost_bricks', '霜岩砖', {}, { id: 259, sound: 'stone', hardness: 2 });
+  // 冰晶系：冰晶块半透明可透光；冰晶灯是雪峰主光源（15 级）
+  cube(
+    'ice_crystal_block',
+    '冰晶块',
+    {},
+    { id: 260, opaque: false, cullSame: true, transparentPass: true, sound: 'glass', hardness: 0.6 },
+  );
+  cube('ice_crystal_lamp', '冰晶灯', {}, { id: 261, lightEmission: 15, sound: 'glass', hardness: 0.5 });
+  // 高山植物：雪峰花（淡蓝白花）与霜茅（带霜草叶）
+  plant('snowpeak_flower', '雪峰花', undefined, { id: 262 });
+  plant('frost_grass', '霜茅', [{ name: 'self' }], { id: 263, tint: true });
+  // ---- 遥远的地平线（id 264~267 末位追加；山地之王占用 256~263 后，mod 起点顺延到 268）----
+  // 远山脊露岩建材 / 石南 / 礁屿浅滩砂与珊瑚
+  cube('ridge_stone', '脊岩', {}, { id: 264, sound: 'stone', hardness: 1.9 });
+  plant('ridge_heather', '脊石南', undefined, { id: 265 });
+  cube('skerry_sand', '礁砂', {}, { id: 266, sound: 'sand', hardness: 0.5, falling: true });
+  cube('skerry_coral', '礁珊瑚', {}, { id: 267, sound: 'stone', hardness: 1.2 });
 }

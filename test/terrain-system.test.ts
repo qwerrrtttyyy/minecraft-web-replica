@@ -192,8 +192,8 @@ describe('terrain-system', () => {
       ivy: 'forest|jungle|mushroom_grove|dark_forest',
       lingonberry_bush: 'taiga|snowy_taiga',
       snowdrop: 'taiga|alpine|snowy_tundra|snowy_taiga',
-      edelweiss: 'alpine|snowy_tundra',
-      snow_lily: 'alpine|snowy_tundra',
+      edelweiss: 'alpine|snowy_tundra|snowpeak',
+      snow_lily: 'alpine|snowy_tundra|snowpeak',
       crocus: 'alpine',
       gentian: 'alpine',
       yucca: 'desert',
@@ -222,8 +222,8 @@ describe('terrain-system', () => {
         ok('簇花末位追加为 id 189', !!bloom && bloom.id === 189, bloom ? `${bloom.id}` : 'missing');
         ok('簇花掉落自身', !!bloom && bloom.drops.length === 1 && bloom.drops[0].name === 'self');
         ok(
-          '方块总数由 168 增至 227（簇花 + 极寒冰 + 深邃之海 + 热带风光）',
-          reg.all().length === 227,
+          '方块总数由 168 增至 239（簇花 + 极寒冰 + 深邃之海 + 热带风光 + 山地之王 + 遥远的地平线）',
+          reg.all().length === 239,
           `${reg.all().length}`,
         );
         const atlasSrc = fs.readFileSync(path.join(__dirname, '../src/gfx/atlas.ts'), 'utf8');
@@ -237,8 +237,8 @@ describe('terrain-system', () => {
         );
       }
       ok(
-        '内置方块总数 227 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26）',
-        all.length === 227,
+        '内置方块总数 239 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 山地之王 8 + 遥远的地平线 4）',
+        all.length === 239,
         `${all.length}`,
       );
       ok(
@@ -499,6 +499,11 @@ describe('terrain-system', () => {
         'palm_beach',
         'mangrove',
         'volcano',
+        // 1.6.5 山地之王：雪峰群系（第 28 个，末尾追加）
+        'snowpeak',
+        // 1.6.6 遥远的地平线：远山脊 / 礁屿群岛（第 29~30，末尾追加）
+        'distant_ridge',
+        'skerry',
       ];
       const NEW_BIOMES = [
         'jungle',
@@ -510,7 +515,7 @@ describe('terrain-system', () => {
         'snowy_taiga',
         'flower_forest',
       ];
-      ok('群系配置表覆盖全部 27 个群系', biomes.length === 27 && biomes.every((b) => BIOME_PROFILES[b]));
+      ok('群系配置表覆盖全部 30 个群系', biomes.length === 30 && biomes.every((b) => BIOME_PROFILES[b]));
       ok(
         '8 个新群系配置全部存在',
         NEW_BIOMES.every((b) => !!BIOME_PROFILES[b]),
@@ -549,6 +554,22 @@ describe('terrain-system', () => {
           BIOME_PROFILES.glacier.plants.length === 0 &&
           BIOME_PROFILES.glacier.trees === undefined &&
           DEFAULT_TERRAIN.treeDensity.glacier === 0,
+      );
+      ok(
+        '雪峰群系：雪面 / 霜岩填充 / 无乔木 / 含雪峰花与霜茅',
+        BIOME_PROFILES.snowpeak.surface === 'snow' &&
+          BIOME_PROFILES.snowpeak.filler === 'frost_stone' &&
+          BIOME_PROFILES.snowpeak.trees === undefined &&
+          DEFAULT_TERRAIN.treeDensity.snowpeak === 0 &&
+          BIOME_PROFILES.snowpeak.plants.some((x) => x.name === 'snowpeak_flower'),
+      );
+      ok(
+        '远山脊 / 礁屿群岛：脊岩地表·云杉 / 礁砂地表·珊瑚礁盘，礁屿无乔木',
+        BIOME_PROFILES.distant_ridge.surface === 'ridge_stone' &&
+          BIOME_PROFILES.distant_ridge.trees?.some((t) => t.species === 'spruce') === true &&
+          BIOME_PROFILES.skerry.surface === 'skerry_sand' &&
+          (BIOME_PROFILES.skerry.coralPatch?.blocks?.length ?? 0) >= 5 &&
+          DEFAULT_TERRAIN.treeDensity.skerry === 0,
       );
       ok(
         '深邃之海 4 群系：海沟泥 / 珊瑚礁沙 / 海带林密植 / 冰冻海砾石，均无树',
@@ -746,7 +767,7 @@ describe('terrain-system', () => {
       // seed 777 的 ±7 区块（±112）只覆盖 15 个群系，缺 ocean / snowy_tundra / snowy_taiga；
       // 按设计口径先把采样半径扩到 ±12 区块（±192），不调整任何气候阈值或级联条件。
       ok(
-        'seed 777 的 ±12 区块内 27 个群系都有地表实例（x/z=-192..192 step 4）',
+        'seed 777 的 ±12 区块内 30 个群系都有地表实例（x/z=-192..192 step 4）',
         (() => {
           const gen = new DefaultGenerator(777, reg);
           const seen = new Set();
@@ -896,7 +917,7 @@ describe('terrain-system', () => {
                   const okBiome =
                     name === 'birch_log'
                       ? ['forest', 'birch_forest', 'dark_forest', 'flower_forest'].includes(biome)
-                      : ['taiga', 'alpine', 'snowy_taiga'].includes(biome);
+                      : ['taiga', 'alpine', 'snowy_taiga', 'distant_ridge'].includes(biome);
                   if (!okBiome || y <= h) fail(`${name} 不在正确群系 ${wx},${y},${wz} ${biome}`);
                 } else if (
                   name === 'acacia_log' ||
@@ -910,12 +931,12 @@ describe('terrain-system', () => {
                   if (y <= h) fail(`${name} 出现在树冠高度以下 ${wx},${y},${wz} h=${h}`);
                 } else if (name === 'seagrass' || name === 'kelp') {
                   // 深邃之海起水生植物覆盖全部海洋群系（权重与密度走各群系配置表）
-                  const marine = biome === 'ocean' || MARINE_BIOMES.includes(biome);
+                  const marine = biome === 'ocean' || MARINE_BIOMES.includes(biome) || biome === 'skerry';
                   if (!marine || y <= h || y > SEA_LEVEL) {
                     fail(`${name} 不在浅海床 ${wx},${y},${wz} h=${h} ${biome}`);
                   }
                 } else if (name === 'lily_pad') {
-                  const shallowMarine = biome === 'ocean' || MARINE_BIOMES.includes(biome);
+                  const shallowMarine = biome === 'ocean' || MARINE_BIOMES.includes(biome) || biome === 'skerry';
                   if (!shallowMarine || y !== SEA_LEVEL + 1) {
                     fail(`睡莲不在海面 ${wx},${y},${wz} ${biome}`);
                   }
@@ -1123,8 +1144,8 @@ describe('terrain-system', () => {
       const { reg } = make(1);
       const all = reg.all();
       ok(
-        '方块总数增至 227（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26）',
-        all.length === 227,
+        '方块总数增至 239（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 山地之王 8 + 遥远的地平线 4）',
+        all.length === 239,
         `${all.length}`,
       );
       ok(
@@ -1316,8 +1337,8 @@ describe('terrain-system', () => {
         reg.byNameGet('coal_ore').drops[0].max === 2,
     );
     ok(
-      '方块总数 227（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26）',
-      reg.all().length === 227,
+      '方块总数 239（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 山地之王 8 + 遥远的地平线 4）',
+      reg.all().length === 239,
     );
     // 矿产扩充掉落闭环：银 / 锡粗矿、紫水晶宝石
     ok(
