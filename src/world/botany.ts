@@ -130,6 +130,8 @@ interface BotanyIds {
   spruceSapling: BlockId;
   acaciaSapling: BlockId;
   cherrySapling: BlockId;
+  palmSapling: BlockId;
+  mangroveSapling: BlockId;
   redMushroom: BlockId;
   brownMushroom: BlockId;
   tallGrass: BlockId;
@@ -256,6 +258,8 @@ export class Botany {
       spruceSapling: byName('spruce_sapling'),
       acaciaSapling: byName('acacia_sapling'),
       cherrySapling: byName('cherry_sapling'),
+      palmSapling: byName('palm_sapling'),
+      mangroveSapling: byName('mangrove_sapling'),
       redMushroom: byName('red_mushroom'),
       brownMushroom: byName('brown_mushroom'),
       tallGrass: byName('tall_grass'),
@@ -353,6 +357,9 @@ export class Botany {
     // 金合欢 / 樱花：树苗按树种名映射，长树时写回各自的原木与树叶
     if (this.id.acaciaSapling) this.saplings.set(this.id.acaciaSapling, 'acacia');
     if (this.id.cherrySapling) this.saplings.set(this.id.cherrySapling, 'cherry');
+    // 热带风光：棕榈 / 红树树苗共用同一份 buildTree，自然树 = 树苗树
+    if (this.id.palmSapling) this.saplings.set(this.id.palmSapling, 'palm');
+    if (this.id.mangroveSapling) this.saplings.set(this.id.mangroveSapling, 'mangrove');
     for (const id of [this.id.kelp, this.id.seagrass, this.id.seaAnemone, this.id.redAlgae]) {
       if (id) this.aquatic.add(id);
     }

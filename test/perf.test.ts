@@ -171,7 +171,6 @@ describe('火焰系统每拍成本守卫（test:perf）', () => {
 
     const ratio = off.avgMs > 0 ? on.avgMs / off.avgMs : Infinity;
     console.log('[perf] 火焰系统每拍耗时（FireSystem.update(scanTick)）');
-    console.log(`[perf] 火源 ${on.placed} 个营火，每拍 ${FIRE.scanTick}s，实测 ${TICKS} 拍（预热 ${WARMUP} 拍）`);
     console.log(
       `[perf] 蔓延开（fireSpread=true ）: ${SAMPLES} 轮 ${onRuns.samples.map((v) => v.toFixed(3)).join(' / ')} ms/拍`,
     );
@@ -195,6 +194,10 @@ describe('火焰系统每拍成本守卫（test:perf）', () => {
 
     // 只防数量级退化：min-of-N 已剔除单轮尖峰，阈值是实测的 10 倍以上
     expect(on.avgMs).toBeLessThan(LIMIT_MS);
+    // ratio 仅作参考，不作为失败条件。原因有二：
+    // 1) 比值对「on / off 同步退化」完全失明——fire.ts 里加一次全图扫描时两边一起变慢，
+    //    比值不变却已经真退化；
+    // 2) 1.5× 相对实测 1.07× 只有约 1.4 倍余量，跨 CI 机器极易 flaky。
     // 5 轮 × 2 组 × (200+20) 拍，慢机器上约 10s：用例级超时只防挂死，不是性能判据
   }, 120_000);
 });

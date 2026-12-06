@@ -176,13 +176,13 @@ describe('botany-rules', () => {
     {
       const t = makeWorld();
       ok(
-        '内置方块为 201 种（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29），插件未挤占内置表',
-        t.reg.all().length === 201,
+        '内置方块为 227 种（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26），插件未挤占内置表',
+        t.reg.all().length === 227,
         `${t.reg.all().length}`,
       );
       ok(
-        '内置最大 id 为 200（极寒冰，181~188 与 190~197 为插件植物、189 为簇花）',
-        Math.max(...t.reg.all().map((d) => d.id)) === 229,
+        '内置最大 id 为 255（提基火把，92~97 与 159~164、181~188、190~197 为插件植物、189 为簇花）',
+        Math.max(...t.reg.all().map((d) => d.id)) === 255,
       );
       ok(
         '砂岩家族 id 170~173 末位追加且不挤占插件植物',
@@ -192,11 +192,19 @@ describe('botany-rules', () => {
       );
       install(t);
       ok(
-        '22 种插件植物 id 159~164 / 181~184 / 185~188 / 190~197 保持固定（旧档不错位）',
+        '28 种插件植物 id 92~97 / 159~164 / 181~184 / 185~188 / 190~197 保持固定（旧档不错位）',
         EXPANSION_PLANTS.every(
           (p, i) =>
             t.reg.byNameGet(p.name)?.id ===
-            (i < 6 ? 159 + i : i < 10 ? 181 + (i - 6) : i < 14 ? 185 + (i - 10) : 190 + (i - 14)),
+            (i < 6
+              ? 159 + i
+              : i < 10
+                ? 181 + (i - 6)
+                : i < 14
+                  ? 185 + (i - 10)
+                  : i < 22
+                    ? 190 + (i - 14)
+                    : 92 + (i - 22)),
         ),
         EXPANSION_PLANTS.map((p) => `${p.name}=${t.reg.byNameGet(p.name).id}`).join(' '),
       );
@@ -222,7 +230,7 @@ describe('botany-rules', () => {
         'crossHeight 已转发到注册的方块定义（mesher / atlas 消费）',
         EXPANSION_PLANTS.every((p) => t.reg.byNameGet(p.name)?.crossHeight === p.crossHeight),
       );
-      ok('EXPANSION_PLANT_COUNT 与数据一致', EXPANSION_PLANT_COUNT === 22, `${EXPANSION_PLANT_COUNT}`);
+      ok('EXPANSION_PLANT_COUNT 与数据一致', EXPANSION_PLANT_COUNT === 28, `${EXPANSION_PLANT_COUNT}`);
     }
 
     log('\n[2] 规则注册表契约');
@@ -257,12 +265,13 @@ describe('botany-rules', () => {
 
       ok('按 owner 批量注销', r.unregister('o') === 2 && r.ruleFor(159).length === 0);
 
-      // 动态解析：先注册引用「尚不存在方块」的规则，方块补齐后自动命中
-      const late = new PlantRuleRegistry((n) => t.reg.byNameGet(n)?.id ?? 0);
+      // 动态解析：先注册引用「尚不存在方块」的规则，方块补齐后自动命中。
+      // 230~255 已被热带风光用满，这里用独立注册表验证「按名称延迟解析」语义。
+      const lateReg = new BlockRegistry();
+      const late = new PlantRuleRegistry((n) => lateReg.byNameGet(n)?.id ?? 0);
       late.register({ id: 'late', owner: 'late', plants: ['future_plant'], tick: () => false });
-      ok('注册时方块尚未存在 → 不命中', late.ruleFor(230).length === 0);
-      t.reg.register({
-        id: 230,
+      ok('注册时方块尚未存在 → 不命中', late.ruleFor(1).length === 0);
+      const futurePlant = lateReg.register({
         name: 'future_plant',
         label: '未来植物',
         shape: 'cross',
@@ -275,7 +284,7 @@ describe('botany-rules', () => {
         sound: 'plant',
         tiles: { top: 'x', bottom: 'x', side: 'x' },
       });
-      ok('方块补齐后按名称重新解析即命中', late.ruleFor(230).length === 1);
+      ok('方块补齐后按名称重新解析即命中', late.ruleFor(futurePlant.id).length === 1);
     }
 
     log('\n[3] botany:register 权限裁剪');
@@ -463,7 +472,7 @@ describe('botany-rules', () => {
       ok('未安装插件时规则表为空', t.botany.listRules().length === 0);
       t.world.setBlock(5, 21, 5, t.id('poppy'));
       ok('内置花卉仍走原分支且不会抛错', typeof t.botany.tickAt(5, 21, 5, 1) === 'boolean');
-      ok('插件不改变内置方块总数（201）', t.reg.all().length === 201);
+      ok('插件不改变内置方块总数（227）', t.reg.all().length === 227);
     }
 
     log('\n[8] 插件植物接入 7 个新群系（spawn 权重）');
@@ -492,11 +501,11 @@ describe('botany-rules', () => {
       }
       ok('6 个插件植物在 7 个新群系的 spawn 权重逐值落盘', missing.length === 0, missing.join(' '));
       ok(
-        '插件植物为 22 种且末位 id 到 197',
-        EXPANSION_PLANTS.length === 22 &&
+        '插件植物为 28 种且 id 序列固定（159~164 / 181~188 / 190~197 / 92~97 热带洞位）',
+        EXPANSION_PLANTS.length === 28 &&
           EXPANSION_PLANTS.map((p) => p.id).join(',') ===
-            '159,160,161,162,163,164,181,182,183,184,185,186,187,188,190,191,192,193,194,195,196,197' &&
-          EXPANSION_PLANTS.every((p) => p.id <= 197),
+            '159,160,161,162,163,164,181,182,183,184,185,186,187,188,190,191,192,193,194,195,196,197,92,93,94,95,96,97' &&
+          EXPANSION_PLANTS.every((p) => p.id <= 197 || (p.id >= 92 && p.id <= 97)),
       );
       ok(
         '新群系可由 planSpawn 命中插件植物',
@@ -790,13 +799,21 @@ describe('botany-rules', () => {
       {
         const ids = EXPANSION_PLANTS.map((p) => p.id);
         ok(
-          '22 种扩展植物 id 159~197 唯一且 ≤65535',
-          ids.length === 22 &&
-            new Set(ids).size === 22 &&
+          '28 种扩展植物 id 159~197 / 92~97 唯一且 ≤65535',
+          ids.length === 28 &&
+            new Set(ids).size === 28 &&
             ids.every(
               (v, i) =>
-                v === (i < 6 ? 159 + i : i < 10 ? 181 + (i - 6) : i < 14 ? 185 + (i - 10) : 190 + (i - 14)) &&
-                v <= 65535,
+                v ===
+                  (i < 6
+                    ? 159 + i
+                    : i < 10
+                      ? 181 + (i - 6)
+                      : i < 14
+                        ? 185 + (i - 10)
+                        : i < 22
+                          ? 190 + (i - 14)
+                          : 92 + (i - 22)) && v <= 65535,
             ),
           ids.join(','),
         );

@@ -232,6 +232,43 @@ describe('light', () => {
     slow.flush();
     ok('后续 step 可续接并完成光照', slow.hasPendingWork() === false);
 
+    // ---- 新鲜区块的种子扫描上界：高处悬空屋顶下的暗区必须从侧面接光 ----
+    // 屋顶 y=60 只覆盖 x>=8，x<8 露天。若种子上界只按「竖向衰减起点」计算，
+    // y=50 的明暗交界不会入队，屋顶下会永久保持 0（BFS 没有种子可扩散）。
+    const overhang = makeChunk(20, 20);
+    for (let ox = 8; ox < CS; ox++) {
+      for (let oz = 0; oz < CS; oz++) overhang.data[overhang.idx(ox, 60, oz)] = stone;
+    }
+    overhang.lit = false;
+    overhang.sky.fill(0);
+    overhang.block.fill(0);
+    light.initChunk(overhang);
+    settleLight();
+    const overSky = (x, y, z) => overhang.sky[overhang.idx(x, y, z)];
+    ok('悬空屋顶上方仍是露天亮度', overSky(8, 61, 8) === 15, `got=${overSky(8, 61, 8)}`);
+    ok('屋顶下第一格从侧面接光', overSky(8, 50, 8) === 14, `got=${overSky(8, 50, 8)}`);
+    ok('屋顶下最深处按距离衰减', overSky(15, 50, 8) === 7, `got=${overSky(15, 50, 8)}`);
+
+    // ---- 新鲜区块的种子扫描上界：高层边界种子要能照进邻块侧面暗区 ----
+    // 先点亮「高崖」：地表在 y=60，x=0..3 / y=50 有一条封闭横洞（只在朝西的区块边界开口）。
+    // 后生成「平地」：地表仅 y=32。平地在 y=50 的边界格远高于自身 roof，
+    // 仍必须作为边界种子把光送进高崖洞口，否则洞口永久为 0。
+    const cliff = makeChunk(21, 21);
+    for (let ly = SURFACE + 1; ly <= 60; ly++) {
+      for (let lx = 0; lx < CS; lx++) {
+        for (let lz = 0; lz < CS; lz++) cliff.data[cliff.idx(lx, ly, lz)] = stone;
+      }
+    }
+    for (let lx = 0; lx < 4; lx++) cliff.data[cliff.idx(lx, 50, 8)] = 0;
+    light.initChunk(cliff);
+    settleLight();
+    ok('高崖封闭横洞初始化后仍是暗的', cliff.sky[cliff.idx(0, 50, 8)] === 0, `got=${cliff.sky[cliff.idx(0, 50, 8)]}`);
+    const flat = makeChunk(20, 21);
+    light.initChunk(flat);
+    settleLight();
+    ok('后生成的平地把光送进高崖洞口', cliff.sky[cliff.idx(0, 50, 8)] === 14, `got=${cliff.sky[cliff.idx(0, 50, 8)]}`);
+    ok('洞口向内按距离衰减', cliff.sky[cliff.idx(3, 50, 8)] === 11, `got=${cliff.sky[cliff.idx(3, 50, 8)]}`);
+
     console.log(`PASS 光照回归：${passed} 组断言全部通过`);
 
     if (typeof failures !== 'undefined' && failures > 0) throw new Error(`${failures} assertions failed`);

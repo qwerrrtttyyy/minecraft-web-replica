@@ -915,6 +915,232 @@ export const EXPANSION_PLANTS: readonly ExpansionPlant[] = [
       set(11, 8, 0x4f8f3a);
     },
   },
+  // ---- 热带风光：6 种热带花卉（id 92~97，内置 1..158 段的历史洞位，≤255 且不与内置 / 既有插件冲突） ----
+  {
+    name: 'hibiscus',
+    label: '朱槿',
+    id: 92,
+    trait: {
+      metabolism: 'solar',
+      bloom: 66,
+      growthCost: 11,
+      shareRadius: 1,
+      sharePower: 9,
+      flower: true,
+      beeAttract: 6,
+      harvest: nectar,
+    },
+    // 海岸灌丛：棕榈岛滩的红色大花，蜜源引力高
+    spawn: { palm_beach: 0.0038 },
+    crossHeight: 0.72,
+    paint: (set) => {
+      for (let y = 10; y < 16; y++) set(8, y, 0x4a7c3f);
+      for (const [x, y] of [
+        [6, 13],
+        [10, 12],
+        [5, 11],
+      ] as const)
+        set(x, y, 0x5a9a3a);
+      // 五瓣大红冠 + 伸出的花柱
+      for (const [dx, dy] of [
+        [0, -2],
+        [-2, -1],
+        [2, -1],
+        [-1, 1],
+        [1, 1],
+      ] as const) {
+        set(8 + dx, 6 + dy, 0xd42a3a);
+        set(8 + dx * 2, 6 + dy * 2, 0xb81a2a);
+      }
+      set(8, 5, 0xf0d24a);
+      set(8, 3, 0xf8e8b0);
+    },
+  },
+  {
+    name: 'plumeria',
+    label: '鸡蛋花',
+    id: 93,
+    trait: {
+      metabolism: 'solar',
+      bloom: 70,
+      growthCost: 12,
+      shareRadius: 2,
+      sharePower: 10,
+      flower: true,
+      harvest: nectar,
+    },
+    // 海滩林缘：白瓣黄心的香味花，偏爱临水处
+    nearWater: true,
+    spawn: { palm_beach: 0.0026, mangrove: 0.0018 },
+    crossHeight: 0.62,
+    paint: (set) => {
+      for (let y = 11; y < 16; y++) set(8, y, 0x6a8a4a);
+      for (const [x, y] of [
+        [6, 14],
+        [10, 13],
+      ] as const)
+        set(x, y, 0x7a9a52);
+      // 五瓣白花，中心蛋黄
+      for (const [cx, cy] of [
+        [8, 4],
+        [6, 6],
+        [10, 6],
+        [7, 9],
+        [9, 9],
+      ] as const) {
+        set(cx, cy, 0xf8ecd0);
+        set(cx, cy + 1, 0xfff8e8);
+      }
+      set(8, 6, 0xf0c04a);
+      set(7, 7, 0xf0c04a);
+      set(9, 7, 0xf0c04a);
+    },
+  },
+  {
+    name: 'bird_of_paradise',
+    label: '天堂鸟',
+    id: 94,
+    trait: {
+      metabolism: 'solar',
+      bloom: 78,
+      growthCost: 15,
+      shareRadius: 2,
+      sharePower: 11,
+      flower: true,
+      beeAttract: 5,
+      harvest: nectar,
+    },
+    // 湿地高株：橙萼蓝蕊的鹤望兰，红树林林隙的醒目竖穗
+    spawn: { mangrove: 0.0022, palm_beach: 0.0009 },
+    crossHeight: 0.95,
+    paint: (set) => {
+      // 宽叶两片
+      for (let y = 8; y < 16; y++) {
+        set(5, y, y % 2 === 0 ? 0x3f7a2f : 0x4f8f3a);
+        set(11, y, y % 2 === 1 ? 0x3f7a2f : 0x4f8f3a);
+      }
+      for (let y = 6; y < 16; y++) set(8, y, 0x4a7c3f);
+      // 橙色苞片（水平舟形）+ 蓝色花蕊尖
+      for (let x = 6; x <= 10; x++) set(x, 5, 0xf08a2a);
+      for (let x = 6; x <= 10; x++) set(x, 4, 0xf0a84a);
+      set(7, 3, 0x4a5ad0);
+      set(8, 3, 0x4a5ad0);
+      set(8, 2, 0x6a7ae8);
+    },
+  },
+  {
+    name: 'anthurium',
+    label: '红掌',
+    id: 95,
+    trait: {
+      metabolism: 'hydro',
+      bloom: 74,
+      growthCost: 13,
+      shareRadius: 2,
+      sharePower: 10,
+      flower: true,
+      harvest: nectar,
+    },
+    // 湿地阴生：红蜡质佛焰苞，只长在临水阴湿处
+    nearWater: true,
+    spawn: { mangrove: 0.002 },
+    crossHeight: 0.58,
+    paint: (set) => {
+      for (let y = 10; y < 16; y++) set(8, y, 0x4a7c3f);
+      for (const [x, y] of [
+        [6, 13],
+        [10, 12],
+      ] as const)
+        set(x, y, 0x5a9a3a);
+      // 心形佛焰苞（红）+ 肉穗（黄）
+      for (const [dx, dy] of [
+        [-2, 0],
+        [2, 0],
+        [-1, -1],
+        [1, -1],
+        [0, 1],
+        [-1, 1],
+        [1, 1],
+        [0, -2],
+      ] as const)
+        set(8 + dx, 7 + dy, 0xd8303a);
+      set(8, 7, 0xd8303a);
+      for (let y = 4; y <= 6; y++) set(8, y, 0xf0d24a);
+    },
+  },
+  {
+    name: 'torch_ginger',
+    label: '火炬姜',
+    id: 96,
+    trait: {
+      metabolism: 'solar',
+      bloom: 80,
+      growthCost: 16,
+      shareRadius: 2,
+      sharePower: 12,
+      flower: true,
+      harvest: nectarDouble,
+    },
+    // 火山岛边缘：耐热的火炬状花穗，火山灰土上的高株
+    spawn: { volcano: 0.0024, mangrove: 0.001 },
+    crossHeight: 1,
+    paint: (set) => {
+      for (let y = 9; y < 16; y++) {
+        set(7, y, 0x4f8f3a);
+        set(9, y, 0x3f7a2f);
+      }
+      // 火炬花穗：层层红苞裹住亮黄芯
+      for (let y = 2; y <= 8; y++) {
+        const half = y < 4 ? 1 : y < 7 ? 2 : 3;
+        for (let x = 8 - half; x <= 7 + half; x++) set(x, y, (x + y) % 2 === 0 ? 0xe04a2a : 0xc03a1a);
+      }
+      set(8, 3, 0xf8c868);
+      set(7, 4, 0xf8c868);
+      set(9, 4, 0xf8c868);
+    },
+  },
+  {
+    name: 'bromeliad',
+    label: '积水凤梨',
+    id: 97,
+    trait: {
+      metabolism: 'hydro',
+      bloom: 72,
+      growthCost: 12,
+      shareRadius: 1,
+      sharePower: 9,
+      flower: true,
+      harvest: nectar,
+    },
+    // 叶腋积水：莲座状紧贴地面，雨后火山岩缝隙的一点红
+    spawn: { volcano: 0.0018, mangrove: 0.0012 },
+    crossHeight: 0.36,
+    paint: (set) => {
+      // 莲座叶轮：由外向内的带尖叶片
+      for (const [dx, dy] of [
+        [0, -3],
+        [0, 3],
+        [-3, 0],
+        [3, 0],
+        [-2, -2],
+        [2, -2],
+        [-2, 2],
+        [2, 2],
+      ] as const)
+        set(8 + dx, 11 + dy, 0x4f8f3a);
+      for (const [dx, dy] of [
+        [0, -2],
+        [0, 2],
+        [-2, 0],
+        [2, 0],
+      ] as const)
+        set(8 + dx, 11 + dy, 0x5fa84a);
+      // 中心积水反光 + 红色花序尖
+      set(8, 11, 0xa8e0f0);
+      set(8, 10, 0xd84a4a);
+      set(8, 9, 0xf06a5a);
+    },
+  },
 ];
 
 export const EXPANSION_PLANT_COUNT = EXPANSION_PLANTS.length;

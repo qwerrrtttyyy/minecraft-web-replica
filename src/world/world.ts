@@ -37,7 +37,7 @@ interface BlockEdit {
 
 export class Chunk {
   /**
-   * 方块 id（16 位）：`Uint16Array` 解除 255 上限，内置 1~229 + mod 230~65535 共用同一张表。
+   * 方块 id（16 位）：`Uint16Array` 解除 255 上限，内置 1~255 + mod 256~65535 共用同一张表。
    * 光照仍是 `Uint8Array`（等级 0~15），二者元素宽度不同，索引公式相同。
    */
   readonly data = new Uint16Array(CS * CS * H);
