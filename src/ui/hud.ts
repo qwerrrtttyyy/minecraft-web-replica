@@ -15,6 +15,7 @@ import type { HotbarState, MiningState } from '../player/player';
 import { ITEMS, MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack } from '../player/survival';
 import type { HudAnchor, SlotDecorator } from '../services/ui/PanelHost';
 import type { BlockRegistry } from '../world/blocks';
+import { TERRAIN_MODE_OPTIONS, type TerrainMode, WORLD_TYPE_OPTIONS, type WorldType } from '../world/worldTypes';
 import { CampfirePanel } from './campfire';
 import { type CraftingHost, CraftingPanel } from './crafting';
 
@@ -30,7 +31,8 @@ export interface HUDOptions {
   hotbar: HotbarState;
   isMobile: boolean;
   onStart: (continueGame: boolean, mode: GameMode) => void;
-  onNewWorld: (seed: number | undefined, mode: GameMode) => void;
+  /** 创建新世界：种子留空随机；世界类型 / 地形生成方式来自创建页 */
+  onNewWorld: (seed: number | undefined, mode: GameMode, worldType: WorldType, terrainMode: TerrainMode) => void;
   onResume: () => void;
   onQuitToTitle: () => void;
   onSlot: (i: number) => void;
@@ -98,7 +100,7 @@ export interface HUDOptions {
   onJei: (v: boolean) => void;
   /** 原版界面风格开关（默认开启，设置页「视频」分组） */
   onVanillaUI: (v: boolean) => void;
-  /** 3D 实验：密度场地形（新建世界生效） */
+  /** 3D 实验：密度场地形（创建世界页的默认地形选项） */
   onDensityTerrain: (v: boolean) => void;
   /** 3D 实验：导入 ZIP / PNG 材质包 */
   onTexturePackImport: (files: File[]) => void;
@@ -205,6 +207,16 @@ export class HUD {
 
   private title!: HTMLElement;
   private titleButtons!: HTMLElement;
+  /** v1.7 地形生成更新：世界创建页（世界类型 / 地形生成方式 / 种子 / 模式） */
+  private createScreen!: HTMLElement;
+  private createSeedInput!: HTMLInputElement;
+  private createTypeBtns: HTMLButtonElement[] = [];
+  private createTerrainBtns: HTMLButtonElement[] = [];
+  private createModeBtns: HTMLButtonElement[] = [];
+  private createTerrainHint!: HTMLElement;
+  private createWorldType: WorldType = 'default';
+  private createTerrainMode: TerrainMode = 'heightfield';
+  private createMode: GameMode = 'survival';
   private loading!: HTMLElement;
   private loadingBar!: HTMLElement;
   private loadingText!: HTMLElement;
@@ -341,6 +353,7 @@ export class HUD {
     opts.uiRoot.appendChild(this.root);
     this.root.style.setProperty('--dirt-url', `url(${opts.atlas.dataURL('dirt', 4)})`);
     this.buildTitle();
+    this.buildCreateWorld();
     this.buildLoading();
     this.buildGameHud();
     this.buildMenu();
@@ -414,23 +427,6 @@ export class HUD {
     inner.appendChild(modeRow);
     this.setSelectedMode('survival');
 
-    const seedRow = h('div', 'seed-row');
-    const seedInput = h('input', 'mc-input seed-input') as HTMLInputElement;
-    seedInput.placeholder = '世界种子（留空随机）';
-    seedInput.maxLength = 20;
-    seedInput.addEventListener('pointerdown', (e) => e.stopPropagation());
-    const seedBtn = this.mcButton(
-      '生成新世界',
-      () => {
-        const v = seedInput.value.trim();
-        const seed = v === '' ? undefined : /^\d+$/.test(v) ? Number(v) : hashSeed(v);
-        this.opts.onNewWorld(seed, this.selectedMode);
-      },
-      'mc-btn-small',
-    );
-    seedRow.append(seedInput, seedBtn);
-    inner.appendChild(seedRow);
-
     const linkRow = h('div', 'title-links');
     const helpLink = h('button', 'link-btn', '操作说明');
     helpLink.addEventListener('click', () => this.showHelp(true));
@@ -466,22 +462,159 @@ export class HUD {
     if (savedMode) this.setSelectedMode(savedMode);
     if (hasSave) {
       const label = this.continueMode === 'creative' ? '继续游戏（创造）' : '继续游戏（生存）';
-      // 继续游戏传存档模式；「新的世界」用当前选择（用户可另行切换）
+      // 继续游戏传存档模式；「创建新的世界」打开创建页选择世界类型 / 地形 / 种子
       this.titleButtons.appendChild(
         this.mcButton(label, () => this.opts.onStart(true, this.continueMode ?? this.selectedMode), 'mc-btn-big'),
       );
-      this.titleButtons.appendChild(
-        this.mcButton('新的世界', () => this.opts.onNewWorld(undefined, this.selectedMode)),
-      );
+      this.titleButtons.appendChild(this.mcButton('创建新的世界…', () => this.showCreateWorld()));
     } else {
-      this.titleButtons.appendChild(
-        this.mcButton('进入世界', () => this.opts.onStart(false, this.selectedMode), 'mc-btn-big'),
-      );
+      // 首次无存档时只进创建页（选择世界类型 / 地形 / 种子 / 模式），不再直出默认世界；
+      // 程序化入口（?seed 等）仍可直接调用 opts.onStart(false, mode)。
+      this.titleButtons.appendChild(this.mcButton('创建新的世界…', () => this.showCreateWorld()));
     }
   }
 
   showTitle(v: boolean) {
     this.title.style.display = v ? '' : 'none';
+  }
+
+  // ---------- 世界创建页（v1.7 地形生成更新） ----------
+
+  private buildCreateWorld() {
+    this.createScreen = h('div', 'create-screen');
+    const panel = h('div', 'mc-panel create-panel');
+    panel.appendChild(h('div', 'panel-title', '创建新的世界'));
+    panel.appendChild(h('div', 'create-sub', '选择世界类型、地形生成方式与种子'));
+
+    // 世界类型
+    const typeSection = h('div', 'create-section');
+    typeSection.appendChild(h('div', 'create-label', '世界类型'));
+    const typeCards = h('div', 'create-cards');
+    for (const opt of WORLD_TYPE_OPTIONS) {
+      const b = this.mcButton('', () => this.setCreateWorldType(opt.value), 'create-card');
+      b.dataset.type = opt.value;
+      b.appendChild(h('strong', 'create-card-title', opt.label));
+      b.appendChild(h('span', 'create-card-desc', opt.description));
+      this.createTypeBtns.push(b);
+      typeCards.appendChild(b);
+    }
+    typeSection.appendChild(typeCards);
+    panel.appendChild(typeSection);
+
+    // 地形生成方式
+    const terrainSection = h('div', 'create-section');
+    terrainSection.appendChild(h('div', 'create-label', '地形生成方式'));
+    const terrainCards = h('div', 'create-cards');
+    for (const opt of TERRAIN_MODE_OPTIONS) {
+      const b = this.mcButton('', () => this.setCreateTerrainMode(opt.value), 'create-card');
+      b.dataset.terrain = opt.value;
+      b.appendChild(h('strong', 'create-card-title', opt.label));
+      b.appendChild(h('span', 'create-card-desc', opt.description));
+      this.createTerrainBtns.push(b);
+      terrainCards.appendChild(b);
+    }
+    terrainSection.appendChild(terrainCards);
+    this.createTerrainHint = h('div', 'create-hint');
+    terrainSection.appendChild(this.createTerrainHint);
+    panel.appendChild(terrainSection);
+
+    // 种子
+    const seedSection = h('div', 'create-section');
+    seedSection.appendChild(h('div', 'create-label', '世界种子'));
+    const seedRow = h('div', 'create-seed-row');
+    this.createSeedInput = h('input', 'mc-input create-seed') as HTMLInputElement;
+    this.createSeedInput.placeholder = '留空则随机生成（可填数字或文字）';
+    this.createSeedInput.maxLength = 32;
+    this.createSeedInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+    const randomBtn = this.mcButton(
+      '随机',
+      () => {
+        this.createSeedInput.value = String((Math.random() * 0x7fffffff) | 0);
+      },
+      'mc-btn-small',
+    );
+    seedRow.append(this.createSeedInput, randomBtn);
+    seedSection.appendChild(seedRow);
+    panel.appendChild(seedSection);
+
+    // 游戏模式
+    const modeSection = h('div', 'create-section');
+    modeSection.appendChild(h('div', 'create-label', '游戏模式'));
+    const modeRow = h('div', 'create-mode-row');
+    const modes: [GameMode, string, string][] = [
+      ['survival', '生存模式', '生命 · 饥饿 · 怪物 · 采集'],
+      ['creative', '创造模式', '无限方块 · 自由飞行 · 瞬间破坏'],
+    ];
+    for (const [m, label, desc] of modes) {
+      const b = this.mcButton(label, () => this.setCreateMode(m), 'create-mode-btn');
+      b.appendChild(h('span', 'mode-desc', desc));
+      b.dataset.mode = m;
+      this.createModeBtns.push(b);
+      modeRow.appendChild(b);
+    }
+    modeSection.appendChild(modeRow);
+    panel.appendChild(modeSection);
+
+    const actions = h('div', 'create-actions');
+    actions.appendChild(this.mcButton('创建新的世界', () => this.submitCreateWorld(), 'mc-btn-big'));
+    actions.appendChild(this.mcButton('返回', () => this.hideCreateWorld()));
+    panel.appendChild(actions);
+
+    this.createScreen.appendChild(panel);
+    this.createScreen.style.display = 'none';
+    this.root.appendChild(this.createScreen);
+  }
+
+  /** 打开创建页；mode 缺省取标题屏当前选择（从暂停菜单进入时传当前模式） */
+  showCreateWorld(mode?: GameMode) {
+    this.createMode = mode ?? this.selectedMode;
+    this.createWorldType = 'default';
+    this.createTerrainMode = this.opts.getOptions().densityTerrain ? 'density' : 'heightfield';
+    this.createSeedInput.value = '';
+    this.updateCreateUi();
+    this.createScreen.style.display = '';
+  }
+
+  hideCreateWorld() {
+    this.createScreen.style.display = 'none';
+  }
+
+  private setCreateWorldType(type: WorldType) {
+    this.createWorldType = type;
+    this.updateCreateUi();
+  }
+
+  private setCreateTerrainMode(mode: TerrainMode) {
+    if (this.createWorldType === 'flat') return;
+    this.createTerrainMode = mode;
+    this.updateCreateUi();
+  }
+
+  private setCreateMode(mode: GameMode) {
+    this.createMode = mode;
+    this.updateCreateUi();
+  }
+
+  private updateCreateUi() {
+    const flat = this.createWorldType === 'flat';
+    for (const b of this.createTypeBtns) b.classList.toggle('active', b.dataset.type === this.createWorldType);
+    for (const b of this.createTerrainBtns) {
+      b.classList.toggle('active', !flat && b.dataset.terrain === this.createTerrainMode);
+      b.classList.toggle('disabled', flat);
+      b.disabled = flat;
+    }
+    for (const b of this.createModeBtns) b.classList.toggle('active', b.dataset.mode === this.createMode);
+    const terrain = TERRAIN_MODE_OPTIONS.find((o) => o.value === this.createTerrainMode);
+    this.createTerrainHint.textContent = flat
+      ? '超平坦世界固定为平整地皮，不使用地形生成方式。'
+      : (terrain?.description ?? '');
+  }
+
+  private submitCreateWorld() {
+    const v = this.createSeedInput.value.trim();
+    const seed = v === '' ? undefined : /^-?\d+$/.test(v) ? Number(v) : hashSeed(v);
+    const terrain = this.createWorldType === 'flat' ? 'heightfield' : this.createTerrainMode;
+    this.opts.onNewWorld(seed, this.createMode, this.createWorldType, terrain);
   }
 
   // ---------- 加载 ----------
@@ -969,19 +1102,11 @@ export class HUD {
     panel.appendChild(saveRow);
 
     const newWorldRow = h('div', 'menu-new-world');
-    const seedInput = h('input', 'mc-input') as HTMLInputElement;
-    seedInput.placeholder = '新世界种子（留空随机）';
-    seedInput.maxLength = 20;
-    const genBtn = this.mcButton(
-      '新世界',
-      () => {
-        const v = seedInput.value.trim();
-        const seed = v === '' ? undefined : /^\d+$/.test(v) ? Number(v) : hashSeed(v);
-        this.opts.onNewWorld(seed, this.opts.isSurvival() ? 'survival' : 'creative');
-      },
-      'mc-btn-small',
+    newWorldRow.appendChild(
+      this.mcButton('创建新的世界…', () => {
+        this.showCreateWorld(this.opts.isSurvival() ? 'survival' : 'creative');
+      }),
     );
-    newWorldRow.append(seedInput, genBtn);
     panel.appendChild(newWorldRow);
 
     panel.appendChild(this.mcButton('保存并返回标题', () => this.opts.onQuitToTitle()));
@@ -1246,7 +1371,7 @@ export class HUD {
 
     // ---- 3D 实验 ----
     const exp3d = group('3D 实验');
-    this.densityTerrainRow = this.optionRow('3D 密度场地形（新区块）', () => {
+    this.densityTerrainRow = this.optionRow('3D 密度场地形（创建世界默认）', () => {
       this.opts.onDensityTerrain(!this.opts.getOptions().densityTerrain);
       this.syncOptions(this.opts.getOptions());
     });
@@ -1271,7 +1396,7 @@ export class HUD {
       h(
         'div',
         'menu-note',
-        '密度地形影响之后生成的区块；8 位顶点光照默认开启，可用 ?lighting=float2 对照。材质包支持 Java / Bedrock 资源包 ZIP、pack.json 或同名 PNG。',
+        '世界类型 / 地形生成方式在「创建新的世界」页选择；此处开关只决定创建页的默认地形选项。8 位顶点光照默认开启，可用 ?lighting=float2 对照。材质包支持 Java / Bedrock 资源包 ZIP、pack.json 或同名 PNG。',
       ),
     );
 
@@ -1487,7 +1612,7 @@ export class HUD {
     this.setRowVal(this.autosaveRow, choiceLabel(AUTOSAVE_CHOICES, o.autosaveInterval));
     if (this.experimentalRow) this.setRowVal(this.experimentalRow, o.experimental ? '开' : '关', !o.experimental);
     if (this.densityTerrainRow)
-      this.setRowVal(this.densityTerrainRow, o.densityTerrain ? '开（新区块）' : '关', !o.densityTerrain);
+      this.setRowVal(this.densityTerrainRow, o.densityTerrain ? '开（创建默认）' : '关', !o.densityTerrain);
     if (this.landscapeRow) this.setRowVal(this.landscapeRow, o.landscapeMode ? '开' : '关', !o.landscapeMode);
     if (this.tickSpeedRow)
       this.setRowVal(this.tickSpeedRow, choiceLabel(TICK_SPEED_CHOICES, o.randomTickSpeed), o.randomTickSpeed === 0);

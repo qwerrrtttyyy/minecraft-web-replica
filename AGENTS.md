@@ -60,6 +60,8 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 1.6.1-alpha.2 极寒寒潮更新后：`test:terrain-system` 扩为 130 组（20 群系，新增冰川），末位追加极寒冰 `frost_ice` / `packed_ice` / `blue_ice`（id **198~200**），内置方块总数 **172**、最大 id **200**。
 1.6.2-alpha.1「深邃之海」更新后：`test:terrain-system` 扩为 **139 组**（**24 群系**，新增深海海沟 / 珊瑚礁 / 海带森林 / 冰冻海洋），末位追加深海段 `trench_stone` … `sea_urchin`（id **201~229** 已占满），内置方块总数 **201**、最大 id **229**；新增 `test:ocean`（30 项）挂入 verify 与 verify:node。
 
+地形生成更新后：`test:terrain-system` 追加 `test/world-creation.test.ts`——超平坦固定地层 / plains 群系 / 无矿脉树木结构、3D 密度场的确定性 / 可站立顶面 / 头部净空 / 岩檐与洞穴 / 海面下密封海床、`worldType` / `terrainMode` 存档往返与非法值拒绝。世界类型与地形方式由 `src/world/worldTypes.ts` 统一定义（含阶段覆盖表），生成器经 `TerrainOptions.worldType` / `terrainMode` 消费；存档字段可选，旧档按默认世界 + 经典高度场补齐。
+
 「愿春风永续」内容更新后：新增 8 种花卉（插件 id 190~197）、蜜蜂实体与风场系统；
 `test:wind` / `test:bee` / `test:ocean` / `test:ids` 挂入 verify；插件植物共 22 种。
 
