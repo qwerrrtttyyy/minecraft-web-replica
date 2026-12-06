@@ -17,6 +17,12 @@
   产物 base64 随源码提交、CI 无需 Rust 工具链；设计见 `docs/RUST_PLUGIN_V2.md`，
   回归入口 `npm run test:plugin-rust-v2`。
 
+### 视觉效果：后处理链与水面（流光，实验性，默认关闭）
+
+- 后处理链三档：`off`（默认，直出，零额外开销）/ `vanilla`（微饱和对比）/ `vivid`（泛光 + 调色 + 暗角 + 入水扭曲，参数随昼夜天气联动）；URL `?post=off|vanilla|vivid` 供实验，`?water=legacy` 单独回退旧水面；关闭档完全绕过 composer。
+- 水面观感升级：跟随 `vivid` 档启用；屏幕空间导数法线 + 双层正弦波纹、fresnel 加权天空反射、昼夜太阳色 pow140 波光、透明度随 fresnel 微调；`uVivid=0` 时与原实现逐像素一致。
+- 分两段合入：底座 `feat/post-fx`、水面 `feat/water-vivid`（均基于最新 main）。
+
 ## [1.6.5] 荒芜的大陆 - 2026-12-06
 
 ### 内容更新：荒芜群系与干燥生存
