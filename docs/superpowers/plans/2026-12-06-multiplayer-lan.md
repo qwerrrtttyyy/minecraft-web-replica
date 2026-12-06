@@ -70,21 +70,27 @@
 - Produces: `HostTransport implements NetTransport`（内部 `Map<peerId, RtcTransport>`）；`HostSession` 支持 per-peer 状态；房间对象 `{ id, members, capacity }`；面板房间视图。
 - Consumes: 既有 `NetTransport` 契约、`ManualSignaling`、完美协商（每条 PC 独立 impolite=false）。
 
-- [ ] **Step 1: 宿主传输聚合器**
+- [x] **Step 1: 宿主传输聚合器**
   每个 peer 一条 `RtcTransport`（`selfId='host'`、`polite=false`）；`send` 广播给全部 open 的 peer；`onMessage` 透传 `(peerId, data)`；`close()` 关闭全部。
-- [ ] **Step 2: `HostSession` per-peer 水位**
+- [x] **Step 2: `HostSession` per-peer 水位**
   `reported` / `resyncCooldown` 改 `Map<peerId, number>`；HELLO 只重置对应 from；PROGRESS 按 from 更新与补发；`collectMissing(have)` 不变；编辑史单份共享。
-- [ ] **Step 3: 信令按 peer 分组**
+- [x] **Step 3: 信令按 peer 分组**
   `SignalMessage` 增可选 `peer` 标签；编解码兼容无标签旧文本（向后兼容）；多访客房间码 = 带标签数组，投递按标签路由，无标签落默认 peer。
-- [ ] **Step 4: 协议 v4**
+- [x] **Step 4: 协议 v4**
   `PROTOCOL_VERSION = 4`；新增成员 / 房间关闭类型常量（取值在本任务内定并写入 docs）；信封与帧结构不变。
-- [ ] **Step 5: 房间模型**
+- [x] **Step 5: 房间模型**
   宿主 `{ id, members: Map<peerId,name>, capacity }`；上限默认 8（待定，可设置）；离开广播 `MEMBER_LEFT`；关房广播 `ROOM_CLOSED`；超限拒绝加入。
-- [ ] **Step 6: 面板房间视图**
+- [x] **Step 6: 面板房间视图**
   保留「创建 / 加入」底层动作；新增成员列表与连接状态、人数显示；宿主显示房间码区域（二维码在 PR-5 加）。
-- [ ] **Step 7: 验证**
+- [x] **Step 7: 验证**
   用例：`LoopbackBus.star(host,[a,b])` 双访客不同水位分别补发；一人 HELLO 不影响另一人；三人房间成员增删；一人断开不影响他人回放；关房全员 BYE。
   Run: `npx vitest run test/multiplayer-*.test.ts test/net-codec.test.ts && npm run typecheck && npm run lint`
+
+**实施记录（本地已提交 `41197d9`）：**
+- Step 3/5 形态微调：离开不复用独立 `MEMBER_LEFT` 帧，统一由 `MEMBERS` 全量快照表达（少一帧类型、名单不会自相矛盾）；满房定向发 `ROOM_CLOSED`，与关房同帧型。
+- Step 6 落地为「成员行 + 人数/上限 + 多访客分槽信令」；人数上限在面板可调（默认 8，上限 32）。
+- Step 7 用例落在新建 `test/multiplayer-room.test.ts`（16 项），既有三个联机测试文件同步通过；`npm run typecheck` 与 Biome 均通过。
+- 遗留：浏览器端到端联调（含真实 WebRTC 握手与移动端）由用户执行；Task 0 的流光盘 rebase 合入仍待用户在远程操作。
 
 ---
 
