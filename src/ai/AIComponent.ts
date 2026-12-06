@@ -23,7 +23,7 @@ export class AIComponent {
     this.seed = seed;
   }
 
-  tick(dt: number, ctx: TickContext): NodeStatus {
+  tick(_dt: number, ctx: TickContext): NodeStatus {
     return this.tree.tick(ctx);
   }
 }

@@ -2,7 +2,7 @@ import { mulberry32 } from '../core/types';
 import { AIComponent, type EntityLike } from './AIComponent';
 import { hashSeed } from './AIContext';
 import { BehaviorTree } from './BehaviorTree';
-import { NodeStatus, type TickContext } from './Node';
+import type { TickContext } from './Node';
 
 /** AI 服务：批量更新所有 AIComponent，支持分帧预算、启停与热重载。 */
 export class AIService {

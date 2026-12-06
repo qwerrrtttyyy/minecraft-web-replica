@@ -1064,7 +1064,7 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   cube('fire_coral', '火珊瑚块', {}, { id: 206, sound: 'stone', hardness: 1.5 });
   cube('horn_coral', '角珊瑚块', {}, { id: 207, sound: 'stone', hardness: 1.5 });
   // 珊瑚扇：海底十字装饰，占据水格（waterPlant）
-  const coralFanBlock = (name: string, label: string, id: number) =>
+  const coralFanBlock = (name: string, label: string, _id: number) =>
     reg.register({
       name,
       label,
@@ -1153,7 +1153,7 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     { id: 226, opaque: false, cullSame: true, transparentPass: true, sound: 'glass', hardness: 0.2, drops: [] },
   );
   cube('shell_sand', '贝砂', {}, { id: 227, sound: 'sand', hardness: 0.5 });
-  const seaDeco = (name: string, label: string, id: number) =>
+  const seaDeco = (name: string, label: string, _id: number) =>
     reg.register({
       name,
       label,
