@@ -99,6 +99,7 @@ const checks = [
   ['README 已登记 test:bee', readme.includes('test:bee'), 'README 测试表应包含 test:bee'],
   ['README 已登记 test:ocean', readme.includes('test:ocean'), 'README 测试表应包含 test:ocean'],
   ['README 已登记 test:wasteland', readme.includes('test:wasteland'), 'README 测试表应包含 test:wasteland'],
+  ['README 已登记 test:continent', readme.includes('test:continent'), 'README 测试表应包含 test:continent'],
   ['AGENTS 写明 28 种植物', /28 种/.test(agents), 'AGENTS 应写明 28 种植物'],
   ['AGENTS 写明新花卉 id 190~197', /190~197/.test(agents), 'AGENTS 应写明新花卉 id 190~197'],
   ['AGENTS 写明深邃之海段 id 201~229', /201~229/.test(agents), 'AGENTS 应写明深邃之海 id 段'],
@@ -113,6 +114,7 @@ const checks = [
   ['CHANGELOG 已记录深邃之海', changelog.includes('深邃之海'), 'CHANGELOG 应记录「深邃之海」'],
   ['CHANGELOG 已记录荒芜的大陆', changelog.includes('荒芜的大陆'), 'CHANGELOG 应记录「荒芜的大陆」'],
   ['CHANGELOG 已记录当前版本', !!VERSION && changelog.includes(`[${VERSION}]`), `CHANGELOG 应包含 [${VERSION}]`],
+  ['CHANGELOG 已记录大陆更新', changelog.includes('[1.7.0] 大陆'), 'CHANGELOG 应包含 [1.7.0] 大陆'],
   ['verify 链包含 test:wind', pkg.scripts.verify.includes('test:wind'), 'package.json verify 应包含 test:wind'],
   ['verify 链包含 test:bee', pkg.scripts.verify.includes('test:bee'), 'package.json verify 应包含 test:bee'],
   ['verify 链包含 test:ids', pkg.scripts.verify.includes('test:ids'), 'package.json verify 应包含 test:ids'],
@@ -123,11 +125,17 @@ const checks = [
     'package.json verify 应包含 test:wasteland',
   ],
   [
+    'verify 链包含 test:continent',
+    pkg.scripts.verify.includes('test:continent'),
+    'package.json verify 应包含 test:continent',
+  ],
+  [
     '测试清单包含 wind / bee / ocean / block-id-budget',
     suites.includes("id: 'wind'") &&
       suites.includes("id: 'bee'") &&
       suites.includes("id: 'ocean'") &&
       suites.includes("id: 'wasteland'") &&
+      suites.includes("id: 'continent'") &&
       suites.includes("id: 'block-id-budget'"),
     'scripts/test-suites.mjs 应登记五组测试',
   ],

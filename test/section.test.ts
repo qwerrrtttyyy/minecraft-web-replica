@@ -18,7 +18,7 @@ describe('section', () => {
      *
      * 验证：
      * 1. **脏标记粒度**：改一格只标脏它所在的 section；踩在 16 边界上才连带上下各一段。
-     * 2. **分段网格等价**：整列（80 层）与 5 个 section 分别网格化，
+     * 2. **分段网格等价**：整列（256 层）与 16 个 section 分别网格化，
      *    总量级一致、每个 section 的顶点 y 落在 0..16（由 mesh.position.y 抬升）。
      * 3. **快照池化**：传入复用 buffer 时返回同一批对象，且每次重建都会清掉旧内容。
      */
@@ -95,7 +95,7 @@ describe('section', () => {
       ok(
         'sectionOfY / sectionKey / parseSectionKey 自洽',
         sectionOfY(16) === 1 &&
-          sectionOfY(79) === SECTIONS - 1 &&
+          sectionOfY(H - 1) === SECTIONS - 1 &&
           parseSectionKey(sectionKey(-2, 3, 5)).join(',') === '-2,3,5',
       );
     }

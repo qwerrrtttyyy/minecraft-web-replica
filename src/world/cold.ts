@@ -50,6 +50,8 @@ export interface ColdContext {
   enabled?: boolean;
   /** 寒潮强度 0~1（来自 ColdWaveSystem.current.intensity） */
   wave?: number;
+  /** 1.7.0 大陆：海拔带来的额外温暖流失，独立于「天气与季节」开关 */
+  altitudePenalty?: number;
 }
 
 export interface ColdSystemOptions {
@@ -78,7 +80,16 @@ export class ColdSystem implements System {
     if (!this.survival.isSurvival) return;
     const ctx = this.observe();
     const wave = Math.max(0, Math.min(1, ctx.wave ?? 0));
-    const penalty = environmentPenalty(ctx.kind, ctx.season, ctx.daylight, ctx.sheltered, ctx.enabled !== false, wave);
+    // 海拔寒冷属于大陆地形规则：即使关闭天气灾害，高处仍会冷；天气部分仍受总闸控制。
+    const weatherPenalty = environmentPenalty(
+      ctx.kind,
+      ctx.season,
+      ctx.daylight,
+      ctx.sheltered,
+      ctx.enabled !== false,
+      wave,
+    );
+    const penalty = weatherPenalty + Math.max(0, ctx.altitudePenalty ?? 0);
     this.timer += dt;
     if (freezeDue(this.survival.warmth, this.timer, penalty, wave)) {
       this.timer = 0;

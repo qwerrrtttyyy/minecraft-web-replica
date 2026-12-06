@@ -5,6 +5,7 @@ import {
   ANIMALS,
   BEES,
   BREED,
+  CONTINENT_MOBS,
   CRAB,
   FISH,
   NEW_MOBS,
@@ -16,7 +17,7 @@ import {
   VILLAGES,
   VULTURE,
 } from '../core/tuning';
-import { CHUNK_SIZE } from '../core/types';
+import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../core/types';
 import { villageHash } from '../core/village';
 import type { Particles } from '../gfx/particles';
 import { moveBody, type PhysicsBody } from '../player/physics';
@@ -30,11 +31,14 @@ import { airDragFactor, BALL, bounceSpin, bounceVy, magnusAcceleration, rollFric
 import { canBreed, isBreedFood, pickMate } from './breeding';
 import {
   buildBee,
+  buildBison,
   buildChicken,
   buildCod,
   buildCow,
   buildCrab,
   buildCreeper,
+  buildElk,
+  buildGoldenEagle,
   buildParrot,
   buildPig,
   buildPufferfish,
@@ -43,6 +47,7 @@ import {
   buildScorpion,
   buildSheep,
   buildSkeleton,
+  buildSnowLeopard,
   buildSpider,
   buildSquid,
   buildTrader,
@@ -122,6 +127,11 @@ const TROPIC_BIOMES: readonly string[] = ['palm_beach', 'mangrove', 'volcano'];
 /** 荒芜的大陆：专属生物只在荒芜群系刷新（秃鹫 / 蝎子与热带侧同款 biomeAt 注入） */
 const WASTELAND_BIOMES: readonly string[] = ['wasteland', 'dead_forest', 'salt_flat'];
 
+/** 大陆生物生态域：刷新判定只认这三个新群系，不会跑到普通森林 / 雪坡 */
+const CONTINENT_FOREST = ['continental_forest'];
+const CONTINENT_PLATEAU = ['continental_plateau', 'continental_forest'];
+const CONTINENT_PEAKS = ['cloud_peaks', 'continental_plateau'];
+
 /** 球面滚动轴：模块级复用 Vector3，避免每帧分配 */
 const ROLL_AXIS = new THREE.Vector3();
 
@@ -151,8 +161,13 @@ export class Entity implements PhysicsBody {
   puff = 0;
   /** 村庄归属（仅 village 类型）：候选格 + 村内序号，报价与落点都按它确定性派生 */
   village?: { gx: number; gz: number; index: number };
-  /** 受惊剩余秒数（仅 village 类型）：>0 时背向玩家逃跑，覆盖 AI 决策 */
+  /** 受惊剩余秒数：村庄成员与麋鹿被攻击后背向玩家逃跑，覆盖 AI 决策 */
   fleeTimer = 0;
+  /** 1.7.0 大陆：反击标记。野牛受击后进入短时愤怒，主动追击攻击来源。 */
+  angerTimer = 0;
+  /** 1.7.0 大陆：攻击来源的水平位置，供无 AI 组件的反击路径使用。 */
+  private attackerX: number | undefined;
+  private attackerZ: number | undefined;
   /** 到访序号（仅流浪商人）：报价按它确定性派生，同一次到访内报价不变 */
   trader?: { serial: number };
   /** 篮球自旋角速度（仅 bounce 物理使用），投掷 / 拍打注入，受空气阻力与摩擦衰减 */
@@ -216,8 +231,13 @@ export class Entity implements PhysicsBody {
     // 闪光目标按体型基准缩放：写死 1 会让幼崽挨一下就长成成体尺寸
     this.hurtFlash = this.hurtCooldown;
     this.model.group.scale.setScalar(this.scaleBase * 1.14);
-    // 村民 / 商人被攻击后受惊逃跑（中立生物：不还手）
-    if (this.type.village) this.fleeTimer = VILLAGER.fleeSeconds;
+    // 村民 / 商人被攻击后受惊逃跑；麋鹿同样逃跑。野牛记住攻击来源并反击。
+    if (this.type.village || this.type.id === 'elk') this.fleeTimer = VILLAGER.fleeSeconds;
+    if (this.type.id === 'bison' && fromX !== undefined && fromZ !== undefined) {
+      this.angerTimer = 8;
+      this.attackerX = fromX;
+      this.attackerZ = fromZ;
+    }
   }
 
   /**
@@ -242,6 +262,7 @@ export class Entity implements PhysicsBody {
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
     this.fleeTimer = Math.max(0, this.fleeTimer - dt);
+    this.angerTimer = Math.max(0, this.angerTimer - dt);
     // 繁殖计时只在游玩态推进（标题 / 暂停时 ctx.playing === false）
     if (ctx?.playing !== false) {
       this.age += dt;
@@ -328,14 +349,46 @@ export class Entity implements PhysicsBody {
       }
     }
 
+    // 金雕俯冲：水平接近玩家时把飞行目标压到玩家身体高度，否则只会在高空水平盘旋。
+    if (this.type.id === 'golden_eagle' && ctx && !ctx.playerDead) {
+      const dx = ctx.playerPos.x - this.pos.x;
+      const dz = ctx.playerPos.z - this.pos.z;
+      if (Math.hypot(dx, dz) < 14) this.flyTargetY = ctx.playerPos.y + 0.9;
+      else if (this.flyTargetY === null) this.flyTargetY = this.pos.y;
+    }
+
     // 受惊逃跑：覆盖 AI / 漫步决策，背向玩家加速离开。
     // 不走行为树：逃跑必须与受击同帧生效，而 AIService 是分帧预算的。
-    if (this.type.village && this.fleeTimer > 0 && ctx) {
+    if ((this.type.village || this.type.id === 'elk') && this.fleeTimer > 0 && ctx) {
       const dx = this.pos.x - ctx.playerPos.x;
       const dz = this.pos.z - ctx.playerPos.z;
       this.yaw = Math.atan2(-dx, -dz) + (this.id % 2 === 0 ? 0.35 : -0.35);
       moving = true;
-      speed = this.type.speed * 1.7;
+      speed = this.type.id === 'elk' ? CONTINENT_MOBS.elk.fleeSpeed : this.type.speed * 1.7;
+    }
+
+    // 野牛反击：覆盖漫游，但不覆盖雪豹等已有行为树的主动攻击。
+    if (this.type.id === 'bison' && this.angerTimer > 0 && ctx && !ctx.playerDead) {
+      const tx = this.attackerX ?? ctx.playerPos.x;
+      const tz = this.attackerZ ?? ctx.playerPos.z;
+      const dx = tx - this.pos.x;
+      const dz = tz - this.pos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 1.6) {
+        this.yaw = Math.atan2(-dx, -dz);
+        moving = true;
+        speed = this.type.speed * 1.35;
+      }
+      if (
+        dist < (this.type.attackRange ?? 2.1) &&
+        Math.abs(ctx.playerPos.y - this.pos.y) < 2 &&
+        this.attackCooldown <= 0
+      ) {
+        this.attackCooldown = 1.05;
+        ctx.hurtPlayer(this.type.damage ?? 4, '野牛的冲撞', 'attack');
+        this.vel.x += -Math.sin(this.yaw) * 2.8;
+        this.vel.z += -Math.cos(this.yaw) * 2.8;
+      }
     }
 
     // 非追击状态：随机漫步（仅在无 AI 组件时使用硬编码逻辑）
@@ -367,7 +420,7 @@ export class Entity implements PhysicsBody {
       const noGround = !world.isSolidAt(ax, ay - 1, az) && !world.isSolidAt(ax, ay - 2, az);
       const blockId = world.getBlock(ax, ay, az);
       const water = blockId !== 0 && world.registry.get(blockId).liquid;
-      if (headBlocked || noGround || water) {
+      if ((headBlocked || noGround || water) && !(this.type.id === 'bison' && this.angerTimer > 0)) {
         this.yaw += Math.PI * (0.5 + Math.random() * 0.8);
         this.timer = Math.min(this.timer, 1.5);
         if (!this.hostile) moving = false;
@@ -806,6 +859,68 @@ export class EntityManager {
       damage: SCORPION.damage,
       attackRange: SCORPION.attackRange,
       drops: [{ name: 'item:bone_meal', min: 1, max: 2 }],
+    });
+    // ---- 1.7.0 大陆：麋鹿 / 野牛 / 雪豹 / 金雕（独立生态域与上限） ----
+    this.registerType({
+      id: 'elk',
+      label: '麋鹿',
+      width: CONTINENT_MOBS.elk.width,
+      height: CONTINENT_MOBS.elk.height,
+      speed: CONTINENT_MOBS.elk.speed,
+      build: buildElk,
+      health: CONTINENT_MOBS.elk.health,
+      drops: [
+        { name: 'item:venison', min: 1, max: 3 },
+        { name: 'item:leather', min: 1, max: 2 },
+        { name: 'item:horn', chance: 0.65 },
+      ],
+    });
+    this.registerType({
+      id: 'bison',
+      label: '野牛',
+      width: CONTINENT_MOBS.bison.width,
+      height: CONTINENT_MOBS.bison.height,
+      speed: CONTINENT_MOBS.bison.speed,
+      build: buildBison,
+      health: CONTINENT_MOBS.bison.health,
+      damage: CONTINENT_MOBS.bison.damage,
+      attackRange: CONTINENT_MOBS.bison.attackRange,
+      drops: [
+        { name: 'item:bison_meat', min: 2, max: 4 },
+        { name: 'item:fur', min: 1, max: 2 },
+        { name: 'item:horn', min: 1, max: 2 },
+      ],
+    });
+    this.registerType({
+      id: 'snow_leopard',
+      label: '雪豹',
+      width: CONTINENT_MOBS.snow_leopard.width,
+      height: CONTINENT_MOBS.snow_leopard.height,
+      speed: CONTINENT_MOBS.snow_leopard.speed,
+      build: buildSnowLeopard,
+      hostile: true,
+      health: CONTINENT_MOBS.snow_leopard.health,
+      damage: CONTINENT_MOBS.snow_leopard.damage,
+      attackRange: CONTINENT_MOBS.snow_leopard.attackRange,
+      drops: [{ name: 'item:fur', min: 1, max: 2 }],
+    });
+    this.registerType({
+      id: 'golden_eagle',
+      label: '金雕',
+      width: CONTINENT_MOBS.golden_eagle.width,
+      height: CONTINENT_MOBS.golden_eagle.height,
+      speed: CONTINENT_MOBS.golden_eagle.speed,
+      build: buildGoldenEagle,
+      flying: true,
+      dayOnly: true,
+      hostile: true,
+      health: CONTINENT_MOBS.golden_eagle.health,
+      damage: CONTINENT_MOBS.golden_eagle.damage,
+      attackRange: CONTINENT_MOBS.golden_eagle.attackRange,
+      drops: [
+        { name: 'item:feather', min: 2, max: 4 },
+        { name: 'item:eagle_talon', min: 1, max: 2 },
+      ],
     });
     // 1.6.3 村民与村庄：绑村生成（不走玩家附近随机刷）、不占普通种群配额、
     // 受惊逃跑、可交易。职业字段本批不启用，仅在 EntityType 上预留。
@@ -1276,6 +1391,65 @@ export class EntityManager {
     return false;
   }
 
+  /**
+   * 大陆专属刷新：每 3 秒最多补一种，数量按类型独立封顶。
+   * 群系由 generator.columnInfo 注入；地面落点要求实体上方两格为空气，
+   * 避免把 2.3 格高的麋鹿刷进树叶或岩壁。
+   */
+  private trySpawnContinentMobs(
+    playerPos: THREE.Vector3,
+    biomeAt: (x: number, z: number) => string,
+    daylight: number,
+    wet: boolean,
+  ): boolean {
+    if (!this.allowSpawn || this.entities.length >= POPULATION.cap) return false;
+    const has = (id: string) => this.entities.reduce((n, e) => n + (e.type.id === id ? 1 : 0), 0);
+    const candidates: {
+      id: 'elk' | 'bison' | 'snow_leopard' | 'golden_eagle';
+      biomes: readonly string[];
+      cap: number;
+      hostile?: boolean;
+    }[] = [
+      { id: 'elk', biomes: CONTINENT_FOREST, cap: CONTINENT_MOBS.elk.cap },
+      { id: 'bison', biomes: CONTINENT_PLATEAU, cap: CONTINENT_MOBS.bison.cap },
+      { id: 'snow_leopard', biomes: CONTINENT_PEAKS, cap: CONTINENT_MOBS.snow_leopard.cap, hostile: true },
+      { id: 'golden_eagle', biomes: CONTINENT_PEAKS, cap: CONTINENT_MOBS.golden_eagle.cap, hostile: true },
+    ];
+    for (const candidate of candidates) {
+      if (candidate.id === 'golden_eagle' && !(daylight > 0.6 && !wet)) continue;
+      if (has(candidate.id) >= candidate.cap) continue;
+      if (candidate.hostile && this.entities.filter((e) => e.type.hostile).length >= 4) continue;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = CONTINENT_MOBS.distMin + Math.random() * (CONTINENT_MOBS.distMax - CONTINENT_MOBS.distMin);
+        const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+        const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+        if (!candidate.biomes.includes(biomeAt(x, z))) continue;
+        const h = this.world.surfaceHeight(x, z);
+        if (h <= SEA_LEVEL + 1 || h >= WORLD_HEIGHT - 8) continue;
+        if (candidate.id === 'golden_eagle') {
+          this.spawn(candidate.id, x + 0.5, h + 5 + Math.random() * 4, z + 0.5);
+          return true;
+        }
+        if (!this.world.isSolidAt(x, h, z)) continue;
+        const type = this.getType(candidate.id);
+        const clearance = type && type.height > 1.9 ? 3 : 2;
+        let clear = true;
+        for (let dy = 1; dy <= clearance; dy++) {
+          const id = this.world.getBlock(x, h + dy, z);
+          if (id !== 0 && this.world.registry.get(id).solid) {
+            clear = false;
+            break;
+          }
+        }
+        if (!clear) continue;
+        this.spawn(candidate.id, x + 0.5, h + 1.02, z + 0.5);
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** 维持种群：夜晚在生存模式额外生成敌对生物，白天清退 */
   maintainPopulation(
     dt: number,
@@ -1317,6 +1491,8 @@ export class EntityManager {
     if (opts.biomeAt) {
       if (opts.daylight > 0.6 && !opts.wet) this.trySpawnVulture(playerPos, opts.biomeAt);
       else if (opts.daylight < 0.35 && opts.survival) this.trySpawnScorpion(playerPos, opts.biomeAt);
+      // 大陆生物与昼夜无关的地面种群；金雕只在晴日白天出现，夜晚由 dayOnly 清退。
+      this.trySpawnContinentMobs(playerPos, opts.biomeAt, opts.daylight, opts.wet === true);
     }
 
     // 村民绑村补员（与玩家附近随机刷无关，不占上方配额）

@@ -290,6 +290,25 @@ export const CRAFTING_RECIPES: Recipe[] = [
     key: { W: 'wither_rose', S: 'item:stick' },
     result: { material: 'wisp_torch', count: 2 },
   },
+  // 1.7.0 大陆：毛皮鞣成皮革，牛角磨成骨粉，金雕爪可代替燧石制作箭矢。
+  {
+    id: 'fur_to_leather',
+    label: '毛皮鞣制',
+    shapeless: ['item:fur', 'item:fur'],
+    result: { material: 'item:leather', count: 1 },
+  },
+  {
+    id: 'horn_to_bone_meal',
+    label: '牛角磨粉',
+    shapeless: ['item:horn'],
+    result: { material: 'item:bone_meal', count: 2 },
+  },
+  {
+    id: 'arrow_talon',
+    label: '金雕爪箭',
+    shapeless: ['item:eagle_talon', 'item:stick', 'item:feather'],
+    result: { material: 'item:arrow', count: 4 },
+  },
   ...equipmentRecipes(),
   {
     // 铜锄：既有档位模板没有锄，仅为铜单独补一条（与铜工具同一材料）

@@ -162,6 +162,11 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   pufferfish: { food: 1, saturation: 0.6 },
   cooked_cod: { food: 5, saturation: 3.0 },
   cooked_salmon: { food: 6, saturation: 3.6 },
+  // 1.7.0 大陆：大型食草动物的肉比普通牛肉更顶饿，烤熟后接近熟肉档
+  venison: { food: 5, saturation: 3.0 },
+  cooked_venison: { food: 8, saturation: 4.8 },
+  bison_meat: { food: 7, saturation: 4.2 },
+  cooked_bison_meat: { food: 10, saturation: 6.0 },
 };
 
 /**
@@ -218,6 +223,14 @@ export const NEW_ITEMS: Record<string, { food?: number }> = {
   cooked_salmon: { food: FOOD_VALUES.cooked_salmon.food },
   // ---- 荒芜的大陆：盐粒不可食（合成盐块的中间材料）----
   salt: {},
+  // ---- 1.7.0 大陆：麋鹿 / 野牛 / 雪豹 / 金雕材料与肉类 ----
+  venison: { food: FOOD_VALUES.venison.food },
+  cooked_venison: { food: FOOD_VALUES.cooked_venison.food },
+  bison_meat: { food: FOOD_VALUES.bison_meat.food },
+  cooked_bison_meat: { food: FOOD_VALUES.cooked_bison_meat.food },
+  fur: {},
+  horn: {},
+  eagle_talon: {},
 };
 
 /**
@@ -383,6 +396,51 @@ export const SCORPION = {
   health: 8,
   damage: 2,
   attackRange: 1.6,
+} as const;
+
+/**
+ * 大陆生物数值（1.7.0）。
+ * 四种生物各自有独立生态域与刷新上限，不进入旧猪羊 / 夜间怪物资池。
+ */
+export const CONTINENT_MOBS = {
+  elk: {
+    cap: 4,
+    width: 0.85,
+    height: 2.3,
+    speed: 1.25,
+    health: 12,
+    fleeSpeed: 1.85,
+  },
+  bison: {
+    cap: 3,
+    width: 1.05,
+    height: 1.65,
+    speed: 0.95,
+    health: 20,
+    damage: 4,
+    attackRange: 2.1,
+  },
+  snow_leopard: {
+    cap: 2,
+    width: 0.8,
+    height: 0.85,
+    speed: 1.65,
+    health: 14,
+    damage: 4,
+    attackRange: 1.9,
+  },
+  golden_eagle: {
+    cap: 2,
+    width: 0.65,
+    height: 0.55,
+    speed: 1.9,
+    health: 8,
+    damage: 2,
+    attackRange: 1.7,
+  },
+  spawnInterval: 3,
+  distMin: 12,
+  distMax: 30,
 } as const;
 
 export const RANGED = {

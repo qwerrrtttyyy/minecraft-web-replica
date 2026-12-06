@@ -345,11 +345,11 @@ v1.1.2 未捕获，冒出 `NotAllowedError` 页面异常；`lockFailed` / `dragg
 
 ### 8.2 分段调度（16³ section）
 
-世界竖向 80 格切成 5 个 16³ section，脏集合、在途表、网格表全部以 `${cx},${sy},${cz}` 为 key：
+世界竖向 256 格切成 16 个 16³ section（1.7.0 前为 80 格 / 5 段），脏集合、在途表、网格表全部以 `${cx},${sy},${cz}` 为 key：
 
 ```
 ChunkManager.update()
-  ├─ 生成（预算 4ms）→ finalize 时本列 5 段 + 邻居列整列入 world.dirty
+  ├─ 生成（预算 4ms）→ finalize 时本列 16 段 + 邻居列整列入 world.dirty
   ├─ 网格化（预算 6ms）→ 每段独立派发（least-busy 选 wid，generation++）+ inFlight.set(sectionKey, gen)
   ├─ Worker.onmessage → pendingResults（带 wid / sy 回显，快照 buffer 一并回传进池）
   └─ drain(): 丢弃 generation 过期的结果，按 wid 回退在途计数，其余 buildGeo + position.y = sy*16
@@ -368,7 +368,7 @@ ChunkManager.update()
   失败即整体 `fallbackToMain()`。`pickWorker()` 返回 wid 并记一笔在途，`drain` 时按 `wid` 回退。
 - **代次去重**：同一区块连续改脏只会保留最新结果，旧结果直接丢弃（不再闪烁）。
 - **在途取消**：区块卸载时从 `inFlight` 移除并 `generation++`，回传结果被识别为过期。
-- **背压**：`dirty.size + inFlight.size > 80` 时暂停生成（每列 5 段，阈值按 5 倍任务量上调）。
+- **背压**：`dirty.size + inFlight.size > 80` 时暂停生成（每列 16 段，阈值按实际任务量上调）。
 - **自愈**：每 0.25s 扫描视距内「已生成但无网格」的 section 并重新入队；正常路径由生成落地时的本列标脏覆盖，不依赖兜底。
 - **降级**：Worker 构造或运行失败 → `fallbackToMain()` 切同步路径；`?mesher=main` 可强制。
 
@@ -401,7 +401,7 @@ v1.5.1 把光照也改成逐顶点：**每个角点取「空气侧」相邻 4 �
   实测 quad 数 8039 → 8525（+6%），单区块网格化 CPU 34 ms → 35.8 ms（+5%）。
 
 角点光不需要新的顶点属性：`aLight` 本来就是逐顶点的 vec2，只是此前 4 个顶点写的是同一个值。
-快照契约（`data / sky / block` 三张 18×80×18 缓冲）也不变 —— 1 格 halo 已经足够取到角点所需的 4 格。
+快照契约（`data / sky / block` 三张 18×256×18 全列缓冲；section 路径为 18 层 halo 切片）保持字段语义不变 —— 1 格水平 halo 已经足够取到角点所需的 4 格。
 
 ### 8.3.2 顶点布局与渲染通道（v1.5.1）
 
@@ -520,7 +520,7 @@ Worker 都确认当前 `revision` 后才为 true。运行时注册方块 / 纹�
 | `structures` | 村庄小屋 / 废弃矿井 / 地牢（按世界网格哈希放置）                              | 跨区块裁剪与树木同样确定；模板按世界网格哈希固定   |
 
 地表 / 填充 / 装饰 / 浅滩黏土 / 仙人掌 / 甘蔗 / 树种 / 水下植物 / 睡莲 / 南瓜由
-`BIOME_PROFILES`（30 个群系）统一描述，构造时解析为方块 id；`TERRAIN_STAGES` 与实例
+`BIOME_PROFILES`（33 个群系）统一描述，构造时解析为方块 id；`TERRAIN_STAGES` 与实例
 `stageNames` 是对外可读的契约，`test/terrain-system.test.ts` 直接断言阶段顺序与
 配置表驱动的自然生成位置。
 

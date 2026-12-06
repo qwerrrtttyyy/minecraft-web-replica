@@ -4339,6 +4339,58 @@ export class TextureAtlas {
       }
       shadeEdges(p, 0.86);
     });
+    // ---- 1.7.0 大陆：7 张物品图标，追加在末尾，既有 tile 索引不变 ----
+    const continentMeat =
+      (raw: number, fat: number): Painter =>
+      (p, rng) => {
+        beefPainter(p, rng);
+        for (let y = 3; y < 13; y++) {
+          for (let x = 3; x < 13; x++) {
+            if ((x + y) % 5 === 0) p.set(x, y, jitter(raw, rng, 7));
+          }
+        }
+        for (const [x, y] of [
+          [5, 6],
+          [9, 5],
+          [8, 10],
+        ])
+          p.set(x, y, fat);
+      };
+    this.painters.set('venison', continentMeat(0x8e3f46, 0xe8c8b8));
+    this.painters.set('cooked_venison', cookedBeefPainter);
+    this.painters.set('bison_meat', continentMeat(0x71332f, 0xd8b8a0));
+    this.painters.set('cooked_bison_meat', cookedBeefPainter);
+    this.painters.set('fur', (p, rng) => {
+      p.clear();
+      for (let y = 3; y < 14; y++) {
+        for (let x = 3; x < 13; x++) {
+          const edge = x === 3 || x === 12 || y === 3 || y === 13;
+          p.set(x, y, jitter(edge ? 0x5a4434 : (x + y) % 3 === 0 ? 0xb09a7e : 0x82684e, rng, 10));
+        }
+      }
+      for (let x = 5; x < 12; x += 3) p.set(x, 5 + ((x * 3) % 6), 0xd0bca0);
+    });
+    this.painters.set('horn', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 9; i++) {
+        const x = 4 + (i >> 1);
+        const y = 13 - i;
+        p.set(x, y, jitter(i % 3 === 0 ? 0xd8c8a8 : 0xa89470, rng, 5));
+        p.set(x + 1, y, 0x78664c);
+      }
+      p.set(8, 4, 0xf0e4c8);
+    });
+    this.painters.set('eagle_talon', (p, rng) => {
+      p.clear();
+      for (let k = 0; k < 3; k++) {
+        const x = 5 + k * 2;
+        p.set(x, 5, 0xd8c28a);
+        p.set(x, 6, 0xc0a868);
+        p.set(x + (k === 2 ? 0 : 1), 7, 0xa89058);
+        p.set(x + 1, 8, 0x3c3830);
+        p.set(x + 1, 9, 0x24221e);
+      }
+    });
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

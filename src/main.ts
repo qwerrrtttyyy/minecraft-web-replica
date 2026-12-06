@@ -7,11 +7,13 @@ import {
   crabBehavior,
   creeperBehavior,
   fishBehavior,
+  goldenEagleBehavior,
   parrotBehavior,
   pigBehavior,
   scorpionBehavior,
   sheepBehavior,
   skeletonBehavior,
+  snowLeopardBehavior,
   spiderBehavior,
   squidBehavior,
   traderBehavior,
@@ -35,7 +37,7 @@ import {
   type RandomTickSpeed,
 } from './core/options';
 import { NEW_MOBS } from './core/tuning';
-import { type BlockId, blockKey, clamp, type GameMode } from './core/types';
+import { type BlockId, blockKey, clamp, type GameMode, WORLD_HEIGHT } from './core/types';
 import { RELEASE, VERSION } from './core/version';
 import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from './core/village';
 import { type DiagnosticReport, type DiagnosticSnapshot, DiagnosticsRunner } from './diagnostics/RuntimeDiagnostics';
@@ -92,6 +94,7 @@ import { JeiPanel } from './ui/jei';
 import { createOrientationGate } from './ui/orientationGate';
 import { TradePanel } from './ui/trade';
 import { WasmRuntime } from './wasm/runtime';
+import { altitudeColdPenalty } from './world/altitude';
 import { AriditySystem } from './world/aridity';
 import { AIR, BlockRegistry, registerBuiltinBlocks } from './world/blocks';
 import { Botany } from './world/botany';
@@ -437,6 +440,9 @@ async function boot() {
   // 荒芜的大陆：秃鹫盘旋 / 蝎子夜行追击行为树
   aiService.registerType('vulture', vultureBehavior as any);
   aiService.registerType('scorpion', scorpionBehavior as any);
+  // 大陆：雪豹伏击 / 金雕俯冲；麋鹿与野牛复用实体层的逃跑 / 反击。
+  aiService.registerType('snow_leopard', snowLeopardBehavior as any);
+  aiService.registerType('golden_eagle', goldenEagleBehavior as any);
   // 深邃之海：鱼类巡游行为树（速度取各自 NEW_MOBS 数值）
   aiService.registerType('cod', fishBehavior(NEW_MOBS.cod.speed) as any);
   aiService.registerType('salmon', fishBehavior(NEW_MOBS.salmon.speed) as any);
@@ -554,7 +560,7 @@ async function boot() {
   const isSheltered = (): boolean => {
     const p = player.pos;
     const by = Math.floor(p.y + 2);
-    return by < 80 && registry.get(world.getBlock(Math.floor(p.x), by, Math.floor(p.z))).solid;
+    return by >= 0 && by < WORLD_HEIGHT && registry.get(world.getBlock(Math.floor(p.x), by, Math.floor(p.z))).solid;
   };
   // 极寒寒潮（1.6.1-alpha.1）：seed + 游戏日确定性派生，预警 → 极寒 → 消退 → 平静。
   // 不新增存档字段：回档后由已入档的 seed + dayCount 自然复现。
@@ -600,7 +606,7 @@ async function boot() {
         isSheltered(),
         settings.weather,
         coldWaveIntensity(),
-      ),
+      ) + altitudeColdPenalty(player.pos.y, isSheltered()),
   });
   // 天候系统（四季与天候内容更新）：确定性天气 + 统一变暗真源。
   // 当前快照写在 weather.current 上，方块光 / 实体光 / 寒冷 / 粒子共用同一份。
@@ -622,6 +628,7 @@ async function boot() {
       sheltered: isSheltered(),
       enabled: settings.weather,
       wave: coldWaveIntensity(),
+      altitudePenalty: altitudeColdPenalty(player.pos.y, isSheltered()),
     }),
     hurt: (amount, cause, kind) => {
       survival.damage(amount, cause, false, kind);

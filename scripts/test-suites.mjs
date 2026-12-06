@@ -155,6 +155,12 @@ export const SUITES = [
     cmd: 'npm run test:wasteland',
     label: '荒芜的大陆：群系 / 方块段 / 干燥 / 沙尘暴 / 结构',
   },
+  {
+    id: 'continent',
+    group: 'gameplay',
+    cmd: 'npm run test:continent',
+    label: '大陆：256 格高度 / 稀有大陆 / 高原限制 / 四种生物',
+  },
   { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
   { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
   { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归 + A2-6 穿戴闭环' },
@@ -190,6 +196,7 @@ export const MANUAL = {
   'test:experiment-light': '手动光照实验（会重新构建），非回归断言',
   'test:experiments3d': 'Vitest 直吃 TS 源码；verify / CI / 清单同一入口',
   'test:experiment-perf': '同页 A/B/A′ 受控实验，非回归断言，不挂 verify',
+  'test:post-fx-logic': '已由 test:vitest 全量收集的子集，不重复挂链',
   'test:smoke:xvfb': 'Xvfb 变体；CI 由 browser 组外层 xvfb-run 提供',
 };
 
@@ -200,6 +207,7 @@ export const TOOLS = [
   'test/test.mjs',
   'test/tuning-baseline.mjs',
   'test/tuning-nodebench.mjs',
+  'test/experiment-post.mjs',
   'test/mesher-fixture.ts',
 ];
 

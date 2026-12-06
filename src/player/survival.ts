@@ -2,6 +2,7 @@ import { foodValueOf, NEW_ITEMS, WARMTH } from '../core/tuning';
 import { type BlockId, clamp, type GameMode, type Vec3Like } from '../core/types';
 import type { EventService } from '../services/events';
 import { type DamageKind, EXTENSION_POINTS } from '../services/plugins/extensions';
+import { altitudeExhaustionScale } from '../world/altitude';
 import type { BlockRegistry } from '../world/blocks';
 import { EQUIPMENT } from './equipment';
 
@@ -132,6 +133,14 @@ export const ITEMS: Record<string, ItemDefinition> = {
   pufferfish: foodDef('pufferfish', { label: '河豚', tile: 'pufferfish' }),
   cooked_cod: foodDef('cooked_cod', { label: '烤鳕鱼', tile: 'cooked_cod' }),
   cooked_salmon: foodDef('cooked_salmon', { label: '烤鲑鱼', tile: 'cooked_salmon' }),
+  // ---- 1.7.0 大陆：猎物肉 / 毛皮 / 牛角 / 金雕爪 ----
+  venison: foodDef('venison', { label: '鹿肉', tile: 'venison' }),
+  cooked_venison: foodDef('cooked_venison', { label: '烤鹿肉', tile: 'cooked_venison' }),
+  bison_meat: foodDef('bison_meat', { label: '野牛肉', tile: 'bison_meat' }),
+  cooked_bison_meat: foodDef('cooked_bison_meat', { label: '烤野牛肉', tile: 'cooked_bison_meat' }),
+  fur: { name: 'fur', label: '毛皮', tile: 'fur' },
+  horn: { name: 'horn', label: '牛角', tile: 'horn' },
+  eagle_talon: { name: 'eagle_talon', label: '金雕爪', tile: 'eagle_talon' },
   ...EQUIP_ITEMS,
 };
 
@@ -162,6 +171,8 @@ export interface SurvivalContext {
   underwater: boolean;
   /** 深邃之海：玩家处于气泡柱内——水下也能快速回氧（缺省视为不在柱内） */
   inBubbleColumn?: boolean;
+  /** 1.7.0 大陆：脚部海拔；缺省 0，旧测试与插件调用保持原有消耗 */
+  altitude?: number;
 }
 
 export class SurvivalState {
@@ -384,9 +395,10 @@ export class SurvivalState {
     let drain = 0;
     if (ctx.mining) drain += 0.09;
     if (ctx.moving) drain += ctx.sprinting ? 0.2 : 0.06;
-    // 温暖达标时消耗降低（PR5 轻量温暖增益）：同样动作积累的 exhaustion 更少
-    const exhaustionScale = this.warmth >= WARMTH.regenThreshold ? WARMTH.exhaustionScale : 1;
-    this.exhaustion += drain * exhaustionScale * dt;
+    // 温暖达标时消耗降低（PR5 轻量温暖增益）；大陆高原再叠加体力消耗。
+    const warmthScale = this.warmth >= WARMTH.regenThreshold ? WARMTH.exhaustionScale : 1;
+    const altitudeScale = altitudeExhaustionScale(ctx.altitude ?? 0);
+    this.exhaustion += drain * warmthScale * altitudeScale * dt;
     while (this.exhaustion >= 4) {
       this.exhaustion -= 4;
       // 饱和度优先充当缓冲：先扣 saturation，耗尽后才扣 hunger。

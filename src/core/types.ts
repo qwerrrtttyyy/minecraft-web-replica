@@ -13,7 +13,13 @@ export interface Vec3Like {
 
 /** 体素世界尺寸常量 */
 export const CHUNK_SIZE = 16;
-export const WORLD_HEIGHT = 80;
+/**
+ * 世界的硬工程边界：16 × 16 = 256 格。
+ * 这不是“无限高度”：区块 data / sky / block 采用连续定长缓冲，存档、光照 BFS、
+ * 网格快照与联机坐标都需要一个可校验的上界。大陆山体通常停在 y≈170 以下，
+ * 顶部保留 80+ 格用于建筑、飞行与防止树冠 / 密度地形越过边界。
+ */
+export const WORLD_HEIGHT = 256;
 export const SEA_LEVEL = 30;
 /** 网格化 / 剔除的竖向分段高度：16³ section 是渲染粒度的基本单位 */
 export const SECTION_HEIGHT = 16;

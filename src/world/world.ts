@@ -405,7 +405,7 @@ export class World {
     chunk.generated = true;
     // 生成 + 存档差分都已落地，再初始化天空光 / 方块光
     this.light.initChunk(chunk);
-    // 本列 5 段入队：生成结果落地后下一帧即可网格化，不必等兜底自愈扫描（0.25s）才出现
+    // 本列全部 section 入队：生成结果落地后下一帧即可网格化，不必等兜底自愈扫描（0.25s）才出现
     this.markDirtyColumn(cx, cz);
     // 邻接已网格化区块需要重绘边界面；对角块也要算，因为 AO / 角点光照会采样对角 halo 格。
     for (const [dx, dz] of [
@@ -461,7 +461,7 @@ export class World {
 
   /**
    * 标脏一个方块所在 section；跨 section 边界时连带上下各一层。
-   * 网格粒度是 16³，所以改一格最多影响 3 个 section，而不是整列 80 格。
+   * 网格粒度是 16³，所以改一格最多影响 3 个 section，而不是整列 256 格。
    */
   markDirtyAt(cx: number, cz: number, y: number): void {
     const sy = sectionOfY(y);

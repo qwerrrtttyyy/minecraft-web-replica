@@ -460,6 +460,218 @@ export function buildRabbit(): MobModel {
   };
 }
 
+/** 麋鹿（大陆）：瘦长褐身、浅色臀斑与分叉鹿角，腿部动画比牛更轻快 */
+export function buildElk(): MobModel {
+  const group = new THREE.Group();
+  const fur = lambert(0x8a6544);
+  const dark = lambert(0x5b422e);
+  const cream = lambert(0xd8c8a8);
+  const antlerM = lambert(0xc6b18a);
+  const eyeM = lambert(0x171512);
+  const body = box(0.62, 0.62, 1.08, fur);
+  body.position.y = 1.08;
+  const rump = box(0.5, 0.42, 0.28, cream);
+  rump.position.set(0, 1.12, -0.48);
+  const neck = box(0.3, 0.62, 0.32, dark);
+  neck.position.set(0, 1.42, 0.48);
+  neck.rotation.x = -0.22;
+  const head = box(0.34, 0.32, 0.5, fur);
+  head.position.set(0, 1.68, 0.68);
+  const snout = box(0.24, 0.18, 0.2, dark);
+  snout.position.set(0, 1.6, 0.98);
+  for (const side of [-1, 1]) {
+    const eye = box(0.055, 0.055, 0.025, eyeM);
+    eye.position.set(side * 0.12, 1.74, 0.92);
+    group.add(eye);
+    const beam = box(0.07, 0.46, 0.07, antlerM);
+    beam.position.set(side * 0.17, 1.98, 0.62);
+    beam.rotation.z = side * -0.28;
+    const tine1 = box(0.06, 0.28, 0.06, antlerM);
+    tine1.position.set(side * 0.3, 2.08, 0.62);
+    tine1.rotation.z = side * -0.65;
+    const tine2 = box(0.05, 0.22, 0.05, antlerM);
+    tine2.position.set(side * 0.18, 2.16, 0.45);
+    tine2.rotation.x = 0.55;
+    group.add(beam, tine1, tine2);
+  }
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.2, 0.38],
+    [0.2, 0.38],
+    [-0.2, -0.38],
+    [0.2, -0.38],
+  ] as const) {
+    const leg = limb(0.14, 0.82, 0.16, dark);
+    leg.position.set(x, 0.82, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, rump, neck, head, snout);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.72 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      legs[2].rotation.x = -s;
+      legs[3].rotation.x = s;
+      head.rotation.x = moving ? Math.sin(phase * 2) * 0.035 : 0;
+    },
+  };
+}
+
+/** 野牛（大陆）：宽肩厚躯、短弯角与深色蹄腿，受击后会低头反击 */
+export function buildBison(): MobModel {
+  const group = new THREE.Group();
+  const fur = lambert(0x594033);
+  const shaggy = lambert(0x3d2b24);
+  const hornM = lambert(0xd6c9aa);
+  const eyeM = lambert(0x151210);
+  const body = box(0.94, 0.82, 1.28, fur);
+  body.position.y = 1.02;
+  const shoulders = box(1.02, 0.58, 0.58, shaggy);
+  shoulders.position.set(0, 1.28, 0.32);
+  const head = box(0.56, 0.5, 0.48, shaggy);
+  head.position.set(0, 1.12, 0.82);
+  const muzzle = box(0.4, 0.25, 0.16, fur);
+  muzzle.position.set(0, 0.98, 1.1);
+  for (const side of [-1, 1]) {
+    const horn = box(0.3, 0.12, 0.14, hornM);
+    horn.position.set(side * 0.37, 1.36, 0.8);
+    horn.rotation.z = side * 0.28;
+    const eye = box(0.06, 0.06, 0.025, eyeM);
+    eye.position.set(side * 0.18, 1.18, 1.07);
+    group.add(horn, eye);
+  }
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.29, 0.42],
+    [0.29, 0.42],
+    [-0.29, -0.42],
+    [0.29, -0.42],
+  ] as const) {
+    const leg = limb(0.22, 0.64, 0.24, shaggy);
+    leg.position.set(x, 0.64, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, shoulders, head, muzzle);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.55 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      legs[2].rotation.x = -s;
+      legs[3].rotation.x = s;
+      head.rotation.x = moving ? -0.08 : 0;
+    },
+  };
+}
+
+/** 雪豹（大陆）：灰白绒毛、黑色斑纹、粗长尾与低伏体态，适合山地跃迁 */
+export function buildSnowLeopard(): MobModel {
+  const group = new THREE.Group();
+  const fur = lambert(0xc8ccd0);
+  const spot = lambert(0x555e66);
+  const belly = lambert(0xe8e8e2);
+  const eyeM = lambert(0x9fc86a);
+  const body = box(0.62, 0.48, 1.08, fur);
+  body.position.y = 0.62;
+  const chest = box(0.54, 0.42, 0.34, belly);
+  chest.position.set(0, 0.56, 0.4);
+  const head = box(0.44, 0.38, 0.4, fur);
+  head.position.set(0, 0.82, 0.66);
+  for (const side of [-1, 1]) {
+    const ear = box(0.12, 0.14, 0.1, spot);
+    ear.position.set(side * 0.15, 1.06, 0.62);
+    const eye = box(0.07, 0.05, 0.025, eyeM);
+    eye.position.set(side * 0.12, 0.86, 0.87);
+    group.add(ear, eye);
+  }
+  for (const [x, z] of [
+    [-0.2, 0.18],
+    [0.2, -0.12],
+    [-0.14, -0.34],
+    [0.15, 0.36],
+  ] as const) {
+    const mark = box(0.12, 0.08, 0.12, spot);
+    mark.position.set(x, 0.86, z);
+    group.add(mark);
+  }
+  const tail = limb(0.14, 0.82, 0.14, fur);
+  tail.position.set(0, 0.68, -0.58);
+  tail.rotation.x = -1.05;
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.2, 0.38],
+    [0.2, 0.38],
+    [-0.2, -0.38],
+    [0.2, -0.38],
+  ] as const) {
+    const leg = limb(0.16, 0.44, 0.18, spot);
+    leg.position.set(x, 0.44, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, chest, head, tail);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.78 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      legs[2].rotation.x = -s;
+      legs[3].rotation.x = s;
+      tail.rotation.z = Math.sin(phase * 0.8) * 0.16;
+    },
+  };
+}
+
+/** 金雕（大陆）：深褐宽翼、金棕色头颈与白色尾基，滑翔时翼尖上翘 */
+export function buildGoldenEagle(): MobModel {
+  const group = new THREE.Group();
+  const bodyM = lambert(0x49352a);
+  const gold = lambert(0xb08a48);
+  const featherM = lambert(0x6a5140);
+  const white = lambert(0xd8d4c8);
+  const beakM = lambert(0xd6b45a);
+  const eyeM = lambert(0x17130e);
+  const body = box(0.38, 0.36, 0.58, bodyM);
+  body.position.y = 0.48;
+  const head = box(0.25, 0.24, 0.24, gold);
+  head.position.set(0, 0.72, 0.3);
+  const beak = box(0.1, 0.12, 0.18, beakM);
+  beak.position.set(0, 0.68, 0.46);
+  beak.rotation.x = 0.28;
+  const tail = box(0.3, 0.035, 0.32, white);
+  tail.position.set(0, 0.42, -0.42);
+  const wingL = box(0.78, 0.035, 0.4, featherM);
+  wingL.position.set(-0.52, 0.58, 0);
+  const wingR = wingL.clone();
+  wingR.position.x = 0.52;
+  for (const side of [-1, 1]) {
+    const eye = box(0.05, 0.05, 0.02, eyeM);
+    eye.position.set(side * 0.09, 0.77, 0.41);
+    group.add(eye);
+    for (let i = 0; i < 3; i++) {
+      const tip = box(0.16, 0.025, 0.32 - i * 0.04, bodyM);
+      tip.position.set(side * (0.62 + i * 0.12), 0.56 - i * 0.015, -0.04 + i * 0.04);
+      group.add(tip);
+    }
+  }
+  group.add(body, head, beak, tail, wingL, wingR);
+  return {
+    group,
+    animate(phase, moving) {
+      const flap = Math.sin(phase * 4.2) * 0.5;
+      wingL.rotation.z = 0.18 + flap;
+      wingR.rotation.z = -0.18 - flap;
+      tail.rotation.x = 0.18 + (moving ? Math.sin(phase * 2) * 0.08 : 0);
+    },
+  };
+}
+
 /** 苦力怕：绿皮、四足、无颈的裂口脸（内容更新：更多生物） */
 export function buildCreeper(): MobModel {
   const group = new THREE.Group();

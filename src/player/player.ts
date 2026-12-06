@@ -12,6 +12,7 @@ import type { Particles } from '../gfx/particles';
 import type { Input } from '../input/input';
 import type { EventService } from '../services/events';
 import type { ExtensionRegistry } from '../services/plugins/extensions';
+import { altitudeSprintAllowed, clampPlayerY } from '../world/altitude';
 import { AIR, type BlockDefinition, type BlockRegistry, needsSupport } from '../world/blocks';
 import type { Botany } from '../world/botany';
 import { COMPOST_VALUES, COMPOSTER_ID, harvestOf as composterHarvest, nextId as composterNext } from '../world/compost';
@@ -375,7 +376,10 @@ export class Player implements System, PhysicsBody {
 
     this.sneaking = input.sneak && !this.fly;
     this.sprinting =
-      input.sprint && input.moveZ > 0.1 && !this.sneaking && (!this.survival.isSurvival || this.survival.hunger > 6);
+      input.sprint &&
+      input.moveZ > 0.1 &&
+      !this.sneaking &&
+      (!this.survival.isSurvival || altitudeSprintAllowed(this.pos.y, this.survival.hunger, this.survival.saturation));
 
     const feetDef = this.registry.get(
       this.world.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y + 0.3), Math.floor(this.pos.z)),
@@ -440,6 +444,11 @@ export class Player implements System, PhysicsBody {
 
     this.wasGround = this.onGround;
     const res = moveBody(this.world, this, dt);
+    if (this.pos.y > WORLD_HEIGHT) {
+      this.pos.y = clampPlayerY(this.pos.y);
+      this.vel.y = Math.min(0, this.vel.y);
+      this.fallVy = 0;
+    }
 
     // 摔落伤害
     if (this.onGround && !this.wasGround) {
@@ -530,6 +539,7 @@ export class Player implements System, PhysicsBody {
       mining: this.miningProgress !== null,
       underwater: this.eyeInWater,
       inBubbleColumn: this.inBubbleColumn,
+      altitude: this.pos.y,
     });
 
     this.updateCamera(dt, hSpeed);

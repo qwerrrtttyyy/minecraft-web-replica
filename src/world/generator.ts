@@ -93,7 +93,11 @@ export type BiomeId =
   | 'volcano'
   | 'wasteland'
   | 'dead_forest'
-  | 'salt_flat';
+  | 'salt_flat'
+  // 1.7.0 大陆：3 个只在大陆级抬升域出现的高地群系（末尾追加，旧群系顺序不动）
+  | 'continental_plateau'
+  | 'cloud_peaks'
+  | 'continental_forest';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -108,6 +112,8 @@ export interface ColumnInfo {
   humidity: number;
   /** 0 平坦 ~ 1 陡峭 */
   slope: number;
+  /** 1.7.0 大陆影响强度 0~1（出生保底区与普通岛屿为 0；自定义生成器可省略） */
+  continental?: number;
 }
 
 /** 可调地形参数：构造时传入可整体换风格，也可做「平坦世界」等预设 */
@@ -129,6 +135,10 @@ export interface TerrainOptions {
   oreRichness: number;
   /** 3D 密度场地形：在近地表叠加体积雕刻与陡坡岩檐（默认关闭） */
   densityTerrain?: boolean;
+  /** 稀有大陆板块强度倍率，0 关闭，1 为默认；只影响远离出生保底区的大陆域 */
+  continents?: number;
+  /** 大陆山脉 / 高原的竖向强度倍率，默认 1；测试与自定义预设可压低 */
+  continentHeight?: number;
 }
 
 export const DEFAULT_TERRAIN: TerrainOptions = {
@@ -173,9 +183,15 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     wasteland: 0,
     dead_forest: 0.22,
     salt_flat: 0,
+    // 大陆：高原以稀疏草甸 / 裸岩为主，云峰几乎无树，大陆林保留较密的针叶 / 阔叶混交
+    continental_plateau: 0.035,
+    cloud_peaks: 0,
+    continental_forest: 0.34,
   },
   oreRichness: 1,
   densityTerrain: false,
+  continents: 1,
+  continentHeight: 1,
 };
 
 /**
@@ -913,13 +929,75 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     caneChance: 0,
     strata: ['salt_crust', 'barren_clay', 'coarse_stone'],
   },
+  // ---- 1.7.0 大陆：只在稀有大陆板块的高海拔 / 山系内改写地表 ----
+  continental_plateau: {
+    surface: 'grass',
+    filler: 'dirt',
+    plants: [
+      { name: 'tall_grass', weight: 0.025 },
+      { name: 'fern', weight: 0.012 },
+      { name: 'sage', weight: 0.008 },
+      { name: 'edelweiss', weight: 0.006 },
+      { name: 'gentian', weight: 0.004 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [{ species: 'spruce', weight: 1 }],
+  },
+  cloud_peaks: {
+    surface: 'snow',
+    filler: 'stone',
+    plants: [
+      { name: 'edelweiss', weight: 0.004 },
+      { name: 'snow_lily', weight: 0.003 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [{ species: 'spruce', weight: 1 }],
+    cavePlants: [
+      { name: 'glow_moss', weight: 0.4 },
+      { name: 'glow_lichen', weight: 0.25 },
+    ],
+    caveChance: 0.04,
+  },
+  continental_forest: {
+    surface: 'podzol',
+    filler: 'dirt',
+    plants: [
+      { name: 'fern', weight: 0.035 },
+      { name: 'tall_fern', weight: 0.025 },
+      { name: 'sweet_berry_bush', weight: 0.01 },
+      { name: 'lingonberry_bush', weight: 0.012 },
+      { name: 'moss_carpet', weight: 0.015 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [
+      { species: 'spruce', weight: 0.55 },
+      { species: 'oak', weight: 0.3 },
+      { species: 'birch', weight: 0.15 },
+    ],
+  },
 };
+
+interface ContinentalField {
+  /** 大陆板块权重 0~1；>0.55 才进入大陆核心 */
+  mask: number;
+  /** 山脉权重 0~1，只在大陆核心内有效 */
+  ridge: number;
+  /** 高原权重 0~1，只在大陆核心内有效 */
+  plateau: number;
+}
 
 interface ColumnBase {
   height: number;
   biome: BiomeId;
   temperature: number;
   humidity: number;
+  continental: number;
 }
 
 /** 矿脉描述：只替换石头，biome 存在时限定群系（绿宝石仅高山） */
@@ -1027,6 +1105,10 @@ export class DefaultGenerator implements IWorldGenerator {
   private readonly densityB: Noise;
   private readonly oceanDepth: Noise;
   private readonly floe: Noise;
+  // 1.7.0 大陆：超低频板块 + 山系脊线 + 高原面。独立噪声实例保证旧噪声序列不变。
+  private readonly continentalPlate: Noise;
+  private readonly continentalRidge: Noise;
+  private readonly continentalPlateau: Noise;
   private readonly ids: Record<string, number>;
   private readonly profiles: Record<BiomeId, ResolvedProfile>;
   /** 候选格成村判定缓存（每个候选格只做一次整村判定） */
@@ -1052,6 +1134,7 @@ export class DefaultGenerator implements IWorldGenerator {
   private readonly resolvedNames: Record<string, BlockId> = {};
   private readonly heightCache = new Map<string, number>();
   private readonly baseCache = new Map<string, ColumnBase>();
+  private readonly continentalCache = new Map<string, ContinentalField>();
 
   /** 标记本生成器可由 Worker 逐位复刻（自定义生成器无此标记，调用方须回退主线程同步生成） */
   readonly supportsWorkerGeneration = true;
@@ -1082,6 +1165,9 @@ export class DefaultGenerator implements IWorldGenerator {
     // 深邃之海：海沟深度场与浮冰分布场
     this.oceanDepth = n(0x0cea7ea);
     this.floe = n(0x51ce5e);
+    this.continentalPlate = n(0x1c0a7e);
+    this.continentalRidge = n(0x5ea1c0de);
+    this.continentalPlateau = n(0xc0a57e11);
 
     const id = (name: string): BlockId => {
       const v = ids.byNameGet(name)?.id ?? 0;
@@ -1215,6 +1301,39 @@ export class DefaultGenerator implements IWorldGenerator {
     ];
   }
 
+  /**
+   * 大陆域：超低频板块噪声决定“哪里有大陆”，脊线 / 高原噪声只在板块内部生效。
+   * 空间尺度约 2,000~4,000 格；阈值较高，因此不是每个出生区旁边都有大陆。
+   * 出生保底半径内强制为 0，过渡带使用 smoothstep，避免新场破坏旧种子的出生地形。
+   */
+  private continentalField(x: number, z: number, wx: number, wz: number): ContinentalField {
+    const key = `${x},${z}`;
+    const cached = this.continentalCache.get(key);
+    if (cached) return cached;
+    const strength = this.opt.continents ?? 1;
+    let field: ContinentalField = { mask: 0, ridge: 0, plateau: 0 };
+    if (strength > 0) {
+      const distance = Math.hypot(x, z);
+      const farFromSpawn = smoothstep(180, 650, distance);
+      if (farFromSpawn > 0) {
+        // 扭曲坐标让海岸线与山系不沿噪声网格重复；第二组频率负责大陆内部的半岛 / 海湾。
+        const plate = this.continentalPlate.fbm2(wx / 820 + 71, wz / 820 - 43, 4);
+        const shelf = this.continentalPlate.noise2(wx / 260 - 19, wz / 260 + 31) * 0.16;
+        const mask = smoothstep(0.34, 0.6, plate + shelf) * farFromSpawn * strength;
+        if (mask > 0) {
+          const ridgeN = this.continentalRidge.ridged2(wx / 310 - 11, wz / 310 + 27, 4);
+          const range = smoothstep(0.48, 0.72, ridgeN);
+          const plateauN = this.continentalPlateau.fbm2(wx / 370 + 13, wz / 370 + 61, 3);
+          const plateau = smoothstep(0.12, 0.42, plateauN);
+          field = { mask, ridge: range * mask, plateau: plateau * mask };
+        }
+      }
+    }
+    evictOldest(this.continentalCache);
+    this.continentalCache.set(key, field);
+    return field;
+  }
+
   private rawHeight(x: number, z: number, wx: number, wz: number): number {
     const o = this.opt;
     const cont = this.continent.fbm2(wx / 220, wz / 220, 3);
@@ -1224,6 +1343,18 @@ export class DefaultGenerator implements IWorldGenerator {
 
     let h = o.baseHeight + cont * o.continentAmp + detail * o.hillAmp;
     h += mountMask * (o.mountainLift + ridge * o.mountainRidgeAmp);
+
+    // 大陆不是把旧地形统一抬高：陆架、高原面与脊线山系分别建模，
+    // 边缘只抬到海平面附近，形成海岸 / 丘陵，内部才出现 100+ 的高原与云峰。
+    const continental = this.continentalField(x, z, wx, wz);
+    const heightScale = o.continentHeight ?? 1;
+    if (continental.mask > 0 && heightScale > 0) {
+      const core = smoothstep(0.35, 0.9, continental.mask);
+      const shelfLift = 8 + core * 18;
+      const plateauLift = continental.plateau * (30 + 20 * core);
+      const mountainLift = continental.ridge * (42 + 58 * core);
+      h += (shelfLift + plateauLift + mountainLift) * heightScale;
+    }
 
     // 河道：|n|≈0 的等值线形成蜿蜒低谷。
     // 按「距海平面的高度」平滑淡出，让河谷在海岸自然收口，
@@ -1242,7 +1373,11 @@ export class DefaultGenerator implements IWorldGenerator {
     const target = SEA_LEVEL + o.spawnUplift;
     h += Math.max(0, (target - h) * Math.exp(-1.5 * r2));
 
-    return clamp(Math.floor(h), 4, H - 14);
+    // 旧地形在 H=80 时被截到 66；提高世界高度后必须显式保留这个上限，
+    // 否则普通山脉会无故长到 200+。只有下面的大陆抬升允许突破旧边界。
+    const continentalCap = 188 * (o.continentHeight ?? 1);
+    const cap = 66 + smoothstep(0.05, 0.75, continental.mask) * Math.max(0, continentalCap - 66);
+    return clamp(Math.floor(h), 4, Math.min(H - 14, cap));
   }
 
   private height(x: number, z: number): number {
@@ -1370,7 +1505,17 @@ export class DefaultGenerator implements IWorldGenerator {
       else if (m > 0.62) biome = 'kelp_forest';
     }
 
-    const info: ColumnBase = { height: seabed, biome, temperature, humidity };
+    // 1.7.0 大陆高地：只改写大陆核心内的陆地，海洋细化与旧 30 群系级联均保持原样。
+    // 阈值同时看实际高度与构造场，避免普通孤山被误判为大陆，也避免高原被脊线噪声切碎。
+    const [wx, wz] = this.warped(x, z);
+    const continental = this.continentalField(x, z, wx, wz);
+    if (continental.mask > 0.45 && seabed > SEA_LEVEL + 3) {
+      if (seabed >= 112 || (continental.ridge > 0.16 && seabed > 90)) biome = 'cloud_peaks';
+      else if (seabed >= 76 && (continental.plateau > 0.1 || seabed >= 96)) biome = 'continental_plateau';
+      else if (seabed <= 92 && m > 0.32) biome = 'continental_forest';
+    }
+
+    const info: ColumnBase = { height: seabed, biome, temperature, humidity, continental: continental.mask };
     evictOldest(this.baseCache);
     this.baseCache.set(key, info);
     return info;
@@ -1479,7 +1624,7 @@ export class DefaultGenerator implements IWorldGenerator {
         // sandy：沙质海床 / 沙漠地表，陡坡不露石头。deep_ocean 计入，
         // 让海沟沟壁保持海沟石 / 深海泥材质而不是普通石头。
         const sandy = c.biome === 'ocean' || c.biome === 'beach' || c.biome === 'desert' || c.biome === 'deep_ocean';
-        const snowy = c.biome === 'alpine';
+        const snowy = c.biome === 'alpine' || c.biome === 'cloud_peaks';
         const steep = c.slope > 0.58;
 
         // 陡坡露石只作用于非沙质 / 非雪线群系（与旧行为一致）
@@ -1606,6 +1751,8 @@ export class DefaultGenerator implements IWorldGenerator {
       { id: I.redstone, min: 5, max: 22, count: 6, size: 5, salt: 0x77a },
       { id: I.lapis, min: 6, max: 32, count: 4, size: 5, salt: 0x88b },
       { id: I.emerald, min: 8, max: 42, count: 6, size: 4, salt: 0x99c, biome: 'alpine' },
+      // 大陆云峰也产绿宝石；独立矿脉序列，不改旧高山矿脉的随机数。
+      { id: I.emerald, min: 8, max: 42, count: 4, size: 4, salt: 0x1a7c, biome: 'cloud_peaks' },
       { id: I.granite, min: 5, max: 44, count: 8, size: 8, salt: 0xaad },
       // 矿产扩充：银偏中深层、锡偏浅中层，均受 oreRichness 统一控制
       { id: I.silver, min: 6, max: 30, count: 6, size: 5, salt: 0xbbe },

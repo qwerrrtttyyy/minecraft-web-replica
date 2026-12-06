@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as shim from '../src/core/events';
+import { WORLD_HEIGHT } from '../src/core/types';
 import { LocalStorageProvider, normalizeSave, sanitizeFurnaceSlots, validateSave } from '../src/save/save';
 import { EventChannel } from '../src/services/events/EventChannel';
 import { EventService } from '../src/services/events/EventService';
@@ -896,7 +897,9 @@ describe('存档校验', () => {
       (d) => {
         d.furnaces = {
           v: 1,
-          cells: [{ pos: [1, 81, 3], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }],
+          cells: [
+            { pos: [1, WORLD_HEIGHT + 1, 3], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 },
+          ],
         };
       },
       (d) => {

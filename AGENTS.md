@@ -38,7 +38,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 | `test:perf-services`  | 高性能服务体系 32 项：逐系统耗时采样 + 分阶段 / 优先级 / 软帧预算调度（纯逻辑）                                                                                                                        |
 | `test:worker-pool`    | Worker 池构造失败整体回退的注入式回归                                                                                                                                                                  |
 | `test:edits`          | 编辑差分数值分桶：负坐标 / 跨区块边界 / 覆盖 / 存档导出                                                                                                                                                |
-| `test:terrain-system` | 方块扩充（矿产 178~180 + 簇花 189 + 极寒冰 198~200 + 深邃之海 201~229 + 热带风光 230~255 + 荒芜的大陆 256~280，总数 252）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 30 群系、新矿脉与紫水晶晶洞、143 组 |
+| `test:terrain-system` | 方块扩充（矿产 178~180 + 簇花 189 + 极寒冰 198~200 + 深邃之海 201~229 + 热带风光 230~255 + 荒芜的大陆 256~280，总数 252）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 33 群系、新矿脉与紫水晶晶洞、143 组 |
 | `test:photo`          | 摄影模式纯逻辑 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                                                                               |
 | `test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包首帧与 ZIP 过滤上限                                                                                                                                     |
 | `test:jei:vitest`     | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索），独立入口未挂 `verify`                                                                                                                                |
@@ -49,6 +49,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 | `test:ocean`          | 深邃之海：id 段 201~229、4 海洋群系实证、鱼群 / 食物链 / 海底结构 / 气泡柱供氧 30 项                                                                                                                   |
 | `test:tropic`         | 热带风光：id 段 230~255、3 热带群系实证、棕榈 / 红树树形、中暑与热浪纯逻辑、蟹 / 鹦鹉行为树 45 项                                                                                                      |
 | `test:wasteland`      | 荒芜的大陆：id 段 256~280、3 荒芜群系实证、枯木树形、干燥应激 / 沙尘暴纯逻辑、秃鹫 / 蝎子行为树 60 项                                                                                                  |
+| `test:continent`      | 大陆：256 格硬边界、稀有大陆场与 3 高地群系、高原消耗 / 寒冷、麋鹿 / 野牛 / 雪豹 / 金雕与资源闭环 12 项                                                                                                |
 | `test:plant-energy`   | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 54 组                                                                                                                                               |
 | `test:crafting`       | 合成系统：配方表结构 / 有序与无序匹配 / 3×3 内偏移摆放 / 材料组 / 2×2 与 3×3 尺寸差异 / 背包取放闭环 99 项                                                                                             |
 | `test:smelting`       | 远端熔炉烧炼纯逻辑 37 项（配方 / 燃料 / `putFuelFrom` / tick / 序列化）                                                                                                                                |
@@ -66,6 +67,8 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 1.6.4「热带风光」更新后：`test:terrain-system` 扩为 **140 组**（**27 群系**，新增棕榈岛滩 / 红树林 / 火山岛），末位追加热带段 `palm_log` … `mangrove_sapling`（id **230~255**），内置方块总数 **227**、最大 id **255**；因 230~255 被内置占满，mod 分配器起点后移到 **256**（容量 **65280**）；新增 `test:tropic`（45 项）挂入 verify 与 verify:node；插件植物 28 种（新增 92~97 热带花卉洞位）。
 
 1.6.5「荒芜的大陆」更新后：`test:terrain-system` 扩为 **143 组**（**30 群系**，新增荒原 / 枯木林 / 盐碱滩），末位追加荒芜段 `cracked_dirt` … `ember_rock`（id **256~280**，内置方块首次进入 16 位区段），内置方块总数 **252**、最大 id **280**；因 256~280 被内置占满，mod 分配器起点后移到 **281**（容量 **65255**）；新增 `test:wasteland`（60 项）挂入 verify 与 verify:node；新增干燥应激（`aridity.ts`）与沙尘暴（`dustStorm.ts`）两套纯逻辑系统；插件植物仍 28 种。
+
+1.7.0「大陆」更新后：世界高度 **80 → 256**（16 个 16³ section），新增稀有大陆板块 / 山系 / 高原与 **3 个大陆高地群系**（总计 **33**）；普通地形仍限旧 66 格，大陆自然地表最高约 188。新增 `test:continent`（12 项），方块 id 账本不变。
 
 **执行顺序**：纯逻辑测试全部由 Vitest 直吃 `src` TS，无快照前置；`npm run test:vitest` 覆盖全部 `test/*.test.ts`，`verify:node` 为本地 Node 侧门禁。
 
@@ -118,7 +121,7 @@ src/
 **依赖方向单向**：`main → services → 业务模块`。`api/` 只做适配；
 插件只依赖 `PluginContext`，**不 import 引擎内部实现**。
 
-关键常量（`src/core/types.ts`）：`CHUNK_SIZE=16`、`WORLD_HEIGHT=80`、`SEA_LEVEL=30`。
+关键常量（`src/core/types.ts`）：`CHUNK_SIZE=16`、`WORLD_HEIGHT=256`、`SEA_LEVEL=30`。
 
 ---
 
@@ -140,7 +143,7 @@ src/
    不要散进 UI 或 main.ts。材料标识用方块名 / `item:xxx`；背包键与材料标识的转换
    只放在组装根的 `craftingHost`。合成匹配必须严格：多一个不相干材料就不该匹配。
 4. **地形规则进配置表**：地表 / 填充 / 花草 / 浅滩黏土 / 仙人掌 / 甘蔗一律写进
-   `BIOME_PROFILES`（30 个群系，含花之森林、冰川、4 个深邃之海海洋群系、3 个热带群系与 3 个荒芜群系），不要在阶段里散落 `if (biome === ...)`。
+   `BIOME_PROFILES`（33 个群系，含花之森林、冰川、4 个深邃之海海洋群系、3 个热带群系、3 个荒芜群系与 3 个大陆高地群系），不要在阶段里散落 `if (biome === ...)`。
 5. **生成阶段顺序是契约**：`TERRAIN_STAGES = ['columns', 'ores', 'trees', 'decorate', 'structures']`，
    插入新阶段要同步更新阶段顺序断言。
 6. **数据 / 渲染解耦**：Worker 侧只允许依赖 `MeshSource` / `MeshSnapshot` 纯数据，
