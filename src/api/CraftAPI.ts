@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import type { SoundEngine } from '../audio/sound';
-import type { Engine } from '../core/engine';
+import type { AAMode, Engine } from '../core/engine';
 import type { MesherThreads, QualityMode } from '../core/options';
 import type { RegisterOptions } from '../core/registry';
 import { type FlammableEntry, type FoodValueEntry, flammableRegistry, foodRegistry } from '../core/tuning';
 import type { GameMode } from '../core/types';
 import { RELEASE, VERSION } from '../core/version';
 import type { DiagnosticReport } from '../diagnostics/RuntimeDiagnostics';
-import type { EntityManager, EntityType } from '../entity/entity';
+import type { Entity, EntityManager, EntityType } from '../entity/entity';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { Sky } from '../gfx/sky';
 import type { TileSpec } from '../gfx/tileSpec';
@@ -41,7 +41,7 @@ import type { ChunkManager } from '../world/chunkManager';
 import type { BiomeId, ColumnInfo, IWorldGenerator } from '../world/generator';
 import type { PlantRule, PlantRuleInfo } from '../world/plantRules';
 import type { PlantTrait } from '../world/plantTraits';
-import type { World } from '../world/world';
+import type { RayHit, World } from '../world/world';
 
 /**
  * 摄影模式对外视图。组装根注入运行时实例，门面只做转发：
@@ -59,6 +59,22 @@ export interface PhotoAPI {
   setTimePreset(): void;
   cycleWeather(): void;
   toggleStamp(): void;
+}
+
+/**
+ * 引擎的只读诊断视图（v1.6.5 治理收口）。
+ *
+ * 旧契约把整个 Engine 实例暴露给插件（`engine: Engine`），等于零权限即可
+ * dispose() / start()、注入 onRawFrame 每帧钩子、拿 scene / renderer / camera /
+ * systems、改 paused / cameraOwner。现在只保留少量只读标量，句柄与写入口一律不开放；
+ * 宿主（window.CraftAPI）拿到的仍是完整实例——收窄只发生在 scopeAPI 的插件视图。
+ */
+export interface EngineView {
+  readonly isMobile: boolean;
+  readonly fps: number;
+  readonly elapsed: number;
+  readonly basePixelRatio: number;
+  readonly aaMode: AAMode;
 }
 
 /**
@@ -108,6 +124,28 @@ export interface CraftAPI {
   registerFlammable(entry: FlammableEntry, options?: RegisterOptions): FlammableEntry;
   /** 替换世界生成器（只影响未生成的区块） */
   setGenerator(gen: IWorldGenerator): void;
+  /**
+   * 注册事务：把一批注册调用合并成一次末尾刷新（v1.6.5）。
+   *
+   * 默认每次 register* 都会立即触发宿主刷新（Worker 网格配置重建 + HUD 面板 /
+   * JEI 索引重建）；批量注册 mod 内容时这是「注册数 × 全量重建」。用本方法包住
+   * 连续注册后，方块 / 纹理侧与数据表侧各在退出时刷新一次。
+   *
+   * - 注册表写入仍逐条同步生效，被延迟的只是消费方刷新，steps 内部读取注册表 /
+   *   存档不受影响；
+   * - 嵌套批次只在最外层结束时刷新；steps 抛错也会刷新已执行的注册（finally）；
+   * - 权限逐项生效：未声明的写入口依旧抛错。插件启用路径由宿主统一套用 `batchAsync`
+   *   （对异步 setup 也安全），插件自身通常无需再包一层；需要精细控制时仍可嵌套使用。
+   */
+  batch<T>(steps: () => T): T;
+  /**
+   * 异步注册事务（v1.6.5）：与 `batch` 同语义，但批次覆盖到 Promise settle。
+   *
+   * `batch` 的 finally 在 steps 返回 Promise 时就会执行，await 之后的注册不再被合并；
+   * async setup / 异步加载 mod 内容请用本方法。resolve / reject / 同步抛错都会在
+   * 退出时刷新已执行的注册。
+   */
+  batchAsync<T>(steps: () => Promise<T>): Promise<T>;
   /** 事件订阅，返回取消函数 */
   on<K extends keyof GameEvents>(type: K, fn: (p: GameEvents[K]) => void): () => void;
   off<K extends keyof GameEvents>(type: K, fn: (p: GameEvents[K]) => void): void;
@@ -185,7 +223,12 @@ export interface CraftAPI {
     last(): DiagnosticReport | null;
   };
 
-  /** 摄影模式：相机 / 覆盖层 / 同帧截图（运行时视图，不写存档） */
+  /**
+   * 摄影模式：相机 / 覆盖层 / 同帧截图（运行时视图，不写存档）。
+   *
+   * 治理口径：**不对插件开放**——不在 `scopeAPI` 的 API_TOP_LEVEL 与各命名空间
+   * 白名单内，插件侧副本拿不到本视图；仅供宿主与调试视图（F3 / 设置页）使用。
+   */
   photo: PhotoAPI;
 
   world: {
@@ -205,7 +248,7 @@ export interface CraftAPI {
       origin: { x: number; y: number; z: number },
       dir: { x: number; y: number; z: number },
       maxDist: number,
-    ): unknown;
+    ): RayHit | null;
   };
   player: {
     position(): { x: number; y: number; z: number };
@@ -223,7 +266,7 @@ export interface CraftAPI {
     text(): string;
   };
   entities: {
-    spawn(type: string, x: number, y: number, z: number): unknown;
+    spawn(type: string, x: number, y: number, z: number): Entity | null;
     list(): { id: number; type: string; x: number; y: number; z: number }[];
   };
   tnt: { ignite(x: number, y: number, z: number): void };
@@ -289,7 +332,8 @@ export interface CraftAPI {
     inventory(): { key: string; count: number }[];
     respawn(): void;
   };
-  engine: Engine;
+  /** 引擎诊断视图：只读标量（活值转发）；引擎句柄不对插件开放（见 EngineView） */
+  engine: EngineView;
   blocks: BlockRegistry;
 }
 
@@ -351,47 +395,97 @@ export interface APIDeps {
 }
 
 export function createCraftAPI(d: APIDeps): CraftAPI {
+  // 注册事务状态：批次内只置脏标记，最外层结束时统一刷新（见 CraftAPI.batch）。
+  // 状态放在闭包里而不是 API 对象上，插件白名单复制（copyObject）不会看到它。
+  let batchDepth = 0;
+  let blocksDirty = false;
+  let contentDirty = false;
+  const markBlocksDirty = (): void => {
+    if (batchDepth > 0) {
+      blocksDirty = true;
+      return;
+    }
+    d.onBlockRegistered();
+  };
+  const markContentDirty = (): void => {
+    if (batchDepth > 0) {
+      contentDirty = true;
+      return;
+    }
+    d.rebuildContentIndex();
+  };
+  const flushRegistration = (): void => {
+    // 先清标记再刷新：回调若触发新的注册，会按非批处理路径立即生效
+    if (blocksDirty) {
+      blocksDirty = false;
+      d.onBlockRegistered();
+    }
+    if (contentDirty) {
+      contentDirty = false;
+      d.rebuildContentIndex();
+    }
+  };
+
   return {
     version: VERSION,
     release: RELEASE,
+    batch<T>(steps: () => T): T {
+      batchDepth++;
+      try {
+        return steps();
+      } finally {
+        batchDepth--;
+        if (batchDepth === 0) flushRegistration();
+      }
+    },
+    async batchAsync<T>(steps: () => Promise<T>): Promise<T> {
+      // 用 async/await 而非 then/finally：steps 同步抛错也要走完减深度 + 刷新
+      batchDepth++;
+      try {
+        return await steps();
+      } finally {
+        batchDepth--;
+        if (batchDepth === 0) flushRegistration();
+      }
+    },
     registerBlock(input) {
       for (const t of [input.tiles.top, input.tiles.bottom, input.tiles.side]) {
         if (!d.atlas.hasTile(t)) throw new Error(`纹理未注册: ${t}（先用 registerTile 注册）`);
       }
       const def = d.registry.register(input);
-      d.onBlockRegistered();
+      markBlocksDirty();
       return def;
     },
     registerTile(name, painterOrSpec) {
       d.atlas.registerTile(name, painterOrSpec);
-      d.onBlockRegistered();
+      markBlocksDirty();
     },
     registerEntity(type) {
       d.entities.registerType(type);
     },
     registerRecipe(recipe, options) {
       const out = recipeRegistry.register(recipe, options);
-      d.rebuildContentIndex();
+      markContentDirty();
       return out;
     },
     registerSmelt(entry, options) {
       const out = smeltRegistry.register(entry, options);
-      d.rebuildContentIndex();
+      markContentDirty();
       return out;
     },
     registerFuel(entry, options) {
       const out = fuelRegistry.register(entry, options);
-      d.rebuildContentIndex();
+      markContentDirty();
       return out;
     },
     registerFood(entry, options) {
       const out = foodRegistry.register(entry, options);
-      d.rebuildContentIndex();
+      markContentDirty();
       return out;
     },
     registerFlammable(entry, options) {
       const out = flammableRegistry.register(entry, options);
-      d.rebuildContentIndex();
+      markContentDirty();
       return out;
     },
     setGenerator(gen) {
@@ -401,7 +495,7 @@ export function createCraftAPI(d: APIDeps): CraftAPI {
     off: (t, fn) => d.events.off(t, fn),
     emit: (t, p) => d.events.emit(t, p),
     events: {
-      scope: (ns) => d.events.scope(ns),
+      scope: (ns, options) => d.events.scope(ns, options),
       stats: () => d.events.stats(),
       onAny: (fn) => d.events.onAny(fn),
       waitFor: (t, ms) => d.events.waitFor(t, ms),

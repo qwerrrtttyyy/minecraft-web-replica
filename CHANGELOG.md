@@ -259,6 +259,65 @@
 - `test:terrain-system` 扩为 **143 组**（**30 群系**，新增荒原 / 枯木林 / 盐碱滩）；`test:ids` 账本更新为「内置 252 / 最大 280 / 插件 28 种 / mod 起点 281 / 容量 65255」。
 - `check-docs` 群系计数口径同步为 30（README / ARCHITECTURE / TESTING / AGENTS），并新增「CHANGELOG 已记录荒芜的大陆」「verify 链包含 test:wasteland」断言。
 - 地形回归适配：`test:mesher-hotspot` 顶点数基线随 seed 2026 出生区新群系更新（opaque 133020 → 133324，其余通道不变）；`test:structure` / `test:botany-rules` / `test:block-registry-namespace` / `test:tropic` 的 id 预算与结构 kinds 断言同步（256~280 被内置占满后 mod 起点后移到 281）。
+## [1.6.6] 精细化 API 治理与性能提升 - 2026-12-06
+
+工程向迭代：收窄公开契约、把批量注册的刷新成本从「注册数 × 全量重建」降为常数次。
+
+### 新增功能
+
+- **`api.batch(steps)` 注册事务**：一批连续 `register*` 只在退出时刷新一次。默认每次
+  `registerBlock / registerTile` 都会触发宿主刷新（全量重建 Worker 网格配置 + 下发所有
+  Worker + 重排全部已入网区块），每次数据表注册都会重建 JEI 倒排表与合成面板；批量注册
+  mod 内容时这是「注册数 × 全量重建」。批次内注册表写入仍逐条同步生效，被延迟的只是消费方
+  刷新；嵌套批次只在最外层结束刷新，`steps` 抛错也会在 `finally` 中刷新已执行部分；权限
+  逐项生效（未声明权限的写入口依旧抛错）。
+- **`api.batchAsync(steps)` 异步注册事务**：与 `batch` 同语义，但批次覆盖到 Promise
+  settle——`batch` 的 `finally` 在 `steps` 返回 Promise 时就执行，`await` 之后的注册不会被
+  合并。插件启用路径统一改用 `batchAsync`，异步 setup 场景真实受益（此前同步 `batch`
+  包不住 async setup 中 await 后的注册）；resolve / reject / 同步抛错都会刷新已执行部分。
+- **plugins 权限收口**：`reload` / `enableAll` / `install` 三个写入口原本只靠
+  `PluginService` 里的手写 deny 桩兜底，现统一登记进 `WRITE_CAPABILITIES['plugins:manage']`
+  并删除手写兜底——写入口只剩权限表一个事实来源。`test/permission-table-check.cjs` 新增
+  「plugins 命名空间全量覆盖」校验：表内每个方法必须显式归入 write / readonly，未分类即失败，
+  防止再长出绕过权限表的旁路。
+- **返回类型精确化**：`world.raycast()` 由 `unknown` 改为 `RayHit | null`，
+  `entities.spawn()` 由 `unknown` 改为 `Entity | null`，与运行时实现一致，便于 mod 类型推导。
+- **`events.scope(ns, options)` 契约落地**：`options`（含 `canEmit`）不再被静默丢弃，与
+  `EventChannelOptions` 的类型承诺一致；插件裁剪路径仍按 `api:emit` 权限强制约束（不变）。
+- **photo 视图治理口径**：`CraftAPI.photo` 注释明确其不对插件开放——不在 `scopeAPI` 的
+  顶层白名单与各命名空间内，插件侧副本拿不到该视图，仅供宿主与调试视图（F3 / 设置页）使用。
+- **`api.engine` 收窄为只读诊断视图**：旧实现把整个 Engine 实例整段复制给插件，零权限即可
+  `dispose()` / `start()`、注入 `onRawFrame` 每帧钩子、拿 `scene` / `renderer` / `camera` /
+  `systems`、改 `paused` / `cameraOwner`。现只保留 `isMobile / fps / elapsed /
+  basePixelRatio / aaMode` 五个只读标量（活值转发，不是快照），其余一律不可见；
+  宿主（`window.CraftAPI`）仍是完整实例，收窄只发生在插件视图。字段清单 `ENGINE_VIEW_KEYS`
+  与 `CraftAPI.EngineView` 由机械校验双向锁定。
+- **权限表机械校验推广到全量**：`test/permission-table-check.cjs` 从「settings / input /
+  save / plugins 四个命名空间」扩到**全部 16 个命名空间 + 顶层方法**的双向分类——写集合
+  必须入对应权限、只读集合不得入表、未分类即失败；顶层方法必须挂权限或列入
+  `SAFE_TOP_LEVEL`（version / release / batch / batchAsync）。新增 API 方法时静默漏权会直接 CI 失败。
+
+### 兼容性
+
+- 非批处理路径行为逐项不变；插件视图白名单同步加入 `batch` / `batchAsync`。
+- plugins 管理面方法集合不变（`reload` / `enableAll` / `install` 仍在白名单内），仅拦截
+  来源由手写 deny 桩换成权限表；已声明 `plugins:manage` 的插件行为不变。
+- **`api.engine` 是破坏性收窄**：第三方 mod 若读取过引擎句柄（`scene` / `renderer` /
+  `dispose` 等）会拿到 `undefined`；项目内置插件与示例均未使用，正常 mod 只读诊断字段即可平滑迁移。
+- 不改世界状态、方块 id、存档格式与联机协议；无新增依赖。
+
+### 验证
+
+- `test/services.test.ts` 扩到 **72 项**全过：注册事务（同步基线 / 混合合并与返回值透传 /
+  嵌套批次 / 异常 finally / 插件可见性与权限逐项 / 同步 setup 启用零改动受益 / 异步 setup
+  启用 / `batchAsync` 覆盖 await 后注册与 reject / `batchAsync` 同步抛错 / `batchAsync`
+  插件可见）+ plugins 管理面 `reload` / `enableAll` / `install` 权限约束 +
+  engine 只读视图（活值转发、句柄不可见）用例。
+- `test/permission-table-check.cjs`：**68 条权限路径 · 16 个命名空间全量分类 · 顶层 16 项**全过
+  （含 engine 视图与 EngineView interface 双向一致）。
+- `npm run test:vitest` 全量 **489 项 / 74 文件**全过；`typecheck` 0 error；`biome check`
+  0 error；`build` 单文件产物通过；`check:version` / `check:docs` / `run-verify --check`
+  （75 用例 / 7 分组清单自检）全过。
 
 ## [1.6.5-alpha.2] 飘摇的植物 - 2026-12-06
 

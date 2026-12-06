@@ -3,7 +3,9 @@
  * 直接消费 src TS 源码，断言语义与原 cjs 版逐条对应；无浏览器 / 无 three。
  */
 import { describe, expect, it } from 'vitest';
+import { type APIDeps, createCraftAPI } from '../src/api/CraftAPI';
 import * as shim from '../src/core/events';
+import { recipeRegistry } from '../src/player/crafting';
 import { LocalStorageProvider, normalizeSave, sanitizeFurnaceSlots, validateSave } from '../src/save/save';
 import { EventChannel } from '../src/services/events/EventChannel';
 import { EventService } from '../src/services/events/EventService';
@@ -246,10 +248,21 @@ const makeFakeApi = (): any => {
     },
     tnt: { ignite() {} },
     entities: { spawn() {}, list: () => [] },
+    // 引擎只读诊断视图（真实 Engine 的这几个字段是实例属性；句柄不列入）
+    engine: { isMobile: false, fps: 60, elapsed: 0, basePixelRatio: 1, aaMode: 'off' },
     survival: { setMode() {}, respawn() {}, give() {}, damage() {}, heal() {} },
     time: { set() {}, setDayLength() {} },
     settings: { renderDistance() {}, sensitivity() {}, fov() {}, sound() {} },
-    plugins: { register() {}, enable() {}, disable() {}, unload() {}, list: () => [] },
+    plugins: {
+      register() {},
+      enable() {},
+      disable() {},
+      unload() {},
+      reload() {},
+      enableAll() {},
+      install() {},
+      list: () => [],
+    },
     registerBlock(input: any) {
       if (registeredByName.has(input.name)) throw new Error(`方块名重复: ${input.name}`);
       const id = input.id ?? 200;
@@ -263,6 +276,9 @@ const makeFakeApi = (): any => {
     registerTile() {},
     registerEntity() {},
     setGenerator() {},
+    // 透传注册事务（真实实现见 src/api/CraftAPI.ts）
+    batch: (fn: () => unknown) => fn(),
+    batchAsync: (fn: () => Promise<unknown>) => fn(),
     on() {
       return () => {};
     },
@@ -671,6 +687,33 @@ describe('权限裁剪', () => {
     notThrows(() => allowed.blocks.register({}));
   });
 
+  it('engine 只暴露只读诊断视图：句柄与写入口不可见，读数是活值', () => {
+    const base = makeFakeApi();
+    base.engine.fps = 42;
+    const scoped = scopeAPI(base, []);
+    // 活值转发：不是 scopeAPI 调用时刻的快照
+    expect(scoped.engine.fps).toBe(42);
+    expect(scoped.engine.isMobile).toBe(false);
+    // 零权限也不得触及引擎句柄 / 写入口（旧实现整段暴露 Engine）
+    const hidden = [
+      'dispose',
+      'start',
+      'setQualityScale',
+      'resize',
+      'onRawFrame',
+      'onAfterRender',
+      'cameraOwner',
+      'scene',
+      'renderer',
+      'camera',
+      'systems',
+      'paused',
+      'qualityScale',
+    ];
+    const view = scoped.engine as unknown as Record<string, unknown>;
+    for (const k of hidden) expect(view[k]).toBeUndefined();
+  });
+
   it('M09 块 ID/名称冲突治理：重复 id / 名称 / 越界抛错', () => {
     const base = makeFakeApi();
     const scoped = scopeAPI(base, ['blocks:register']);
@@ -718,6 +761,17 @@ describe('权限裁剪', () => {
     );
   });
 
+  it('plugins 管理面 reload / enableAll / install 同受 plugins:manage 约束', () => {
+    const scoped = scopeAPI(makeFakeApi(), []);
+    throws(() => scoped.plugins.reload('demo:x'), /缺少权限 plugins:manage/);
+    throws(() => scoped.plugins.enableAll(), /缺少权限 plugins:manage/);
+    throws(() => scoped.plugins.install(''), /缺少权限 plugins:manage/);
+    const allowed = scopeAPI(makeFakeApi(), ['plugins:manage']);
+    notThrows(() => allowed.plugins.reload('demo:missing'));
+    notThrows(() => allowed.plugins.enableAll());
+    notThrows(() => allowed.plugins.install(''));
+  });
+
   it('time / settings / plugins 写入口默认拒绝', () => {
     const scoped = scopeAPI(makeFakeApi(), []);
     throws(() => scoped.time.set(0.5), /缺少权限 time:write/);
@@ -742,6 +796,168 @@ describe('权限裁剪', () => {
     const scoped = scopeAPI(makeFakeApi(), []);
     throws(() => scoped.player.setCamera(1), /缺少权限 player:write/);
     notThrows(() => scopeAPI(makeFakeApi(), ['player:write']).player.setCamera(1));
+  });
+});
+
+describe('注册事务（api.batch）', () => {
+  // 真实门面 + 计数桩：只触碰两个刷新回调，其余成员不会被触及
+  const makeApi = () => {
+    let blocks = 0;
+    let content = 0;
+    const api = createCraftAPI({
+      atlas: { hasTile: () => true, registerTile() {} },
+      onBlockRegistered: () => {
+        blocks++;
+      },
+      rebuildContentIndex: () => {
+        content++;
+      },
+    } as unknown as APIDeps);
+    return { api, counts: () => ({ blocks, content }) };
+  };
+  const recipe = (id: string) => ({
+    id,
+    label: id,
+    shapeless: [`item:${id}_in`],
+    result: { material: `item:${id}_out`, count: 1 },
+  });
+
+  it('非批处理基线：每次注册各自刷新（旧行为不变）', () => {
+    const { api, counts } = makeApi();
+    api.registerRecipe(recipe('test:batch_base_a'));
+    api.registerRecipe(recipe('test:batch_base_b'));
+    api.registerTile('test:batch_tile_base', () => {});
+    expect(counts()).toEqual({ blocks: 1, content: 2 });
+  });
+
+  it('批次内多类注册只各刷一次，返回值透传', () => {
+    const { api, counts } = makeApi();
+    const ret = api.batch(() => {
+      api.registerRecipe(recipe('test:batch_mix_a'));
+      api.registerTile('test:batch_tile_mix', () => {});
+      api.registerRecipe(recipe('test:batch_mix_b'));
+      return 'done';
+    });
+    expect(ret).toBe('done');
+    expect(counts()).toEqual({ blocks: 1, content: 1 });
+    // 注册表写入不受批次影响（同步生效）
+    expect(recipeRegistry.has('test:batch_mix_b')).toBe(true);
+  });
+
+  it('嵌套批次只在最外层结束时刷新', () => {
+    const { api, counts } = makeApi();
+    api.batch(() => {
+      api.registerTile('test:batch_outer', () => {});
+      api.batch(() => {
+        api.registerRecipe(recipe('test:batch_inner'));
+      });
+      expect(counts()).toEqual({ blocks: 0, content: 0 });
+    });
+    expect(counts()).toEqual({ blocks: 1, content: 1 });
+  });
+
+  it('steps 抛错也刷新已执行的注册（finally 语义）', () => {
+    const { api, counts } = makeApi();
+    throws(
+      () =>
+        api.batch(() => {
+          api.registerRecipe(recipe('test:batch_throw'));
+          throw new Error('boom');
+        }),
+      /boom/,
+    );
+    expect(counts()).toEqual({ blocks: 0, content: 1 });
+  });
+
+  it('batch 对插件可见，内部权限逐项生效', () => {
+    const { api } = makeApi();
+    const scoped = scopeAPI(api, ['recipes:register']);
+    expect(typeof scoped.batch).toBe('function');
+    notThrows(() => scoped.batch(() => scoped.registerRecipe(recipe('test:batch_perm_ok'))));
+    throws(
+      () => scoped.batch(() => scoped.registerFood({ id: 'test:batch_perm_food', food: 1, saturation: 0.5 })),
+      /缺少权限 tuning:register/,
+    );
+  });
+
+  it('插件启用过程自动套用注册事务（同步 setup，存量插件零改动受益）', async () => {
+    const ev = new EventService();
+    const c = new ServiceContainer();
+    const base = makeFakeApi();
+    let batches = 0;
+    const passthrough = base.batchAsync as (fn: () => Promise<unknown>) => Promise<unknown>;
+    base.batchAsync = (fn: () => Promise<unknown>) => {
+      batches++;
+      return passthrough(fn);
+    };
+    const ps = new PluginService(ev, c, () => base);
+    ps.register({
+      manifest: { id: 'demo:bulk' },
+      setup() {},
+    } as any);
+    await ps.enable('demo:bulk');
+    expect(batches).toBe(1);
+    expect(ps.get('demo:bulk')!.state).toBe('enabled');
+  });
+
+  it('插件启用异步 setup 时改用 batchAsync，批次持续到 setup settle', async () => {
+    const ev = new EventService();
+    const c = new ServiceContainer();
+    const base = makeFakeApi();
+    let batches = 0;
+    const passthrough = base.batchAsync as (fn: () => Promise<unknown>) => Promise<unknown>;
+    base.batchAsync = (fn: () => Promise<unknown>) => {
+      batches++;
+      return passthrough(fn);
+    };
+    const ps = new PluginService(ev, c, () => base);
+    ps.register({
+      manifest: { id: 'demo:bulk-async' },
+      async setup() {
+        await Promise.resolve();
+      },
+    } as any);
+    await ps.enable('demo:bulk-async');
+    expect(batches).toBe(1);
+    expect(ps.get('demo:bulk-async')!.state).toBe('enabled');
+  });
+
+  it('batchAsync 覆盖 await 之后的注册；reject 也刷新已执行部分', async () => {
+    const { api, counts } = makeApi();
+    const ret = await api.batchAsync(async () => {
+      api.registerRecipe(recipe('test:batch_async_a'));
+      await Promise.resolve();
+      api.registerTile('test:batch_tile_async', () => {});
+      return 'ok';
+    });
+    expect(ret).toBe('ok');
+    expect(counts()).toEqual({ blocks: 1, content: 1 });
+
+    const failing = makeApi();
+    await expect(
+      failing.api.batchAsync(async () => {
+        failing.api.registerRecipe(recipe('test:batch_async_rej'));
+        throw new Error('async-boom');
+      }),
+    ).rejects.toThrow('async-boom');
+    expect(failing.counts()).toEqual({ blocks: 0, content: 1 });
+  });
+
+  it('batchAsync 的 steps 同步抛错同样刷新（async/await 实现，非 then/finally）', async () => {
+    const { api, counts } = makeApi();
+    await expect(
+      api.batchAsync(() => {
+        api.registerTile('test:batch_tile_sync_throw', () => {});
+        throw new Error('sync-boom');
+      }),
+    ).rejects.toThrow('sync-boom');
+    expect(counts()).toEqual({ blocks: 1, content: 0 });
+  });
+
+  it('batchAsync 对插件可见', () => {
+    const { api } = makeApi();
+    const scoped = scopeAPI(api, ['recipes:register']);
+    expect(typeof scoped.batchAsync).toBe('function');
   });
 });
 
