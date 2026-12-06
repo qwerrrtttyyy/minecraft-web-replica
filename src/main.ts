@@ -96,7 +96,7 @@ import { DefaultGenerator } from './world/generator';
 import { HeatSystem } from './world/heat';
 import { HeatWaveSystem } from './world/heatWave';
 import { WarmthSystem } from './world/warmth';
-import { type WeatherKind, weatherFactor } from './world/weather';
+import type { WeatherKind } from './world/weather';
 import { WeatherSystem } from './world/weatherSystem';
 import { WindSystem } from './world/wind';
 import { World } from './world/world';

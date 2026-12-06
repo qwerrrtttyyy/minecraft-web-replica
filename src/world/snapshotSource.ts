@@ -1,4 +1,4 @@
-import { CHUNK_SIZE, SECTION_HEIGHT, WORLD_HEIGHT } from '../core/types';
+import { CHUNK_SIZE, WORLD_HEIGHT } from '../core/types';
 import {
   AIR_MESH_DEF,
   type MeshBlockDef,

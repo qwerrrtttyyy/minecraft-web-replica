@@ -85,7 +85,6 @@ export class RandomSelector extends Node {
   constructor(public readonly children: Node[]) {
     super();
   }
-  private runningIndex = 0;
   private order: number[] = [];
   tick(ctx: TickContext): NodeStatus {
     // 重新随机排序（首版每帧重排，简单且可测；Running 子节点会在下帧重新参与排序）
@@ -102,7 +101,6 @@ export class RandomSelector extends Node {
     return NodeStatus.Failure;
   }
   reset(): void {
-    this.runningIndex = 0;
     this.order = [];
     for (const c of this.children) c.reset();
   }

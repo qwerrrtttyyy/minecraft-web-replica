@@ -30,7 +30,7 @@ export class FallingBlock {
     private scene: THREE.Scene,
     private events: EventService,
     private x: number,
-    private y: number,
+    y: number,
     private z: number,
     private id: BlockId,
     private onLand: (x: number, y: number, z: number) => void,

@@ -3,13 +3,11 @@ import type { GenThreads } from '../core/options';
 import {
   CHUNK_SIZE,
   chunkKey,
-  parseChunkKey,
   parseSectionKey,
   SECTION_HEIGHT,
   SECTIONS,
   type System,
   sectionKey,
-  WORLD_HEIGHT,
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { EventService } from '../services/events';
