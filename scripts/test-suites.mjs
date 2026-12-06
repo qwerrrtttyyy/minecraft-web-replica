@@ -26,6 +26,12 @@ export const SUITES = [
   // ---- 1. 静态门禁 ----
   { id: 'version', group: 'gate', cmd: 'npm run check:version', label: '双轨版本一致性' },
   { id: 'docs', group: 'gate', cmd: 'npm run check:docs', label: '文档一致性门禁' },
+  {
+    id: 'mods-static',
+    group: 'gate',
+    cmd: 'npm run check:mods',
+    label: 'mod 声明 / 生成物同步 / 图集容量预检',
+  },
   { id: 'suites-check', group: 'gate', cmd: 'node scripts/run-verify.mjs --check', label: '测试清单自检' },
   { id: 'ci-suites', group: 'gate', cmd: 'npm run test:ci-suites', label: 'CI 链覆盖守卫' },
   {
@@ -99,6 +105,12 @@ export const SUITES = [
     group: 'engine',
     cmd: 'npm run test:texture-spec',
     label: '纹理 spec 校验 / 参数化 painter 确定性 / 图集容量守卫',
+  },
+  {
+    id: 'mods',
+    group: 'engine',
+    cmd: 'npm run test:mods',
+    label: 'mod 分发层：schema / 生成器幂等 / 端到端注册 / 存档往返 / 图集预检',
   },
   { id: 'retention', group: 'engine', cmd: 'npm run test:retention', label: '区块驻留 / 配置竞态' },
   { id: 'terrain-system', group: 'engine', cmd: 'npm run test:terrain-system', label: '方块表 / 群系 / 矿脉 139 组' },
