@@ -307,6 +307,24 @@
   entry 与列表按下标复用、解析走新的 `parseSectionKeyInto` 暂存数组，消除
   快速移动时每帧等量分配。合成微基准（min-of-7）：dirty=64 时
   0.049 → 0.034 ms/帧，分配 128 → 0/帧。
+- **AI 每帧上下文复用**：`AIService.update` 原实现每个 AIComponent 每帧新建
+  `TickContext` 字面量 + `rng` 闭包。现按实体 WeakMap 缓存复用，仅首帧创建，
+  后续逐帧只更新会变化的字段（`playerPos / daylight / playerDead / api / dt`）。
+  行为树节点都在 tick 内即时读取 ctx、无跨帧持有（已核对 actions / conditions /
+  decorators / composites / Perception），行为不变。
+- **AI 黑板条件写**：`onGround / hp / maxHp` 原每帧无条件 `map.set`，改为值变化
+  才写回，去掉每帧固定 Map 写。
+- **AI 帧上下文对象复用**：`main.ts` 原每帧向 `aiService.update` 传新字面量
+  `{ playerPos, daylight, playerDead }`，改为主循环外复用同一对象逐帧覆写
+  （`update` 只读取、不持有该引用）。
+- **`processEdges` 去中间数组**：原实现 `input.consumeEdges().filter(...)` 每帧
+  产生过滤用中间数组，过滤条件内联进遍历。
+- **风场写回复用**：`WindSystem.update` 每帧调 `sampleWind` 生成新采样对象，改为
+  `sampleWindInto` 写回既有 `current`；关闭风场分支同样写回 `ZERO_WIND` 字段而非
+  展开新对象。消费方只读字段，引用语义不变。
+- **网格快照邻居数组复用**：`buildMeshSnapshot` 的 3×3 邻居暂存数组由每次调用
+  `new Array(9)` 改为模块级单例复用（唯一调用方 `chunkManager` 同步串行调用，
+  用前 `fill(null)` 清空）。
 
 ### 兼容性
 
@@ -329,6 +347,9 @@
 - `npm run test:vitest` 全量 **494 项 / 75 文件**全过（新增 `test/furnace.test.ts` 五项）；
   `typecheck` 0 error；`biome check` 0 error；`build` 单文件产物通过；
   `check:version` / `check:docs` / `run-verify --check`（75 用例 / 7 分组清单自检）全过。
+  上述每帧小分配清理（AI / 风场 / 快照 / 边沿过滤）落地后同样重跑了
+  typecheck / biome / vitest 494 项 / build / permission-table-check / check:version /
+  run-verify --check，全部通过；这些为行为保持型改动，由既有 AI 与交互用例兜底。
 
 ## [1.6.5-alpha.2] 飘摇的植物 - 2026-12-06
 

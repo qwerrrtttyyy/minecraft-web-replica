@@ -92,6 +92,9 @@ export function buildMeshConfig(
  * 热路径优化：中心 16×16 按 y 行整段拷贝，halo 直接读 8 个邻居的 data，
  * 不再逐格走 world.getBlock 的字符串 key 查找。
  */
+/** 3×3 邻居暂存数组：buildMeshSnapshot 在主线程同步串行调用（唯一调用方 chunkManager），复用免每派发一次分配 */
+const NB_BUF: (Chunk | null)[] = new Array(9).fill(null);
+
 export function buildMeshSnapshot(world: World, cx: number, cz: number, sy = 0, reuse?: SnapshotBuffers): MeshSnapshot {
   // 只序列化当前 section 的 16 层 + 上下各 1 格 halo = 18 层，
   // 分配量从整列 76KB 降到 23KB，网格化也只遍历自己那一段。
@@ -114,7 +117,8 @@ export function buildMeshSnapshot(world: World, cx: number, cz: number, sy = 0, 
   const chunk = world.getChunk(cx, cz);
 
   // 3×3 邻居一次取齐；缺失 / 未生成的区块在快照里保持 0（等价于 getBlock 返回空气）
-  const nb: (Chunk | null)[] = new Array(9);
+  const nb = NB_BUF;
+  nb.fill(null);
   for (let dz = -1; dz <= 1; dz++) {
     for (let dx = -1; dx <= 1; dx++) {
       const c = world.getChunk(cx + dx, cz + dz);

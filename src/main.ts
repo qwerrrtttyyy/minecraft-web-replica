@@ -2767,12 +2767,12 @@ async function boot() {
   function processEdges() {
     // 摄影模式期间只保留进出与调试边沿：滚轮的 slot 边沿不能改玩家快捷栏，
     // 其余 gameplay 边沿也不能在玩家冻结时改动角色 / 打开面板。
-    const edges = input
-      .consumeEdges()
-      .filter((e) => !photo?.active || e.type === 'photo' || e.type === 'pause' || e.type === 'debug');
+    const edges = input.consumeEdges();
     // Esc 与 pointerlockchange 可能同帧产生两个 pause 边沿，去重避免菜单闪开又自动关闭
     let pauseHandled = false;
+    // 过滤直接写在遍历里（原实现每帧 filter 出中间数组）
     for (const e of edges) {
+      if (photo?.active && e.type !== 'photo' && e.type !== 'pause' && e.type !== 'debug') continue;
       if (e.type === 'pause') {
         if (pauseHandled) continue;
         pauseHandled = true;
@@ -2932,6 +2932,9 @@ async function boot() {
     ].join('\n');
   }
 
+  // AI 每帧帧上下文复用对象（AIService.update 只读取、不持有）：避免每帧新建字面量
+  const aiFrameCtx = { playerPos: player.pos, daylight: 1, playerDead: false };
+
   // ---- 系统注册 ----
   scheduler.add({ name: 'edges', phase: 'input', priority: 0, update: () => processEdges() });
   if (photo) {
@@ -3056,7 +3059,10 @@ async function boot() {
         hud.setAttackCharge(player.isDrawingBow ? player.bowCharge : player.attackCharge);
         // 以下系统会改世界：联机访客跳过本地推进，避免两端各跑一条时间线而分歧
         if (worldSimulationPolicy.simulateWorldSystems) {
-          aiService.update(dt, { playerPos: player.pos, daylight: sky.daylight, playerDead: survival.dead });
+          aiFrameCtx.playerPos = player.pos;
+          aiFrameCtx.daylight = sky.daylight;
+          aiFrameCtx.playerDead = survival.dead;
+          aiService.update(dt, aiFrameCtx);
           entities.update(dt, {
             playerPos: player.pos,
             daylight: sky.daylight,
