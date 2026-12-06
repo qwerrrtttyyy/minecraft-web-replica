@@ -4339,6 +4339,35 @@ export class TextureAtlas {
       }
       shadeEdges(p, 0.86);
     });
+    // v1.6.5 草原生态：银草 / 草甸蓟 / 金菊 / 干草捆（一律追加在末尾，保持既有 tile 索引不变）
+    // 注：`thistle` 是插件蓟的既有 tile（botanyContent 自带 paint，注册时覆盖本格）；
+    // 内置草甸蓟与插件 `thistle` 同名会撞注册，故另起 meadow_thistle 之名各占一格。
+    this.painters.set('silvergrass', (p, rng) => {
+      p.clear();
+      // 银草：偏灰绿的高草束，比 tall_grass 更疏更高，营造草原因风起伏的层次
+      for (let i = 0; i < 7; i++) {
+        const x0 = 1 + i * 2 + (((rng() * 2) | 0) - 1);
+        const h = 7 + ((rng() * 6) | 0);
+        for (let k = 0; k < h; k++) p.set(x0, 15 - k, jitter(0xb6b4a2, rng, 9));
+      }
+      shadeEdges(p, 0.88);
+    });
+    this.painters.set('thistle', flowerPainter(0x8a5ab8, 0xc4a4e8, 0x543a78, 'sphere', 0x4f6a35, 4));
+    // 内置草甸蓟：与插件蓟同科但色相略偏亮、花球更多，便于玩家区分两个来源
+    this.painters.set('meadow_thistle', flowerPainter(0x9a6ac0, 0xd2b4f0, 0x5e4482, 'sphere', 0x4a7040, 5));
+    this.painters.set('goldenrod', flowerPainter(0xe0b020, 0xf6dc68, 0xa87818, 'cluster', 0x4a6a2a, 3));
+    this.painters.set('hay_bale', (p, rng) => {
+      fillNoise(p, rng, 0xd8b860, 10);
+      // 横向草茎纹理
+      for (const y of [3, 7, 11]) {
+        for (let x = 0; x < TILE; x++) if (rng() < 0.8) p.set(x, y, jitter(0xb89848, rng, 7));
+      }
+      // 两道捆绳
+      for (const x of [3, 11]) {
+        for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x8a6a3a, rng, 6));
+      }
+      shadeEdges(p, 0.92);
+    });
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

@@ -77,7 +77,7 @@ export interface BlockDefinition {
 /**
  * 注册入参。两种路径按 `name` 是否含 `:` 分流：
  * - 内置方块（裸名 `stone`）：可显式传 `id`，不传则用注册表自增位；
- * - mod 方块（`<modid>:<name>`）：**禁止传 `id`**，由注册表从 256 起按调用顺序分配。
+ * - mod 方块（`<modid>:<name>`）：**禁止传 `id`**，由注册表从 MOD_BLOCK_ID_START 起按调用顺序分配。
  */
 export type BlockInput = Omit<BlockDefinition, 'id' | 'drops'> & {
   id?: BlockId;
@@ -89,17 +89,18 @@ export const AIR: BlockId = 0;
 /**
  * mod 方块自动分配的起始 id。
  * 230~255 已被「热带风光」内置方块占满，256~280 又被「荒芜的大陆」占用
- * （`cracked_dirt` 256 … `ember_rock` 280），「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 281（容量 65255）。
+ * （`cracked_dirt` 256 … `ember_rock` 280），「草原生态」再占 281~284
+ * （`silvergrass` 281 … `hay_bale` 284）——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 285（容量 65251）。
  */
-export const MOD_BLOCK_ID_START = 281;
+export const MOD_BLOCK_ID_START = 285;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（281~65535，共 65255 个） */
+/** mod 方块槽位总数（285~65535，共 65251 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -176,7 +177,7 @@ export class BlockRegistry {
 
   /**
    * 注册方块。按名字分流：
-   * - 含 `:` → mod 方块，id 由 `allocateModId` 从 256 起按注册顺序分配（传 id 直接抛错）；
+   * - 含 `:` → mod 方块，id 由 `allocateModId` 从 MOD_BLOCK_ID_START 起按注册顺序分配（传 id 直接抛错）；
    * - 不含 `:` → 内置方块，沿用显式 id / `nextId` 自增的旧语义。
    */
   register(input: BlockInput): BlockDefinition {
@@ -207,13 +208,13 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 256 起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 260）起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
-   * 16 位 id 把槽位扩到 65280 个（256~65535），若每次都从 256 重扫就是 O(n²)（批量注册
+   * 16 位 id 把槽位扩到 65276 个（260~65535）；若每次都从 mod 起点重扫就是 O(n²)（批量注册
    * 上万方块会卡住）。注册表没有反注册，id 只增不减，因此用游标记住扫描位置即可，
-   * 结果与「每次从 256 重扫第一个空位」完全一致。
+   * 结果与「每次从 mod 起点重扫第一个空位」完全一致。
    */
   private allocateModId(name: string): BlockId {
     for (let id = this.nextModId; id <= MAX_BLOCK_ID; id++) {
@@ -432,6 +433,10 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     wither_rose: 0.55,
     pale_lily: 0.6,
     wisp_torch: 1,
+    // v1.6.5 草原生态（重编号到 281~284，避让荒芜大陆 256~280）
+    silvergrass: 0.86,
+    meadow_thistle: 0.7,
+    goldenrod: 0.8,
   };
 
   const plant = (name: string, label: string, drops?: DropSpec[], extra: Partial<BlockInput> = {}) =>
@@ -1182,8 +1187,8 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   seaDeco('starfish', '海星', 228);
   seaDeco('sea_urchin', '海胆', 229);
   // ---- 热带风光（id 230~255 末位追加，旧存档 edits 差分保持有效） ----
-  // 230~255 共 26 个内置 id 被本次更新用满（mod 分配器起点随之后移到 256）：
-  // 之后新增内置方块只能从 256 起，与 mod 分配器共用 16 位 id 空间。
+  // 230~255 共 26 个内置 id 被本次更新用满；之后新增内置仍末位追加
+  // （草原生态占 256~259），mod 分配器起点随之两次后移到 260。
   // 棕榈木套件：棕榈树的树干 / 板材 / 叶冠 / 树苗 / 全皮原木，茅草块是海滩小屋顶材
   cube(
     'palm_log',
@@ -1330,4 +1335,12 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   plant('wisp_torch', '鬼火火把', undefined, { lightEmission: 12, hardness: 0.1 });
   cube('wisp_lantern', '鬼火灯笼', {}, { sound: 'glass', hardness: 0.5, lightEmission: 14 });
   cube('ember_rock', '余烬岩', {}, { sound: 'stone', hardness: 1.6, lightEmission: 5 });
+  // ---- v1.6.5 草原生态：草原植被 + 干草捆（id 末位追加 281~284，避让荒芜大陆 256~280）----
+  // 银草 / 草甸蓟 / 金菊：纯装饰花被，自然生成由 BIOME_PROFILES 驱动（本批不接随机刻）
+  // （蓟与插件植物 `thistle` 同名会撞注册，故内置侧加 meadow_ 前缀区分）
+  plant('silvergrass', '银草');
+  plant('meadow_thistle', '草甸蓟');
+  plant('goldenrod', '金菊');
+  // 干草捆：牧草打成的方块，硬度和音色取植物类，供后续批次接入燃料 / 饲料闭环
+  cube('hay_bale', '干草捆', {}, { sound: 'plant', hardness: 0.5, drops: [{ name: 'self' }] });
 }

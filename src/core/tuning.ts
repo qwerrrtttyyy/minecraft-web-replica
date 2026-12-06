@@ -117,6 +117,54 @@ export const ANIMALS = {
   },
 };
 
+/**
+ * 草原生态：草原专属动物数值（马 / 野牛 / 羊驼 / 狐狸）。
+ * 不进 ANIMALS 全局加权表——只在大草甸 / 热带草原由 trySpawnPrairie 刷新，
+ * 与热带蟹 / 鹦鹉同款「按群系限定」框架。weight 用于该群系内的加权抽取。
+ */
+export const GRASSLAND = {
+  /** 同屏草原动物总上限（四种共享） */
+  cap: 4,
+  horse: {
+    width: 0.9,
+    height: 1.6,
+    speed: 1.6,
+    health: 14,
+    weight: 2,
+    drops: [{ name: 'item:leather', min: 1, max: 2 }],
+  },
+  bison: {
+    width: 1.15,
+    height: 1.5,
+    speed: 0.85,
+    health: 16,
+    weight: 3,
+    drops: [
+      { name: 'item:beef', min: 1, max: 2 },
+      { name: 'item:leather', min: 1, max: 2 },
+    ],
+  },
+  alpaca: {
+    width: 0.85,
+    height: 1.5,
+    speed: 0.9,
+    health: 10,
+    weight: 2,
+    drops: [
+      { name: 'white_wool', min: 1, max: 2 },
+      { name: 'item:leather', chance: 0.3 },
+    ],
+  },
+  fox: {
+    width: 0.5,
+    height: 0.7,
+    speed: 1.3,
+    health: 6,
+    weight: 1,
+    drops: [{ name: 'item:leather', chance: 0.4 }],
+  },
+} as const;
+
 /** 食物数值条目：`id` 是物品名（与 ITEMS 键同口径，不带 'item:' 前缀） */
 export interface FoodValueEntry {
   id: string;
