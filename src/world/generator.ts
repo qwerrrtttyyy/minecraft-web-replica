@@ -186,6 +186,9 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
 export const TERRAIN_STAGES = ['columns', 'ores', 'trees', 'decorate', 'structures'] as const;
 export type TerrainStage = (typeof TERRAIN_STAGES)[number];
 
+/** 单个生成阶段的执行器：改写列数据，runStage 只负责按世界类型查表调度，无 per-type if。 */
+export type StageRunner = (this: DefaultGenerator, ctx: GenContext, data: Uint16Array) => void;
+
 /**
  * 群系配置表：地表 / 填充 / 装饰 / 浅滩黏土 / 仙人掌 / 甘蔗收进一张表，
  * 柱状生成与装饰阶段只读这张表，新增群系或地表方块不再散落在 if 分支里。
@@ -992,6 +995,8 @@ export class DefaultGenerator implements IWorldGenerator {
   readonly stageNames: readonly TerrainStage[] = TERRAIN_STAGES;
   /** 群系配置表（测试 / 调试可读；方块 id 在构造时解析） */
   readonly biomeProfiles = BIOME_PROFILES;
+  /** 按世界类型声明各生成阶段的执行器；缺省阶段即跳过。runStage 仅查表调度，无 per-type if。 */
+  readonly stageRunners: ReadonlyMap<TerrainStage, StageRunner>;
 
   /** 当前世界类型（超平坦世界会跳过矿脉 / 树木 / 结构，地表固定为草方块） */
   readonly worldType: WorldType;
@@ -1155,6 +1160,26 @@ export class DefaultGenerator implements IWorldGenerator {
       };
     }
     this.profiles = resolved;
+    // 声明式阶段调度表：superflat 只执行 columns/decorate，其余跳过；default 全执行。
+    this.stageRunners =
+      this.worldType === 'flat'
+        ? new Map<TerrainStage, StageRunner>([
+            ['columns', this.stageFlatColumns],
+            ['decorate', this.stageFlatDecorate],
+          ])
+        : new Map<TerrainStage, StageRunner>([
+            ['columns', this.stageColumns],
+            [
+              'ores',
+              (ctx, data) => {
+                this.stageOres(ctx, data);
+                this.stageGeodes(ctx, data);
+              },
+            ],
+            ['trees', this.stageTrees],
+            ['decorate', this.stageDecorate],
+            ['structures', this.stageStructures],
+          ]);
   }
 
   // ---------- 确定性哈希 ----------
@@ -1373,30 +1398,9 @@ export class DefaultGenerator implements IWorldGenerator {
   }
 
   private runStage(stage: TerrainStage, ctx: GenContext, data: Uint16Array): void {
-    switch (stage) {
-      case 'columns':
-        if (this.isFlat) this.stageFlatColumns(ctx, data);
-        else this.stageColumns(ctx, data);
-        break;
-      case 'ores':
-        // 超平坦世界没有矿脉 / 晶洞：跳过，保持“平整地皮”语义
-        if (this.isFlat) return;
-        this.stageOres(ctx, data);
-        this.stageGeodes(ctx, data);
-        break;
-      case 'trees':
-        if (this.isFlat) return;
-        this.stageTrees(ctx, data);
-        break;
-      case 'decorate':
-        if (this.isFlat) this.stageFlatDecorate(ctx, data);
-        else this.stageDecorate(ctx, data);
-        break;
-      case 'structures':
-        if (this.isFlat) return;
-        this.stageStructures(ctx, data);
-        break;
-    }
+    const runner = this.stageRunners.get(stage);
+    if (!runner) return; // 该世界类型跳过此阶段（如超平坦不生成矿脉 / 树木 / 结构）
+    runner.call(this, ctx, data);
   }
 
   /** 一次算出 (16+2×PAD)² 列的地形信息；坡度由高度网格差分，避免逐列重算高度 */
@@ -1488,13 +1492,10 @@ export class DefaultGenerator implements IWorldGenerator {
               break;
             }
           }
-        } else if (r < 0.0032 && I.pumpkin) {
-          data[idx(lx, FLAT_GROUND + 1, lz)] = I.pumpkin;
         }
       }
     }
   }
-
   // ---------- 阶段 1：地形柱 + 水 + 洞穴 ----------
 
   private stageColumns(ctx: GenContext, data: Uint16Array): void {
@@ -1605,19 +1606,21 @@ export class DefaultGenerator implements IWorldGenerator {
     const h = c.height;
     const idx = ctx.idx;
 
-    // 1) 三维洞穴：在近地表以下用两组 3D 噪声掏出透镜状空腔，保留 3 格地表结壳。
-    for (let y = Math.max(4, h - 18); y < h - 2; y++) {
+    // 1) 三维洞穴：在近地表以下用两组 3D 噪声掏出透镜状空腔，保留地表结壳；
+    // 海洋列额外保留 5 格海床封顶，避免被海水压出的空气袋。
+    const caveBottom = h < SEA_LEVEL ? h - 5 : h - 2;
+    for (let y = Math.max(4, h - 18); y < caveBottom; y++) {
       const d = this.densityA.fbm3(wx / 18, y / 13, wz / 18, 2);
       const v = this.densityB.noise3(wx / 7.5 + y * 0.07, y / 5, wz / 7.5 - y * 0.05);
-      if (d * 0.72 + v * 0.28 > 0.2) data[idx(lx, y, lz)] = 0;
+      if (d * 0.72 + v * 0.28 > 0.23) data[idx(lx, y, lz)] = 0;
     }
 
     // 2) 陡坡岩檐：坡度越大，向上方堆出的岩体越厚；顶面铺草，形成可站立的岩台。
-    if (c.slope > 0.14 && h < H - 18) {
-      const hill = smoothstep(0.14, 0.58, c.slope);
+    if (c.slope > 0.16 && h < H - 18) {
+      const hill = smoothstep(0.16, 0.58, c.slope);
       const broad = this.densityA.fbm3(wx / 15 + 70, (h + 5) / 11, wz / 15 - 30, 2);
       const detail = this.densityB.noise3(wx / 9, (h + 3) / 7, wz / 9);
-      const extra = Math.max(0, Math.floor((broad * 0.6 + detail * 0.4 + 0.26) * 9 * hill));
+      const extra = Math.max(0, Math.floor((broad * 0.6 + detail * 0.4 + 0.24) * 7 * hill));
       const topY = Math.min(H - 2, h + extra);
       for (let y = h + 3; y <= topY; y++) {
         data[idx(lx, y, lz)] = y === topY ? top : I.stone;
@@ -1627,9 +1630,9 @@ export class DefaultGenerator implements IWorldGenerator {
     // 3) 浮空岩块：平地上方偶发的小岛，顶面铺草；概率低，避免遮天蔽日。
     if (h > SEA_LEVEL + 5) {
       const island = this.densityA.fbm3(wx / 27 + 140, (h + 16) / 19, wz / 27 - 90, 3);
-      if (island > 0.44) {
-        const lift = 6 + Math.floor((island - 0.44) * 22);
-        const thick = 2 + Math.floor(this.densityB.noise3(wx / 8, (h + lift) / 6, wz / 8) * 2.2 + 2);
+      if (island > 0.47) {
+        const lift = 5 + Math.floor((island - 0.47) * 18);
+        const thick = 1 + Math.floor(this.densityB.noise3(wx / 8, (h + lift) / 6, wz / 8) * 2.2 + 2);
         const baseY = Math.min(H - 4, h + lift);
         const topY = Math.min(H - 2, baseY + thick);
         for (let y = baseY; y <= topY; y++) {

@@ -365,9 +365,10 @@ export function normalizeSave(raw: unknown): SaveData | null {
   // v1.6：旧档缺生态字段时补默认值，不影响既有存档
   if (parsed.dayCount === undefined) parsed.dayCount = 0;
   if (parsed.playTime === undefined) parsed.playTime = 0;
-  // v1.7：旧档没有世界创建选项，按默认世界 / 经典高度场补齐
+  // v1.7：旧档没有世界创建选项，按默认世界 / 经典高度场补齐；
+  // terrainMode 保留存档值（undefined 时由生成器默认 heightfield），避免把
+  // 已载入存档的显式设置（如 density）静默覆盖回 heightfield。
   if (parsed.worldType === undefined) parsed.worldType = 'default';
-  if (parsed.terrainMode === undefined) parsed.terrainMode = 'heightfield';
   return parsed;
 }
 

@@ -466,9 +466,8 @@ export class HUD {
       );
       this.titleButtons.appendChild(this.mcButton('创建新的世界…', () => this.showCreateWorld()));
     } else {
-      this.titleButtons.appendChild(
-        this.mcButton('进入世界', () => this.opts.onStart(false, this.selectedMode), 'mc-btn-big'),
-      );
+      // 首次无存档时只进创建页（选择世界类型 / 地形 / 种子 / 模式），不再直出默认世界；
+      // 程序化入口（?seed 等）仍可直接调用 opts.onStart(false, mode)。
       this.titleButtons.appendChild(this.mcButton('创建新的世界…', () => this.showCreateWorld()));
     }
   }
@@ -611,7 +610,7 @@ export class HUD {
 
   private submitCreateWorld() {
     const v = this.createSeedInput.value.trim();
-    const seed = v === '' ? undefined : /^\d+$/.test(v) ? Number(v) : hashSeed(v);
+    const seed = v === '' ? undefined : /^-?\d+$/.test(v) ? Number(v) : hashSeed(v);
     const terrain = this.createWorldType === 'flat' ? 'heightfield' : this.createTerrainMode;
     this.opts.onNewWorld(seed, this.createMode, this.createWorldType, terrain);
   }

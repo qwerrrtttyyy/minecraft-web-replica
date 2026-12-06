@@ -12,14 +12,14 @@ import { describe, expect, it } from 'vitest';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../src/core/types';
 import { normalizeSave, type SaveData, validateSave } from '../src/save/save';
 import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
-import { DefaultGenerator } from '../src/world/generator';
+import { DefaultGenerator, type TerrainOptions } from '../src/world/generator';
 import { isTerrainMode, isWorldType } from '../src/world/worldTypes';
 
 const CS = CHUNK_SIZE;
 const H = WORLD_HEIGHT;
 const idx = (x: number, y: number, z: number) => (y * CS + z) * CS + x;
 
-function make(seed: number, opts: Record<string, unknown> = {}) {
+function make(seed: number, opts: Partial<TerrainOptions> = {}) {
   const reg = new BlockRegistry();
   registerBuiltinBlocks(reg);
   return { reg, gen: new DefaultGenerator(seed, reg, opts) };
@@ -143,7 +143,9 @@ describe('world creation options', () => {
     const base = validSave();
     const legacy = normalizeSave(base);
     expect(legacy?.worldType).toBe('default');
-    expect(legacy?.terrainMode).toBe('heightfield');
+    // 旧档缺省时 terrainMode 不再强制回填，由生成器按默认 heightfield 处理；
+    // 显式设置的值（如下一行的 density）原样保留，避免覆盖已载入存档的地形方式。
+    expect(legacy?.terrainMode).toBeUndefined();
 
     const next = normalizeSave({ ...base, worldType: 'flat', terrainMode: 'density' });
     expect(next?.worldType).toBe('flat');
