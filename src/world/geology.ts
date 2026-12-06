@@ -90,12 +90,7 @@ const CALM = (day: number, cycle: number, untilDay: number, epicenter: GeoPoint)
 });
 
 /** 内部实现：震中由调用方给定，保证系统层可把整轮震中锁定在同一个坐标 */
-function snapshotFromEpicenter(
-  seed: number,
-  dayCount: number,
-  epicenter: GeoPoint,
-  zone: GeoZone,
-): GeologySnapshot {
+function snapshotFromEpicenter(seed: number, dayCount: number, epicenter: GeoPoint, zone: GeoZone): GeologySnapshot {
   const day = Math.max(0, dayCount);
   const cycle = Math.floor(day / GEO.periodDays);
   const cycleStart = cycle * GEO.periodDays;
@@ -141,13 +136,7 @@ function snapshotFromEpicenter(
  * 便捷纯函数：震中由 (seed, cycle, 玩家所在位置) 派生。
  * 适合测试与一次性推导；运行时请优先用 geoAtEpicenter 锁定震中。
  */
-export function geoAt(
-  seed: number,
-  dayCount: number,
-  focusX = 0,
-  focusZ = 0,
-  zone: GeoZone = 'land',
-): GeologySnapshot {
+export function geoAt(seed: number, dayCount: number, focusX = 0, focusZ = 0, zone: GeoZone = 'land'): GeologySnapshot {
   const cycle = Math.floor(Math.max(0, dayCount) / GEO.periodDays);
   return snapshotFromEpicenter(seed, dayCount, geoEpicenter(seed, cycle, focusX, focusZ), zone);
 }
@@ -240,7 +229,12 @@ export class GeologySystem implements System {
         this.lastCycle = target.cycle;
         // lastKind 保持 none：读档会话里没发生过本轮灾害，不该补发 eruption:end / tsunami:end
         this.lastKind = 'none';
-        this.current = { ...target, stress: target.intensity, intensity: target.intensity, magnitude: target.intensity };
+        this.current = {
+          ...target,
+          stress: target.intensity,
+          intensity: target.intensity,
+          magnitude: target.intensity,
+        };
         return;
       }
     }

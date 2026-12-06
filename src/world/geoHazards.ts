@@ -12,8 +12,8 @@
  */
 
 import { GEO } from '../core/tuning';
-import { SEA_LEVEL, clamp, lerp } from '../core/types';
-import type { GeoPoint, GeologySnapshot, GeoZone } from './geology';
+import { clamp, lerp, SEA_LEVEL } from '../core/types';
+import type { GeologySnapshot, GeoPoint, GeoZone } from './geology';
 
 /** 海洋 / 沿海群系（与 BIOME_PROFILES 的 27 群系名对齐，只读不修改） */
 const OCEAN_BIOMES = new Set([
@@ -89,12 +89,7 @@ export type SurfaceAt = (x: number, z: number) => number;
  * 地震改写：沿断层方向开裂、两侧错动、局部塌陷，裂缝露出既有地层。
  * 全部 record=true —— 生存挑战口径下地形破坏不可逆，写进 edits 差分。
  */
-export function quakeWrites(
-  seed: number,
-  epicenter: GeoPoint,
-  magnitude: number,
-  surfaceAt: SurfaceAt,
-): GeoWrite[] {
+export function quakeWrites(seed: number, epicenter: GeoPoint, magnitude: number, surfaceAt: SurfaceAt): GeoWrite[] {
   const out: GeoWrite[] = [];
   const angle = cellHash(seed, 7, 13) * Math.PI * 2;
   const dx = Math.cos(angle);
@@ -129,12 +124,7 @@ export function quakeWrites(
  * 火山喷发改写：复用 230~255 段既有火山方块，按距火山口半径分层铺开。
  * 中心熔岩壳（发光）→ 火山岩 → 黑沙，全部 record=true。
  */
-export function eruptionWrites(
-  seed: number,
-  center: GeoPoint,
-  intensity: number,
-  surfaceAt: SurfaceAt,
-): GeoWrite[] {
+export function eruptionWrites(seed: number, center: GeoPoint, intensity: number, surfaceAt: SurfaceAt): GeoWrite[] {
   const out: GeoWrite[] = [];
   const radius = Math.round(GEO.eruptionRadius * (0.6 + intensity * 0.6));
   const limit = GEO.maxWritesPerEvent;

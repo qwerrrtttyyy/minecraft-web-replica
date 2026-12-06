@@ -15,20 +15,20 @@ import { fileURLToPath } from 'node:url';
 import { GEO } from '../src/core/tuning.ts';
 import { SEA_LEVEL } from '../src/core/types.ts';
 import {
-  GeoWriteQueue,
   classifyZone,
   clearTransientWrites,
   eruptionWrites,
+  GeoWriteQueue,
   quakeWrites,
   tsunamiWrites,
 } from '../src/world/geoHazards.ts';
 import {
+  GeologySystem,
   geoAt,
   geoAtEpicenter,
   geoBaseIntensity,
   geoEpicenter,
   geoKindFor,
-  GeologySystem,
 } from '../src/world/geology.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -115,8 +115,10 @@ log('=== 地脉苏醒受控实验（真实 src 模块，Node 原生 TS）===');
     if (Math.hypot(p.x, p.z) <= GEO.damageRadius) within++;
   }
   const rate = (within / samples) * 100;
-  const theory = ((GEO.damageRadius / GEO.epicenterRadius) ** 2) * 100;
-  log(`[3] 感知率：震中半径 ${GEO.epicenterRadius} 格 / 伤害半径 ${GEO.damageRadius} 格 → ${rate.toFixed(1)}%（理论 ${theory.toFixed(1)}%）`);
+  const theory = (GEO.damageRadius / GEO.epicenterRadius) ** 2 * 100;
+  log(
+    `[3] 感知率：震中半径 ${GEO.epicenterRadius} 格 / 伤害半径 ${GEO.damageRadius} 格 → ${rate.toFixed(1)}%（理论 ${theory.toFixed(1)}%）`,
+  );
   assert.ok(rate > 20 && rate < 60, '感知率过低形同虚设，过高变成无差别惩罚');
 }
 
@@ -149,7 +151,9 @@ log('=== 地脉苏醒受控实验（真实 src 模块，Node 原生 TS）===');
     while (bench.length > 0) bench.step(GEO.writesPerFrame, () => {});
   }
   const ms = performance.now() - t0;
-  log(`[4] 队列调度开销：10000 轮「入队 ${writes.length} 条 + 分帧排空」= ${ms.toFixed(1)} ms（${(ms / 10000).toFixed(4)} ms/轮）`);
+  log(
+    `[4] 队列调度开销：10000 轮「入队 ${writes.length} 条 + 分帧排空」= ${ms.toFixed(1)} ms（${(ms / 10000).toFixed(4)} ms/轮）`,
+  );
 }
 
 // ---- 5. 存档差分增量 ----
@@ -178,7 +182,10 @@ log('=== 地脉苏醒受控实验（真实 src 模块，Node 原生 TS）===');
     total += n;
     left -= n;
   }
-  const transientQueued = Math.max(0, Math.min(tsunami.transient.length, GEO.maxWritesPerEvent - quake.length - tsunami.persistent.length));
+  const transientQueued = Math.max(
+    0,
+    Math.min(tsunami.transient.length, GEO.maxWritesPerEvent - quake.length - tsunami.persistent.length),
+  );
   log(
     `[5] 截断验证：独立产出合计 ${quake.length + tsunami.persistent.length + tsunami.transient.length} 条 → ` +
       `共用预算后实际入队 ${total} 条（≤ ${GEO.maxWritesPerEvent}），其中波前 ${transientQueued} 条，` +
@@ -200,28 +207,47 @@ log('=== 地脉苏醒受控实验（真实 src 模块，Node 原生 TS）===');
   let yNatural = [];
   for (let s = 0; s < 60 && yBuilt.length === 0; s++) {
     seed = 2026 + s * 17;
-    yBuilt = quakeWrites(seed, { x: 0, z: 0 }, 1, builtHeight).filter((w) => w.x === 0).map((w) => w.y);
-    yNatural = quakeWrites(seed, { x: 0, z: 0 }, 1, natural).filter((w) => w.x === 0).map((w) => w.y);
+    yBuilt = quakeWrites(seed, { x: 0, z: 0 }, 1, builtHeight)
+      .filter((w) => w.x === 0)
+      .map((w) => w.y);
+    yNatural = quakeWrites(seed, { x: 0, z: 0 }, 1, natural)
+      .filter((w) => w.x === 0)
+      .map((w) => w.y);
   }
   const shifted = yBuilt.length > 0 && yNatural.length > 0 && yBuilt[0] !== yNatural[0];
-  log(`[6] 地表修正：玩家垫高 5 格后裂缝 y 从 [${yNatural.join(',')}] → [${yBuilt.join(',')}]（seed=${seed}），${shifted ? '修复有效' : '未命中样本'}`);
+  log(
+    `[6] 地表修正：玩家垫高 5 格后裂缝 y 从 [${yNatural.join(',')}] → [${yBuilt.join(',')}]（seed=${seed}），${shifted ? '修复有效' : '未命中样本'}`,
+  );
   assert.ok(shifted, '裂缝必须跟随玩家已改地表');
 
   const high = tsunamiWrites(2026, { x: 0, z: 0 }, 1, 1, () => 60);
-  log(`[6] 高地守卫：地表 y=60 > 海平面 ${SEA_LEVEL}+波高 → 波前 ${high.transient.length} / 冲刷 ${high.persistent.length} 条`);
+  log(
+    `[6] 高地守卫：地表 y=60 > 海平面 ${SEA_LEVEL}+波高 → 波前 ${high.transient.length} / 冲刷 ${high.persistent.length} 条`,
+  );
   assert.equal(high.transient.length + high.persistent.length, 0);
 }
 
 // ---- 7. 地带映射与版本轨 ----
 {
-  const oceanBiomes = ['ocean', 'deep_ocean', 'coral_reef', 'kelp_forest', 'frozen_ocean', 'beach', 'palm_beach', 'mangrove'];
+  const oceanBiomes = [
+    'ocean',
+    'deep_ocean',
+    'coral_reef',
+    'kelp_forest',
+    'frozen_ocean',
+    'beach',
+    'palm_beach',
+    'mangrove',
+  ];
   const mapped = oceanBiomes.every((b) => classifyZone(b) === 'ocean') && classifyZone('volcano') === 'volcano';
   const verSrc = readFileSync(path.join(ROOT, 'src/core/version.ts'), 'utf8');
   const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const version = verSrc.match(/export const VERSION\s*=\s*'([^']+)'/)?.[1] ?? '';
   const release = verSrc.match(/export const RELEASE\s*=\s*'([^']+)'/)?.[1] ?? '';
   log(`[7] 地带映射 ${oceanBiomes.length} 个海洋/沿海群系 + volcano 全部正确 = ${mapped}`);
-  log(`[7] 版本轨：VERSION=${version} / RELEASE=${release} / package.json=${pkg.version}（不快进：仍在 1.7.0 预发布轨）`);
+  log(
+    `[7] 版本轨：VERSION=${version} / RELEASE=${release} / package.json=${pkg.version}（不快进：仍在 1.7.0 预发布轨）`,
+  );
   assert.ok(mapped);
   assert.equal(version, pkg.version);
   assert.equal(release, 'v1');
@@ -279,4 +305,6 @@ log('=== 地脉苏醒受控实验（真实 src 模块，Node 原生 TS）===');
   assert.equal(restored.current.phase, 'active');
 }
 
-log('=== 结论：确定性可复现 / 升级率有层次 / 玩家可感知 / 改写摊薄到多帧 / 瞬时水面不入库 / 地表修正有效 / 震中不漂移 / 读档不重放 / 版本不快进 ===');
+log(
+  '=== 结论：确定性可复现 / 升级率有层次 / 玩家可感知 / 改写摊薄到多帧 / 瞬时水面不入库 / 地表修正有效 / 震中不漂移 / 读档不重放 / 版本不快进 ===',
+);

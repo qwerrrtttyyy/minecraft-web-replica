@@ -1361,7 +1361,10 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   plant(
     'oasis_reed',
     '芦苇',
-    [{ name: 'item:wheat_seeds', chance: 0.1 }, { name: 'item:stick', chance: 0.2 }],
+    [
+      { name: 'item:wheat_seeds', chance: 0.1 },
+      { name: 'item:stick', chance: 0.2 },
+    ],
     { crossHeight: 0.95 },
   );
   cube(
@@ -1381,13 +1384,15 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   plant(
     'desert_cactus',
     '沙漠仙人掌',
-    [{ name: 'desert_cactus', chance: 0.3 }, { name: 'item:cactus_spine', chance: 0.2 }],
+    [
+      { name: 'desert_cactus', chance: 0.3 },
+      { name: 'item:cactus_spine', chance: 0.2 },
+    ],
     { crossHeight: 1, hardness: 0.4 },
   );
-  plant(
-    'night_blooming_cactus',
-    '夜开仙人掌',
-    [{ name: 'item:moonlight_flower', chance: 0.5 }],
-    { lightEmission: 9, crossHeight: 0.8, hardness: 0.2 },
-  );
+  plant('night_blooming_cactus', '夜开仙人掌', [{ name: 'item:moonlight_flower', chance: 0.5 }], {
+    lightEmission: 9,
+    crossHeight: 0.8,
+    hardness: 0.2,
+  });
 }

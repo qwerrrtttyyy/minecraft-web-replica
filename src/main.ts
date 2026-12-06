@@ -103,17 +103,17 @@ import { seasonAt, weatherAt } from './world/ecology';
 import { FireSystem, isHeatBlock } from './world/fire';
 import { DefaultGenerator } from './world/generator';
 import {
-  GeoWriteQueue,
   classifyZone,
   clearTransientWrites,
   eruptionWrites,
-  quakeWrites,
-  tsunamiWrites,
-  tsunamiProgressFor,
-  volcanoPhaseFor,
   type GeoWrite,
+  GeoWriteQueue,
+  quakeWrites,
+  tsunamiProgressFor,
+  tsunamiWrites,
+  volcanoPhaseFor,
 } from './world/geoHazards';
-import { type GeoPhase, GeologySystem } from './world/geology';
+import { GeologySystem, type GeoPhase } from './world/geology';
 import { HeatSystem } from './world/heat';
 import { HeatWaveSystem } from './world/heatWave';
 import { WarmthSystem } from './world/warmth';

@@ -17,14 +17,9 @@ describe('geology', () => {
     const { readFileSync } = await import('node:fs');
     const path = await import('node:path');
     const { fileURLToPath } = await import('node:url');
-    const {
-      geoRoll,
-      geoEpicenter,
-      geoBaseIntensity,
-      geoKindFor,
-      geoAt,
-      GeologySystem,
-    } = await import('../src/world/geology');
+    const { geoRoll, geoEpicenter, geoBaseIntensity, geoKindFor, geoAt, GeologySystem } = await import(
+      '../src/world/geology'
+    );
     const {
       classifyZone,
       faultStrength,
@@ -67,19 +62,28 @@ describe('geology', () => {
       assert.deepStrictEqual(a, b);
       ok('同 seed / 天数 / focus / zone 产出完全一致', true);
       ok('负天数按 0 处理', geoAt(2026, -5).day === 0);
-      ok('震中相对 focus 有界', (() => {
-        const p = geoEpicenter(2026, 3, 100, 100);
-        return Math.hypot(p.x - 100, p.z - 100) <= GEO.epicenterRadius + 1;
-      })());
-      ok('震中同参数逐次一致', (() => {
-        const p = geoEpicenter(2026, 3, 100, 100);
-        const q = geoEpicenter(2026, 3, 100, 100);
-        return p.x === q.x && p.z === q.z;
-      })());
-      ok('基础强度在 [min,1]', (() => {
-        const v = geoBaseIntensity(2026, 1);
-        return v >= GEO.minIntensity && v <= 1;
-      })());
+      ok(
+        '震中相对 focus 有界',
+        (() => {
+          const p = geoEpicenter(2026, 3, 100, 100);
+          return Math.hypot(p.x - 100, p.z - 100) <= GEO.epicenterRadius + 1;
+        })(),
+      );
+      ok(
+        '震中同参数逐次一致',
+        (() => {
+          const p = geoEpicenter(2026, 3, 100, 100);
+          const q = geoEpicenter(2026, 3, 100, 100);
+          return p.x === q.x && p.z === q.z;
+        })(),
+      );
+      ok(
+        '基础强度在 [min,1]',
+        (() => {
+          const v = geoBaseIntensity(2026, 1);
+          return v >= GEO.minIntensity && v <= 1;
+        })(),
+      );
     }
 
     // 2) 四阶段与强度曲线
@@ -96,10 +100,7 @@ describe('geology', () => {
       ok('消退阶段强度下降', f1.phase === 'fading' && f2.intensity < f1.intensity);
       ok('消退后回到平静', geoAt(2026, calmAt(1)).phase === 'calm' && geoAt(2026, calmAt(1)).kind === 'none');
       ok('每轮周期推进 cycle', geoAt(2026, activeAt(2)).cycle === 2);
-      ok(
-        '周期边界不重叠',
-        geoAt(2026, periodDays - 0.01).cycle === 0 && geoAt(2026, periodDays + 0.01).cycle === 1,
-      );
+      ok('周期边界不重叠', geoAt(2026, periodDays - 0.01).cycle === 0 && geoAt(2026, periodDays + 0.01).cycle === 1);
       let inRange = true;
       let hasWave = false;
       for (let d = 0; d <= periodDays * 8; d += 0.05) {
@@ -116,39 +117,37 @@ describe('geology', () => {
       ok(
         'untilDay 指向本轮结束日',
         Math.abs(
-          geoAt(2026, activeAt(1)).untilDay -
-            (periodDays + startOffsetDays + warningDays + activeDays + fadingDays),
+          geoAt(2026, activeAt(1)).untilDay - (periodDays + startOffsetDays + warningDays + activeDays + fadingDays),
         ) < 1e-9,
       );
-      ok('整轮 kind 稳定（不随渐变强度抖动）', (() => {
-        const s = geoAt(2026, activeAt(1), 0, 0, 'volcano');
-        const e = geoAt(2026, fadeAt(1), 0, 0, 'volcano');
-        return s.kind === e.kind && s.kind === 'eruption';
-      })());
-    }
-
-    // 3) 联动阈值与地带映射
-    {
-      ok('平静期无灾害', geoKindFor('volcano', 1, 'calm') === 'none');
-      ok('陆地带只地震', geoKindFor('land', 1, 'active') === 'quake');
-      ok('火山带达阈值唤醒火山', geoKindFor('volcano', 0.9, 'active') === 'eruption');
-      ok('海域达阈值推海啸', geoKindFor('ocean', 0.9, 'active') === 'tsunami');
-      ok('低强度不升级为火山', geoKindFor('volcano', 0.1, 'active') === 'quake');
-      ok('低强度不升级为海啸', geoKindFor('ocean', 0.1, 'active') === 'quake');
-      ok('volcano 映射火山带', classifyZone('volcano') === 'volcano');
       ok(
-        '海洋细分群系映射海域',
-        ['ocean', 'deep_ocean', 'coral_reef', 'kelp_forest', 'frozen_ocean', 'beach'].every(
-          (b) => classifyZone(b) === 'ocean',
-        ),
+        '整轮 kind 稳定（不随渐变强度抖动）',
+        (() => {
+          const s = geoAt(2026, activeAt(1), 0, 0, 'volcano');
+          const e = geoAt(2026, fadeAt(1), 0, 0, 'volcano');
+          return s.kind === e.kind && s.kind === 'eruption';
+        })(),
       );
-      ok('普通群系映射陆地', classifyZone('forest') === 'land' && classifyZone('plains') === 'land');
-      ok(
-        '联动阈值高于 minIntensity（否则每轮必定升级，层次失效）',
-        GEO.eruptionThreshold > GEO.minIntensity && GEO.tsunamiThreshold > GEO.minIntensity,
-      );
-      ok('海啸阈值高于火山阈值', GEO.tsunamiThreshold > GEO.eruptionThreshold);
     }
+    ok('平静期无灾害', geoKindFor('volcano', 1, 'calm') === 'none');
+    ok('陆地带只地震', geoKindFor('land', 1, 'active') === 'quake');
+    ok('火山带达阈值唤醒火山', geoKindFor('volcano', 0.9, 'active') === 'eruption');
+    ok('海域达阈值推海啸', geoKindFor('ocean', 0.9, 'active') === 'tsunami');
+    ok('低强度不升级为火山', geoKindFor('volcano', 0.1, 'active') === 'quake');
+    ok('低强度不升级为海啸', geoKindFor('ocean', 0.1, 'active') === 'quake');
+    ok('volcano 映射火山带', classifyZone('volcano') === 'volcano');
+    ok(
+      '海洋细分群系映射海域',
+      ['ocean', 'deep_ocean', 'coral_reef', 'kelp_forest', 'frozen_ocean', 'beach'].every(
+        (b) => classifyZone(b) === 'ocean',
+      ),
+    );
+    ok('普通群系映射陆地', classifyZone('forest') === 'land' && classifyZone('plains') === 'land');
+    ok(
+      '联动阈值高于 minIntensity（否则每轮必定升级，层次失效）',
+      GEO.eruptionThreshold > GEO.minIntensity && GEO.tsunamiThreshold > GEO.minIntensity,
+    );
+    ok('海啸阈值高于火山阈值', GEO.tsunamiThreshold > GEO.eruptionThreshold);
 
     // 4) 事件边沿 / 总闸 / 强制钩子
     {
@@ -167,14 +166,26 @@ describe('geology', () => {
       const { sys, emitted, setDay } = make();
       setDay(warnAt(1));
       sys.update(1);
-      ok('预警阶段发 geo:quake:warning', emitted.some((e) => e.name === 'geo:quake:warning'));
+      ok(
+        '预警阶段发 geo:quake:warning',
+        emitted.some((e) => e.name === 'geo:quake:warning'),
+      );
       setDay(activeAt(1));
       sys.update(1);
-      ok('活跃阶段发 geo:quake:start', emitted.some((e) => e.name === 'geo:quake:start'));
+      ok(
+        '活跃阶段发 geo:quake:start',
+        emitted.some((e) => e.name === 'geo:quake:start'),
+      );
       setDay(calmAt(1));
       sys.update(3);
-      ok('平息阶段发 geo:quake:end', emitted.some((e) => e.name === 'geo:quake:end'));
-      ok('轮次切换发 geo:stress', emitted.some((e) => e.name === 'geo:stress'));
+      ok(
+        '平息阶段发 geo:quake:end',
+        emitted.some((e) => e.name === 'geo:quake:end'),
+      );
+      ok(
+        '轮次切换发 geo:stress',
+        emitted.some((e) => e.name === 'geo:stress'),
+      );
       ok(
         '地震事件载荷带天数 / 强度 / 震中 / 类型',
         emitted
@@ -271,34 +282,46 @@ describe('geology', () => {
       ok('读档首帧对齐 kind（后续 end 事件不会丢类型）', restored.sys.current.kind === 'quake');
       restored.setDay(calmAt(1));
       restored.sys.update(1);
-      ok('读档后阶段推进仍正常发 end 事件', restored.emitted.some((e) => e.name === 'geo:quake:end'));
+      ok(
+        '读档后阶段推进仍正常发 end 事件',
+        restored.emitted.some((e) => e.name === 'geo:quake:end'),
+      );
 
       const { geoAtEpicenter } = await import('../src/world/geology');
       const ep = geoEpicenter(2026, 1, 40, -20);
-      assert.deepStrictEqual(geoAtEpicenter(2026, activeAt(1), ep, 'ocean'), geoAt(2026, activeAt(1), 40, -20, 'ocean'));
+      assert.deepStrictEqual(
+        geoAtEpicenter(2026, activeAt(1), ep, 'ocean'),
+        geoAt(2026, activeAt(1), 40, -20, 'ocean'),
+      );
       ok('geoAtEpicenter 与 geoAt 在同源震中下逐位等价', true);
     }
 
     // 5) 断层强度场（独立低频噪声，不碰群系谓词）
     {
-      ok('断层强度在 [0,1)', (() => {
-        for (let x = -40; x <= 40; x += 7) {
-          for (let z = -40; z <= 40; z += 7) {
-            const v = faultStrength(2026, x, z);
-            if (v < 0 || v >= 1) return false;
+      ok(
+        '断层强度在 [0,1)',
+        (() => {
+          for (let x = -40; x <= 40; x += 7) {
+            for (let z = -40; z <= 40; z += 7) {
+              const v = faultStrength(2026, x, z);
+              if (v < 0 || v >= 1) return false;
+            }
           }
-        }
-        return true;
-      })());
+          return true;
+        })(),
+      );
       const fA = faultStrength(2026, 13, -7);
       const fB = faultStrength(2026, 13, -7);
       ok('断层强度确定', fA === fB);
-      ok('断层场空间连续（相邻格差值 < 0.2）', (() => {
-        for (let x = -20; x <= 20; x += 3) {
-          if (Math.abs(faultStrength(2026, x, 5) - faultStrength(2026, x + 1, 5)) >= 0.2) return false;
-        }
-        return true;
-      })());
+      ok(
+        '断层场空间连续（相邻格差值 < 0.2）',
+        (() => {
+          for (let x = -20; x <= 20; x += 3) {
+            if (Math.abs(faultStrength(2026, x, 5) - faultStrength(2026, x + 1, 5)) >= 0.2) return false;
+          }
+          return true;
+        })(),
+      );
     }
 
     // 6) 灾害改写与 record 口径
@@ -313,17 +336,29 @@ describe('geology', () => {
         q = quakeWrites(quakeSeed, quakeCenter, 0.9, surfaceAt);
       }
       ok('地震产出有限条目', q.length > 0 && q.length <= GEO.maxWritesPerEvent, `${q.length}`);
-      ok('地震破坏全部持久（record=true）', q.every((w) => w.record === true));
-      ok('地震含裂缝 air', q.some((w) => w.material === 'air'));
-      ok('地震坐标确定性', (() => {
-        const a = quakeWrites(quakeSeed, quakeCenter, 0.9, surfaceAt);
-        assert.deepStrictEqual(a, q);
-        return true;
-      })());
+      ok(
+        '地震破坏全部持久（record=true）',
+        q.every((w) => w.record === true),
+      );
+      ok(
+        '地震含裂缝 air',
+        q.some((w) => w.material === 'air'),
+      );
+      ok(
+        '地震坐标确定性',
+        (() => {
+          const a = quakeWrites(quakeSeed, quakeCenter, 0.9, surfaceAt);
+          assert.deepStrictEqual(a, q);
+          return true;
+        })(),
+      );
 
       const e = eruptionWrites(2026, { x: 0, z: 0 }, 0.9, surfaceAt);
       ok('火山产出有限条目', e.length > 0 && e.length <= GEO.maxWritesPerEvent, `${e.length}`);
-      ok('火山改写全部持久', e.every((w) => w.record === true));
+      ok(
+        '火山改写全部持久',
+        e.every((w) => w.record === true),
+      );
       ok(
         '火山复用既有火山方块且按半径分层',
         e.every((w) => ['magma_crust', 'volcanic_rock', 'black_sand'].includes(w.material)) &&
@@ -333,15 +368,28 @@ describe('geology', () => {
 
       const t = tsunamiWrites(2026, { x: 0, z: 0 }, 1, 0.9, surfaceAt);
       ok('海啸波前与冲刷都有条目', t.persistent.length > 0 && t.transient.length > 0);
-      ok('波前水面瞬时（record=false）且不进存档', t.transient.every((w) => w.record === false && w.material === 'water'));
-      ok('冲刷沉积持久（record=true）', t.persistent.every((w) => w.record === true));
+      ok(
+        '波前水面瞬时（record=false）且不进存档',
+        t.transient.every((w) => w.record === false && w.material === 'water'),
+      );
+      ok(
+        '冲刷沉积持久（record=true）',
+        t.persistent.every((w) => w.record === true),
+      );
       const cleared = clearTransientWrites(t.transient);
       ok(
         '消退条目与波前一一对位写回 air',
         cleared.length === t.transient.length &&
           cleared.every((w, i) => {
             const src = t.transient[i];
-            return src !== undefined && w.x === src.x && w.y === src.y && w.z === src.z && w.material === 'air' && w.record === false;
+            return (
+              src !== undefined &&
+              w.x === src.x &&
+              w.y === src.y &&
+              w.z === src.z &&
+              w.material === 'air' &&
+              w.record === false
+            );
           }),
       );
       ok(
@@ -371,17 +419,23 @@ describe('geology', () => {
       let guard = 0;
       while (queue.length > 0 && guard++ < 100) queue.step(GEO.writesPerFrame, () => consumed.push(1));
       ok('分帧可排空全部条目', queue.length === 0 && consumed.length === writes.length);
-      ok('零预算不消费', (() => {
-        const q2 = new GeoWriteQueue();
-        q2.enqueue(writes);
-        return q2.step(0, () => {}) === 0 && q2.length === writes.length;
-      })());
-      ok('clear 清空队列', (() => {
-        const q3 = new GeoWriteQueue();
-        q3.enqueue(writes);
-        q3.clear();
-        return q3.length === 0 && q3.peek().length === 0;
-      })());
+      ok(
+        '零预算不消费',
+        (() => {
+          const q2 = new GeoWriteQueue();
+          q2.enqueue(writes);
+          return q2.step(0, () => {}) === 0 && q2.length === writes.length;
+        })(),
+      );
+      ok(
+        'clear 清空队列',
+        (() => {
+          const q3 = new GeoWriteQueue();
+          q3.enqueue(writes);
+          q3.clear();
+          return q3.length === 0 && q3.peek().length === 0;
+        })(),
+      );
     }
 
     // 8) 状态派生
