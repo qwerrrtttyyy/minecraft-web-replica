@@ -38,6 +38,19 @@
 | **冲突策略** | **默认报错 + 显式 override**：registry 层 `register(entry, { override: true })`；manifest 声明覆盖是 P2。`priority` 只影响加载顺序，**不产生覆盖语义**。 | 静默覆盖是 mod 生态最经典的事故源：两个 mod 都改同一配方，谁赢取决于加载顺序，玩家查不出来。显式声明让冲突在注册时炸掉，而不是在运行时表现成「数值不对」。     | 两个 mod 想改同一条目时必须有一个声明 override，否则加载失败；P2 之前没有 manifest 层，只能靠代码里传 `override`。                                                                                 |
 | **存档迁移** | **直接升 v3，不兼容 v2**。v2 及更早判为 `legacy`（不是 `corrupt`），备份后新建世界。                                                                     | v2 的 `edits` 存的是数字 id，与 palette 索引无法混用；写一个 v2→v3 转换器要猜「当时的 id 现在叫什么」，而方块表已经改过多次，猜错比不转更糟。                  | 老存档不能续玩。所以 `legacy` 必须与 `corrupt` 分开处理：备份原档 + 明确告知，不能当损坏静默丢掉。                                                                                                 |
 
+**插件可见面（v1.6.5 治理收口）**：`scopeAPI` 给每个插件一份按权限裁剪的 API 副本，除
+命名空间白名单外还有两条硬性收窄：
+
+- **顶层方法必须显式分类**：要么挂进 `WRITE_CAPABILITIES`，要么列入 `SAFE_TOP_LEVEL`
+  （`version` / `release` / `batch` / `batchAsync`——纯读或无副作用机制）。新增顶层方法
+  不落任何一类会被 `test/permission-table-check.cjs` 直接拦下；该脚本现覆盖**全部 16 个
+  命名空间**的方法级双向分类（写集合必须入表、只读集合不得入表、未分类即失败）。
+- **`api.engine` 只保留只读诊断视图**（`isMobile / fps / elapsed / basePixelRatio /
+  aaMode`，活值转发）：引擎句柄（`scene` / `renderer` / `camera` / `systems`）与写入口
+  （`dispose` / `start` / `setQualityScale` / `onRawFrame` / `paused` / `cameraOwner`…）
+  一律不可见。旧实现把整个 Engine 实例整段复制给插件，零权限即可销毁引擎、注入每帧钩子
+  或篡改渲染状态。字段清单（`ENGINE_VIEW_KEYS`）与 `CraftAPI.EngineView` 由机械校验双向锁定。
+
 ---
 
 ## 3. 关键时序（最容易出错的地方）
@@ -74,6 +87,17 @@ plugins.registerBuiltin + enable  // mod / 内置内容在这里注册（方块�
 | 熔炉校验提到注册之前       | 熔炉空着，材料凭空消失，且再也找不回           | 判未知 → 清槽 → 自动保存把清空固化             |
 | mod 走运行期 `enable`      | 首次载档正常，第二次进游戏熔炉空了             | 首次是降级前注册、二次是降级后才注册，时序不同 |
 | 注册晚于首个 `initialLoad` | 方块在存档里存在，但区块里画不出来             | 差分只在区块生成时落到 `chunk.data`            |
+
+**注册刷新的合并（v1.6.5）**：每次 `registerBlock` / `registerTile` 都会立即触发一次宿主刷新
+（HUD 面板重建 + `ChunkManager.invalidateConfig` —— 全部网格重排 + 配置下发 Worker），
+每个数据表注册（配方 / 熔炼 / 燃料 / 食物 / 可燃）触发 `rebuildContentIndex`
+（JEI 倒排表 + 合成面板全量重建）。批量注册 mod 内容时，默认成本是「注册数 × 全量重建」。
+`CraftAPI.batch` / `batchAsync` 把一批注册合并成末尾一次刷新：
+
+- 注册表写入仍**逐条同步生效**，被延迟的只是消费方刷新，批次内读取注册表 / 存档不受影响；
+- **嵌套批次**只在最外层结束时刷新；`steps` 抛错也会刷新已执行的注册；权限逐项生效；
+- 插件启用路径由宿主统一套用 `batchAsync`（对异步 setup 同样安全）；mod 自身做连续注册时，
+  同步批量包 `batch`、含 `await` 的包 `batchAsync` 即可，通常无需自己处理刷新时机。
 
 ---
 

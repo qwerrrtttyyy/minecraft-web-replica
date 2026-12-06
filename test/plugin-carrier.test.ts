@@ -117,6 +117,9 @@ describe('plugin-carrier', () => {
         registerTile() {},
         registerEntity() {},
         setGenerator() {},
+        // 透传注册事务（真实实现见 src/api/CraftAPI.ts）
+        batch: (fn: () => unknown) => fn(),
+        batchAsync: (fn: () => Promise<unknown>) => fn(),
         on() {
           return () => {};
         },
