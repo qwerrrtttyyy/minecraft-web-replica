@@ -3348,7 +3348,7 @@ export class TextureAtlas {
       blob(p, rng, 0x8fc6e0, 5, 3);
       shadeEdges(p, 0.85);
     });
-    // 1.7.0-alpha.1 深邃之海：海床 / 珊瑚 / 海晶系等，追加在末尾以保持既有 tile 索引不变
+    // 1.6.2-alpha.1 深邃之海：海床 / 珊瑚 / 海晶系等，追加在末尾以保持既有 tile 索引不变
     const coralFan = (base: number, tip: number) => (p: Px, rng: () => number) => {
       p.clear();
       // 扇形枝桠：从底部节点向上分叉的三根枝条

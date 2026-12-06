@@ -80,7 +80,7 @@ export type BiomeId =
   | 'flower_forest'
   // 1.6.1-alpha.1 极寒内容：冰川群系（末尾追加，既有 19 项顺序不动）
   | 'glacier'
-  // 1.7.0-alpha.1 深邃之海：4 个海洋群系（末尾追加，既有 20 项顺序不动；存档 / 诊断按字符串记录 biome 名）
+  // 1.6.2-alpha.1 深邃之海：4 个海洋群系（末尾追加，既有 20 项顺序不动；存档 / 诊断按字符串记录 biome 名）
   | 'deep_ocean'
   | 'coral_reef'
   | 'kelp_forest'
@@ -1294,7 +1294,7 @@ export class DefaultGenerator implements IWorldGenerator {
     else if (m > 0.56) biome = 'forest';
     else biome = 'plains';
 
-    // 深邃之海：海洋内部分层细化（1.7.0-alpha.1）。
+    // 深邃之海：海洋内部分层细化（1.6.2-alpha.1）。
     // 刻意不进上面的抢占级联——泛化 ocean 落格之后只改写 ocean 格，其余群系零扰动：
     // | frozen_ocean | 最冷海域（t<0.14）：海面浮冰成片、砾石海床，与冰川海岸衔接 |
     // | deep_ocean   | 深度场压出的海沟（h≤18）：黑暗深海                        |
