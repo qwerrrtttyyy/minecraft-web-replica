@@ -22,6 +22,7 @@ import {
 } from './ai/behaviors';
 import { createCraftAPI } from './api';
 import { SoundEngine } from './audio/sound';
+import { DESERT_BIOMES } from './core/desertTuning';
 import { Engine } from './core/engine';
 import {
   isPostFxPreset,
@@ -96,19 +97,18 @@ import { WasmRuntime } from './wasm/runtime';
 import { AriditySystem } from './world/aridity';
 import { AIR, BlockRegistry, registerBuiltinBlocks } from './world/blocks';
 import { Botany } from './world/botany';
-import { DESERT_PLANT_RULES } from './world/desertPlantRules';
-import { DesertHeatSystem } from './world/desertHeat';
-import { SandStormSystem } from './world/sandStorm';
-import { DESERT_BIOMES } from './core/desertTuning';
 import { ChunkManager } from './world/chunkManager';
 import { ColdSystem, environmentPenalty } from './world/cold';
 import { type ColdWavePhase, ColdWaveSystem } from './world/coldWave';
+import { DesertHeatSystem } from './world/desertHeat';
+import { DESERT_PLANT_RULES } from './world/desertPlantRules';
 import { DustStormSystem } from './world/dustStorm';
 import { seasonAt, weatherAt } from './world/ecology';
 import { FireSystem, isHeatBlock } from './world/fire';
 import { DefaultGenerator } from './world/generator';
 import { HeatSystem } from './world/heat';
 import { HeatWaveSystem } from './world/heatWave';
+import { SandStormSystem } from './world/sandStorm';
 import { WarmthSystem } from './world/warmth';
 import { type WeatherKind, weatherFactor } from './world/weather';
 import { WeatherSystem } from './world/weatherSystem';
@@ -681,9 +681,7 @@ async function boot() {
   const desertHeat = new DesertHeatSystem({
     survival,
     observe: () => ({
-      desert: DESERT_BIOMES.includes(
-        generator.biomeAt?.(Math.floor(player.pos.x), Math.floor(player.pos.z)) ?? '',
-      ),
+      desert: DESERT_BIOMES.includes(generator.biomeAt?.(Math.floor(player.pos.x), Math.floor(player.pos.z)) ?? ''),
       daylight: sky.daylight,
       sheltered: isSheltered(),
       inWater: registry.get(

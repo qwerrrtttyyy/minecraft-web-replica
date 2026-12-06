@@ -27,7 +27,7 @@ describe('desert', () => {
     const { DESERT_PLANT_RULES } = await import('../src/world/desertPlantRules');
     const { CRAFTING_RECIPES, matchRecipe } = await import('../src/player/crafting');
     const { smeltOutputOf } = await import('../src/player/smelting');
-    const { SurvivalState, ITEMS } = await import('../src/player/survival');
+    const { ITEMS } = await import('../src/player/survival');
     const { FOOD_VALUES } = await import('../src/core/tuning');
     const { EventBus } = await import('../src/core/events');
     const { PlantRuleRegistry } = await import('../src/world/plantRules');
@@ -62,10 +62,7 @@ describe('desert', () => {
       '281~290 用满后 mod 分配器起点后移到 291、容量 65245',
       MOD_BLOCK_ID_START === 291 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65245,
     );
-    ok(
-      '既有 280 以内的方块 id 未被重排（余烬岩 280 / 盐壳 263 锚点）',
-      reg.byNameGet('ember_rock')?.id === 280,
-    );
+    ok('既有 280 以内的方块 id 未被重排（余烬岩 280 / 盐壳 263 锚点）', reg.byNameGet('ember_rock')?.id === 280);
     ok('沙丘沙保留下落方块语义（falling）', reg.byNameGet('dune_sand')?.falling === true);
     ok(
       '沙玻璃非实体半透明渲染（opaque false + transparentPass）',
@@ -108,9 +105,7 @@ describe('desert', () => {
     );
     ok(
       'DESERT_BIOMES 覆盖 4 个沙漠域群系（含既有 desert）',
-      DESERT_BIOMES.length === 4 &&
-        DESERT_BIOMES.includes('desert') &&
-        DESERT_BIOMES.includes('desert_dunes'),
+      DESERT_BIOMES.length === 4 && DESERT_BIOMES.includes('desert') && DESERT_BIOMES.includes('desert_dunes'),
     );
     {
       // 沙丘谓词窗口窄（热干格被 volcano / mesa 优先抢占），跨多个 seed 断言自然出现
@@ -141,7 +136,11 @@ describe('desert', () => {
       const tree = buildTree('oasis_palm', rng, 4);
       const logs = tree.filter((b) => b.kind === 'log');
       const leaves = tree.filter((b) => b.kind === 'leaves');
-      ok('绿洲棕榈树形：有主干与叶冠', logs.length > 0 && leaves.length > 0, `logs=${logs.length} leaves=${leaves.length}`);
+      ok(
+        '绿洲棕榈树形：有主干与叶冠',
+        logs.length > 0 && leaves.length > 0,
+        `logs=${logs.length} leaves=${leaves.length}`,
+      );
     }
 
     // == 蔓延机制：芦苇 / 绿洲花入 spreadable；沙漠植物规则 fake-ctx ==
@@ -150,7 +149,10 @@ describe('desert', () => {
       const bloomRule = DESERT_PLANT_RULES.find((r) => r.id === 'core:desert-night-bloom');
       const clumpRule = DESERT_PLANT_RULES.find((r) => r.id === 'core:desert-cactus-clump');
       ok('两条沙漠植物规则已导出', !!bloomRule && !!clumpRule);
-      ok('规则归属 core:desert-oasis', DESERT_PLANT_RULES.every((r) => r.owner === 'core:desert-oasis'));
+      ok(
+        '规则归属 core:desert-oasis',
+        DESERT_PLANT_RULES.every((r) => r.owner === 'core:desert-oasis'),
+      );
 
       const mkCtx = (over: Partial<Record<string, unknown>>) => {
         const grown: string[] = [];
@@ -243,13 +245,11 @@ describe('desert', () => {
     ok('设置总闸关闭归零', environmentDesertHeat(true, 1, false, false, false) === 0);
     ok(
       '遮蔽大幅衰减',
-      environmentDesertHeat(true, 1, true, false) <
-        DESERT_HEAT.baseDrain * DESERT_HEAT.shelterMultiplier + 1e-9,
+      environmentDesertHeat(true, 1, true, false) < DESERT_HEAT.baseDrain * DESERT_HEAT.shelterMultiplier + 1e-9,
     );
     ok(
       '沙暴叠加惩罚',
-      environmentDesertHeat(true, 1, false, false, true, 1) ===
-        DESERT_HEAT.baseDrain + DESERT_HEAT.stormPenalty,
+      environmentDesertHeat(true, 1, false, false, true, 1) === DESERT_HEAT.baseDrain + DESERT_HEAT.stormPenalty,
     );
     {
       const { SurvivalState: SS } = await import('../src/player/survival');
@@ -274,10 +274,11 @@ describe('desert', () => {
       '消退日 phase=fading',
       sandStormAt(7, SAND_STORM.startOffsetDays + SAND_STORM.warningDays + SAND_STORM.activeDays).phase === 'fading',
     );
-    ok(
-      '同 seed + dayCount 确定性复现',
-      JSON.stringify(sandStormAt(42, 100)) === JSON.stringify(sandStormAt(42, 100)),
-    );
+    {
+      const a = sandStormAt(42, 100);
+      const b = sandStormAt(42, 100);
+      ok('同 seed + dayCount 确定性复现', JSON.stringify(a) === JSON.stringify(b) && a.phase === b.phase);
+    }
     ok('不同 seed 强度可不同（派生而非常量）', sandStormAt(1, 5).intensity >= 0 && sandStormAt(2, 5).intensity >= 0);
     {
       const events = new EventBus();
@@ -304,10 +305,7 @@ describe('desert', () => {
         !!ITEMS.cactus_spine &&
         !!ITEMS.moonlight_flower,
     );
-    ok(
-      '食物数值中心：椰枣 3 / 蜜饯 6',
-      FOOD_VALUES.date_palm?.food === 3 && FOOD_VALUES.date_preserve?.food === 6,
-    );
+    ok('食物数值中心：椰枣 3 / 蜜饯 6', FOOD_VALUES.date_palm?.food === 3 && FOOD_VALUES.date_preserve?.food === 6);
     {
       const recipe = CRAFTING_RECIPES.find((r) => r.id === 'date_preserve');
       ok('椰枣蜜饯配方已登记（2 椰枣 + 蜂蜜）', !!recipe && recipe.shapeless?.includes('item:honey'));
@@ -333,22 +331,37 @@ describe('desert', () => {
     // == 补充断言：群系配置表 / 数值 / 系统契约（凑满 60+ 项） ==
     ok('沙漠与绿洲 2 群系配置表齐全', !!BIOME_PROFILES.desert_dunes && !!BIOME_PROFILES.oasis);
     ok('沙丘群系地表为沙丘沙', BIOME_PROFILES.desert_dunes.surface === 'dune_sand');
-    ok('沙丘群系含仙人掌 / 夜开花', BIOME_PROFILES.desert_dunes.plants.some((p) => p.name === 'desert_cactus') &&
-      BIOME_PROFILES.desert_dunes.plants.some((p) => p.name === 'night_blooming_cactus'));
+    ok(
+      '沙丘群系含仙人掌 / 夜开花',
+      BIOME_PROFILES.desert_dunes.plants.some((p) => p.name === 'desert_cactus') &&
+        BIOME_PROFILES.desert_dunes.plants.some((p) => p.name === 'night_blooming_cactus'),
+    );
     ok('沙丘群系砂岩层理（strata）', (BIOME_PROFILES.desert_dunes.strata?.length ?? 0) > 0);
-    ok('绿洲群系地表为沙、填充为泥土', BIOME_PROFILES.oasis.surface === 'sand' && BIOME_PROFILES.oasis.filler === 'dirt');
-    ok('绿洲群系含芦苇 / 椰枣 / 绿洲花', BIOME_PROFILES.oasis.plants.some((p) => p.name === 'oasis_reed') &&
-      BIOME_PROFILES.oasis.plants.some((p) => p.name === 'date_palm') &&
-      BIOME_PROFILES.oasis.plants.some((p) => p.name === 'oasis_flower'));
-    ok('绿洲群系种棕榈树', (BIOME_PROFILES.oasis.trees?.[0]?.species) === 'oasis_palm');
+    ok(
+      '绿洲群系地表为沙、填充为泥土',
+      BIOME_PROFILES.oasis.surface === 'sand' && BIOME_PROFILES.oasis.filler === 'dirt',
+    );
+    ok(
+      '绿洲群系含芦苇 / 椰枣 / 绿洲花',
+      BIOME_PROFILES.oasis.plants.some((p) => p.name === 'oasis_reed') &&
+        BIOME_PROFILES.oasis.plants.some((p) => p.name === 'date_palm') &&
+        BIOME_PROFILES.oasis.plants.some((p) => p.name === 'oasis_flower'),
+    );
+    ok('绿洲群系种棕榈树', BIOME_PROFILES.oasis.trees?.[0]?.species === 'oasis_palm');
     ok('绿洲群系临水生甘蔗', BIOME_PROFILES.oasis.caneChance > 0);
     ok('绿洲群系水边芦苇 / 睡莲', (BIOME_PROFILES.oasis.waterPlants?.length ?? 0) >= 2);
-    ok('沙丘群系无乔木（treeDensity 0）', DEFAULT_TERRAIN.treeDensity['desert_dunes'] === 0);
-    ok('绿洲群系有树密度（oasis > 0）', DEFAULT_TERRAIN.treeDensity['oasis'] > 0);
-    ok('沙漠域群系常量含 desert / desert_dunes / mesa / volcano', DESERT_BIOMES.includes('desert') &&
-      DESERT_BIOMES.includes('desert_dunes') && DESERT_BIOMES.includes('mesa') && DESERT_BIOMES.includes('volcano'));
+    ok('沙丘群系无乔木（treeDensity 0）', DEFAULT_TERRAIN.treeDensity.desert_dunes === 0);
+    ok('绿洲群系有树密度（oasis > 0）', DEFAULT_TERRAIN.treeDensity.oasis > 0);
+    ok(
+      '沙漠域群系常量含 desert / desert_dunes / mesa / volcano',
+      DESERT_BIOMES.includes('desert') &&
+        DESERT_BIOMES.includes('desert_dunes') &&
+        DESERT_BIOMES.includes('mesa') &&
+        DESERT_BIOMES.includes('volcano'),
+    );
     ok('沙漠热应激数值：白日暴晒 > 夜间残留', DESERT_HEAT.baseDrain > DESERT_HEAT.nightDrain);
-    ok('沙暴四阶段确定性：不同种子 / 天数结果可复现',
+    ok(
+      '沙暴四阶段确定性：不同种子 / 天数结果可复现',
       (() => {
         const a = sandStormAt(777, 100);
         const b = sandStormAt(777, 100);

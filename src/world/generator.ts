@@ -2379,7 +2379,7 @@ export class DefaultGenerator implements IWorldGenerator {
     }
     if (kind === 'ocean_ruins') {
       // 中央供氧柱：模板里已有 baseY+1/+2 两格，这里接到海面下沿
-      const colId = this.ids['bubble_column'];
+      const colId = this.ids.bubble_column;
       const clx = wx + 4 - x0;
       const clz = wz + 4 - z0;
       if (!colId || clx < 0 || clx >= CS || clz < 0 || clz >= CS) return;

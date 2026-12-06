@@ -6,7 +6,16 @@
  * - 树苗随机刻后直接用同一份形状写入世界。
  * 两条路径因此不会出现「自然树」和「树苗长出的树」两种树形。
  */
-export type TreeSpecies = 'oak' | 'birch' | 'spruce' | 'acacia' | 'cherry' | 'palm' | 'mangrove' | 'dead' | 'oasis_palm';
+export type TreeSpecies =
+  | 'oak'
+  | 'birch'
+  | 'spruce'
+  | 'acacia'
+  | 'cherry'
+  | 'palm'
+  | 'mangrove'
+  | 'dead'
+  | 'oasis_palm';
 
 export interface TreeBlock {
   dx: number;

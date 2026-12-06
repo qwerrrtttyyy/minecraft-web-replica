@@ -128,8 +128,7 @@ const checks = [
   ],
   [
     'verify 链包含 test:desert 与 test:desert-perf',
-    pkg.scripts.verify.includes('test:desert-perf') &&
-      /test:desert(?!-perf)/.test(pkg.scripts.verify),
+    pkg.scripts.verify.includes('test:desert-perf') && /test:desert(?!-perf)/.test(pkg.scripts.verify),
     'package.json verify 应包含 test:desert 与 test:desert-perf',
   ],
   [

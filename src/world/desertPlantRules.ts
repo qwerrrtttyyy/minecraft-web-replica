@@ -5,8 +5,9 @@
  * 纯逻辑模块，不 import three / World / TextureAtlas（硬规则：数据 / 渲染解耦）。
  * 数值取自 core/desertTuning.ts，群系域用 DESERT_BIOMES。
  */
+
+import { DESERT_BIOMES, DESERT_HEAT } from '../core/desertTuning';
 import type { PlantRule, PlantRuleContext } from './plantRules';
-import { DESERT_HEAT, DESERT_BIOMES } from '../core/desertTuning';
 
 /** 夜开仙人掌：夜间（daylight < 0.3）且能量足时在顶格开冷光花（发光走 lightEmission） */
 export const nightBloomRule: PlantRule = {

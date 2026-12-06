@@ -13,7 +13,7 @@ describe('desert-perf', () => {
   it('每拍蔓延 + 热应激 + 沙暴成本守卫（min-of-5，阈值 50ms）', async () => {
     const assert = await import('node:assert');
     const { BlockRegistry, registerBuiltinBlocks } = await import('../src/world/blocks');
-    const { environmentDesertHeat, DesertHeatSystem } = await import('../src/world/desertHeat');
+    const { DesertHeatSystem } = await import('../src/world/desertHeat');
     const { SandStormSystem } = await import('../src/world/sandStorm');
     const { DESERT_PLANT_RULES } = await import('../src/world/desertPlantRules');
     const { AIR } = await import('../src/core/types');
@@ -69,15 +69,16 @@ describe('desert-perf', () => {
         enrichSoil: () => {},
       }) as never;
 
-    const survival = new SurvivalState(
-      { on: () => {}, off: () => {}, emit: () => {} } as never,
-      reg,
-    );
+    const survival = new SurvivalState({ on: () => {}, off: () => {}, emit: () => {} } as never, reg);
     const heat = new DesertHeatSystem({
       survival,
       observe: () => ({ desert: true, daylight: 1, sheltered: false, inWater: false, enabled: true, storm: 0.5 }),
     });
-    const storm = new SandStormSystem({ seed: 7, getTime: () => ({ dayCount: 5 }), events: { emit: () => {} } as never });
+    const storm = new SandStormSystem({
+      seed: 7,
+      getTime: () => ({ dayCount: 5 }),
+      events: { emit: () => {} } as never,
+    });
 
     // 每拍负载：64 株植物规则分派 + 热应激 + 沙暴推进
     const tick = () => {
