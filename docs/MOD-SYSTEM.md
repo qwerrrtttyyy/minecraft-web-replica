@@ -98,18 +98,20 @@ plugins.register + enable         // 数据 mod（公开 register，不打 trust
 
 ## 5. 已落地的阶段与 commit
 
-| 阶段 | commit    | 解决的核心问题                                                                             | 关键文件                                                                  |
-| ---- | --------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| P0-a | `e5e7ac8` | 存档 v3：palette 命名空间 + 两阶段解析 + 缺 mod 降级                                       | `src/save/save.ts`、`src/world/world.ts`、`src/main.ts`                   |
-| P0-b | `24234d8` | chunk 存储访问器收口：调用方不再直接摸 `chunk.data/sky/block`，为换存储铺路                | `src/world/world.ts`、`src/world/light.ts`、`test/storage-access.test.ts` |
-| P0-c | `f71e0f2` | 方块注册表命名空间解析 + mod 方块 id 自动分配（`MOD_BLOCK_ID_START` 现为 256，容量 65280） | `src/world/blocks.ts`、`test/block-registry-namespace.test.ts`            |
-| P0-d | `71e2c55` | 方块 id 16 位（`Uint16Array`）+ 图集 64×64：天花板从「id 槽位」换成「图集格数」            | `src/world/world.ts`、`src/world/blocks.ts`、`src/gfx/atlas.ts`           |
-| P1a  | `260f853` | 配方 / 熔炼 / 燃料 / 食物 / 可燃表的数据表注册口；`priority` 决定匹配顺序                  | `src/core/registry.ts`、`src/player/crafting.ts`、`src/core/tuning.ts`    |
-| P1b  | `e0cbe59` | 纹理注册口 + `TileSpec` 参数化 DSL；`registerTile` 同时接受 painter 与 spec                | `src/gfx/tileSpec.ts`、`src/gfx/atlas.ts`、`test/texture-spec.test.ts`    |
+| 阶段 | commit    | 解决的核心问题                                                                              | 关键文件                                                                                                   |
+| ---- | --------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| P0-a | `e5e7ac8` | 存档 v3：palette 命名空间 + 两阶段解析 + 缺 mod 降级                                        | `src/save/save.ts`、`src/world/world.ts`、`src/main.ts`                                                    |
+| P0-b | `24234d8` | chunk 存储访问器收口：调用方不再直接摸 `chunk.data/sky/block`，为换存储铺路                 | `src/world/world.ts`、`src/world/light.ts`、`test/storage-access.test.ts`                                  |
+| P0-c | `f71e0f2` | 方块注册表命名空间解析 + mod 方块 id 自动分配（`MOD_BLOCK_ID_START` 现为 256，容量 65280）  | `src/world/blocks.ts`、`test/block-registry-namespace.test.ts`                                             |
+| P0-d | `71e2c55` | 方块 id 16 位（`Uint16Array`）+ 图集 64×64：天花板从「id 槽位」换成「图集格数」             | `src/world/world.ts`、`src/world/blocks.ts`、`src/gfx/atlas.ts`                                            |
+| P1a  | `260f853` | 配方 / 熔炼 / 燃料 / 食物 / 可燃表的数据表注册口；`priority` 决定匹配顺序                   | `src/core/registry.ts`、`src/player/crafting.ts`、`src/core/tuning.ts`                                     |
+| P1b  | `e0cbe59` | 纹理注册口 + `TileSpec` 参数化 DSL；`registerTile` 同时接受 painter 与 spec                 | `src/gfx/tileSpec.ts`、`src/gfx/atlas.ts`、`test/texture-spec.test.ts`                                     |
+| P2   | `e540fe5` | `mods/` 扫描 + `mod.json` schema（含 `override` 声明）+ 构建期生成 + CI 静态校验 + demo mod | `src/core/modManifest.ts`、`src/plugins/dataMod.ts`、`scripts/generate-mods.mjs`、`scripts/check-mods.mjs` |
 
 P0 三块合起来解决「id 冲突 + 存档不可移植」，P0-d 把 id 空间真正打开（P1b 的容量守卫随之从
 1024 格改判 4096 格），P1a/P1b 解决「mod 能声明什么」。
 P1a 之后熔炉未知材料降级为空槽、JEI 索引可重建；P1b 之后 mod 方块能有自己的外观。
+P2 之后第三方只需往 `mods/` 里放声明就能加内容，`manifest` 成为冲突（`override`）与权限的唯一声明处。
 
 **P1 之后 mod 实际能注册什么**（`src/core/registry.ts` 的统一入口 + 各表自己的校验）：
 
