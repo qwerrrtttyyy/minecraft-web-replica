@@ -148,10 +148,12 @@ async function boot() {
 
   // ---- 帧预算 governor：跨端动态分辨率的大脑（桌面 / 移动同一套，仅起点与下限不同）----
   const qualityGovernor = new QualityGovernor({
-    // targetFps 为「设置档」；effective 取 min(它, 屏幕实测刷新率)
+    // targetFps 为「设置档」；effective 取 min(它, 屏幕实测刷新率, maxTargetFps)
     targetFps: 120,
+    maxTargetFps: isMobile ? 60 : 240,
     minScale: isMobile ? 0.4 : 0.5,
     maxScale: 1,
+    stepMode: perfProfile === 'off' ? 'fine' : 'coarse',
   });
   let rawFrameMs = 16.7;
   engine.onRawFrame = (dtSeconds) => {
@@ -645,6 +647,10 @@ async function boot() {
     qualityGovernor.configure({
       maxScale: 1,
       targetFps: settings.frameTarget === 'auto' ? 120 : settings.frameTarget,
+      // 移动端 auto 档封顶 60：高刷屏上跑 120 只会把分辨率压得更低，得不偿失；
+      // 用户显式选 120 时尊重设置，不强制封顶。
+      maxTargetFps: isMobile && settings.frameTarget === 'auto' ? 60 : 240,
+      stepMode: perfProfile === 'off' ? 'fine' : 'coarse',
     });
     qualityGovernor.reset();
     engine.setQualityScale(qualityGovernor.scale);
@@ -1055,7 +1061,10 @@ async function boot() {
     },
     onFrameTarget: (v) => {
       settings.frameTarget = v;
-      qualityGovernor.configure({ targetFps: v === 'auto' ? 120 : v });
+      qualityGovernor.configure({
+        targetFps: v === 'auto' ? 120 : v,
+        maxTargetFps: isMobile && v === 'auto' ? 60 : 240,
+      });
       persistOptions(settings);
       markDirty();
     },
