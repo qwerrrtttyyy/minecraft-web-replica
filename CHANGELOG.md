@@ -4,6 +4,18 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [Unreleased] 质量改进（R1 / R5）- 2026-12-06
+
+### 工程改进
+
+- **tsconfig 收紧**：`noUnusedLocals` / `noUnusedParameters` 由 false 改为 true，并清理全部未使用变量 / 参数（ai、entity、world 等模块）。无行为变更。
+- **R1 拆分巨型文件**：`src/world/generator.ts` 的类型定义与群系档案（约 900 行）迁移至新模块 `src/world/terrainTypes.ts`；`generator.ts` 通过 `export * from './terrainTypes'` re-export，公共 API（含 Worker 侧 `blockIdSource` / `DefaultGenerator` 导入路径）保持不变。
+- **R5 存档迁移回归守卫**：新增 `test/save-migration.test.ts`（挂入 `verify` / `verify:node` / CI 阶段 6 / test-suites 清单）：
+  - golden schema 快照 `test/fixtures/save-v3.schema.json`——v3 顶层字段集合增删必须同步更新快照并在 CHANGELOG 说明兼容性；
+  - v1 / v2 / 未知版本 / 非对象输入一律判 null；
+  - dayTime 越界（负值 / >1 / NaN）整档拒绝而非夹回放行；
+  - palette 非字符串名或 edits 越界索引不会污染载档结果。
+
 ## [1.7.0-alpha.1] 热带风光 - 2026-12-05
 
 ### 内容更新：热带群系与高温生存

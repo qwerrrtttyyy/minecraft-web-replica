@@ -7,10 +7,11 @@
  *  2. 旧版本 / 损坏存档一律判 null（v3 明确不兼容 v1/v2）。
  *  3. dayTime 回拨（负值）与超界值必须被夹回合法区间，而不是原样放行。
  */
-import { describe, expect, it } from 'vitest';
+
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -18,7 +19,7 @@ async function loadSave() {
   return await import('../src/save/save');
 }
 
-/** 一份最小但合法的 v3 存档（与 save-v3-palette.test.ts 的构造方式一致） */
+/** 一份最小但合法的 v3 存档（字段集合与 validateSave 的要求对齐） */
 function minimalV3(overrides: Record<string, unknown> = {}) {
   return {
     version: 3,
@@ -27,11 +28,19 @@ function minimalV3(overrides: Record<string, unknown> = {}) {
     mode: 'survival',
     edits: [['0,0,0', 0] as [string, number]],
     player: { x: 0.5, y: 64, z: 0.5, yaw: 0, pitch: 0, fly: false },
-    survival: { health: 20, hunger: 20, breath: 10, saturation: 5, exhaustion: 0, mode: 'survival' },
+    survival: {
+      health: 20,
+      hunger: 20,
+      breath: 10,
+      saturation: 5,
+      inventory: [],
+      spawn: { x: 0, y: 64, z: 0 },
+    },
     dayTime: 0.25,
     hotbar: [null, null, null, null, null, null, null, null, null],
     slot: 0,
     settings: { sound: true, renderDistance: 6, sensitivity: 0.02, fov: 75 },
+    savedAt: 1700000000000,
     ...overrides,
   };
 }
@@ -59,16 +68,16 @@ describe('save migration guards (R5)', () => {
     expect(normalizeSave(null)).toBeNull();
   });
 
-  it('dayTime 回拨为负 / 超前于 1 时被夹回 [0,1)', async () => {
+  it('dayTime 回拨为负 / 超前于合法区间时整档拒绝（不原样放行）', async () => {
     const { normalizeSave } = await loadSave();
-    const back = normalizeSave(minimalV3({ dayTime: -0.5 }));
-    expect(back).not.toBeNull();
-    expect(back!.dayTime).toBeGreaterThanOrEqual(0);
-    expect(back!.dayTime).toBeLessThan(1);
-    const fwd = normalizeSave(minimalV3({ dayTime: 3.75 }));
-    expect(fwd).not.toBeNull();
-    expect(fwd!.dayTime).toBeGreaterThanOrEqual(0);
-    expect(fwd!.dayTime).toBeLessThan(1);
+    // validateSave 对 dayTime ∈ [0,1] 做硬校验：越界即视为坏档返回 null，
+    // 由上层走「无存档 / 隔离」路径——绝不允许带着非法时钟启动。
+    expect(normalizeSave(minimalV3({ dayTime: -0.5 }))).toBeNull();
+    expect(normalizeSave(minimalV3({ dayTime: 3.75 }))).toBeNull();
+    expect(normalizeSave(minimalV3({ dayTime: Number.NaN }))).toBeNull();
+    // 合法边界仍须通过，防止过度收紧导致正常档被误拒
+    expect(normalizeSave(minimalV3({ dayTime: 0 }))).not.toBeNull();
+    expect(normalizeSave(minimalV3({ dayTime: 1 }))).not.toBeNull();
   });
 
   it('palette 越界索引 / 非字符串名不会污染载档结果', async () => {

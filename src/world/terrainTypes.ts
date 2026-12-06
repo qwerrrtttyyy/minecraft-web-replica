@@ -5,7 +5,7 @@
  * 三类职责混在一处；本模块只承载「声明」。generator.ts 以 export * re-export 全部符号，
  * 所有既有 import 路径（src / test / mesh.worker）保持不变。
  */
-import { type BlockId } from '../core/types';
+import type { BlockId } from '../core/types';
 import type { VillageLayout } from './structures';
 import type { TreeSpecies } from './trees';
 /**

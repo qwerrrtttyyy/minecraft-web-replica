@@ -20,7 +20,8 @@ const testing = read('docs/TESTING.md');
 const changelog = read('CHANGELOG.md');
 const suites = read('scripts/test-suites.mjs');
 const architecture = read('docs/ARCHITECTURE.md');
-const generatorSrc = read('src/world/generator.ts');
+// R1 拆分后 BiomeId 真源位于 terrainTypes.ts（generator.ts 仅 re-export）
+const generatorSrc = read('src/world/terrainTypes.ts');
 
 /** 群系真源：BiomeId 联合成员数（新增群系只在联合末尾追加，文档计数以它为准） */
 const biomeUnion = generatorSrc.match(/export type BiomeId\s*=\s*([\s\S]*?);/);
