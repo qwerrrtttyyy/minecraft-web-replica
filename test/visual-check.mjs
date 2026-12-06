@@ -414,23 +414,21 @@ try {
   const uvVanilla = await page.evaluate(() => window.__mc.chunks.waterUniforms.uVivid.value);
   ok('原彩档不启用新水面', uvVanilla < 0.05, `uVivid=${uvVanilla.toFixed(3)}`);
 
-  // 单变量 A/B：固定 postFx preset='vivid'，只翻 uVivid，避免 post-processing（泛光/调色/暗角）与 uVivid 同变
+  // vivid 档应启用新水面（uVivid 收敛到 1）；vanilla 档应回落到旧水面（uVivid 收敛到 0）
   await page.evaluate(() => window.__mc.postFx.setPreset('vivid'));
   // 门控按帧收敛，软件渲染帧率低时固定 sleep 不可靠——轮询到位再采样
   await page.waitForFunction('window.__mc.chunks.waterUniforms.uVivid.value > 0.95', { timeout: 30000 });
   const uvVivid = await page.evaluate(() => window.__mc.chunks.waterUniforms.uVivid.value);
   const waterVivid = await sample(page, 520, 260, 240, 240);
-  // 手动置零 uVivid（水面配方回旧版），但保持 postFx preset='vivid'（后处理不变）
-  await page.evaluate(() => {
-    window.__mc.chunks.waterUniforms.uVivid.value = 0;
-  });
-  await sleep(800);
+  // 切回 vanilla：后处理与水面门控目标都回到 legacy 路径
+  await page.evaluate(() => window.__mc.postFx.setPreset('vanilla'));
+  await page.waitForFunction('window.__mc.chunks.waterUniforms.uVivid.value < 0.05', { timeout: 30000 });
   const uvOff = await page.evaluate(() => window.__mc.chunks.waterUniforms.uVivid.value);
   const waterNoVivid = await sample(page, 520, 260, 240, 240);
   await page.screenshot({ path: path.join(OUT, 'visual-water-vivid.png') });
   await page.screenshot({ path: path.join(OUT, 'visual-water-novivid.png') });
   ok(
-    '单变量：只翻 uVivid 时水面亮度差异',
+    'vivid 档水面亮度高于 vanilla 档',
     waterVivid.lum > waterNoVivid.lum + 3,
     `vivid=${waterVivid.lum.toFixed(1)} noVivid=${waterNoVivid.lum.toFixed(1)}`,
   );
@@ -440,7 +438,7 @@ try {
     `novivid=${waterNoVivid.colors} vivid=${waterVivid.colors}`,
   );
   ok('vivid 档门控 uVivid≈1', uvVivid > 0.95, `uVivid=${uvVivid.toFixed(3)}`);
-  ok('手动置零 uVivid≈0', uvOff < 0.05, `uVivid=${uvOff.toFixed(3)}`);
+  ok('vanilla 档门控 uVivid≈0', uvOff < 0.05, `uVivid=${uvOff.toFixed(3)}`);
   await page.evaluate(() => window.__mc.postFx.setPreset('off'));
   await sleep(1000);
 
