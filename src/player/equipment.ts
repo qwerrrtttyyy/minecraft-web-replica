@@ -29,6 +29,12 @@ export interface EquipmentDef {
   miningSpeed?: number;
   /** 护甲点数（每点减伤 4%，上限 20 点） */
   armor?: number;
+  /** 攻击完整冷却（秒）：蓄满才造成全额伤害；仅武器 / 工具 */
+  attackTime?: number;
+  /** 近战击退倍率（1 = 基准）；仅武器 / 工具 */
+  knockback?: number;
+  /** 横扫等级（0 = 不触发）；基础装备均为 0，由「横扫之刃」附魔提升 */
+  sweepLevel?: number;
   /** 耐久上限 */
   durability: number;
 }
@@ -58,6 +64,27 @@ const TOOL_KINDS: { kind: ToolKind; label: string }[] = [
   { kind: 'axe', label: '斧' },
   { kind: 'shovel', label: '锹' },
 ];
+
+/**
+ * 攻击完整冷却（秒）按工具类别：材质不参与（对齐 Java 版 attackSpeed 口径）。
+ * 剑最快、斧最慢但击退更重；数值为「蓄满蓄力条」所需时间。
+ */
+const ATTACK_TIME_BY_KIND: Record<string, number> = {
+  sword: 0.63,
+  axe: 1.0,
+  pickaxe: 0.83,
+  shovel: 0.83,
+  hoe: 0.9,
+};
+
+/** 近战击退倍率：斧最重、剑居中、其余偏轻 */
+const KNOCKBACK_BY_KIND: Record<string, number> = {
+  sword: 1.0,
+  axe: 1.2,
+  pickaxe: 0.8,
+  shovel: 0.8,
+  hoe: 0.9,
+};
 
 interface ArmorMaterial {
   material: EquipMaterial;
@@ -116,6 +143,9 @@ function buildEquipment(): Record<string, EquipmentDef> {
       kind: 'sword',
       material: tier.material,
       attack: tier.attack,
+      attackTime: ATTACK_TIME_BY_KIND.sword,
+      knockback: KNOCKBACK_BY_KIND.sword,
+      sweepLevel: 0,
       durability: tier.durability,
     };
     for (const tool of TOOL_KINDS) {
@@ -127,6 +157,8 @@ function buildEquipment(): Record<string, EquipmentDef> {
         kind: tool.kind,
         material: tier.material,
         miningSpeed: tier.miningSpeed,
+        attackTime: ATTACK_TIME_BY_KIND[tool.kind],
+        knockback: KNOCKBACK_BY_KIND[tool.kind],
         durability: tier.durability,
       };
     }
@@ -138,6 +170,8 @@ function buildEquipment(): Record<string, EquipmentDef> {
     tile: 'copper_hoe',
     kind: 'hoe',
     material: 'copper',
+    attackTime: ATTACK_TIME_BY_KIND.hoe,
+    knockback: KNOCKBACK_BY_KIND.hoe,
     durability: 190,
   };
   for (const mat of ARMOR_MATERIALS) {

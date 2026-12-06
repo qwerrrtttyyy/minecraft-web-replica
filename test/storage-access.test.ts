@@ -126,7 +126,7 @@ function findViolations(
   };
 
   for (const sf of program.getSourceFiles()) {
-    if (!sf.fileName.startsWith(`${root}${path.sep}`)) continue;
+    if (!isUnder(root, sf.fileName)) continue;
     const visit = (node: ts.Node): void => {
       if (ts.isPropertyAccessExpression(node) && STORAGE_PROPS.has(node.name.text)) {
         if (isChunkStorage(node.expression, checker)) record(sf, node);
@@ -147,6 +147,16 @@ function findViolations(
 
 /** 与 findViolations 内部一致的相对路径键（虚拟工程也用它做白名单键） */
 const relKey = (f: string): string => path.relative(ROOT, f).split(path.sep).join('/');
+
+/**
+ * file 是否位于 dir 之内（含多级）。
+ * TypeScript 返回的 `SourceFile.fileName` 一律用正斜杠，而 `path.join` / `path.sep`
+ * 在 Windows 下是反斜杠，直接 startsWith 会全部漏判 —— 这里改用 path.relative 归一化比较。
+ */
+function isUnder(dir: string, file: string): boolean {
+  const rel = path.relative(dir, file);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
 
 function format(hits: Hit[]): string {
   return hits.map((h) => `${h.rel}:${h.line}  ${h.text}`).join('\n');
@@ -212,7 +222,7 @@ describe('存储访问器守卫', () => {
     expect(hits, `绕过访问器的裸缓冲访问：\n${format(hits)}`).toEqual([]);
 
     // 扫描面自检：程序必须真的覆盖到全部 src 文件
-    const scanned = program.getSourceFiles().filter((sf) => sf.fileName.startsWith(`${SRC}${path.sep}`));
+    const scanned = program.getSourceFiles().filter((sf) => isUnder(SRC, sf.fileName));
     const onDisk = listTsFiles(SRC).length;
     expect(scanned.length).toBe(onDisk);
     expect(scanned.length).toBeGreaterThan(100);
@@ -279,7 +289,7 @@ describe('存储访问器守卫', () => {
     const checker = program.getTypeChecker();
     const escapes: string[] = [];
     for (const sf of program.getSourceFiles()) {
-      if (!sf.fileName.startsWith(`${SRC}${path.sep}`)) continue;
+      if (!isUnder(SRC, sf.fileName)) continue;
       const visit = (node: ts.Node): void => {
         if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
           const name = node.expression.name.text;

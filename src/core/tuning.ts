@@ -362,8 +362,16 @@ export const RANGED = {
   arrowGravity: 12,
   arrowDamage: 5,
   arrowLifetime: 6,
+  /** 拉弦口径：拉满所需秒数，松开后按蓄力缩放初速 / 伤害（详见 player/rangedRules.ts） */
+  bowDrawTime: 1.0,
+  bowMinSpeedScale: 0.35,
+  bowMinDamageScale: 0.2,
   bowCooldown: 0.72,
   bowExhaust: 0.06,
+  /** 雪球：0 伤害但击退拉满（投射物参数，ArrowManager 消费） */
+  snowballSpeed: 18,
+  snowballGravity: 8,
+  snowballKnockback: 2.2,
   // 熟肉数值从 FOOD_VALUES 派生，避免与食物数值中心双源
   cooked_porkchop: { food: FOOD_VALUES.cooked_porkchop.food },
   cooked_beef: { food: FOOD_VALUES.cooked_beef.food },
@@ -786,4 +794,22 @@ export const HEAT_WAVE = {
   damageRateBoost: 1.5,
   damageBonus: 1,
   blend: 2,
+} as const;
+
+/**
+ * 战斗核心数值中心（1.7.0-alpha.1「带上兵甲」PR-1）。
+ * - chargeFloor / chargeCurve：蓄力伤害系数 = floor + (1-floor) * p^curve；
+ * - minInterval：最小出手间隔（允许提前出手，但限制连点刷帧）；
+ * - critMultiplier：暴击（会心一击）伤害倍率；
+ * - baseAttackTime：徒手攻击完整冷却（秒）；
+ * - knockbackBase / knockbackMax：近战基础击退速度与倍率封顶。
+ */
+export const COMBAT = {
+  chargeFloor: 0.2,
+  chargeCurve: 2,
+  minInterval: 0.15,
+  critMultiplier: 1.5,
+  baseAttackTime: 0.55,
+  knockbackBase: 3.2,
+  knockbackMax: 6.4,
 } as const;

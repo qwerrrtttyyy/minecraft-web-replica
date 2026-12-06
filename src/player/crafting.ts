@@ -246,6 +246,13 @@ export const CRAFTING_RECIPES: Recipe[] = [
     result: { material: 'item:arrow', count: 4 },
   },
   {
+    // 雪球：1 个雪块出 4 个，2×2 个人格即可合成（PR-2 投掷物）
+    id: 'snowball',
+    label: '雪球',
+    shapeless: ['snow'],
+    result: { material: 'item:snowball', count: 4 },
+  },
+  {
     // 堆肥桶：2×2 个人合成格即可制作，保证生存模式能进入堆肥→施肥闭环
     id: 'composter',
     label: '堆肥桶',

@@ -6,6 +6,7 @@ import {
   type MiningPayload,
   type UseItemPayload,
 } from '../services/plugins/extensions';
+import { chargeScale } from './combatRules';
 import { equipmentDef } from './equipment';
 
 /**
@@ -57,14 +58,19 @@ export function resolveAttack(
   ext: ExtensionRegistry | null | undefined,
   toolId: string | null,
   target: string,
+  /** 蓄力完成度 0~1；由核心统一按二次曲线缩放，插件只决定基础伤害 */
+  charge = 1,
 ): number {
-  if (!ext?.has(EXTENSION_POINTS.PLAYER_ATTACK)) return BASE_ATTACK;
-  const { payload } = ext.reduce<AttackPayload>(EXTENSION_POINTS.PLAYER_ATTACK, {
-    amount: BASE_ATTACK,
-    toolId,
-    target,
-  });
-  return Number.isFinite(payload.amount) ? Math.max(0, payload.amount) : BASE_ATTACK;
+  let amount = BASE_ATTACK;
+  if (ext?.has(EXTENSION_POINTS.PLAYER_ATTACK)) {
+    const { payload } = ext.reduce<AttackPayload>(EXTENSION_POINTS.PLAYER_ATTACK, {
+      amount: BASE_ATTACK,
+      toolId,
+      target,
+    });
+    amount = Number.isFinite(payload.amount) ? Math.max(0, payload.amount) : BASE_ATTACK;
+  }
+  return amount * chargeScale(charge);
 }
 
 /** 返回 true 表示插件已处理这次右键，Player 不再走默认的放置 / 进食流程 */

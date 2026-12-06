@@ -1,0 +1,34 @@
+id: W02
+title: 武器库（弓蓄力 / 雪球投掷物 / 新物品与配方）
+description: |
+  「带上兵甲，随我出征」第二段（PR-2 首批）：弓从一键满伤改为 Java 式拉弦蓄力，
+  伤害 / 初速按蓄力缩放；新增雪球投掷物（0 伤害、击退拉满）并把 ArrowManager 泛化为
+  可参数化投射物管理器；物品与配方登记进 ITEMS / CRAFTING_RECIPES，规则集中在
+  rangedRules.ts（纯逻辑），接线只在 player.ts / main.ts。
+touch:
+  allow:
+    - src/core/tuning.ts
+    - src/player/rangedRules.ts
+    - src/player/player.ts
+    - src/player/survival.ts
+    - src/player/crafting.ts
+    - src/entity/projectile.ts
+    - src/services/events/GameEvents.ts
+    - src/main.ts
+    - test/ranged.test.ts
+    - package.json
+    - scripts/test-suites.mjs
+    - docs/agent/tasks/W02-weapons.yaml
+    - docs/TESTING.md
+    - README.md
+    - CHANGELOG.md
+  deny:
+    - src/plugins/**
+    - src/save/**
+    - src/services/**
+outputs:
+  - 拉弦进度走幂次 1.5 曲线；初速保留 35%~100%、伤害 20%~100%，满蓄等于原有满伤口径
+  - 弓为按住右键拉弦、松手击发；HUD 蓄力条在拉弓时切换为弓进度
+  - 雪球 0 伤害、击退倍率 2.2，1 个雪块合成 4 个（2×2 个人格可做）
+  - ArrowManager 泛化为投射物：初速 / 重力 / 击退倍率 / 贴图 / 命中色参数化，非箭网格按需共享
+  - test:ranged 8 组挂入 verify 与 verify:node；全量 Vitest 76 文件 / 493 项全绿
