@@ -95,7 +95,7 @@ describe('structure', () => {
 
     // 1) 模板种类与常量
     ok(
-      '六种结构种类顺序固定（深邃之海追加沉船 / 海底遗迹，热带风光追加火山遗迹）',
+      '九种结构种类顺序固定（深邃之海与热带风光追加后，草原生态再追干草堆 / 废弃畜棚 / 牧场围栏）',
       assert.deepStrictEqual(STRUCTURE_KINDS, [
         'village_house',
         'mineshaft',
@@ -103,6 +103,9 @@ describe('structure', () => {
         'shipwreck',
         'ocean_ruins',
         'tropical_ruin',
+        'haystack',
+        'abandoned_barn',
+        'ranch_paddock',
       ]) === undefined,
     );
     ok(

@@ -9,7 +9,17 @@
  */
 import { villageHash } from '../core/village';
 
-export type StructureKind = 'village_house' | 'mineshaft' | 'dungeon' | 'shipwreck' | 'ocean_ruins' | 'tropical_ruin';
+export type StructureKind =
+  | 'village_house'
+  | 'mineshaft'
+  | 'dungeon'
+  | 'shipwreck'
+  | 'ocean_ruins'
+  | 'tropical_ruin'
+  // v1.6.5 草原生态
+  | 'haystack'
+  | 'abandoned_barn'
+  | 'ranch_paddock';
 /** 村庄设施部件：不走 STRUCTURE_KINDS 的网格判定，由村庄布局直接摆放 */
 export type StructurePartKind = StructureKind | 'village_well' | 'village_lamp';
 
@@ -43,6 +53,10 @@ export const STRUCTURE_KINDS: readonly StructureKind[] = [
   'shipwreck',
   'ocean_ruins',
   'tropical_ruin',
+  // v1.6.5 草原生态
+  'haystack',
+  'abandoned_barn',
+  'ranch_paddock',
 ];
 
 const OAK: StructurePalette = {
@@ -179,6 +193,9 @@ export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   shipwreck: 96,
   ocean_ruins: 112,
   tropical_ruin: 96,
+  haystack: 64,
+  abandoned_barn: 96,
+  ranch_paddock: 96,
 };
 export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   // 村庄簇上线后孤屋降频：多栋成村由 VILLAGE 网格负责，孤屋只做点缀
@@ -188,6 +205,10 @@ export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   shipwreck: 0.3,
   ocean_ruins: 0.28,
   tropical_ruin: 0.3,
+  // 干草堆小而多，畜棚 / 围栏院中等密度
+  haystack: 0.16,
+  abandoned_barn: 0.2,
+  ranch_paddock: 0.22,
 };
 export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   village_house: 0x1d01,
@@ -196,6 +217,9 @@ export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   shipwreck: 0x1d04,
   ocean_ruins: 0x1d05,
   tropical_ruin: 0x1d06,
+  haystack: 0x1d07,
+  abandoned_barn: 0x1d08,
+  ranch_paddock: 0x1d09,
 };
 export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   village_house: 0,
@@ -204,6 +228,16 @@ export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   shipwreck: 0,
   ocean_ruins: 0,
   tropical_ruin: 0,
+  haystack: 0,
+  abandoned_barn: 0,
+  ranch_paddock: 0,
+};
+
+/** 结构群系白名单：未列出者保持「所有非海洋 / 海滩群系」的默认行为 */
+export const STRUCTURE_BIOMES: Partial<Record<StructureKind, readonly string[]>> = {
+  haystack: ['plains', 'savanna'],
+  abandoned_barn: ['plains', 'savanna'],
+  ranch_paddock: ['plains', 'savanna'],
 };
 
 /** 无表群系（含插件新群系）回退橡木，不因缺色板跳过结构 */
@@ -404,6 +438,83 @@ export function buildStructure(kind: StructureKind, palette: StructurePalette): 
     put(1, 1, 5, palette.light);
     put(5, 1, 1, palette.light);
     return { kind, width: 7, height: 3, depth: 7, blocks };
+  }
+
+  if (kind === 'haystack') {
+    // 圆锥形干草堆：3×3 底 + 2×2 中层 + 单顶，全部用干草捆
+    for (let dz = 0; dz < 3; dz++) {
+      for (let dx = 0; dx < 3; dx++) put(dx, 0, dz, 'hay_bale');
+    }
+    for (const [dx, dz] of [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ] as const) {
+      put(dx, 1, dz, 'hay_bale');
+    }
+    put(0, 2, 0, 'hay_bale');
+    return { kind, width: 3, height: 3, depth: 3, blocks };
+  }
+
+  if (kind === 'abandoned_barn') {
+    // 废弃畜棚：木地板 + 木板墙，墙面刻意缺几块透光；屋顶两层斜坡
+    for (let dz = 0; dz < 9; dz++) {
+      for (let dx = 0; dx < 7; dx++) put(dx, 0, dz, palette.floor);
+    }
+    for (let dy = 1; dy <= 3; dy++) {
+      for (let dz = 0; dz < 9; dz++) {
+        if (!(dy === 1 && dz === 4)) put(0, dy, dz, palette.wall);
+        if (!(dy === 2 && dz === 2)) put(6, dy, dz, palette.wall);
+      }
+      for (let dx = 1; dx < 6; dx++) {
+        if (!(dy === 1 && dx === 3)) put(dx, dy, 0, palette.wall);
+        put(dx, dy, 8, palette.wall);
+      }
+    }
+    for (let dz = 0; dz < 9; dz++) {
+      for (let dx = 0; dx < 7; dx++) put(dx, 4, dz, palette.roof);
+    }
+    for (let dz = 2; dz < 7; dz++) {
+      for (let dx = 2; dx < 5; dx++) put(dx, 5, dz, palette.roof);
+    }
+    // 舱内散落的干草与一束透光的破口
+    put(2, 1, 2, 'hay_bale');
+    put(3, 1, 2, 'hay_bale');
+    put(2, 2, 2, 'hay_bale');
+    put(4, 1, 6, 'hay_bale');
+    put(3, 3, 0, palette.accent);
+    return { kind, width: 7, height: 6, depth: 9, blocks };
+  }
+
+  if (kind === 'ranch_paddock') {
+    // 牧场围栏院：一圈木柱横杆，南侧留门洞；院内水槽与一捆干草
+    for (let i = 0; i < 9; i++) {
+      for (const [dx, dz] of [
+        [i, 0],
+        [i, 8],
+        [0, i],
+        [8, i],
+      ] as const) {
+        if (dz === 0 && dx >= 3 && dx <= 5) continue;
+        put(dx, 1, dz, palette.wall);
+        put(dx, 2, dz, palette.floor);
+      }
+    }
+    for (const [dx, dz] of [
+      [0, 0],
+      [8, 0],
+      [0, 8],
+      [8, 8],
+    ] as const) {
+      put(dx, 3, dz, palette.wall);
+    }
+    put(4, 1, 4, 'stone');
+    put(4, 1, 5, 'stone');
+    put(4, 2, 4, 'water');
+    put(4, 2, 5, 'water');
+    put(2, 1, 2, 'hay_bale');
+    return { kind, width: 9, height: 4, depth: 9, blocks };
   }
 
   for (let dz = 0; dz < 9; dz++) {

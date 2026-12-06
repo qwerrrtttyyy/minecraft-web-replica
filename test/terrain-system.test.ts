@@ -222,8 +222,8 @@ describe('terrain-system', () => {
         ok('簇花末位追加为 id 189', !!bloom && bloom.id === 189, bloom ? `${bloom.id}` : 'missing');
         ok('簇花掉落自身', !!bloom && bloom.drops.length === 1 && bloom.drops[0].name === 'self');
         ok(
-          '方块总数由 168 增至 227（簇花 + 极寒冰 + 深邃之海 + 热带风光）',
-          reg.all().length === 227,
+          '方块总数由 168 增至 231（簇花 + 极寒冰 + 深邃之海 + 热带风光 + 草原生态）',
+          reg.all().length === 231,
           `${reg.all().length}`,
         );
         const atlasSrc = fs.readFileSync(path.join(__dirname, '../src/gfx/atlas.ts'), 'utf8');
@@ -237,8 +237,8 @@ describe('terrain-system', () => {
         );
       }
       ok(
-        '内置方块总数 227 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26）',
-        all.length === 227,
+        '内置方块总数 231 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 草原生态 4）',
+        all.length === 231,
         `${all.length}`,
       );
       ok(
@@ -316,6 +316,13 @@ describe('terrain-system', () => {
           reg.byNameGet('tiki_torch')?.id === 254 &&
           reg.byNameGet('tiki_torch')?.lightEmission === 14 &&
           reg.byNameGet('mangrove_sapling')?.id === 255,
+      );
+      ok(
+        '草原生态段 id 256~259 末位追加用满：银草 / 草甸蓟 / 金菊 / 干草捆',
+        reg.byNameGet('silvergrass')?.id === 256 &&
+          reg.byNameGet('meadow_thistle')?.id === 257 &&
+          reg.byNameGet('goldenrod')?.id === 258 &&
+          reg.byNameGet('hay_bale')?.id === 259,
       );
       ok('黑色羊毛仍为 id 44（旧存档差分有效）', reg.byNameGet('black_wool').id === 44);
       ok(
@@ -1123,8 +1130,8 @@ describe('terrain-system', () => {
       const { reg } = make(1);
       const all = reg.all();
       ok(
-        '方块总数增至 227（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26）',
-        all.length === 227,
+        '方块总数增至 231（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 草原生态 4）',
+        all.length === 231,
         `${all.length}`,
       );
       ok(
@@ -1316,8 +1323,8 @@ describe('terrain-system', () => {
         reg.byNameGet('coal_ore').drops[0].max === 2,
     );
     ok(
-      '方块总数 227（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26）',
-      reg.all().length === 227,
+      '方块总数 231（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 草原生态 4）',
+      reg.all().length === 231,
     );
     // 矿产扩充掉落闭环：银 / 锡粗矿、紫水晶宝石
     ok(

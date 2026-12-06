@@ -328,6 +328,205 @@ export function buildZombie(): MobModel {
   };
 }
 
+/** 马：长身长颈、鬃毛与长尾，草原上最高大的动物 */
+export function buildHorse(): MobModel {
+  const group = new THREE.Group();
+  const coat = lambert(0x8a5a32);
+  const dark = lambert(0x4a2f1c);
+  const mane = lambert(0x2f1d10);
+  const body = box(0.8, 0.62, 1.45, coat);
+  body.position.y = 1.12;
+  const neck = box(0.32, 0.6, 0.32, coat);
+  neck.position.set(0, 1.62, 0.62);
+  const head = box(0.34, 0.34, 0.62, coat);
+  head.position.set(0, 1.92, 0.86);
+  const muzzle = box(0.24, 0.22, 0.2, dark);
+  muzzle.position.set(0, 1.84, 1.2);
+  const maneBox = box(0.12, 0.62, 0.16, mane);
+  maneBox.position.set(0, 1.66, 0.44);
+  const tail = box(0.12, 0.5, 0.12, dark);
+  tail.position.set(0, 1.18, -0.82);
+  const earL = box(0.08, 0.16, 0.06, coat);
+  earL.position.set(-0.12, 2.14, 0.8);
+  const earR = earL.clone();
+  earR.position.x = 0.12;
+  const eyeM = lambert(0x1a1a1a);
+  const eyeL = box(0.07, 0.07, 0.02, eyeM);
+  eyeL.position.set(-0.14, 1.98, 1.12);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.14;
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.24, 0.5],
+    [0.24, 0.5],
+    [-0.24, -0.5],
+    [0.24, -0.5],
+  ] as const) {
+    const leg = limb(0.16, 0.82, 0.16, dark);
+    leg.position.set(x, 0.82, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, neck, head, muzzle, maneBox, tail, earL, earR, eyeL, eyeR);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.55 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      legs[2].rotation.x = -s;
+      legs[3].rotation.x = s;
+    },
+  };
+}
+
+/** 野牛：厚重躯干 + 肩峰 + 弯角，草原上最壮实的动物 */
+export function buildBison(): MobModel {
+  const group = new THREE.Group();
+  const fur = lambert(0x4a3524);
+  const dark = lambert(0x33241a);
+  const horn = lambert(0xd8cfc0);
+  const body = box(1.0, 0.78, 1.4, fur);
+  body.position.y = 1.05;
+  const hump = box(0.9, 0.42, 0.6, dark);
+  hump.position.set(0, 1.5, 0.32);
+  const head = box(0.55, 0.5, 0.5, dark);
+  head.position.set(0, 1.18, 0.86);
+  const beard = box(0.34, 0.26, 0.12, dark);
+  beard.position.set(0, 0.86, 0.98);
+  const hornL = box(0.24, 0.08, 0.08, horn);
+  hornL.position.set(-0.36, 1.44, 0.86);
+  const hornR = hornL.clone();
+  hornR.position.x = 0.36;
+  const eyeM = lambert(0x101010);
+  const eyeL = box(0.07, 0.07, 0.02, eyeM);
+  eyeL.position.set(-0.2, 1.24, 1.1);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.2;
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.3, 0.48],
+    [0.3, 0.48],
+    [-0.3, -0.48],
+    [0.3, -0.48],
+  ] as const) {
+    const leg = limb(0.2, 0.72, 0.2, dark);
+    leg.position.set(x, 0.72, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, hump, head, beard, hornL, hornR, eyeL, eyeR);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.45 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      legs[2].rotation.x = -s;
+      legs[3].rotation.x = s;
+    },
+  };
+}
+
+/** 羊驼：蓬松身 + 长颈小耳，温顺的产毛动物 */
+export function buildAlpaca(): MobModel {
+  const group = new THREE.Group();
+  const wool = lambert(0xe8dcc8);
+  const face = lambert(0xc9b8a0);
+  const body = box(0.72, 0.62, 1.0, wool);
+  body.position.y = 1.05;
+  const neck = box(0.26, 0.72, 0.26, wool);
+  neck.position.set(0, 1.75, 0.4);
+  const head = box(0.34, 0.32, 0.34, wool);
+  head.position.set(0, 2.14, 0.4);
+  const muzzle = box(0.28, 0.22, 0.08, face);
+  muzzle.position.set(0, 2.08, 0.58);
+  const earL = box(0.08, 0.14, 0.06, face);
+  earL.position.set(-0.14, 2.36, 0.36);
+  const earR = earL.clone();
+  earR.position.x = 0.14;
+  const eyeM = lambert(0x1a1a1a);
+  const eyeL = box(0.07, 0.07, 0.02, eyeM);
+  eyeL.position.set(-0.12, 2.2, 0.6);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.12;
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.22, 0.34],
+    [0.22, 0.34],
+    [-0.22, -0.34],
+    [0.22, -0.34],
+  ] as const) {
+    const leg = limb(0.14, 0.68, 0.14, face);
+    leg.position.set(x, 0.68, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, neck, head, muzzle, earL, earR, eyeL, eyeR);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.6 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      legs[2].rotation.x = -s;
+      legs[3].rotation.x = s;
+    },
+  };
+}
+
+/** 狐狸：小体型、尖吻大尾，轻快敏捷 */
+export function buildFox(): MobModel {
+  const group = new THREE.Group();
+  const orange = lambert(0xd8722c);
+  const cream = lambert(0xf2ece0);
+  const dark = lambert(0x2a1c14);
+  const body = box(0.42, 0.34, 0.72, orange);
+  body.position.y = 0.5;
+  const head = box(0.34, 0.32, 0.34, orange);
+  head.position.set(0, 0.74, 0.44);
+  const snout = box(0.18, 0.14, 0.2, cream);
+  snout.position.set(0, 0.66, 0.64);
+  const nose = box(0.07, 0.07, 0.04, dark);
+  nose.position.set(0, 0.68, 0.75);
+  const earL = box(0.08, 0.16, 0.06, orange);
+  earL.position.set(-0.12, 0.98, 0.4);
+  const earR = earL.clone();
+  earR.position.x = 0.12;
+  const tail = box(0.18, 0.18, 0.44, cream);
+  tail.position.set(0, 0.56, -0.5);
+  const tailBase = box(0.18, 0.18, 0.16, orange);
+  tailBase.position.set(0, 0.52, -0.32);
+  const eyeM = lambert(0x1a1a1a);
+  const eyeL = box(0.06, 0.06, 0.02, eyeM);
+  eyeL.position.set(-0.12, 0.8, 0.6);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.12;
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.14, 0.24],
+    [0.14, 0.24],
+    [-0.14, -0.24],
+    [0.14, -0.24],
+  ] as const) {
+    const leg = limb(0.1, 0.42, 0.1, dark);
+    leg.position.set(x, 0.42, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, head, snout, nose, earL, earR, tail, tailBase, eyeL, eyeR);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.8 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      legs[2].rotation.x = -s;
+      legs[3].rotation.x = s;
+    },
+  };
+}
+
 /** 牛：白身棕斑、双角与粉鼻 */
 export function buildCow(): MobModel {
   const group = new THREE.Group();
