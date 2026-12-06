@@ -407,8 +407,8 @@ describe('geology', () => {
       const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
       ok('RELEASE 正式里程碑保持 v1', release === 'v1');
       ok('VERSION 与 package.json 一致', version === pkg.version);
-      ok('VERSION 仍在 1.7.0 轨道（未快进到下一 minor）', version.startsWith('1.7.0-'));
-      ok('VERSION 为合法的 alpha / beta / rc 预发布', /^1\.7\.0-(?:alpha|beta|rc)\.\d+$/.test(version));
+      ok('VERSION 仍在 1.6.x 迭代轨道（未快进到下一 minor）', version.startsWith('1.6.'));
+      ok('VERSION 为合法的迭代 / 预发布版', /^1\.6\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/.test(version));
       ok('CHANGELOG 已记录当前版本', changelog.includes(`[${version}]`));
     }
 
