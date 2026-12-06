@@ -666,6 +666,76 @@ CHECKS = [
         "W02：test:ranged 挂入 verify/verify:node",
         lambda: "test:ranged" in pkg_scripts() and (ROOT / "test/ranged.test.ts").exists() and "test:ranged" in verify_chain(),
     ),
+    # ---- 实体 AI 全面升级（AI00~AI09 / 1.8.0-alpha.1 心智觉醒）----
+    # 阶段 A（设计期）：实现尚未落地，检查只断言「关键词在声明它的任务卡中出现」，
+    # 保证 check:tasks --strict 在设计阶段不红。
+    # 阶段 C（实现期，AI08 / 计划 Task 10 Step 6）：逐条收紧为真实符号检查
+    # （文件存在 / 导出存在 / verify 链包含 / CHANGELOG 章节存在）。
+    (
+        "ai overhaul tasks",
+        "AI00：实体 AI 升级十张任务卡齐备（AI00~AI09）",
+        lambda: len(list((ROOT / "docs/agent/tasks").glob("AI0*.yaml"))) >= 10
+        and "ai overhaul tasks" in read("docs/agent/tasks/AI00-validator.yaml"),
+    ),
+    (
+        "ai overhaul spec",
+        "AI00：设计规格存在且含「决策记录」与「验收标准」",
+        lambda: (ROOT / "docs/superpowers/specs/2026-12-06-entity-ai-overhaul-design.md").exists()
+        and "决策记录" in read("docs/superpowers/specs/2026-12-06-entity-ai-overhaul-design.md")
+        and "验收标准" in read("docs/superpowers/specs/2026-12-06-entity-ai-overhaul-design.md"),
+    ),
+    (
+        "ai overhaul plan",
+        "AI00：实施计划存在且含「Review Focus」与任务分解",
+        lambda: (ROOT / "docs/superpowers/plans/2026-12-06-entity-ai-overhaul.md").exists()
+        and "## Review Focus" in read("docs/superpowers/plans/2026-12-06-entity-ai-overhaul.md")
+        and "### Task 1" in read("docs/superpowers/plans/2026-12-06-entity-ai-overhaul.md"),
+    ),
+    (
+        "ai perception v2",
+        "AI01：感知层 v2（阶段 A：关键词在 AI01-perception.yaml 中声明）",
+        lambda: "ai perception v2" in read("docs/agent/tasks/AI01-perception.yaml"),
+    ),
+    (
+        "ai memory",
+        "AI02：记忆层（阶段 A：关键词在 AI02-memory.yaml 中声明）",
+        lambda: "ai memory" in read("docs/agent/tasks/AI02-memory.yaml"),
+    ),
+    (
+        "ai pathfinding",
+        "AI03：寻路与运动（阶段 A：关键词在 AI03-pathfinding.yaml 中声明）",
+        lambda: "ai pathfinding" in read("docs/agent/tasks/AI03-pathfinding.yaml"),
+    ),
+    (
+        "ai goals",
+        "AI04：目标层（阶段 A：关键词在 AI04-goals.yaml 中声明）",
+        lambda: "ai goals" in read("docs/agent/tasks/AI04-goals.yaml"),
+    ),
+    (
+        "ai combat",
+        "AI05：战斗升级（阶段 A：关键词在 AI05-combat.yaml 中声明）",
+        lambda: "ai combat" in read("docs/agent/tasks/AI05-combat.yaml"),
+    ),
+    (
+        "ai difficulty",
+        "AI06：难度系统（阶段 A：关键词在 AI06-difficulty.yaml 中声明）",
+        lambda: "ai difficulty" in read("docs/agent/tasks/AI06-difficulty.yaml"),
+    ),
+    (
+        "ai tree v2",
+        "AI07：行为树 v2（阶段 A：关键词在 AI07-tree-v2.yaml 中声明）",
+        lambda: "ai tree v2" in read("docs/agent/tasks/AI07-tree-v2.yaml"),
+    ),
+    (
+        "ai suite",
+        "AI08：测试组接入门禁（阶段 A：关键词在 AI08-test-gates.yaml 中声明）",
+        lambda: "ai suite" in read("docs/agent/tasks/AI08-test-gates.yaml"),
+    ),
+    (
+        "ai overhaul release",
+        "AI09：版本与文档收口（阶段 A：关键词在 AI09-release-docs.yaml 中声明）",
+        lambda: "ai overhaul release" in read("docs/agent/tasks/AI09-release-docs.yaml"),
+    ),
 ]
 
 

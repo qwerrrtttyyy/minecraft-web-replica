@@ -1,0 +1,32 @@
+id: AI07
+title: 行为树 v2——双 schema / 节点扩库 / 13 种生物行为统一到 JSON
+description: |
+  数据源统一 + 插件可扩展：
+  - 现状 13 种生物行为一半在 src/ai/behaviors.ts（TS 常量）、一半在 src/ai/behaviors/*.json（4 个）
+  - 行为树 JSON 增加 schemaVersion 2 与 goal 分组，v1 继续可编译（向后兼容，mod 不破）
+  - 条件节点扩库：CanSeeTarget / HasMemory / MemoryFresh / GoalIs / InFov / NearbyCount / HazardNearby / IsShaded
+  - 动作节点扩库：MoveTo / SearchLastKnown / SeekShade / EatGrass / ShootArrow / Graze / Idle
+  - AIService.registerNode 暴露节点注册口（唯一注册口仍是 src/ai/registry.ts）
+  - 13 种生物行为全部迁到 JSON；behaviors.ts 只留参数化工厂（如 fishBehavior(speed)）
+  - 保留 pig / sheep / zombie / skeleton 四个既有 JSON 文件名（validate.py 契约依赖）
+  - test/ai-tree-v2.test.ts（~18 组）
+touch:
+  allow:
+    - src/ai/BehaviorTree.ts
+    - src/ai/conditions.ts
+    - src/ai/actions.ts
+    - src/ai/registry.ts
+    - src/ai/AIService.ts
+    - src/ai/behaviors.ts
+    - src/ai/behaviors/**
+    - src/main.ts
+    - test/ai-tree-v2.test.ts
+  deny:
+    - src/world/blocks.ts
+    - src/gfx/atlas.ts
+    - src/save/**
+outputs:
+  - ai tree v2: BehaviorTree.fromJSON 支持 v1 / v2 双 schema，旧 JSON 逐条等价
+  - ai tree v2: 条件 / 动作节点扩库且插件可注册自定义节点
+  - ai tree v2: 13 种生物行为统一到 src/ai/behaviors/*.json
+  - test:ai 新增行为树 v2 组，verify 全绿

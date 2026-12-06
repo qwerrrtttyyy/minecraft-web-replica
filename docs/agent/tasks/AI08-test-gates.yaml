@@ -1,0 +1,28 @@
+id: AI08
+title: 测试组接入门禁——verify 链 / 清单 / CI 阶段 / AI 帧预算守卫
+description: |
+  新增测试组必须四处齐全，缺一即红：
+  package.json 的 verify / verify:node、scripts/test-suites.mjs 清单、
+  .github/workflows/verify.yml 的 CI 阶段、docs/agent/validate.py 的关键词检查。
+
+  产出：
+  - test/ai-perf.test.ts：30 只敌对生物同屏，AI 帧成本 ≤ 2ms（min-of-5）
+  - package.json：test:ai:overhaul（聚合 7 个新测试文件）+ test:ai:perf，挂入 verify / verify:node
+  - scripts/test-suites.mjs：登记 ai-overhaul / ai-perf（kernel 组）
+  - .github/workflows/verify.yml：阶段 4 追加两个入口
+  - docs/agent/validate.py：本批次关键词从阶段 A 收紧为真实符号检查
+touch:
+  allow:
+    - package.json
+    - scripts/test-suites.mjs
+    - .github/workflows/verify.yml
+    - test/ai-perf.test.ts
+    - docs/agent/validate.py
+    - docs/TESTING.md
+  deny:
+    - src/**
+outputs:
+  - ai suite: 新增测试组在 verify / verify:node / 清单 / CI 阶段四处齐全，check:ci 绿
+  - ai suite: AI 帧预算守卫成立（30 只敌对生物 ≤ 2ms）
+  - ai suite: docs/agent/validate.py 的本批次关键词收紧为真实符号检查
+  - verify 全绿

@@ -1,0 +1,28 @@
+id: AI00
+title: 任务卡校验器扩展（实体 AI 升级十卡）
+description: |
+  docs/agent/validate.py 的 CHECKS 目前不覆盖实体 AI 升级批次。
+  本卡为 AI01~AI09 每条 output 补机械检查，使 validate.py 能判定完成度。
+
+  两阶段收紧（沿用 P00 / A2-8 的既有做法）：
+  - 阶段 A（设计期，本卡）：新关键词的检查只断言「关键词在声明它的任务卡中出现」，
+    保证 check:tasks --strict 在实现落地前不红。
+  - 阶段 C（实现期，Task 10 Step 6）：逐条收紧为真实符号检查
+    （文件存在 / 导出存在 / verify 链包含 / CHANGELOG 章节存在）。
+
+  设计规格与实施计划本身用真实检查（文件存在 + 关键章节存在），不参与两阶段。
+touch:
+  allow:
+    - docs/agent/validate.py
+    - docs/agent/tasks/AI0*.yaml
+    - docs/superpowers/specs/2026-12-06-entity-ai-overhaul-design.md
+    - docs/superpowers/plans/2026-12-06-entity-ai-overhaul.md
+  deny:
+    - src/**
+    - test/**
+    - package.json
+outputs:
+  - ai overhaul tasks: docs/agent/tasks/ 下新增 AI00~AI09 共十张任务卡
+  - ai overhaul spec: 设计规格存在且含「决策记录」与「验收标准」
+  - ai overhaul plan: 实施计划存在且含「Review Focus」与任务分解
+  - ai overhaul tasks: 阶段 C 必须把本批关键词收紧为真实符号检查（记录在任务卡备注）
