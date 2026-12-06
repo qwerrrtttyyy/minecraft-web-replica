@@ -8,6 +8,7 @@ import {
   COMBAT,
   CRAB,
   FISH,
+  GRASSLAND,
   NEW_MOBS,
   PARROT,
   POPULATION,
@@ -30,12 +31,16 @@ import type { World } from '../world/world';
 import { airDragFactor, BALL, bounceSpin, bounceVy, magnusAcceleration, rollFriction, spinDecay } from './basketball';
 import { canBreed, isBreedFood, pickMate } from './breeding';
 import {
+  buildAlpaca,
   buildBee,
+  buildBison,
   buildChicken,
   buildCod,
   buildCow,
   buildCrab,
   buildCreeper,
+  buildFox,
+  buildHorse,
   buildParrot,
   buildPig,
   buildPufferfish,
@@ -130,6 +135,10 @@ const TROPIC_BIOMES: readonly string[] = ['palm_beach', 'mangrove', 'volcano'];
 
 /** 荒芜的大陆：专属生物只在荒芜群系刷新（秃鹫 / 蝎子与热带侧同款 biomeAt 注入） */
 const WASTELAND_BIOMES: readonly string[] = ['wasteland', 'dead_forest', 'salt_flat'];
+
+/** 草原生态：草原动物只在大草甸 / 热带草原刷新 */
+const PRAIRIE_BIOMES: readonly string[] = ['plains', 'savanna'];
+const GRASSLAND_IDS: readonly string[] = ['horse', 'bison', 'alpaca', 'fox'];
 
 /** 球面滚动轴：模块级复用 Vector3，避免每帧分配 */
 const ROLL_AXIS = new THREE.Vector3();
@@ -817,6 +826,53 @@ export class EntityManager {
       attackRange: SCORPION.attackRange,
       drops: [{ name: 'item:bone_meal', min: 1, max: 2 }],
     });
+
+    // ---- 草原生态：大草甸 / 热带草原专属动物（按群系刷新，不占全局配额） ----
+    // 本批统一在白天刷新；狐狸的夜行性与畜牧玩法（骑乘 / 剪毛等）留下一批。
+    this.registerType({
+      id: 'horse',
+      label: '马',
+      width: GRASSLAND.horse.width,
+      height: GRASSLAND.horse.height,
+      speed: GRASSLAND.horse.speed,
+      build: buildHorse,
+      health: GRASSLAND.horse.health,
+      weight: GRASSLAND.horse.weight,
+      drops: GRASSLAND.horse.drops.map((d) => ({ ...d })),
+    });
+    this.registerType({
+      id: 'bison',
+      label: '野牛',
+      width: GRASSLAND.bison.width,
+      height: GRASSLAND.bison.height,
+      speed: GRASSLAND.bison.speed,
+      build: buildBison,
+      health: GRASSLAND.bison.health,
+      weight: GRASSLAND.bison.weight,
+      drops: GRASSLAND.bison.drops.map((d) => ({ ...d })),
+    });
+    this.registerType({
+      id: 'alpaca',
+      label: '羊蓦',
+      width: GRASSLAND.alpaca.width,
+      height: GRASSLAND.alpaca.height,
+      speed: GRASSLAND.alpaca.speed,
+      build: buildAlpaca,
+      health: GRASSLAND.alpaca.health,
+      weight: GRASSLAND.alpaca.weight,
+      drops: GRASSLAND.alpaca.drops.map((d) => ({ ...d })),
+    });
+    this.registerType({
+      id: 'fox',
+      label: '狐狸',
+      width: GRASSLAND.fox.width,
+      height: GRASSLAND.fox.height,
+      speed: GRASSLAND.fox.speed,
+      build: buildFox,
+      health: GRASSLAND.fox.health,
+      weight: GRASSLAND.fox.weight,
+      drops: GRASSLAND.fox.drops.map((d) => ({ ...d })),
+    });
     // 1.6.3 村民与村庄：绑村生成（不走玩家附近随机刷）、不占普通种群配额、
     // 受惊逃跑、可交易。职业字段本批不启用，仅在 EntityType 上预留。
     this.registerType({
@@ -912,6 +968,22 @@ export class EntityManager {
       if (r < 0) return id;
     }
     return table[table.length - 1][0];
+  }
+
+  /**
+   * 草原动物加权抽取：与 pickPassiveType 同口径——来源标识取自 spawnSerial，
+   * 与坐标 / 游荡的 Math.random() 解耦，同 seed + 同调用序列必然抽到同一类型。
+   */
+  private pickGrasslandType(): string {
+    const ordered = ['horse', 'bison', 'alpaca', 'fox'] as const;
+    let total = 0;
+    for (const id of ordered) total += GRASSLAND[id].weight;
+    let r = (dropHash(this.seed, 'spawn:' + this.spawnSerial++, 0) / 4294967296) * total;
+    for (const id of ordered) {
+      r -= GRASSLAND[id].weight;
+      if (r < 0) return id;
+    }
+    return ordered[ordered.length - 1];
   }
 
   /** 在玩家附近的草方块上生成生物 */
@@ -1286,6 +1358,32 @@ export class EntityManager {
     return false;
   }
 
+  /**
+   * 草原生态：在大草甸 / 热带草原地表刷新草原动物（马 / 野牛 / 羊蓦 / 狐狸）。
+   * 只在白天调用；四种共享 GRASSLAND.cap 上限。落点接受草方块与干草方块两种地表。
+   */
+  private trySpawnPrairie(playerPos: THREE.Vector3, biomeAt: (x: number, z: number) => string): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.length >= POPULATION.cap) return false;
+    const grasslandCount = this.entities.filter((e) => GRASSLAND_IDS.includes(e.type.id)).length;
+    if (grasslandCount >= GRASSLAND.cap) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 10 + Math.random() * 18;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      if (!PRAIRIE_BIOMES.includes(biomeAt(x, z))) continue;
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= 31) continue;
+      const topName = this.world.registry.get(this.world.getBlock(x, h, z)).name;
+      if (topName !== 'grass' && topName !== 'dry_grass') continue;
+      if (this.world.isSolidAt(x, h + 1, z)) continue;
+      this.spawn(this.pickGrasslandType(), x + 0.5, h + 1.05, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
   /** 维持种群：夜晚在生存模式额外生成敌对生物，白天清退 */
   maintainPopulation(
     dt: number,
@@ -1322,6 +1420,7 @@ export class EntityManager {
     if (opts.daylight > 0.6 && !opts.wet && opts.biomeAt) {
       this.trySpawnCrab(playerPos, opts.biomeAt);
       this.trySpawnParrot(playerPos, opts.biomeAt);
+      this.trySpawnPrairie(playerPos, opts.biomeAt);
     }
     // 荒芜的大陆：白天在荒芜群系上空补秃鹫；夜间在荒芜群系地表补蝎子（敌对）
     if (opts.biomeAt) {

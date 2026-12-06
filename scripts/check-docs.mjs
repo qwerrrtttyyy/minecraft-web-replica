@@ -93,8 +93,8 @@ const checks = [
     missingTestRefs.length === 0,
     `文档指向不存在的测试脚本：${missingTestRefs.map(([d, p]) => `${d} → ${p}`).join('；')}`,
   ],
-  ['README 写明内置方块 262 种', /\*\*262\*\*|262 种|共 262/.test(readme), 'README 应写明内置方块 262 种'],
-  ['README 写明最大方块 id 290', /最大 id 290/.test(readme), 'README 应写明最大 id 290'],
+  ['README 写明内置方块 266 种', /\*\*266\*\*|266 种|共 266/.test(readme), 'README 应写明内置方块 266 种'],
+  ['README 写明最大方块 id 294', /最大 id 294/.test(readme), 'README 应写明最大 id 294'],
   ['README 已登记 test:wind', readme.includes('test:wind'), 'README 测试表应包含 test:wind'],
   ['README 已登记 test:bee', readme.includes('test:bee'), 'README 测试表应包含 test:bee'],
   ['README 已登记 test:ocean', readme.includes('test:ocean'), 'README 测试表应包含 test:ocean'],
@@ -104,7 +104,7 @@ const checks = [
   ['AGENTS 写明 28 种植物', /28 种/.test(agents), 'AGENTS 应写明 28 种植物'],
   ['AGENTS 写明新花卉 id 190~197', /190~197/.test(agents), 'AGENTS 应写明新花卉 id 190~197'],
   ['AGENTS 写明深邃之海段 id 201~229', /201~229/.test(agents), 'AGENTS 应写明深邃之海 id 段'],
-  ['AGENTS 写明下一个内置 id 从 291 起', /从 291 起|从 \*\*291\*\* 起/.test(agents), 'AGENTS 应写明新内置从 291 起'],
+  ['AGENTS 写明下一个内置 id 从 295 起', /从 295 起|从 \*\*295\*\* 起/.test(agents), 'AGENTS 应写明新内置从 295 起'],
   ['AGENTS 写明荒芜的大陆段 id 256~280', /256~280/.test(agents), 'AGENTS 应写明荒芜的大陆 id 段'],
   ['AGENTS 写明沙漠与绿洲段 id 281~290', /281~290/.test(agents), 'AGENTS 应写明沙漠与绿洲 id 段'],
   ['TESTING 已登记 test:wind', testing.includes('test:wind'), 'docs/TESTING.md 应包含 test:wind'],
@@ -141,6 +141,11 @@ const checks = [
       suites.includes("id: 'desert-perf'") &&
       suites.includes("id: 'block-id-budget'"),
     'scripts/test-suites.mjs 应登记 wind / bee / ocean / wasteland / desert / desert-perf / block-id-budget',
+  ],
+  [
+    'verify 与 verify:node 均包含 prairie',
+    pkg.scripts.verify.includes('test:prairie') && pkg.scripts['verify:node'].includes('test:prairie'),
+    '两条 verify 链均应包含 test:prairie',
   ],
 ];
 

@@ -72,6 +72,7 @@ describe('tropic', () => {
       '热带风光段 26 个方块 id 230~255 连续无空洞',
       TROPIC_NAMES.every((n, i) => reg.byNameGet(n)?.id === 230 + i),
     );
+    // 1.6.5 草原生态占满 256~259 后，起点在 1.6.4 的 256 / 65280 基础上再次顺延
     ok(
       '230~255 用满且荒芜的大陆续用 256~280 后 mod 分配器起点后移到 281、容量 65255',
       MOD_BLOCK_ID_START === 281 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65255,
