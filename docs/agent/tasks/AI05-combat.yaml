@@ -1,0 +1,30 @@
+id: AI05
+title: 战斗升级——目标权重 / 攻击前摇 / 骷髅远程 / 白天躲阴凉 / 群体协同
+description: |
+  修 P8 / P9 / P10：敌对生物隔 26 格隔墙锁定玩家；骷髅复制僵尸的近战行为
+  （箭矢系统 ArrowManager.shoot 与 RANGED 数值已存在却闲置）；白天僵尸烧着血贴脸。
+
+  产出：
+  - src/ai/targeting.ts：pickTarget（距离 / 血量 / 可见性加权，只在可见威胁中选）
+  - AttackPlayer 增加 windup（0.25s）与 critChance
+  - 新增 ShootArrow 动作：只写 shootRequest 意图，实体层转 ArrowManager.shoot
+  - 新增 SeekShade 动作：敌对生物 daylight > 0.7 时寻阴凉，灼伤者优先逃跑
+  - 群体协同：同类敌对 ≥ 2 时一只切 flank 绕侧后
+  - test/ai-combat.test.ts（~28 组）
+touch:
+  allow:
+    - src/ai/targeting.ts
+    - src/ai/actions.ts
+    - src/ai/behaviors.ts
+    - src/ai/behaviors/**
+    - src/entity/entity.ts
+    - test/ai-combat.test.ts
+  deny:
+    - src/main.ts
+    - src/world/**
+    - src/save/**
+outputs:
+  - ai combat: src/ai/targeting.ts 导出 pickTarget，目标权重可测
+  - ai combat: 远程单位只写 shootRequest 意图，three 依赖留在实体层
+  - ai combat: 白天寻阴凉与群体协同有回归断言
+  - test:ai 新增战斗组，verify 全绿

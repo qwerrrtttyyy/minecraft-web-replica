@@ -1,0 +1,30 @@
+id: AI01
+title: 感知层 v2——FOV / DDA 遮挡 / 听觉 / 邻近实体 / 危险评估
+description: |
+  修 P1 / P2 / P7：感知对象每 tick 重建（conditions.ts:14/95/165）、
+  Perception 实体列表恒空（Perception.ts:20）、视觉无 FOV 无记忆。
+
+  产出：
+  - src/ai/sensors.ts：SensorSnapshot / NearbyEntity / SoundCue / SoundBus（纯数据，不 import three）
+  - src/ai/Perception.ts 扩写：sense() + DDA 体素步进遮挡 + FOV 扇形 + 听觉 + 危险评估
+  - src/ai/AIService.ts：每 4 tick 拉一次邻近实体快照并复用
+  - src/core/tuning.ts：AI_PERCEPTION 数值中心（FOV / 听觉 / 危险阈值）
+  - test/ai-perception.test.ts（~34 组）
+
+  零分配约束：SensorSnapshot 每 tick 就地覆写，不产生新数组。
+touch:
+  allow:
+    - src/ai/Perception.ts
+    - src/ai/sensors.ts
+    - src/ai/AIService.ts
+    - src/core/tuning.ts
+    - test/ai-perception.test.ts
+  deny:
+    - src/main.ts
+    - src/entity/**
+    - src/world/**
+outputs:
+  - ai perception v2: src/ai/ 导出 SensorSnapshot，视觉含 FOV 扇形与 DDA 遮挡
+  - ai perception v2: 听觉声源与邻近实体注入落地（Perception 不再每 tick 重建）
+  - ai perception v2: 危险评估（岩浆 / 深水 / 黑暗 / 坠落）可被目标层读取
+  - test:ai 新增感知组，verify 全绿

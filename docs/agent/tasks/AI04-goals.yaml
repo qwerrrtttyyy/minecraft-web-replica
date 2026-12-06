@@ -1,0 +1,29 @@
+id: AI04
+title: 目标层——效用打分 / 迟滞防抖 / GoalSelector 复合节点
+description: |
+  补齐「生物目标」能力：当前 13 种生物只有 wander / chase 两类行为，
+  没有觅食、避险、回家、搜索、休憩等目标。
+
+  产出：
+  - src/ai/goals.ts：Goal、GoalKind、scoreGoals（base × weight × context）
+  - 迟滞防抖：新目标分 > 当前 × 1.15 才切换（防抖）
+  - 紧急目标（受击 / 濒死）立即重算
+  - 复合节点 GoalSelector：按当前目标分选子树执行
+  - 行为树 JSON 增加 goal 分组（先在 behaviors.ts 做，AI07 再迁 JSON）
+  - test/ai-goals.test.ts（~22 组）
+touch:
+  allow:
+    - src/ai/goals.ts
+    - src/ai/composites.ts
+    - src/ai/BehaviorTree.ts
+    - src/ai/behaviors.ts
+    - test/ai-goals.test.ts
+  deny:
+    - src/main.ts
+    - src/entity/**
+    - src/core/tuning.ts
+outputs:
+  - ai goals: src/ai/goals.ts 导出 scoreGoals 与 GoalKind，效用选择可测
+  - ai goals: 迟滞防抖（1.15×）与紧急目标抢占有回归断言
+  - ai goals: GoalSelector 复合节点接入行为树编译
+  - test:ai 新增目标组，verify 全绿

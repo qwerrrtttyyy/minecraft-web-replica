@@ -1,0 +1,28 @@
+id: AI02
+title: 记忆层——威胁 / 兴趣点记忆 + TTL 与置信度衰减
+description: |
+  修 P12：Blackboard 只有 get/set/has/del/clear，记忆一旦写入永不衰减，
+  「记仇」与「忘记」都无法表达。
+
+  产出：
+  - src/ai/memory.ts：Memory（remember / recall / forget / tick）、MemoryEntry、MemoryKind
+  - 置信度线性衰减（confidence -= dt / ttl），TTL 归零即移除
+  - AIComponent 持有 Memory；AIService 每 tick 调 memory.tick(dt)
+  - 视觉丢失时自动把最后已知位置写入 threat/player
+  - 记忆不写入存档（沿用「黑板读档重置」约定）
+  - test/ai-memory.test.ts（~20 组）
+touch:
+  allow:
+    - src/ai/memory.ts
+    - src/ai/AIComponent.ts
+    - src/ai/AIService.ts
+    - test/ai-memory.test.ts
+  deny:
+    - src/save/**
+    - src/main.ts
+    - src/entity/**
+outputs:
+  - ai memory: src/ai/memory.ts 导出 Memory 与 MemoryEntry，TTL 与置信度衰减可测
+  - ai memory: 威胁记忆写入 / 过期清理 / 跨实体隔离
+  - ai memory: 记忆不进入存档字段（存档 schema 零变更）
+  - test:ai 新增记忆组，verify 全绿
