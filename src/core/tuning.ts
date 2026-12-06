@@ -872,3 +872,43 @@ export const COMBAT = {
   knockbackBase: 3.2,
   knockbackMax: 6.4,
 } as const;
+
+/**
+ * 地质活动数值中心（1.7.0-alpha.2「地脉苏醒」）。
+ *
+ * 周期骨架镜像 COLD_WAVE / HEAT_WAVE，但周期略长、预警略早（灾害要留出躲避时间）。
+ * 改写预算写死在这里：每帧只消费 writesPerFrame 条，避免集中 setBlock 拉爆脏区块。
+ */
+export const GEO = {
+  periodDays: 5,
+  startOffsetDays: 1.5,
+  warningDays: 0.3,
+  activeDays: 0.45,
+  fadingDays: 0.3,
+  minIntensity: 0.55,
+  blend: 1.8,
+  /** 震中相对玩家的偏移半径（格） */
+  epicenterRadius: 22,
+  /** 断层噪声格尺度 / 开裂阈值 */
+  faultScale: 26,
+  faultThreshold: 0.42,
+  /** 地震裂缝半长 / 火山铺开半径 / 海啸波前跨度 */
+  quakeRadius: 9,
+  eruptionRadius: 5,
+  tsunamiSpan: 10,
+  tsunamiHeight: 3,
+  /** 单次事件最多排入队列的条目数；每帧消费上限 */
+  maxWritesPerEvent: 96,
+  writesPerFrame: 12,
+  /**
+   * 联动阈值：本轮基础强度（minIntensity~1 均匀分布）达标后，
+   * 火山带 / 海域才升级为火山 / 海啸。阈值必须高于 minIntensity，
+   * 否则每轮必定升级，「有时只是地震」的层次会失效。
+   */
+  eruptionThreshold: 0.7,
+  tsunamiThreshold: 0.75,
+  /** 生存挑战：主震范围内按节拍掉血（走 survival.damage 的无敌帧） */
+  damageRadius: 14,
+  damageInterval: 1.2,
+  damage: 1,
+} as const;

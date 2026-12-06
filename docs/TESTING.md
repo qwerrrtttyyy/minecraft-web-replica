@@ -79,6 +79,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 29g | `npm run test:wasteland`          | 荒芜的大陆：方块段 256~280 完整性、3 群系配置与固定 seed 实证、枯木树形、`environmentAridity` / `AriditySystem` / `DustStormSystem` 纯逻辑与端到端、秃鹫 / 蝎子行为树、荒芜遗迹模板、合成 / 烧炼闭环 60 项                                                    | ✓      |
 | 29h | `npm run test:desert`             | 沙漠与绿洲：方块段 281~290 完整性、2 群系配置与固定 seed 实证、芦苇·仙人掌 spreadable 蔓延、`environmentDesertHeat` / `DesertHeatSystem` / `SandStormSystem` 纯逻辑、结构模板 60+ 项                                                                          | ✓      |
 | 29i | `npm run test:desert-perf`        | 沙漠与绿洲每拍成本守卫：蔓延 + 热应激 + 沙暴开 / 关对照，min-of-5 取最小值，阈值 50ms                                                                                                                                                                         | ✓      |
+| 29j | `npm run test:geology`            | 地脉苏醒：应力轴确定性 / 四阶段曲线 / 周期边界、联动阈值与地带映射、事件边沿与总闸 / 强制钩子、断层场、三类灾害改写 `record` 口径、分帧队列预算、火山 / 波前状态派生、版本不快进守卫                                                                                | ✓      |
 | 30  | `npm run test:crafting:vitest`    | 合成系统 Vitest                                                                                                                                                                                                                                               | —      |
 | 31  | `npm run test:equipment`          | 装备（武器 / 工具 / 护甲）回归 + A2-6 穿戴闭环（右键穿戴互换 / 伤害类型过滤 / 死亡清甲 / 袋存档与旧档迁移 / 停用零残留）                                                                                                                                      | ✓      |
 | 31a | `npm run test:tools`              | A2-7 core:tools：规则表覆盖全部内置方块 / 采集等级门槛（开关与关闭口径）/ 剑加伤 / 手持耐久与坏损移除 / 袋存档 / 停用零残留                                                                                                                                   | ✓      |
@@ -130,6 +131,8 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 「荒芜的大陆」（1.6.5）落地后：`test:terrain-system` 扩为 **143 组**（**30 群系**，新增荒原 / 枯木林 / 盐碱滩）；末位追加荒芜段 id **256~280**（荒芜土 8 / 盐与骨 2 / 枯木 5 / 遗迹 3 / 植物 4 / 照明 3，内置方块首次进入 16 位区段），内置方块总数 **252**、最大 id **280**；因 256~280 已被内置占满，**mod 分配器起点后移到 281、容量 65255**（`MAX_BLOCK_ID` 仍为 65535）；新增 `test:wasteland`（60 项）挂入 `verify` 与 `verify:node`；新增 `aridity.ts`（干燥应激）与 `dustStorm.ts`（沙尘暴）两套纯逻辑系统及其回归。
 
 「沙漠与绿洲」（1.6.6）落地后：`test:terrain-system` 扩为 **143 组**（**32 群系**，新增沙丘 / 绿洲）；末位追加沙漠与绿洲段 id **281~290**（10 方块，`dune_sand` 起、夜开仙人掌 `night_blooming_cactus` 收尾），内置方块总数 **262**、最大 id **290**；**mod 分配器起点后移到 291、容量 65245**；新增 `test:desert`（60+ 项）与 `test:desert-perf`（每拍成本守卫，min-of-5、阈值 50ms）挂入 `verify` 与 `verify:node`；芦苇 / 绿洲花 spreadable 蔓延 + 沙漠仙人掌丛化 + 夜开仙人掌夜间绽放（plantRules 扩展通道）、`desertHeat.ts`（沙漠热应激）与 `sandStorm.ts`（沙暴）纯逻辑系统。
+
+「地脉苏醒」（1.7.0-alpha.2）落地后：**零新增方块 id / 零新增群系 / 零新增存档字段**，`test:ids` 与 `test:terrain-system` 账本不变；新增 `test:geology`（纯 Vitest 直吃 `src/world/geology.ts` 与 `src/world/geoHazards.ts`）挂入 `verify` / `verify:node` / `scripts/test-suites.mjs`（gameplay 组）/ CI 阶段 6。用例内含「版本不快进」守卫：动态读 `version.ts` / `package.json` / `CHANGELOG.md`，断言 `RELEASE` 保持 `v1`、`VERSION` 仍在 1.7.0 预发布轨道。
 
 1.6.1-alpha.1 机制深化：`PlantTrait.beeAttract` 蜜蜂引力、花田条带聚类（`planFlowerCluster`，flower_forest 显式装饰）、蜜蜂-花正循环（授粉蓄满 → 邻格扩散）、雨雪随风斜飘。
 

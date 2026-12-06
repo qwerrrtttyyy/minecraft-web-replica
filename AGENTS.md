@@ -47,6 +47,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 | `test:bee`            | 蜜蜂：模型 / 飞行物理 / 访花授粉 / 行为树 / 种群上限与夜晚清退 23 项                                                                                                                                                        |
 | `test:ids`            | 方块 id 预算守卫：内置 262 / 最大 290、插件 28 / 最大 197、mod 起点 291 / 容量 65245 项                                                                                                                                     |
 | `test:ocean`          | 深邃之海：id 段 201~229、4 海洋群系实证、鱼群 / 食物链 / 海底结构 / 气泡柱供氧 30 项                                                                                                                                        |
+| `test:geology`        | 地脉苏醒：应力轴 / 三灾害联动 / 改写 record 口径 / 分帧队列 / 状态派生 / 版本不快进守卫 |
 | `test:tropic`         | 热带风光：id 段 230~255、3 热带群系实证、棕榈 / 红树树形、中暑与热浪纯逻辑、蟹 / 鹦鹉行为树 45 项                                                                                                                           |
 | `test:wasteland`      | 荒芜的大陆：id 段 256~280、3 荒芜群系实证、枯木树形、干燥应激 / 沙尘暴纯逻辑、秃鹫 / 蝎子行为树 60 项                                                                                                                       |
 | `test:desert`         | 沙漠与绿洲：id 段 281~290、2 沙漠群系实证（沙丘 / 绿洲）、芦苇·仙人掌蔓延、沙漠热应激 / 沙暴纯逻辑 60+ 项                                                                                                                   |
@@ -72,6 +73,8 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 1.6.5「荒芜的大陆」更新后：`test:terrain-system` 扩为 **143 组**（**30 群系**，新增荒原 / 枯木林 / 盐碱滩），末位追加荒芜段 `cracked_dirt` … `ember_rock`（id **256~280**，内置方块首次进入 16 位区段），内置方块总数 **252**、最大 id **280**；因 256~280 被内置占满，mod 分配器起点后移到 **281**（容量 **65255**）；新增 `test:wasteland`（60 项）挂入 verify 与 verify:node；新增干燥应激（`aridity.ts`）与沙尘暴（`dustStorm.ts`）两套纯逻辑系统；插件植物仍 28 种。
 
 1.6.6「沙漠与绿洲」更新后：群系扩为 **32**（新增 2 群系：沙丘 / 绿洲）、末位追加沙漠与绿洲段 **10 方块**（id **281~290**），内置方块总数 **262**、最大 id **290**；mod 分配器起点后移到 **291**（容量 **65245**）；新增芦苇·仙人掌蔓延 + 沙漠热应激 + 沙暴纯逻辑；`test:desert` / `test:desert-perf` 挂入 verify 与 verify:node。
+
+1.7.0-alpha.2「地脉苏醒」更新后：新增 `test:geology` 挂入 verify 与 verify:node（gameplay 组 / CI 阶段 6）；**零新增方块 id / 零新增群系 / 零新增存档字段**，`test:ids` 与 `test:terrain-system` 账本不变；版本按规则从 `1.7.0-alpha.1` 逐级推进到 `1.7.0-alpha.2`（不跨 minor、不跳阶段），`RELEASE` 保持 `v1`。设计契约见 `docs/GEO-UPDATE.md`，调度见 `docs/GEO-UPDATE-PLAN.md`。
 
 **执行顺序**：纯逻辑测试全部由 Vitest 直吃 `src` TS，无快照前置；`npm run test:vitest` 覆盖全部 `test/*.test.ts`，`verify:node` 为本地 Node 侧门禁。
 

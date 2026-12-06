@@ -167,6 +167,12 @@ export const SUITES = [
     cmd: 'npm run test:desert-perf',
     label: '沙漠与绿洲每拍成本守卫（蔓延 + 热应激 + 沙暴，开 / 关对照 min-of-5）',
   },
+  {
+    id: 'geology',
+    group: 'gameplay',
+    cmd: 'npm run test:geology',
+    label: '地脉苏醒：应力轴 / 三灾害联动 / 改写 record 口径 / 分帧队列 / 版本不快进',
+  },
   { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
   { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
   { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归 + A2-6 穿戴闭环' },
