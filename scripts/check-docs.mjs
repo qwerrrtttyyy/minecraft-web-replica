@@ -93,33 +93,43 @@ const checks = [
     missingTestRefs.length === 0,
     `文档指向不存在的测试脚本：${missingTestRefs.map(([d, p]) => `${d} → ${p}`).join('；')}`,
   ],
-  ['README 写明内置方块 227 种', /\*\*227\*\*|227 种|共 227/.test(readme), 'README 应写明内置方块 227 种'],
-  ['README 写明最大方块 id 255', /最大 id 255/.test(readme), 'README 应写明最大 id 255'],
+  ['README 写明内置方块 252 种', /\*\*252\*\*|252 种|共 252/.test(readme), 'README 应写明内置方块 252 种'],
+  ['README 写明最大方块 id 280', /最大 id 280/.test(readme), 'README 应写明最大 id 280'],
   ['README 已登记 test:wind', readme.includes('test:wind'), 'README 测试表应包含 test:wind'],
   ['README 已登记 test:bee', readme.includes('test:bee'), 'README 测试表应包含 test:bee'],
   ['README 已登记 test:ocean', readme.includes('test:ocean'), 'README 测试表应包含 test:ocean'],
+  ['README 已登记 test:wasteland', readme.includes('test:wasteland'), 'README 测试表应包含 test:wasteland'],
   ['AGENTS 写明 28 种植物', /28 种/.test(agents), 'AGENTS 应写明 28 种植物'],
   ['AGENTS 写明新花卉 id 190~197', /190~197/.test(agents), 'AGENTS 应写明新花卉 id 190~197'],
   ['AGENTS 写明深邃之海段 id 201~229', /201~229/.test(agents), 'AGENTS 应写明深邃之海 id 段'],
-  ['AGENTS 写明下一个内置 id 从 256 起', /从 256 起|从 \*\*256\*\* 起/.test(agents), 'AGENTS 应写明新内置从 256 起'],
+  ['AGENTS 写明下一个内置 id 从 281 起', /从 281 起|从 \*\*281\*\* 起/.test(agents), 'AGENTS 应写明新内置从 281 起'],
+  ['AGENTS 写明荒芜的大陆段 id 256~280', /256~280/.test(agents), 'AGENTS 应写明荒芜的大陆 id 段'],
   ['TESTING 已登记 test:wind', testing.includes('test:wind'), 'docs/TESTING.md 应包含 test:wind'],
   ['TESTING 已登记 test:bee', testing.includes('test:bee'), 'docs/TESTING.md 应包含 test:bee'],
   ['TESTING 已登记 test:ids', testing.includes('test:ids'), 'docs/TESTING.md 应包含 test:ids'],
   ['TESTING 已登记 test:ocean', testing.includes('test:ocean'), 'docs/TESTING.md 应包含 test:ocean'],
+  ['TESTING 已登记 test:wasteland', testing.includes('test:wasteland'), 'docs/TESTING.md 应包含 test:wasteland'],
   ['CHANGELOG 已记录愿春风永续', changelog.includes('愿春风永续'), 'CHANGELOG 应记录「愿春风永续」'],
   ['CHANGELOG 已记录深邃之海', changelog.includes('深邃之海'), 'CHANGELOG 应记录「深邃之海」'],
+  ['CHANGELOG 已记录荒芜的大陆', changelog.includes('荒芜的大陆'), 'CHANGELOG 应记录「荒芜的大陆」'],
   ['CHANGELOG 已记录当前版本', !!VERSION && changelog.includes(`[${VERSION}]`), `CHANGELOG 应包含 [${VERSION}]`],
   ['verify 链包含 test:wind', pkg.scripts.verify.includes('test:wind'), 'package.json verify 应包含 test:wind'],
   ['verify 链包含 test:bee', pkg.scripts.verify.includes('test:bee'), 'package.json verify 应包含 test:bee'],
   ['verify 链包含 test:ids', pkg.scripts.verify.includes('test:ids'), 'package.json verify 应包含 test:ids'],
   ['verify 链包含 test:ocean', pkg.scripts.verify.includes('test:ocean'), 'package.json verify 应包含 test:ocean'],
   [
+    'verify 链包含 test:wasteland',
+    pkg.scripts.verify.includes('test:wasteland'),
+    'package.json verify 应包含 test:wasteland',
+  ],
+  [
     '测试清单包含 wind / bee / ocean / block-id-budget',
     suites.includes("id: 'wind'") &&
       suites.includes("id: 'bee'") &&
       suites.includes("id: 'ocean'") &&
+      suites.includes("id: 'wasteland'") &&
       suites.includes("id: 'block-id-budget'"),
-    'scripts/test-suites.mjs 应登记四组测试',
+    'scripts/test-suites.mjs 应登记五组测试',
   ],
 ];
 

@@ -3721,7 +3721,7 @@ export class TextureAtlas {
     });
     this.painters.set('palm_log_top', logTopPainter(0xc9a86e, 0xa8874e, 0x8f6f42));
     this.painters.set('palm_planks', contentPlank(0xc9a86e, 0x8f6f42, 0xe0c48e, [4, 11, 2, 9]));
-    this.painters.set('palm_leaves', leavesPainter([0x9a, 0x8a, 0xa8, 0x6a]));
+    this.painters.set('palm_leaves', leavesPainter([0x4a7a2e, 0x5a8a38, 0x6a9a44, 0x7aaa50]));
     this.painters.set('palm_sapling', saplingPainter(0x4f8a34, 0x6fa84a, 0x8f6f42));
     this.painters.set('palm_wood', (p, rng) => {
       logSidePainter(0xb9985e, 0x8f6f42, 0xcbb078, true)(p, rng);
@@ -3790,7 +3790,7 @@ export class TextureAtlas {
       shadeEdges(p, 0.92);
     });
     this.painters.set('mangrove_log_top', logTopPainter(0x8a6348, 0x5c3e2e, 0x4c3024));
-    this.painters.set('mangrove_leaves', leavesPainter([0x8f, 0x7f, 0x9f, 0x6f]));
+    this.painters.set('mangrove_leaves', leavesPainter([0x3a5a2a, 0x4a6a34, 0x5a7a3e, 0x6a8a48]));
     this.painters.set('mangrove_roots', (p, rng) => {
       fillNoise(p, rng, 0x5c3e2e, 8);
       // 交错气根：多股斜向盘绕的深色根条
@@ -3962,6 +3962,383 @@ export class TextureAtlas {
       }
     });
     this.painters.set('mangrove_sapling', saplingPainter(0x4c6a34, 0x5f8a44, 0x6e4a38));
+    // ---- 1.6.5 荒芜的大陆：干裂土 / 盐 / 骨 / 枯木 / 遗迹 / 鬼火，追加在末尾保持既有 tile 索引不变 ----
+    // 干裂土：浅褐底 + 深色龟裂纹（斜向多边形裂缝，区别于普通泥土的均匀颗粒）
+    this.painters.set('cracked_dirt', (p, rng) => {
+      fillNoise(p, rng, 0x9a7a52, 7);
+      // 龟裂纹：三段斜向主缝 + 支缝，缝色更深
+      for (const [x0, y0, dx, dy, len] of [
+        [2, 3, 1, 1, 6],
+        [11, 1, 0, 1, 8],
+        [4, 10, 1, 0, 7],
+        [12, 9, -1, 1, 4],
+        [1, 13, 1, 0, 5],
+      ] as const) {
+        let x = x0,
+          y = y0;
+        for (let k = 0; k < len; k++) {
+          p.set(x, y, jitter(0x6a4e30, rng, 5));
+          if (rng() < 0.3) p.set(x + 1, y, jitter(0x7a5a3a, rng, 5));
+          x += dx;
+          y += dy;
+        }
+      }
+      blob(p, rng, 0x8a6a44, 4, 3);
+      shadeEdges(p, 0.92);
+    });
+    // 枯败土：暗灰褐腐殖层 + 零星浅色腐斑（枯木林地表）
+    this.painters.set('withered_soil', (p, rng) => {
+      fillNoise(p, rng, 0x5c503c, 6);
+      blob(p, rng, 0x4a4030, 6, 4);
+      for (let k = 0; k < 8; k++) p.set(1 + ((rng() * 14) | 0), 1 + ((rng() * 14) | 0), jitter(0x706250, rng, 6));
+      shadeEdges(p, 0.92);
+    });
+    // 荒黏土：灰青底 + 深色干缩缝（干涸湖底的黏土层）
+    this.painters.set('barren_clay', (p, rng) => {
+      fillNoise(p, rng, 0x8a8272, 6);
+      for (const y of [4, 9, 13]) for (let x = 0; x < TILE; x++) if (rng() < 0.6) p.set(x, y, jitter(0x6a6252, rng, 5));
+      blob(p, rng, 0x9a9282, 5, 3);
+      shadeEdges(p, 0.92);
+    });
+    // 粗岩：大颗粒碎屑岩，浅深石粒混杂（荒芜地下填充）
+    this.painters.set('coarse_stone', (p, rng) => {
+      fillNoise(p, rng, 0x7e7a74, 7);
+      for (let k = 0; k < 26; k++) {
+        const x = 1 + ((rng() * 14) | 0),
+          y = 1 + ((rng() * 14) | 0);
+        p.set(x, y, jitter(rng() < 0.5 ? 0x5a5650 : 0x9a968e, rng, 6));
+        if (rng() < 0.5) p.set(x + 1, y, jitter(0x6a6660, rng, 6));
+      }
+      shadeEdges(p, 0.9);
+    });
+    // 灰沙：风吹细沙，浅灰带极细噪点（下落方块）
+    this.painters.set('dust_sand', (p, rng) => {
+      fillNoise(p, rng, 0xb0a48e, 5);
+      blob(p, rng, 0xa0947e, 5, 4);
+      blob(p, rng, 0xbcb09a, 6, 3);
+    });
+    // 灰烬层：火山灰般的中灰底 + 深灰絮斑
+    this.painters.set('ash_layer', (p, rng) => {
+      fillNoise(p, rng, 0x8e8a86, 6);
+      blob(p, rng, 0x767270, 7, 4);
+      blob(p, rng, 0x9e9a96, 5, 3);
+      for (let k = 0; k < 6; k++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x646260, rng, 4));
+    });
+    // 焦土：深棕黑炭化底 + 未燃尽的橙红余点（遗迹地基用）
+    this.painters.set('charred_soil', (p, rng) => {
+      fillNoise(p, rng, 0x3a322c, 6);
+      blob(p, rng, 0x2e2824, 7, 4);
+      for (let k = 0; k < 5; k++) {
+        const x = 1 + ((rng() * 14) | 0),
+          y = 1 + ((rng() * 14) | 0);
+        p.set(x, y, jitter(0x8a4a22, rng, 8));
+        if (rng() < 0.5) p.set(x + 1, y, jitter(0xb05e2a, rng, 8));
+      }
+      shadeEdges(p, 0.9);
+    });
+    // 盐壳：近白底 + 灰白晶纹 + 浅青反光点（盐碱滩地表）
+    this.painters.set('salt_crust', (p, rng) => {
+      fillNoise(p, rng, 0xe6e2da, 4);
+      for (const y of [5, 10]) for (let x = 0; x < TILE; x++) if (rng() < 0.55) p.set(x, y, jitter(0xd2cec6, rng, 4));
+      for (let k = 0; k < 7; k++) p.set(1 + ((rng() * 14) | 0), 1 + ((rng() * 14) | 0), jitter(0xb8d4d0, rng, 5));
+      blob(p, rng, 0xdedad2, 4, 3);
+    });
+    // 盐块：压缩盐锭，白晶 + 斜向青灰晶棱
+    this.painters.set('salt_block', (p, rng) => {
+      fillNoise(p, rng, 0xeeeae2, 4);
+      for (let k = 0; k < 5; k++) {
+        let x = 1 + ((rng() * 12) | 0),
+          y = 1 + ((rng() * 12) | 0);
+        for (let s = 0; s < 4; s++) {
+          p.set(x, y, jitter(0xc2d8d4, rng, 5));
+          x += 1;
+          y += rng() < 0.5 ? 1 : 0;
+        }
+      }
+      shadeEdges(p, 0.94);
+    });
+    // 骨片：漂白骨面 + 骨小孔
+    this.painters.set('bone_shard', (p, rng) => {
+      fillNoise(p, rng, 0xd8d2c4, 5);
+      blob(p, rng, 0xc8c2b4, 6, 4);
+      for (const [hx, hy] of [
+        [4, 4],
+        [11, 6],
+        [6, 11],
+        [12, 12],
+      ] as const) {
+        p.set(hx, hy, jitter(0xa8a294, rng, 4));
+        p.set(hx + 1, hy + 1, jitter(0x8a8474, rng, 4));
+      }
+      shadeEdges(p, 0.93);
+    });
+    // 枯木：灰褐扭曲木纹（纵向深纹 + 风化白斑）
+    this.painters.set('dead_log_side', (p, rng) => {
+      logSidePainter(0x6e6254, 0x4c4238, 0x8a7e6c, true)(p, rng);
+      // 风化白斑：暴露的灰白色木质
+      for (let k = 0; k < 7; k++) p.set(1 + ((rng() * 14) | 0), 1 + ((rng() * 14) | 0), jitter(0xb0a894, rng, 6));
+    });
+    this.painters.set('dead_log_top', logTopPainter(0x8a7e6c, 0x6a5e50, 0x4c4238));
+    // 枯木板：同色系板材（深缝 + 灰面）
+    this.painters.set('dead_planks', contentPlank(0x8a7e6c, 0x5c5246, 0xa29884, [3, 10, 6, 13]));
+    // 枯叶：4×4 棋盘枯棕斑块（不走 leavesPainter 的灰度映射——枯叶不染色，直接画棕色）
+    this.painters.set('dead_leaves', (p, rng) => {
+      p.clear();
+      const tones = [0x8a7452, 0x7a6444, 0x9a845e, 0x6a5638];
+      for (let cy = 0; cy < 4; cy++) {
+        for (let cx = 0; cx < 4; cx++) {
+          const base = tones[(rng() * tones.length) | 0];
+          for (let y = 0; y < 4; y++) {
+            for (let x = 0; x < 4; x++) {
+              const edge = x === 0 || y === 0 || x === 3 || y === 3;
+              if (edge && rng() < 0.1) continue;
+              p.set(cx * 4 + x, cy * 4 + y, jitter(base, rng, 7));
+            }
+          }
+        }
+      }
+      for (let i = 0; i < 5; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, 0, 0);
+    });
+    // 枯枝：贴地断枝，分叉裸枝
+    this.painters.set('dead_branch', (p, rng) => {
+      p.clear();
+      let x = 7;
+      for (let y = 15; y >= 6; y--) {
+        p.set(x, y, jitter(0x5c5246, rng, 6));
+        if (rng() < 0.22) x += rng() < 0.5 ? -1 : 1;
+        x = Math.max(4, Math.min(11, x));
+      }
+      // 两根斜出的短叉
+      for (const [bx, by, dx] of [
+        [x, 9, -1],
+        [x, 12, 1],
+      ] as const) {
+        let cx = bx,
+          cy = by;
+        for (let k = 0; k < 3; k++) {
+          p.set(cx, cy, jitter(0x6a5e50, rng, 6));
+          cx += dx;
+          cy -= 1;
+        }
+      }
+    });
+    // 枯木苗：细杆 + 顶部一小撮灰叶
+    this.painters.set('dead_sapling', saplingPainter(0x7e7264, 0x948874, 0x5c5246));
+    // 风化砖：石砖 + 缺角 + 风蚀浅斑（遗迹墙体）
+    this.painters.set('ruin_bricks', (p, rng) => {
+      fillNoise(p, rng, 0x968e82, 6);
+      // 砖缝：双横一竖的错缝砌法
+      for (const y of [0, 5, 10, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x6a6258, rng, 5));
+      for (const [x, y0, y1] of [
+        [5, 1, 4],
+        [11, 1, 4],
+        [2, 6, 9],
+        [8, 6, 9],
+        [14, 6, 9],
+        [5, 11, 14],
+        [11, 11, 14],
+      ] as const) {
+        for (let y = y0; y <= y1; y++) p.set(x, y, jitter(0x6a6258, rng, 5));
+      }
+      // 风蚀浅斑 + 缺角
+      for (let k = 0; k < 8; k++) p.set(1 + ((rng() * 14) | 0), 1 + ((rng() * 14) | 0), jitter(0xa8a094, rng, 6));
+      p.set(0, 0, 0x7e766a);
+      p.set(15, 15, 0x7e766a);
+      shadeEdges(p, 0.92);
+    });
+    // 苔纹风化砖：同款砖 + 青苔绿斑（时间感）
+    this.painters.set('ruin_mossy', (p, rng) => {
+      fillNoise(p, rng, 0x968e82, 6);
+      for (const y of [0, 5, 10, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x6a6258, rng, 5));
+      for (const [x, y0, y1] of [
+        [5, 1, 4],
+        [11, 1, 4],
+        [2, 6, 9],
+        [8, 6, 9],
+        [5, 11, 14],
+        [11, 11, 14],
+      ] as const) {
+        for (let y = y0; y <= y1; y++) p.set(x, y, jitter(0x6a6258, rng, 5));
+      }
+      // 青苔：下半与缝隙处成片苔绿
+      for (let y = 8; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          if ((x + y) % 3 === 0 && rng() < 0.7) p.set(x, y, jitter(0x5c7048, rng, 7));
+        }
+      }
+      for (let k = 0; k < 10; k++) p.set(1 + ((rng() * 14) | 0), 1 + ((rng() * 14) | 0), jitter(0x6e8254, rng, 6));
+      shadeEdges(p, 0.92);
+    });
+    // 远古石碑：侧面刻纹石柱（竖排刻痕 + 风化带）
+    this.painters.set('ancient_idol_side', (p, rng) => {
+      fillNoise(p, rng, 0x8a8478, 6);
+      // 竖向刻痕：三列深色凹槽
+      for (const x of [4, 7, 10]) {
+        for (let y = 1; y < 15; y++) if (rng() < 0.8) p.set(x, y, jitter(0x625c50, rng, 5));
+      }
+      // 眼形刻印：中部一对同心刻痕
+      p.set(3, 7, 0x4c463c);
+      p.set(11, 7, 0x4c463c);
+      p.set(7, 8, 0x4c463c);
+      p.set(7, 6, 0x4c463c);
+      // 风化带
+      for (let k = 0; k < 9; k++) p.set(1 + ((rng() * 14) | 0), 1 + ((rng() * 14) | 0), jitter(0xa09a8c, rng, 6));
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('ancient_idol_top', (p, rng) => {
+      fillNoise(p, rng, 0x8a8478, 6);
+      // 顶面：同心方刻环（祭坛顶）
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5));
+          if ((d | 0) % 3 === 1) p.set(x, y, jitter(0x6a6458, rng, 5));
+        }
+      }
+      p.set(7, 7, 0x4c463c);
+      p.set(8, 8, 0x4c463c);
+      shadeEdges(p, 0.9);
+    });
+    // 枯草：灰度草束（群系染色后为枯黄）
+    this.painters.set('dead_grass', (p, rng) => {
+      p.clear();
+      for (const dx of [3, 5, 7, 9, 11, 13]) {
+        let x = dx;
+        const top = 4 + ((rng() * 4) | 0);
+        for (let y = 15; y > top; y--) {
+          p.set(x, y, jitter(0x8a8a86, rng, 9));
+          if (rng() < 0.3) x += rng() < 0.5 ? -1 : 1;
+          x = Math.max(1, Math.min(14, x));
+        }
+        // 草尖弯垂
+        p.set(x, top, 0x9a9a94);
+      }
+    });
+    // 旱丛：贴地矮灌，深灰绿碎叶
+    this.painters.set('dry_shrub', (p, rng) => {
+      p.clear();
+      for (let y = 9; y <= 15; y++) {
+        const w = y <= 10 ? 2 : y <= 12 ? 4 : 3;
+        for (let x = 7 - w; x <= 8 + w; x++) {
+          if (rng() < 0.18) continue;
+          p.set(x, y, jitter(rng() < 0.3 ? 0x7a7466 : 0x66604e, rng, 8));
+        }
+      }
+      // 少量枯尖
+      for (let k = 0; k < 6; k++) p.set(4 + ((rng() * 8) | 0), 8 + ((rng() * 5) | 0), 0x948c78);
+    });
+    // 凋零玫瑰：签名黑花——深灰茎 + 暗紫黑花瓣与灰心
+    this.painters.set('wither_rose', (p, rng) => {
+      p.clear();
+      stem(p, 7, 6, 15, 0x4c463c);
+      leaves(p, 7, 12, 0x5a5448);
+      // 花冠：三圈暗色花瓣 + 灰白心
+      for (let y = 2; y <= 6; y++) {
+        const w = y === 2 || y === 6 ? 1 : 3;
+        for (let x = 7 - w; x <= 8 + w; x++) {
+          const edge = x === 7 - w || x === 8 + w;
+          p.set(x, y, jitter(edge ? 0x3a3440 : 0x2a2430, rng, 6));
+        }
+      }
+      p.set(7, 4, 0x8a8490);
+      p.set(8, 4, 0x6a6470);
+      shadeEdges(p, 0.88);
+    });
+    // 苍白百合：淡色喇叭花 + 灰茎（荒芜中的稀有白花）
+    this.painters.set('pale_lily', (p, rng) => {
+      p.clear();
+      stem(p, 8, 7, 15, 0x7a7466);
+      leaves(p, 8, 13, 0x86806e);
+      // 花冠：外圈苍瓣、内芯杏黄
+      for (let y = 2; y <= 6; y++) {
+        const w = y === 2 ? 1 : y === 6 ? 2 : 3;
+        for (let x = 8 - w; x <= 9 + w; x++) {
+          const edge = x === 8 - w || x === 9 + w;
+          p.set(x, y, jitter(edge ? 0xd0ccc2 : 0xe8e4dc, rng, 5));
+        }
+      }
+      p.set(8, 5, 0xc8a86a);
+      p.set(9, 5, 0xc8a86a);
+      p.set(8, 4, 0xb0925a);
+      shadeEdges(p, 0.9);
+    });
+    // 鬼火火把：枯木柄 + 顶部青蓝冷焰（荒芜大陆的照明）
+    this.painters.set('wisp_torch', (p, rng) => {
+      p.clear();
+      for (let y = 6; y < TILE; y++) {
+        p.set(7, y, jitter(0x5c5246, rng, 6));
+        p.set(8, y, jitter(0x6a5e50, rng, 6));
+      }
+      // 冷焰：青蓝渐层，核心亮白青
+      for (const [cx, cy, c] of [
+        [7, 4, 0x6ad4d0],
+        [8, 4, 0x6ad4d0],
+        [7, 3, 0x8ce8e4],
+        [8, 3, 0x8ce8e4],
+        [7, 2, 0xaef2ee],
+        [8, 2, 0xaef2ee],
+        [6, 3, 0x4ab4b0],
+        [9, 3, 0x4ab4b0],
+        [7, 5, 0x4a9a96],
+        [8, 5, 0x4a9a96],
+      ] as const) {
+        p.set(cx, cy, jitter(c, rng, 4));
+      }
+      p.set(7, 3, 0xd4f8f4);
+      p.set(8, 2, 0xd4f8f4);
+    });
+    // 鬼火灯笼：石框灯笼 + 中央青焰窗
+    this.painters.set('wisp_lantern', (p, rng) => {
+      fillNoise(p, rng, 0x8a8478, 6);
+      // 中央透光窗：青蓝冷光
+      for (let y = 4; y <= 11; y++) {
+        for (let x = 4; x <= 11; x++) p.set(x, y, jitter(0x7ad8d4, rng, 6));
+      }
+      for (let y = 5; y <= 10; y++) {
+        for (let x = 5; x <= 10; x++) p.set(x, y, jitter(0xaef2ee, rng, 5));
+      }
+      // 石框格栅：十字框与四角
+      for (const y of [3, 12]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x6a6458, rng, 5));
+      for (const x of [3, 12]) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x6a6458, rng, 5));
+      p.set(7, 7, 0xe4fcfa);
+      p.set(8, 8, 0xe4fcfa);
+      shadeEdges(p, 0.94);
+    });
+    // 余烬岩：暗岩底 + 缝隙间暗红余温微光
+    this.painters.set('ember_rock', (p, rng) => {
+      fillNoise(p, rng, 0x44403c, 7);
+      blob(p, rng, 0x38342f, 6, 4);
+      // 余温缝隙：暗红碎纹（与熔岩壳的亮橙区分：这里更暗、更像将熄）
+      for (const y of [4, 9, 13]) {
+        for (let x = 0; x < TILE; x++) if (rng() < 0.4) p.set(x, y, jitter(0x8a3420, rng, 10));
+      }
+      for (const x of [6, 11]) for (let y = 0; y < TILE; y++) if (rng() < 0.3) p.set(x, y, jitter(0x9a4428, rng, 10));
+      p.set(7, 7, 0xb4562e);
+      shadeEdges(p, 0.9);
+    });
+    // 盐粒（物品图标）：一小撮白色晶粒堆
+    this.painters.set('salt', (p, rng) => {
+      p.clear();
+      // 锥形晶粒堆：自下而上收窄
+      for (let y = 15; y >= 7; y--) {
+        const w = Math.max(1, Math.floor((15 - y) / 2));
+        for (let x = 8 - w; x <= 8 + w; x++) {
+          if (rng() < 0.12) continue;
+          p.set(x, y, jitter(rng() < 0.3 ? 0xc8d4d0 : 0xeeeae2, rng, 6));
+        }
+      }
+      // 高光晶面与散落碎粒
+      p.set(7, 9, 0xfcf8f4);
+      p.set(8, 10, 0xfcf8f4);
+      for (const [sx, sy] of [
+        [4, 15],
+        [12, 15],
+        [5, 14],
+        [11, 14],
+      ] as const) {
+        p.set(sx, sy, 0xd8e0dc);
+      }
+      shadeEdges(p, 0.86);
+    });
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

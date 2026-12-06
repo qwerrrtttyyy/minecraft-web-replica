@@ -66,9 +66,11 @@ describe('mesher-hotspot', () => {
     /**
      * 逐通道顶点总数（结构量护栏）：本 fixture 的实测值，origin/main 与 16 位迁移分支
      * 逐项相同（16 位只改数据宽度，不改几何）。改 fixture / 改几何时按新实测更新这里。
+     * 1.6.5 荒芜的大陆：新群系谓词改写了 seed 2026 出生区的部分 plains 格
+     * （地表干裂土 + 枯草装饰），opaque 顶点数 133020 → 133324，其余通道不变。
      */
     const EXPECTED_VERTICES: Record<string, number> = {
-      opaque: 133020,
+      opaque: 133324,
       emissive: 0,
       transparent: 552,
       water: 7832,

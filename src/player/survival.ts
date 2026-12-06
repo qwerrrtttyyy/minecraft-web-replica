@@ -105,6 +105,8 @@ export const ITEMS: Record<string, ItemDefinition> = {
   // 愿春风永续：蜜蜂掉落的蜂巢，4 个合成 1 份蜂蜜
   honeycomb: { name: 'honeycomb', label: '蜂巢', tile: 'honeycomb' },
   honey: foodDef('honey', { label: '蜂蜜', tile: 'honey' }),
+  // 荒芜的大陆：盐碱滩的盐壳破坏后掉落的盐粒（合成盐块的材料）
+  salt: { name: 'salt', label: '盐粒', tile: 'salt' },
   // ---- 矿物→材料→熔炼闭环（远端新增）：原矿 / 锭 / 矿物材料 ----
   raw_iron: { name: 'raw_iron', label: '粗铁', tile: 'raw_iron' },
   raw_gold: { name: 'raw_gold', label: '粗金', tile: 'raw_gold' },

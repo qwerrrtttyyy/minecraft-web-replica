@@ -122,6 +122,13 @@ export interface GameEvents {
   'heat:wave:start': { day: number; intensity: number };
   /** 热浪结束：回到平静 */
   'heat:wave:end': { day: number; intensity: number };
+  // ---- 沙尘暴（荒芜的大陆） ----
+  /** 沙尘暴预警：即将来袭（可用来提前提示玩家找遮蔽 / 补水分） */
+  'dust:storm:warning': { day: number; intensity: number };
+  /** 沙尘暴来袭：进入沙尘阶段 */
+  'dust:storm:start': { day: number; intensity: number };
+  /** 沙尘暴结束：回到平静 */
+  'dust:storm:end': { day: number; intensity: number };
   // ---- 内容更新：弓箭 ----
   /** 玩家射出箭矢（发射点，非落点） */
   'bow:shoot': { x: number; y: number; z: number };

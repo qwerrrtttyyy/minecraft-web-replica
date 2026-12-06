@@ -22,6 +22,7 @@ import {
   VILLAGE,
   type VillageLayout,
   villageLayout,
+  WASTELAND_RUIN_PALETTE,
 } from './structures';
 import { buildTree, type TreeSpecies } from './trees';
 
@@ -88,7 +89,11 @@ export type BiomeId =
   | 'frozen_ocean'
   | 'palm_beach'
   | 'mangrove'
-  | 'volcano';
+  // 1.6.5 荒芜的大陆：3 个荒芜群系（末尾追加，既有 27 项顺序不动；存档 / 诊断按字符串记录 biome 名）
+  | 'volcano'
+  | 'wasteland'
+  | 'dead_forest'
+  | 'salt_flat';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -164,6 +169,10 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     palm_beach: 0.12,
     mangrove: 0.28,
     volcano: 0,
+    // 荒芜的大陆：枯木林疏植枯木，荒原 / 盐碱滩无乔木
+    wasteland: 0,
+    dead_forest: 0.22,
+    salt_flat: 0,
   },
   oreRichness: 1,
   densityTerrain: false,
@@ -860,6 +869,50 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     caneChance: 0,
     strata: ['black_sand', 'volcanic_rock', 'volcanic_rock', 'volcanic_scoria'],
   },
+  // ---- 荒芜的大陆（3 个新群系，谓词见 base 级联「抢占台账」注释） ----
+  wasteland: {
+    surface: 'cracked_dirt',
+    filler: 'barren_clay',
+    // 干裂地表上的稀疏枯草 / 旱丛 / 骸骨散落，签名黑花凋零玫瑰低权重野化
+    plants: [
+      { name: 'dead_grass', weight: 0.03 },
+      { name: 'dry_shrub', weight: 0.016 },
+      { name: 'bone_shard', weight: 0.002 },
+      { name: 'dead_bush', weight: 0.004 },
+      { name: 'wither_rose', weight: 0.0015 },
+      { name: 'ember_rock', weight: 0.0012 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    strata: ['cracked_dirt', 'barren_clay', 'coarse_stone'],
+    shallowPatch: { chance: 0.09, name: 'dust_sand' },
+  },
+  dead_forest: {
+    surface: 'withered_soil',
+    filler: 'barren_clay',
+    // 枯败腐殖层：断枝 / 枯草 / 稀有苍白百合，主体是枯木残株
+    plants: [
+      { name: 'dead_grass', weight: 0.034 },
+      { name: 'dead_branch', weight: 0.012 },
+      { name: 'dry_shrub', weight: 0.008 },
+      { name: 'pale_lily', weight: 0.0016 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [{ species: 'dead', weight: 1 }],
+  },
+  salt_flat: {
+    surface: 'salt_crust',
+    filler: 'barren_clay',
+    // 盐碱滩寸草不生，只有风蚀盐壳与偶入的骨片
+    plants: [],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    strata: ['salt_crust', 'barren_clay', 'coarse_stone'],
+  },
 };
 
 interface ColumnBase {
@@ -1077,6 +1130,8 @@ export class DefaultGenerator implements IWorldGenerator {
       palmLeaves: id('palm_leaves'),
       mangroveLog: id('mangrove_log'),
       mangroveLeaves: id('mangrove_leaves'),
+      deadLog: id('dead_log'),
+      deadLeaves: id('dead_leaves'),
       bloom_cluster: id('bloom_cluster'),
     };
     // 结构模板按方块名解析；Worker 用同一份全量 id 表复刻，缺方块时该方块静默跳过
@@ -1252,6 +1307,10 @@ export class DefaultGenerator implements IWorldGenerator {
     // | flower_forest   | plains   | 温和中湿低地细分，旧谓词不动                                  |
     // | glacier        | 最冷域    | t<0.08 且高于海平面 +6：只从 alpine / snowy_tundra / snowy_taiga 取格 |
     //   1.6.1-alpha.1 极寒内容：条件刻意收窄，避免扰动既有群系坐标断言。
+    // | wasteland    | plains   | 温带极干格（t 0.35~0.68 且 m<0.24）本应是荒原：域内只有 plains 兜底 |
+    // | dead_forest  | plains   | 温带中干格（m 0.24~0.42）：插在 flower_forest 之后，重叠带 0.38~0.42 由花之森林优先 |
+    // | salt_flat    | plains   | 近海平面干盆地（h∈(SEA+1, SEA+4] 且 m<0.2）：不碰 beach（h≤SEA+1）与 swamp（m>0.62） |
+    //   1.6.5 荒芜的大陆：三条谓词都插在级联尾部的 plains 兜底域，既有 27 条谓词一字不改。
 
     let biome: BiomeId;
     // 热带风光：棕榈岛滩（抢占 beach 的暖岸格，旧 beach 谓词不动；height >= SEA_LEVEL 保证不抢浅海珊瑚礁格）
@@ -1292,6 +1351,10 @@ export class DefaultGenerator implements IWorldGenerator {
     // 热带草原：暖且湿度中等（0.45~0.62）
     else if (t > 0.6 && m >= 0.45 && m < 0.62) biome = 'savanna';
     else if (m > 0.56) biome = 'forest';
+    // 荒芜的大陆：三条谓词全部只从 plains 兜底域取格（域内与 forest / savanna / birch / flower 均不重叠）
+    else if (height > SEA_LEVEL + 1 && height <= SEA_LEVEL + 4 && m < 0.2 && t >= 0.35) biome = 'salt_flat';
+    else if (t >= 0.35 && t <= 0.68 && m < 0.24) biome = 'wasteland';
+    else if (t >= 0.3 && t <= 0.55 && m > 0.24 && m <= 0.42 && height <= SEA_LEVEL + 24) biome = 'dead_forest';
     else biome = 'plains';
 
     // 深邃之海：海洋内部分层细化（1.6.2-alpha.1）。
@@ -1442,6 +1505,16 @@ export class DefaultGenerator implements IWorldGenerator {
           marine &&
           profile.shallowPatchChance > 0 &&
           SEA_LEVEL - h <= 3 &&
+          this.hash2i(wx, wz, 0x5be1) < profile.shallowPatchChance
+        ) {
+          top = profile.shallowPatchId;
+        }
+        // 荒芜的大陆：内陆风蚀地表贴面（荒原的灰沙斑块）。同一条 shallowPatch 配置，
+        // 非海洋群系只在海平面以上的列生效，避免抢浅滩路径的语义
+        if (
+          !marine &&
+          profile.shallowPatchChance > 0 &&
+          h > SEA_LEVEL &&
           this.hash2i(wx, wz, 0x5be1) < profile.shallowPatchChance
         ) {
           top = profile.shallowPatchId;
@@ -1651,7 +1724,9 @@ export class DefaultGenerator implements IWorldGenerator {
                 ? I.palmLog
                 : s === 'mangrove'
                   ? I.mangroveLog
-                  : I.log;
+                  : s === 'dead'
+                    ? I.deadLog
+                    : I.log;
     const leafOf = (s: TreeSpecies) =>
       s === 'birch'
         ? I.birchLeaves
@@ -1665,7 +1740,9 @@ export class DefaultGenerator implements IWorldGenerator {
                 ? I.palmLeaves
                 : s === 'mangrove'
                   ? I.mangroveLeaves
-                  : I.leaves;
+                  : s === 'dead'
+                    ? I.deadLeaves
+                    : I.leaves;
 
     for (let gz = gz0; gz <= gz1; gz++) {
       for (let gx = gx0; gx <= gx1; gx++) {
@@ -1981,7 +2058,7 @@ export class DefaultGenerator implements IWorldGenerator {
           const originBiome = this.biomeAt(wx, wz);
           if (originBiome === 'ocean' || originBiome === 'beach') continue;
           const originHeight = this.height(wx, wz);
-          if (kind === 'village_house' || kind === 'tropical_ruin') {
+          if (kind === 'village_house' || kind === 'tropical_ruin' || kind === 'wasteland_ruin') {
             if (originHeight <= SEA_LEVEL || this.slopeAt(wx, wz) > 0.35) continue;
           } else if (originHeight - depth < 5) {
             continue;
@@ -1991,9 +2068,11 @@ export class DefaultGenerator implements IWorldGenerator {
               ? paletteFor(originBiome)
               : kind === 'tropical_ruin'
                 ? TROPIC_RUIN_PALETTE
-                : kind === 'mineshaft'
-                  ? MINE_PALETTE
-                  : DUNGEON_PALETTE;
+                : kind === 'wasteland_ruin'
+                  ? WASTELAND_RUIN_PALETTE
+                  : kind === 'mineshaft'
+                    ? MINE_PALETTE
+                    : DUNGEON_PALETTE;
           const shape = buildStructure(kind, palette);
           const baseY = originHeight - depth;
           // 群系 / 出生点按整座结构判定一次：逐格跳过会让跨区块结构在群系边界
@@ -2012,7 +2091,7 @@ export class DefaultGenerator implements IWorldGenerator {
           }
           if (unsuitable) continue;
 
-          if (kind === 'village_house' || kind === 'tropical_ruin') {
+          if (kind === 'village_house' || kind === 'tropical_ruin' || kind === 'wasteland_ruin') {
             // 按原点高度整平地基：低处补地板下的实心，高处削到基面 -1
             this.flattenFootprint(ctx, data, shape, wx, wz, baseY, this.ids[palette.floor]);
           } else {

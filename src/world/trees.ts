@@ -6,7 +6,7 @@
  * - 树苗随机刻后直接用同一份形状写入世界。
  * 两条路径因此不会出现「自然树」和「树苗长出的树」两种树形。
  */
-export type TreeSpecies = 'oak' | 'birch' | 'spruce' | 'acacia' | 'cherry' | 'palm' | 'mangrove';
+export type TreeSpecies = 'oak' | 'birch' | 'spruce' | 'acacia' | 'cherry' | 'palm' | 'mangrove' | 'dead';
 
 export interface TreeBlock {
   dx: number;
@@ -27,6 +27,8 @@ export const TREE_TRUNK: Readonly<Record<TreeSpecies, readonly [number, number]>
   palm: [5, 7],
   // 红树：矮主干 + 支柱根，树冠低矮宽平
   mangrove: [4, 6],
+  // 枯木（荒芜的大陆）：短扭曲主干，仅枝端挂稀疏枯叶
+  dead: [3, 5],
 };
 
 export function treeTrunkHeight(species: TreeSpecies, rng: () => number): number {
@@ -158,6 +160,28 @@ export function buildTree(species: TreeSpecies, rng: () => number, trunk = treeT
         }
       }
     }
+    return out;
+  }
+
+  if (species === 'dead') {
+    // 枯木（荒芜的大陆）：裸露的断木残株。主干由基座循环给出（直干），
+    // 这里只补「斜出残枝 + 中段折位」：中段补一格错位原木让干身显出扭曲，
+    // 顶部 2~3 根斜向残枝，枝端挂 1 格稀疏枯叶，偶有两层——
+    // 远看是枯而不倒的残株，与任何圆冠 / 伞冠剪影都不混淆。
+    const lean = rng() < 0.5 ? 1 : -1;
+    // 中段折位：干身向一侧错一格（与残枝同侧，更像被风折断）
+    out.push({ dx: lean, dy: Math.floor(trunk / 2), dz: 0, kind: 'log' });
+    const branchCount = 2 + (rng() < 0.5 ? 1 : 0);
+    for (let b = 0; b < branchCount; b++) {
+      const dy = trunk - 1 - (b % 2);
+      const dx = (b === 0 ? 1 : b === 1 ? -1 : lean) * (1 + (rng() < 0.5 ? 1 : 0));
+      out.push({ dx, dy, dz: 0, kind: 'log' });
+      // 枝端枯叶：单格小簇，偶有两层
+      out.push({ dx, dy: dy + 1, dz: 0, kind: 'leaves' });
+      if (rng() < 0.35) out.push({ dx, dy: dy + 2, dz: 0, kind: 'leaves' });
+    }
+    // 主干顶端的残叶
+    if (rng() < 0.6) out.push({ dx: 0, dy: trunk, dz: 0, kind: 'leaves' });
     return out;
   }
 

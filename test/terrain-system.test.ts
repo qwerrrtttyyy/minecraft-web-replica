@@ -222,8 +222,8 @@ describe('terrain-system', () => {
         ok('簇花末位追加为 id 189', !!bloom && bloom.id === 189, bloom ? `${bloom.id}` : 'missing');
         ok('簇花掉落自身', !!bloom && bloom.drops.length === 1 && bloom.drops[0].name === 'self');
         ok(
-          '方块总数由 168 增至 227（簇花 + 极寒冰 + 深邃之海 + 热带风光）',
-          reg.all().length === 227,
+          '方块总数由 168 增至 252（簇花 + 极寒冰 + 深邃之海 + 热带风光 + 荒芜的大陆）',
+          reg.all().length === 252,
           `${reg.all().length}`,
         );
         const atlasSrc = fs.readFileSync(path.join(__dirname, '../src/gfx/atlas.ts'), 'utf8');
@@ -237,8 +237,8 @@ describe('terrain-system', () => {
         );
       }
       ok(
-        '内置方块总数 227 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26）',
-        all.length === 227,
+        '内置方块总数 252 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25）',
+        all.length === 252,
         `${all.length}`,
       );
       ok(
@@ -316,6 +316,39 @@ describe('terrain-system', () => {
           reg.byNameGet('tiki_torch')?.id === 254 &&
           reg.byNameGet('tiki_torch')?.lightEmission === 14 &&
           reg.byNameGet('mangrove_sapling')?.id === 255,
+      );
+      ok(
+        '荒芜的大陆段 id 256~280 末位追加：荒芜土 8 / 盐骨 2 / 枯木 5 / 遗迹 3 / 植物 4 / 照明 3',
+        reg.byNameGet('cracked_dirt')?.id === 256 &&
+          reg.byNameGet('withered_soil')?.id === 257 &&
+          reg.byNameGet('barren_clay')?.id === 258 &&
+          reg.byNameGet('coarse_stone')?.id === 259 &&
+          reg.byNameGet('dust_sand')?.id === 260 &&
+          reg.byNameGet('dust_sand')?.falling === true &&
+          reg.byNameGet('ash_layer')?.id === 261 &&
+          reg.byNameGet('charred_soil')?.id === 262 &&
+          reg.byNameGet('salt_crust')?.id === 263 &&
+          reg.byNameGet('salt_block')?.id === 264 &&
+          reg.byNameGet('bone_shard')?.id === 265 &&
+          reg.byNameGet('dead_log')?.id === 266 &&
+          reg.byNameGet('dead_planks')?.id === 267 &&
+          reg.byNameGet('dead_leaves')?.id === 268 &&
+          reg.byNameGet('dead_branch')?.id === 269 &&
+          reg.byNameGet('dead_branch')?.shape === 'cross' &&
+          reg.byNameGet('dead_sapling')?.id === 270 &&
+          reg.byNameGet('ruin_bricks')?.id === 271 &&
+          reg.byNameGet('ruin_mossy')?.id === 272 &&
+          reg.byNameGet('ancient_idol')?.id === 273 &&
+          reg.byNameGet('dead_grass')?.id === 274 &&
+          reg.byNameGet('dry_shrub')?.id === 275 &&
+          reg.byNameGet('wither_rose')?.id === 276 &&
+          reg.byNameGet('pale_lily')?.id === 277 &&
+          reg.byNameGet('wisp_torch')?.id === 278 &&
+          reg.byNameGet('wisp_torch')?.lightEmission === 12 &&
+          reg.byNameGet('wisp_lantern')?.id === 279 &&
+          reg.byNameGet('wisp_lantern')?.lightEmission === 14 &&
+          reg.byNameGet('ember_rock')?.id === 280 &&
+          reg.byNameGet('ember_rock')?.lightEmission === 5,
       );
       ok('黑色羊毛仍为 id 44（旧存档差分有效）', reg.byNameGet('black_wool').id === 44);
       ok(
@@ -499,6 +532,10 @@ describe('terrain-system', () => {
         'palm_beach',
         'mangrove',
         'volcano',
+        // 1.6.5 荒芜的大陆：3 个荒芜群系（第 28~30 个，末尾追加）
+        'wasteland',
+        'dead_forest',
+        'salt_flat',
       ];
       const NEW_BIOMES = [
         'jungle',
@@ -510,10 +547,14 @@ describe('terrain-system', () => {
         'snowy_taiga',
         'flower_forest',
       ];
-      ok('群系配置表覆盖全部 27 个群系', biomes.length === 27 && biomes.every((b) => BIOME_PROFILES[b]));
+      ok('群系配置表覆盖全部 30 个群系', biomes.length === 30 && biomes.every((b) => BIOME_PROFILES[b]));
       ok(
         '8 个新群系配置全部存在',
         NEW_BIOMES.every((b) => !!BIOME_PROFILES[b]),
+      );
+      ok(
+        '荒芜的大陆 3 群系配置齐全',
+        ['wasteland', 'dead_forest', 'salt_flat'].every((b) => !!BIOME_PROFILES[b]),
       );
       ok(
         'DEFAULT_TERRAIN.treeDensity 覆盖 8 个新群系键',
@@ -570,6 +611,28 @@ describe('terrain-system', () => {
           BIOME_PROFILES.coral_reef.coralPatch.blocks.length === 5 &&
           BIOME_PROFILES.coral_reef.shallowPatch?.name === 'shell_sand' &&
           BIOME_PROFILES.coral_reef.waterPlants.some((p) => p.name === 'tube_coral_fan'),
+      );
+      ok(
+        '荒芜的大陆群系：荒原干裂土 / 枯木林枯败土 / 盐碱滩盐壳，均无水下植物与黏土',
+        BIOME_PROFILES.wasteland.surface === 'cracked_dirt' &&
+          BIOME_PROFILES.wasteland.filler === 'barren_clay' &&
+          BIOME_PROFILES.wasteland.plants.some((p) => p.name === 'wither_rose') &&
+          BIOME_PROFILES.dead_forest.surface === 'withered_soil' &&
+          BIOME_PROFILES.dead_forest.trees?.every((t) => t.species === 'dead') &&
+          BIOME_PROFILES.salt_flat.surface === 'salt_crust' &&
+          BIOME_PROFILES.salt_flat.plants.length === 0 &&
+          BIOME_PROFILES.salt_flat.waterPlants === undefined &&
+          ['wasteland', 'dead_forest', 'salt_flat'].every((b) => BIOME_PROFILES[b].clayChance === 0),
+      );
+      ok(
+        '荒芜树密度：枯木林 > 0，荒原 / 盐碱滩无树',
+        DEFAULT_TERRAIN.treeDensity.dead_forest > 0 &&
+          DEFAULT_TERRAIN.treeDensity.wasteland === 0 &&
+          DEFAULT_TERRAIN.treeDensity.salt_flat === 0,
+      );
+      ok(
+        '荒原灰沙贴面走 shallowPatch 配置（内陆风蚀路径）',
+        BIOME_PROFILES.wasteland.shallowPatch?.name === 'dust_sand',
       );
       ok('针叶林地表配置为灰化土', BIOME_PROFILES.taiga.surface === 'podzol');
       ok(
@@ -1123,8 +1186,8 @@ describe('terrain-system', () => {
       const { reg } = make(1);
       const all = reg.all();
       ok(
-        '方块总数增至 227（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26）',
-        all.length === 227,
+        '方块总数增至 252（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25）',
+        all.length === 252,
         `${all.length}`,
       );
       ok(
@@ -1316,8 +1379,8 @@ describe('terrain-system', () => {
         reg.byNameGet('coal_ore').drops[0].max === 2,
     );
     ok(
-      '方块总数 227（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26）',
-      reg.all().length === 227,
+      '方块总数 252（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25）',
+      reg.all().length === 252,
     );
     // 矿产扩充掉落闭环：银 / 锡粗矿、紫水晶宝石
     ok(

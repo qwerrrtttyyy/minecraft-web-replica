@@ -9,7 +9,14 @@
  */
 import { villageHash } from '../core/village';
 
-export type StructureKind = 'village_house' | 'mineshaft' | 'dungeon' | 'shipwreck' | 'ocean_ruins' | 'tropical_ruin';
+export type StructureKind =
+  | 'village_house'
+  | 'mineshaft'
+  | 'dungeon'
+  | 'shipwreck'
+  | 'ocean_ruins'
+  | 'tropical_ruin'
+  | 'wasteland_ruin';
 /** 村庄设施部件：不走 STRUCTURE_KINDS 的网格判定，由村庄布局直接摆放 */
 export type StructurePartKind = StructureKind | 'village_well' | 'village_lamp';
 
@@ -43,6 +50,7 @@ export const STRUCTURE_KINDS: readonly StructureKind[] = [
   'shipwreck',
   'ocean_ruins',
   'tropical_ruin',
+  'wasteland_ruin',
 ];
 
 const OAK: StructurePalette = {
@@ -129,6 +137,28 @@ export const STRUCTURE_PALETTES: Readonly<Record<string, StructurePalette>> = {
     accent: 'glass',
     light: 'palm_lantern',
   },
+  // ---- 荒芜的大陆：枯木 + 风化砖的荒芜小屋 ----
+  wasteland: {
+    wall: 'dead_planks',
+    floor: 'cracked_dirt',
+    roof: 'dead_planks',
+    accent: 'ruin_bricks',
+    light: 'wisp_lantern',
+  },
+  dead_forest: {
+    wall: 'dead_log',
+    floor: 'dead_planks',
+    roof: 'dead_planks',
+    accent: 'glass',
+    light: 'wisp_lantern',
+  },
+  salt_flat: {
+    wall: 'ruin_bricks',
+    floor: 'salt_block',
+    roof: 'ruin_mossy',
+    accent: 'bone_shard',
+    light: 'wisp_lantern',
+  },
 };
 
 export const MINE_PALETTE: StructurePalette = {
@@ -172,6 +202,15 @@ export const TROPIC_RUIN_PALETTE: StructurePalette = {
   light: 'palm_lantern',
 };
 
+/** 荒芜的大陆：荒芜遗迹——风化砖断塔 + 苔纹点缀 + 鬼火灯笼冷光 */
+export const WASTELAND_RUIN_PALETTE: StructurePalette = {
+  wall: 'ruin_bricks',
+  floor: 'charred_soil',
+  roof: 'ruin_bricks',
+  accent: 'ruin_mossy',
+  light: 'wisp_lantern',
+};
+
 export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   village_house: 64,
   mineshaft: 96,
@@ -179,6 +218,7 @@ export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   shipwreck: 96,
   ocean_ruins: 112,
   tropical_ruin: 96,
+  wasteland_ruin: 96,
 };
 export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   // 村庄簇上线后孤屋降频：多栋成村由 VILLAGE 网格负责，孤屋只做点缀
@@ -188,6 +228,7 @@ export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   shipwreck: 0.3,
   ocean_ruins: 0.28,
   tropical_ruin: 0.3,
+  wasteland_ruin: 0.26,
 };
 export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   village_house: 0x1d01,
@@ -196,6 +237,7 @@ export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   shipwreck: 0x1d04,
   ocean_ruins: 0x1d05,
   tropical_ruin: 0x1d06,
+  wasteland_ruin: 0x1d07,
 };
 export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   village_house: 0,
@@ -204,6 +246,7 @@ export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   shipwreck: 0,
   ocean_ruins: 0,
   tropical_ruin: 0,
+  wasteland_ruin: 0,
 };
 
 /** 无表群系（含插件新群系）回退橡木，不因缺色板跳过结构 */
@@ -406,6 +449,48 @@ export function buildStructure(kind: StructureKind, palette: StructurePalette): 
     return { kind, width: 7, height: 3, depth: 7, blocks };
   }
 
+  if (kind === 'wasteland_ruin') {
+    // 7×7 荒芜遗迹：风化砖断塔基座 + 中央远古石碑 + 骸骨散落。
+    // 形状刻意残破：墙体按周期缺口跳格，东北角整段坍塌，只剩半截残柱。
+    for (let dz = 0; dz < 7; dz++) {
+      for (let dx = 0; dx < 7; dx++) {
+        put(dx, 0, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.floor);
+      }
+    }
+    for (let dy = 1; dy <= 2; dy++) {
+      for (let dx = 0; dx < 7; dx++) {
+        for (const dz of [0, 6]) {
+          if (dx >= 4 && dz === 0) continue; // 东北角坍塌
+          if ((dx + dy * 2) % 4 === 0) continue;
+          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
+        }
+      }
+      for (let dz = 1; dz < 7; dz++) {
+        for (const dx of [0, 6]) {
+          if ((dz + dy * 2) % 4 === 0) continue;
+          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
+        }
+      }
+    }
+    // 中央祭坛：远古石碑立在基座上，四周鬼火灯笼冷光照明
+    put(3, 1, 3, 'ruin_bricks');
+    put(3, 2, 3, 'ancient_idol');
+    put(3, 3, 3, 'ancient_idol');
+    put(2, 1, 2, 'bone_shard');
+    put(5, 1, 5, 'bone_shard');
+    put(5, 1, 2, 'ember_rock');
+    put(2, 1, 5, 'ash_layer');
+    put(4, 1, 4, 'charred_soil');
+    put(1, 1, 1, palette.light);
+    put(5, 1, 6, palette.light);
+    // 坍塌侧的半截残柱：东北角只剩两根高低柱
+    put(4, 1, 0, palette.wall);
+    put(4, 2, 0, palette.wall);
+    put(6, 1, 0, palette.wall);
+    put(6, 1, 1, 'ruin_mossy');
+    return { kind, width: 7, height: 4, depth: 7, blocks };
+  }
+
   for (let dz = 0; dz < 9; dz++) {
     for (let dx = 0; dx < 9; dx++) put(dx, 0, dz, palette.floor);
   }
@@ -441,6 +526,7 @@ export const STRUCTURE_BLOCK_NAMES: ReadonlySet<string> = new Set([
         SHIPWRECK_PALETTE,
         OCEAN_RUINS_PALETTE,
         TROPIC_RUIN_PALETTE,
+        WASTELAND_RUIN_PALETTE,
       ]),
     ].flatMap((palette) => buildStructure(kind, palette).blocks.map((b) => b.block)),
   ),

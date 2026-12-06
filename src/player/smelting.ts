@@ -35,6 +35,9 @@ export const SMELT_RECIPES: Record<string, string> = {
   salmon: 'cooked_salmon',
   // 热带风光：蟹腿可烤
   crab_leg: 'cooked_crab_leg',
+  // 荒芜的大陆：枯木烧成木炭（荒芜大陆的燃料闭环）；骨片磨成骨粉
+  dead_log: 'charcoal',
+  bone_shard: 'bone_meal',
 };
 
 /** 燃料表：燃料可烧炼的物品件数（原版比例） */
@@ -54,6 +57,9 @@ export const FUEL_UNITS: Record<string, number> = {
   bookshelf: 1.5,
   stick: 0.5,
   kelp_block: 2,
+  // 荒芜的大陆：枯木同温带木材质燃效率
+  dead_log: 1.5,
+  dead_planks: 1.5,
 };
 
 /** 熔炼条目：`id` 是输入材料名，`output` 是产物材料名 */

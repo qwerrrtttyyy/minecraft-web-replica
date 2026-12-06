@@ -216,6 +216,8 @@ export const NEW_ITEMS: Record<string, { food?: number }> = {
   pufferfish: { food: FOOD_VALUES.pufferfish.food },
   cooked_cod: { food: FOOD_VALUES.cooked_cod.food },
   cooked_salmon: { food: FOOD_VALUES.cooked_salmon.food },
+  // ---- 荒芜的大陆：盐粒不可食（合成盐块的中间材料）----
+  salt: {},
 };
 
 /**
@@ -355,6 +357,32 @@ export const PARROT = {
   height: 0.4,
   speed: 1.8,
   health: 4,
+} as const;
+
+/** 秃鹫数值（荒芜的大陆）：荒芜群系上空的飞行日行食腐者，镜像鹦鹉框架 */
+export const VULTURE = {
+  /** 同屏秃鹫上限 */
+  cap: 3,
+  width: 0.8,
+  height: 0.55,
+  speed: 1.6,
+  health: 6,
+} as const;
+
+/**
+ * 蝎子数值（荒芜的大陆）：荒芜群系的夜行敌对生物。
+ * 不进全局敌对池（僵尸 / 骷髅 / 苦力怕 / 蜘蛛不变），只在荒芜群系夜间单独刷新，
+ * 白天随敌对生物清退逻辑（daylight > 0.7 且距离 > 24）自然消失。
+ */
+export const SCORPION = {
+  /** 同屏蝎子上限 */
+  cap: 4,
+  width: 0.7,
+  height: 0.3,
+  speed: 1.35,
+  health: 8,
+  damage: 2,
+  attackRange: 1.6,
 } as const;
 
 export const RANGED = {
@@ -785,5 +813,33 @@ export const HEAT_WAVE = {
   penalty: 5,
   damageRateBoost: 1.5,
   damageBonus: 1,
+  blend: 2,
+} as const;
+
+/**
+ * 干燥应激数值中心（1.6.5 荒芜的大陆）：
+ * - baseDrain：荒芜群系白天正午的基准每秒 exhaustion（4 点折算 1 点饥饿）；
+ * - nightDrain：夜间只剩夜风消耗；
+ * - shelterMultiplier：树荫 / 屋檐下的衰减（复用寒冷 / 中暑侧同款遮蔽判定）；
+ * - stormPenalty：沙尘暴强度 1 时叠加的每秒额外消耗。
+ */
+export const ARIDITY = {
+  baseDrain: 0.05,
+  nightDrain: 0.02,
+  shelterMultiplier: 0.3,
+  stormPenalty: 0.08,
+} as const;
+
+/**
+ * 沙尘暴数值中心（1.6.5 荒芜的大陆）：镜像 COLD_WAVE / HEAT_WAVE
+ * 的周期性灾害，周期更长（5 日一轮回）、活动期更久（0.7 日）。
+ */
+export const DUST_STORM = {
+  periodDays: 5,
+  startOffsetDays: 2.5,
+  warningDays: 0.3,
+  activeDays: 0.7,
+  fadingDays: 0.3,
+  minIntensity: 0.55,
   blend: 2,
 } as const;

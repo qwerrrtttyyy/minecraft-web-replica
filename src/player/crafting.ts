@@ -22,10 +22,10 @@ export const INTERACTIVE_BLOCK = 'crafting_table';
 
 /** 材料组：配方里用 '#组名' 引用，组内任一材料都可满足该格 */
 export const CRAFTING_GROUPS: Record<string, string[]> = {
-  // 木板：合成工作台 / 木棍时任一木板均可（金合欢 / 樱花按末位追加）
-  planks: ['oak_planks', 'birch_planks', 'spruce_planks', 'acacia_planks', 'cherry_planks'],
-  // 五种原木：营火等配方任选一种原木
-  log: ['oak_log', 'birch_log', 'spruce_log', 'acacia_log', 'cherry_log'],
+  // 木板：合成工作台 / 木棍时任一木板均可（金合欢 / 樱花按末位追加；枯木随荒芜的大陆末位追加）
+  planks: ['oak_planks', 'birch_planks', 'spruce_planks', 'acacia_planks', 'cherry_planks', 'dead_planks'],
+  // 六种原木：营火等配方任选一种原木
+  log: ['oak_log', 'birch_log', 'spruce_log', 'acacia_log', 'cherry_log', 'dead_log'],
 };
 
 /** 材料标识：方块名，或带 'item:' 前缀的物品名 */
@@ -168,6 +168,13 @@ export const CRAFTING_RECIPES: Recipe[] = [
     shapeless: ['cherry_log'],
     result: { material: 'cherry_planks', count: 4 },
   },
+  // 荒芜的大陆：枯木闭环——原木 → 木板，木板进入 #planks 组
+  {
+    id: 'dead_planks',
+    label: '枯木板',
+    shapeless: ['dead_log'],
+    result: { material: 'dead_planks', count: 4 },
+  },
   {
     id: 'crafting_table',
     label: '工作台',
@@ -267,6 +274,21 @@ export const CRAFTING_RECIPES: Recipe[] = [
     pattern: ['G', 'S'],
     key: { G: 'item:glow_spore', S: 'item:stick' },
     result: { material: 'glow_torch', count: 2 },
+  },
+  // 荒芜的大陆：盐粒压成盐块；凋零玫瑰 + 木棍做鬼火火把（2×2 个人格可放）
+  {
+    id: 'salt_block',
+    label: '盐块',
+    pattern: ['SS', 'SS'],
+    key: { S: 'item:salt' },
+    result: { material: 'salt_block', count: 1 },
+  },
+  {
+    id: 'wisp_torch',
+    label: '鬼火火把',
+    pattern: ['W', 'S'],
+    key: { W: 'wither_rose', S: 'item:stick' },
+    result: { material: 'wisp_torch', count: 2 },
   },
   ...equipmentRecipes(),
   {
