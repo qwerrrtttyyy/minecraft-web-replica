@@ -44,7 +44,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 14  | `npm run test:review-fixes`       | 代码审查修复回归（M/L 项，纯逻辑）                                                                                                                                                                                                                            | ✓      |
 | 15  | `npm run test:logic`              | 纯逻辑主干：生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                                                                                                          | ✓      |
 | 16  | `npm run test:logic:vitest`       | 生存状态机 + 地形基础 Vitest                                                                                                                                                                                                                                  | —      |
-| 17  | `npm run test:vitest`             | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting（173 项）                                                                                                                                                       | —      |
+| 17  | `npm run test:vitest`             | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / mesh-apply-queue / quality-governor / entity-model-share / bench-stats（498 项）                                                                                                                | —      |
 | 17a | `npm run test:coverage`           | test:vitest 的覆盖率变体（vitest run --coverage）：CI 阶段 5 同集执行并上传 coverage/lcov.info，本地全量仍走 test:vitest；现阶段只上报不设阈，阈值门禁待基线稳定后分目录引入（先上报、后设阈）                                                                | —      |
 | 18  | `npm run test:light`              | 天空光 / 方块光 23 项                                                                                                                                                                                                                                         | ✓      |
 | 19  | `npm run test:mesher`             | 网格快照保真、Greedy 等价与收益、slab / candle 盒几何、N4 未知来源液面                                                                                                                                                                                        | ✓      |
@@ -127,7 +127,8 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 
 #54 已删除 `scripts/build-test-snapshot.mjs` 与 `test/logic/`、`test/terrain-logic/`。
 全部纯逻辑测试位于 `test/*.test.ts`，由 Vitest 直接消费 `src` TS（含原先依赖快照的
-light / mesher / section / services / diagnostics / terrain-system / botany 等 34 组）。
+light / mesher / section / services / diagnostics / terrain-system / botany 等 34 组，以及
+1.6.5 新增的 mesh-apply-queue / quality-governor / entity-model-share / bench-stats 四个主题）。
 `npm run test:vitest` 全量收集；`npm run test:snapshot-retired` 机械守卫快照机制不再回归。
 `vitest.config.ts` 关闭文件级并行，避免计时守卫在多文件并发下被宿主负载放大成假失败。
 覆盖率（R4 第一阶段）：`npm run test:coverage` 同集执行并采集 src 覆盖率（provider v8、

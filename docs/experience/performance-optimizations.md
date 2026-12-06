@@ -182,3 +182,38 @@ NEW hash=3f09286328563c749b5e6573b4c1f4eda89637293adde815b53bb0d6c14fad86
 - 透明排序 `sortTransparent`：当前约 1.5 ms/帧，优化收益 < 5%
 - 实体数组复制：`[...this.entities]` 触发 O(n) 分配，AI 测试已接受
 - `selectEvictions` 的 O(n) 遍历：已在 chunkManager 中节流，进一步优化需重新设计数据结构
+
+## 9. 移动端尖峰治理（1.6.5）
+
+基线数据来自移动端中端机实景（RD3 稳定 37 区块 / 211 mesh / 41 draw call；走动 150 格后 553 mesh / 72 draw call）。瓶颈为 `applyPacked` p95 3.8~6.6 ms / max 29~31 ms，移动期间 `chunks` p95 126 ms，`quality` p95 232~250 ms，驻留上限 512 过大。
+
+| 改动 | 机制 | 默认值 | 对照开关 |
+| --- | --- | --- | --- |
+| D1 帧预算队列 | 网格落地按每帧预算限流，最近优先；加载不限制 | 移动端 3 ms / 桌面 6 ms，单帧 ≤12 section | `?perf=off` 不限制 |
+| D2 移动端驻留 | 驻留策略收敛，减少 GC 尖峰与长帧 | 128 / 3 / 4（maxResident / margin / residency） | `?maxChunks=N` 优先 |
+| D3 五档分辨率 | 离散档位替代 0.05 微调，减少画面「呼吸」与帧缓冲重建 | 1 / 0.85 / 0.7 / 0.55 / 0.4；auto 封顶 60 fps | `?perf=off` fine 模式 |
+| D3b 像素比 | 移动端 DPR 下限，压缩填充率至约 70% | 1.25 | `?perf=off` 1.5 |
+| D4 每帧低价值工作 | 透明排序 0.25s 节流；HUD 生存条 15Hz、挖掘裂纹 20Hz | 0.25s / 15Hz / 20Hz | `?perf=off` 每帧 |
+| E1 实体资源共享 | 几何 / 材质 / 纹理进程级缓存，页面卸载统一释放 | 共享 BoxGeometry / LambertMaterial / CanvasTexture | — |
+
+### 复现命令
+
+本机 Xvfb：
+
+```bash
+xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop \
+  node test/survival-smoke.mjs
+```
+
+真机 A/B（同一设备冷启动，2 次取中位数）：
+
+```text
+?bench=1&seed=2026&perf=off   # 旧行为对照
+?bench=1&seed=2026             # 本轮优化
+```
+
+35 秒后点「复制 JSON」，比较 walk 阶段的 p95、>33 ms / >50 ms 帧数、`chunks.apply.peak` 与驻留区块数。
+
+### 结论边界
+
+软件渲染（llvmpipe / SwiftShader）的绝对 FPS 不可作数；以 p95、>50 ms 帧数、驻留几何为准。`?perf=off` 与 `?bench=1` 在同一构建内可做 A/B，E1 资源共享不参与对照。
