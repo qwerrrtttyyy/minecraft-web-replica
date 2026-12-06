@@ -72,9 +72,10 @@ describe('tropic', () => {
       '热带风光段 26 个方块 id 230~255 连续无空洞',
       TROPIC_NAMES.every((n, i) => reg.byNameGet(n)?.id === 230 + i),
     );
+    // 1.6.5 草原生态占满 256~259 后，起点在 1.6.4 的 256 / 65280 基础上再次顺延
     ok(
-      '230~255 用满后 mod 分配器起点后移到 256、容量 65280',
-      MOD_BLOCK_ID_START === 256 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65280,
+      '内置段用满后 mod 分配器起点后移到 260、容量 65276',
+      MOD_BLOCK_ID_START === 260 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65276,
     );
     ok('棕榈灯 14 级光源（海滩小屋主光源）', reg.byNameGet('palm_lantern')?.lightEmission === 14);
     ok(

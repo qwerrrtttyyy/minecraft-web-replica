@@ -66,9 +66,11 @@ describe('mesher-hotspot', () => {
     /**
      * 逐通道顶点总数（结构量护栏）：本 fixture 的实测值，origin/main 与 16 位迁移分支
      * 逐项相同（16 位只改数据宽度，不改几何）。改 fixture / 改几何时按新实测更新这里。
+     * 1.6.5 草原生态：plains / savanna 新增地表花被与干草结构，opaque 133020 → 133896（+876），
+     * 透明 / 水通道不变——属内容批次正常漂移，几何与 mesher 算法未动。
      */
     const EXPECTED_VERTICES: Record<string, number> = {
-      opaque: 133020,
+      opaque: 133896,
       emissive: 0,
       transparent: 552,
       water: 7832,

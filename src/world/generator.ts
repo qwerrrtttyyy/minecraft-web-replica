@@ -12,6 +12,7 @@ import {
   rotateStructure,
   SHIPWRECK_PALETTE,
   STRUCTURE_BLOCK_NAMES,
+  STRUCTURE_BIOMES,
   STRUCTURE_CELL,
   STRUCTURE_CHANCE,
   STRUCTURE_DEPTH,
@@ -376,6 +377,10 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     filler: 'dirt',
     plants: [
       { name: 'tall_grass', weight: 0.05 },
+      // v1.6.5 草原生态：银草铺底、草甸蓟与金菊点缀
+      { name: 'silvergrass', weight: 0.06 },
+      { name: 'meadow_thistle', weight: 0.01 },
+      { name: 'goldenrod', weight: 0.012 },
       { name: 'poppy', weight: 0.012 },
       { name: 'dandelion', weight: 0.012 },
       { name: 'fern', weight: 0.006 },
@@ -587,6 +592,10 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     filler: 'dirt',
     plants: [
       { name: 'tall_grass', weight: 0.05 },
+      // v1.6.5 草原生态：干热草地上的银草 / 草甸蓟 / 金菊
+      { name: 'silvergrass', weight: 0.04 },
+      { name: 'meadow_thistle', weight: 0.008 },
+      { name: 'goldenrod', weight: 0.008 },
       { name: 'dead_bush', weight: 0.004 },
       // v1.7.0：辣椒丛适应干热气候
       { name: 'chili_bush', weight: 0.0045 },
@@ -1980,6 +1989,9 @@ export class DefaultGenerator implements IWorldGenerator {
           }
           const originBiome = this.biomeAt(wx, wz);
           if (originBiome === 'ocean' || originBiome === 'beach') continue;
+          // v1.6.5 草原生态：列于 STRUCTURE_BIOMES 的结构只在指定群系出现
+          const allowedBiomes = STRUCTURE_BIOMES[kind];
+          if (allowedBiomes && !allowedBiomes.includes(originBiome)) continue;
           const originHeight = this.height(wx, wz);
           if (kind === 'village_house' || kind === 'tropical_ruin') {
             if (originHeight <= SEA_LEVEL || this.slopeAt(wx, wz) > 0.35) continue;
@@ -1987,7 +1999,7 @@ export class DefaultGenerator implements IWorldGenerator {
             continue;
           }
           const palette =
-            kind === 'village_house'
+            kind === 'village_house' || kind === 'haystack' || kind === 'abandoned_barn' || kind === 'ranch_paddock'
               ? paletteFor(originBiome)
               : kind === 'tropical_ruin'
                 ? TROPIC_RUIN_PALETTE

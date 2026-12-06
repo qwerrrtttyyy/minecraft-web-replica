@@ -38,7 +38,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 | `test:perf-services`  | 高性能服务体系 32 项：逐系统耗时采样 + 分阶段 / 优先级 / 软帧预算调度（纯逻辑）                                                                                                   |
 | `test:worker-pool`    | Worker 池构造失败整体回退的注入式回归                                                                                                                                             |
 | `test:edits`          | 编辑差分数值分桶：负坐标 / 跨区块边界 / 覆盖 / 存档导出                                                                                                                           |
-| `test:terrain-system` | 方块扩充（矿产 178~180 + 簇花 189 + 极寒冰 198~200 + 深邃之海 201~229 + 热带风光 230~255，总数 227）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 27 群系、新矿脉与紫水晶晶洞、140 组 |
+| `test:terrain-system` | 方块扩充（矿产 178~180 + 簇花 189 + 极寒冰 198~200 + 深邃之海 201~229 + 热带风光 230~255 + 草原生态 256~259，总数 231）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 27 群系、新矿脉与紫水晶晶洞、140 组 |
 | `test:photo`          | 摄影模式纯逻辑 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                                                          |
 | `test:experiments3d`  | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包首帧与 ZIP 过滤上限                                                                                                                |
 | `test:jei:vitest`     | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索），独立入口未挂 `verify`                                                                                                           |
@@ -62,6 +62,8 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 `test:wind` / `test:bee` / `test:ocean` / `test:ids` 挂入 verify；插件植物共 22 种。
 
 1.6.4「热带风光」更新后：`test:terrain-system` 扩为 **140 组**（**27 群系**，新增棕榈岛滩 / 红树林 / 火山岛），末位追加热带段 `palm_log` … `mangrove_sapling`（id **230~255**），内置方块总数 **227**、最大 id **255**；因 230~255 被内置占满，mod 分配器起点后移到 **256**（容量 **65280**）；新增 `test:tropic`（45 项）挂入 verify 与 verify:node；插件植物 28 种（新增 92~97 热带花卉洞位）。
+
+1.6.5-alpha.1「草原生态」更新后：plains / savanna 增强（银草 / 蓟 / 金菊 + 马 / 野牛 / 羊驼 / 狐狸），末位追加草原段 `silvergrass` / `meadow_thistle` / `goldenrod` / `hay_bale`（id **256~259**），内置方块总数 **231**、最大 id **259**；mod 分配器起点顺延到 **260**（容量 **65276**）；新增 `test:prairie`（自建套件）并扩 `test:ids` / `test:terrain-system`，挂入 verify 与 verify:node。
 
 **执行顺序**：纯逻辑测试全部由 Vitest 直吃 `src` TS，无快照前置；`npm run test:vitest` 覆盖全部 `test/*.test.ts`，`verify:node` 为本地 Node 侧门禁。
 
@@ -125,12 +127,12 @@ src/
 1. **版本双轨单一来源**：`src/core/version.ts` 是唯一来源 —— `VERSION`（`X.Y.Z`）与
    `RELEASE`（`vN`）分开维护。日常迭代只动 `VERSION`；`RELEASE` 仅在发布正式版时推进。
    Git 标签统一带 `v`：正式版 `vN`，历史迭代 `vX.Y.Z`。
-2. **方块 id 只追加**：内置方块 id `1..255` 不能调整或重排，否则旧存档 `edits` 差分指向错方块。
-   新方块只能末位追加，且必须在 `1..65535`（`Chunk.data` 是 `Uint16Array`，超出会被静默截断）。当前内置最大 id 为
-   **255**（提基火把 `tiki_torch`；189 为簇花、92~97 为热带插件花卉、181~188 为插件植物、190~197 为春风插件花卉、
-   198~200 为极寒冰、201~229 为深邃之海段、230~255 为热带风光段），新内置方块从 **256** 起；
-   mod 自动分配器 `MOD_BLOCK_ID_START = 256`、容量 **65280**（256~65535）；
-   新增后同步 `test/terrain-system.test.ts` 的 id 断言与 `docs/TESTING.md`。
+2. **方块 id 只追加**：内置方块 id `1..259` 不能调整或重排，否则旧存档 `edits` 差分指向错方块。
+新方块只能末位追加，且必须在 `1..65535`（`Chunk.data` 是 `Uint16Array`，超出会被静默截断）。当前内置最大 id 为
+**259**（干草捆 `hay_bale`；189 为簇花、92~97 为热带插件花卉、181~188 为插件植物、190~197 为春风插件花卉、
+198~200 为极寒冰、201~229 为深邃之海段、230~255 为热带风光段、256~259 为草原生态段），新内置方块在 **259** 之后继续末位追加；
+mod 自动分配器 `MOD_BLOCK_ID_START = 260`、容量 **65276**（260~65535）；
+新增后同步 `test/block-id-budget.test.ts`、`test/terrain-system.test.ts` 的 id 断言与 `docs/TESTING.md`。
    真正的容量天花板是图集：64×64 = 4096 tile，按每方块 3 面算约 1365 种方块。
 3. **合成规则进配置表**：配方表在 `src/player/crafting.ts` 的 `CRAFTING_RECIPES`，
    不要散进 UI 或 main.ts。材料标识用方块名 / `item:xxx`；背包键与材料标识的转换

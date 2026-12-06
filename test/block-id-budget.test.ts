@@ -16,9 +16,9 @@ describe('block-id-budget', () => {
      *
      * 16 位 id 落地后 id 空间是 1..65535，真正的天花板变成了图集
      * （64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），这里仍守住「账本」：
-     * - 内置 1..255 已用 227 个（含保留洞），插件植物占用 92~97 / 159~164 / 181~188 / 190~197；
-     * - 深邃之海占用 201~229，热带风光用满 230~255；
-     * - mod 方块自动分配器从 256 起，到 65535 为止（65280 个槽位）；
+     * - 内置 1..259 已用 231 个（含保留洞），插件植物占用 92~97 / 159~164 / 181~188 / 190~197；
+     * - 深邃之海占用 201~229，热带风光用满 230~255，草原生态用满 256~259（银草 / 草甸蓟 / 金菊 / 干草捆）；
+     * - mod 方块自动分配器从 260 起，到 65535 为止（65276 个槽位）；
      * - 任何新增 id 必须先改这里的账本，避免内置段悄悄侵占 mod 区间。
      */
     const assert = await import('node:assert');
@@ -39,9 +39,9 @@ describe('block-id-budget', () => {
     registerBuiltinBlocks(reg);
     const builtin = reg.all();
     const builtinMax = Math.max(...builtin.map((d) => d.id));
-    ok('内置方块总数为 227', builtin.length === 227, `${builtin.length}`);
-    ok('内置最大 id 为 255（提基火把）', builtinMax === 255, `${builtinMax}`);
-    ok('内置 id 全部 ≤ 255（230~255 已被热带风光占用）', builtinMax <= 255, `${builtinMax}`);
+    ok('内置方块总数为 231', builtin.length === 231, `${builtin.length}`);
+    ok('内置最大 id 为 259（干草捆）', builtinMax === 259, `${builtinMax}`);
+    ok('内置 id 全部 ≤ 259（256~259 已被草原生态占用）', builtinMax <= 259, `${builtinMax}`);
 
     const ids = EXPANSION_PLANTS.map((p) => p.id);
     ok('插件植物 28 种', EXPANSION_PLANTS.length === 28, `${EXPANSION_PLANTS.length}`);
@@ -69,9 +69,14 @@ describe('block-id-budget', () => {
       `${reg.byNameGet('palm_log').id}~${reg.byNameGet('mangrove_sapling').id}`,
     );
     ok(
-      'mod 预算：256~65535 共 65280 个 id（id 不再是天花板，图集 4096 tile 才是）',
-      65535 - 256 + 1 === 65280,
-      `${65535 - 256 + 1}`,
+      '草原生态段 256~259 全占：银草起、干草捆收尾，无空洞',
+      reg.byNameGet('silvergrass').id === 256 && reg.byNameGet('hay_bale').id === 259,
+      `${reg.byNameGet('silvergrass').id}~${reg.byNameGet('hay_bale').id}`,
+    );
+    ok(
+      'mod 预算：260~65535 共 65276 个 id（id 不再是天花板，图集 4096 tile 才是）',
+      65535 - 260 + 1 === 65276,
+      `${65535 - 260 + 1}`,
     );
     ok(
       '内置 + 插件合并后无重复 id',
@@ -82,12 +87,12 @@ describe('block-id-budget', () => {
     );
 
     // ---- mod 方块自动分配器预算（命名空间注册，P0）----
-    // 分配器从 256 起、上限 65535：区块数据是 Uint16Array，超过 65535 会被静默截断，
-    // 因此 MAX_BLOCK_ID 是唯一的硬边界（内置段 1~255 已被深邃之海与热带风光占满）。
+    // 分配器从 MOD_BLOCK_ID_START（当前 260）起、上限 65535：区块数据是 Uint16Array，超过 65535 会被静默截断，
+    // 因此 MAX_BLOCK_ID 是唯一的硬边界（内置段 1~259 已被深邃之海 / 热带风光 / 草原生态占满）。
     const { MOD_BLOCK_ID_START, MOD_BLOCK_ID_CAPACITY, MAX_BLOCK_ID } = await import('../src/world/blocks');
-    ok('分配器起点为 256', MOD_BLOCK_ID_START === 256, `${MOD_BLOCK_ID_START}`);
+    ok('分配器起点为 260', MOD_BLOCK_ID_START === 260, `${MOD_BLOCK_ID_START}`);
     ok('分配器上限为 65535（16 位）', MAX_BLOCK_ID === 65535, `${MAX_BLOCK_ID}`);
-    ok('分配器槽位共 65280 个（256~65535）', MOD_BLOCK_ID_CAPACITY === 65535 - 256 + 1, `${MOD_BLOCK_ID_CAPACITY}`);
+    ok('分配器槽位共 65276 个（260~65535）', MOD_BLOCK_ID_CAPACITY === 65535 - 260 + 1, `${MOD_BLOCK_ID_CAPACITY}`);
 
     const modInput = (name) => ({
       name,
@@ -106,15 +111,15 @@ describe('block-id-budget', () => {
     registerBuiltinBlocks(modReg);
     const autoIds = [];
     for (let i = 0; i < MOD_BLOCK_ID_CAPACITY; i++) autoIds.push(modReg.register(modInput(`my_mod:b${i}`)).id);
-    ok('内置注册后 mod 分配从 256 开始', autoIds[0] === 256, `${autoIds[0]}`);
-    ok('65280 个 mod 方块占满 256~65535', autoIds[MOD_BLOCK_ID_CAPACITY - 1] === 65535, `${autoIds.at(-1)}`);
+    ok('内置注册后 mod 分配从 260 开始', autoIds[0] === 260, `${autoIds[0]}`);
+    ok('65276 个 mod 方块占满 260~65535', autoIds[MOD_BLOCK_ID_CAPACITY - 1] === 65535, `${autoIds.at(-1)}`);
     ok(
-      'mod 分配 id 唯一且全部落在 256~65535',
-      new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 256 && id <= 65535),
+      'mod 分配 id 唯一且全部落在 260~65535',
+      new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 260 && id <= 65535),
       `${Math.min(...autoIds)}~${Math.max(...autoIds)}`,
     );
     ok(
-      '槽位用尽后第 65281 个 mod 方块抛错（预算耗尽）',
+      '槽位用尽后第 65277 个 mod 方块抛错（预算耗尽）',
       (() => {
         try {
           modReg.register(modInput('my_mod:overflow'));
@@ -125,13 +130,13 @@ describe('block-id-budget', () => {
       })(),
     );
     ok(
-      '内置 + 插件注册后 1..255 无任何空 id',
+      '内置 + 插件注册后 1..259 无任何空 id',
       (() => {
         const modReg2 = new BlockRegistry();
         registerBuiltinBlocks(modReg2);
         const used = new Set(modReg2.all().map((d) => d.id));
         for (const p of EXPANSION_PLANTS) used.add(p.id);
-        for (let i = 1; i <= 255; i++) if (!used.has(i)) return false;
+        for (let i = 1; i <= 259; i++) if (!used.has(i)) return false;
         return true;
       })(),
     );
