@@ -40,6 +40,8 @@ export class FurnacePanel {
   private bagEl!: HTMLElement;
   private titleEl!: HTMLElement;
   private iconCache = new Map<string, string>();
+  /** 上次重建背包格子时的材料签名（material:count 序列）；未变化则跳过整格 DOM 重建 */
+  private bagSignature = '';
 
   constructor(
     private host: FurnaceHost,
@@ -131,8 +133,15 @@ export class FurnacePanel {
   }
 
   private renderBag() {
+    // 性能：主循环每帧调 refresh，而烧炼期间背包并不变化 —— 原实现每帧清空重绑
+    // 全部背包格（数十次 DOM 创建 + 监听器），这里先算签名，未变则整体跳过。
+    const materials = this.host.getMaterials();
+    // JSON 序列化无歧义（mod 材料名可含任意字符，手工分隔符有理论碰撞）
+    const sig = JSON.stringify(materials);
+    if (sig === this.bagSignature) return;
+    this.bagSignature = sig;
     this.bagEl.textContent = '';
-    for (const { material, count } of this.host.getMaterials()) {
+    for (const { material, count } of materials) {
       const cell = h('div', 'crafting-bag-item');
       const icon = h('div', 'crafting-icon');
       const url = this.iconUrl(material);

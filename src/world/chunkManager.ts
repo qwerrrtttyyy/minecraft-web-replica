@@ -4,6 +4,7 @@ import {
   CHUNK_SIZE,
   chunkKey,
   parseSectionKey,
+  parseSectionKeyInto,
   SECTION_HEIGHT,
   SECTIONS,
   type System,
@@ -392,6 +393,16 @@ function injectSway(
     );
 }
 
+/** 每帧脏队列条目；对象由 ChunkManager.dirtyPool 复用，勿跨帧持有引用 */
+interface DirtyEntry {
+  x: number;
+  sy: number;
+  z: number;
+  d2: number;
+  refresh: boolean;
+  out: boolean;
+}
+
 /**
  * 区块流式加载：按玩家位置生成 / 网格化 / 卸载。
  *
@@ -404,6 +415,7 @@ function injectSway(
  * ?workers=N 可覆盖），用 least-busy 把任务摊到多个 Worker，解除单 Worker 吞吐上限；
  * 任一 Worker 失败即整体回退主线程。结果按 wid 回显计数，保证计数与派发一致。
  */
+
 export class ChunkManager implements System {
   readonly name = 'chunks';
   renderDistance: number;
@@ -464,6 +476,14 @@ export class ChunkManager implements System {
   private inFlight = new Map<string, InFlight>();
   /** 视距外的脏标记暂存区：驻留网格可能在 R+2..R+8，配置失效后仍需靠近时重网格化 */
   private deferredDirty = new Set<string>();
+  /**
+   * 脏队列构建池（性能）：派发前把 world.dirty 全量转 DirtyEntry[]，快速移动时
+   * dirty 常驻数十条 —— 每帧等量新建 entry 与解析数组会给 GC 叠加稳定压力。
+   * entry 与列表按下标复用（仅本函数内消费，无跨帧引用）。
+   */
+  private dirtyPool: DirtyEntry[] = [];
+  private dirtyListBuf: DirtyEntry[] = [];
+  private dirtyKeyTmp: [number, number, number] = [0, 0, 0];
 
   // ---- 地形生成 Worker 池（与网格化池相互独立，避免互相抢活）----
   private genWorkers: Worker[] = [];
@@ -1485,17 +1505,15 @@ export class ChunkManager implements System {
       const camX = this.camera ? this.camera.position.x : 0;
       const camZ = this.camera ? this.camera.position.z : 0;
 
-      interface DirtyEntry {
-        x: number;
-        sy: number;
-        z: number;
-        d2: number;
-        refresh: boolean;
-        out: boolean;
-      }
-      const list: DirtyEntry[] = [];
+      // 池化构建：list 与 entry 全部按下标复用（见 dirtyPool 注释），逐键解析写入暂存数组
+      const list = this.dirtyListBuf;
+      list.length = 0;
+      let slot = 0;
       for (const key of this.world.dirty) {
-        const [x, sy, z] = parseSectionKey(key);
+        parseSectionKeyInto(key, this.dirtyKeyTmp);
+        const x = this.dirtyKeyTmp[0];
+        const sy = this.dirtyKeyTmp[1];
+        const z = this.dirtyKeyTmp[2];
         if (Math.abs(x - cx) > margin || Math.abs(z - cz) > margin) {
           // 远处脏标记暂存而非丢弃：invalidateConfig / 光照 flush 会标记缓冲区里的驻留
           // 网格，直接丢弃会让它们一直用旧几何，走近也不会修复（已有网格不触发自愈）。
@@ -1508,14 +1526,16 @@ export class ChunkManager implements System {
         const dz = z * CHUNK_SIZE + 8 - camZ;
         const dist = Math.hypot(dx, dz);
         const dot = dist > 1e-6 ? (dx * fwdX + dz * fwdZ) / dist : 1;
-        list.push({
-          x,
-          sy,
-          z,
-          d2: (x - cx) ** 2 + (z - cz) ** 2,
-          refresh: this.meshes.has(key),
-          out: dot < VIEW_DOT_THRESHOLD,
-        });
+        let it = this.dirtyPool[slot];
+        if (!it) it = this.dirtyPool[slot] = { x: 0, sy: 0, z: 0, d2: 0, refresh: false, out: false };
+        it.x = x;
+        it.sy = sy;
+        it.z = z;
+        it.d2 = (x - cx) ** 2 + (z - cz) ** 2;
+        it.refresh = this.meshes.has(key);
+        it.out = dot < VIEW_DOT_THRESHOLD;
+        list.push(it);
+        slot++;
       }
       list.sort(
         (a, b) => (a.refresh ? 1 : 0) - (b.refresh ? 1 : 0) || (a.out ? 1 : 0) - (b.out ? 1 : 0) || a.d2 - b.d2,

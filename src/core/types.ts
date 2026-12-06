@@ -87,9 +87,17 @@ export const parseBlockKey = (key: string): [number, number, number] | null => {
 export const sectionKey = (cx: number, sy: number, cz: number) => `${cx},${sy},${cz}`;
 /** sectionKey 的逆向解析：同样避开 split，热路径只做 slice */
 export const parseSectionKey = (key: string): [number, number, number] => {
+  const out: [number, number, number] = [0, 0, 0];
+  parseSectionKeyInto(key, out);
+  return out;
+};
+/** 可复用的写入版：每帧脏队列构建逐个解析、复用暂存数组，避免等量分配 */
+export const parseSectionKeyInto = (key: string, out: [number, number, number]): void => {
   const i = key.indexOf(',');
   const j = key.indexOf(',', i + 1);
-  return [+key.slice(0, i), +key.slice(i + 1, j), +key.slice(j + 1)];
+  out[0] = +key.slice(0, i);
+  out[1] = +key.slice(i + 1, j);
+  out[2] = +key.slice(j + 1);
 };
 /** 世界 y 坐标 → section 下标 */
 export const sectionOfY = (y: number) => Math.floor(y / SECTION_HEIGHT);
