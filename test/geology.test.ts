@@ -58,7 +58,9 @@ describe('geology', () => {
 
     // 1) 确定性派生
     {
-      ok('应力哈希确定', geoRoll(2026, 3) === geoRoll(2026, 3));
+      const rollA = geoRoll(2026, 3);
+      const rollB = geoRoll(2026, 3);
+      ok('应力哈希确定', rollA === rollB);
       ok('应力哈希在 [0,1)', geoRoll(2026, 3) >= 0 && geoRoll(2026, 3) < 1);
       const a = geoAt(2026, warnAt(1), 12, -8, 'ocean');
       const b = geoAt(2026, warnAt(1), 12, -8, 'ocean');
@@ -288,7 +290,9 @@ describe('geology', () => {
         }
         return true;
       })());
-      ok('断层强度确定', faultStrength(2026, 13, -7) === faultStrength(2026, 13, -7));
+      const fA = faultStrength(2026, 13, -7);
+      const fB = faultStrength(2026, 13, -7);
+      ok('断层强度确定', fA === fB);
       ok('断层场空间连续（相邻格差值 < 0.2）', (() => {
         for (let x = -20; x <= 20; x += 3) {
           if (Math.abs(faultStrength(2026, x, 5) - faultStrength(2026, x + 1, 5)) >= 0.2) return false;
