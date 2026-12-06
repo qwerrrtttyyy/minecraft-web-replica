@@ -129,6 +129,13 @@ export interface GameEvents {
   'dust:storm:start': { day: number; intensity: number };
   /** 沙尘暴结束：回到平静 */
   'dust:storm:end': { day: number; intensity: number };
+  // ---- 沙暴（沙漠与绿洲） ----
+  /** 沙暴预警：即将来袭（提示玩家防风蚀 / 遮蔽） */
+  'sand:storm:warning': { day: number; intensity: number };
+  /** 沙暴来袭：进入沙暴阶段 */
+  'sand:storm:start': { day: number; intensity: number };
+  /** 沙暴结束：回到平静 */
+  'sand:storm:end': { day: number; intensity: number };
   // ---- 内容更新：弓箭 ----
   /** 玩家射出箭矢（发射点，非落点） */
   'bow:shoot': { x: number; y: number; z: number };

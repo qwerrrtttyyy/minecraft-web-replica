@@ -96,6 +96,10 @@ import { WasmRuntime } from './wasm/runtime';
 import { AriditySystem } from './world/aridity';
 import { AIR, BlockRegistry, registerBuiltinBlocks } from './world/blocks';
 import { Botany } from './world/botany';
+import { DESERT_PLANT_RULES } from './world/desertPlantRules';
+import { DesertHeatSystem } from './world/desertHeat';
+import { SandStormSystem } from './world/sandStorm';
+import { DESERT_BIOMES } from './core/desertTuning';
 import { ChunkManager } from './world/chunkManager';
 import { ColdSystem, environmentPenalty } from './world/cold';
 import { type ColdWavePhase, ColdWaveSystem } from './world/coldWave';
@@ -499,6 +503,8 @@ async function boot() {
   player.extensions = extensions;
   const botany = new Botany(world, registry, seed, events, { isMobile });
   player.setBotany(botany);
+  // 1.6.6 沙漠与绿洲：注入沙漠植物规则（夜开仙人掌夜间绽放 + 沙漠仙人掌丛化）
+  for (const rule of DESERT_PLANT_RULES) botany.registerRule(rule);
   // 花粉 / 花瓣粒子：只读 Botany 的花卉标记 + 图集平均色，不参与生态逻辑
   const flowerParticles = new FlowerParticles({
     scene: engine.scene,
@@ -660,6 +666,31 @@ async function boot() {
       ).liquid,
       enabled: settings.weather,
       storm: dustStormIntensity(),
+    }),
+  });
+  // 沙暴系统（沙漠与绿洲）：镜像沙尘暴的确定性周期灾害，沙漠热应激节拍 / HUD 共用同一份强度
+  const sandStorm = new SandStormSystem({
+    seed,
+    getTime: () => ({ dayCount: sky.dayCount }),
+    events,
+  });
+  sandStorm.enabled = settings.weather && settings.sandStorm;
+  const sandStormIntensity = () => (sandStorm.enabled ? sandStorm.current.intensity : 0);
+  // 沙漠热应激系统（沙漠与绿洲）：沙漠群系白日暴晒持续抽干水分（走 exhaustion 池），
+  // 树荫 / 泡水缓解，沙暴期叠加。镜像干燥 / 中暑侧的观测口径。
+  const desertHeat = new DesertHeatSystem({
+    survival,
+    observe: () => ({
+      desert: DESERT_BIOMES.includes(
+        generator.biomeAt?.(Math.floor(player.pos.x), Math.floor(player.pos.z)) ?? '',
+      ),
+      daylight: sky.daylight,
+      sheltered: isSheltered(),
+      inWater: registry.get(
+        world.getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 1), Math.floor(player.pos.z)),
+      ).liquid,
+      enabled: settings.weather,
+      storm: sandStormIntensity(),
     }),
   });
   // 风场系统（愿春风永续）：方向 / 强度 / 阵风的唯一运行时真源。
@@ -2857,6 +2888,7 @@ async function boot() {
       cold.update(dt);
       heat.update(dt);
       aridity.update(dt);
+      desertHeat.update(dt);
     },
   });
   scheduler.add({

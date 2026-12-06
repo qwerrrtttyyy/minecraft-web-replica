@@ -93,7 +93,10 @@ export type BiomeId =
   | 'volcano'
   | 'wasteland'
   | 'dead_forest'
-  | 'salt_flat';
+  | 'salt_flat'
+  // 1.6.6 沙漠与绿洲：2 个沙漠群系（末尾追加，既有 30 项顺序不动；存档 / 诊断按字符串记录 biome 名）
+  | 'desert_dunes'
+  | 'oasis';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -173,6 +176,9 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     wasteland: 0,
     dead_forest: 0.22,
     salt_flat: 0,
+    // 沙漠与绿洲：沙丘无乔木，绿洲疏植绿洲棕榈
+    desert_dunes: 0,
+    oasis: 0.14,
   },
   oreRichness: 1,
   densityTerrain: false,
@@ -913,6 +919,42 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     caneChance: 0,
     strata: ['salt_crust', 'barren_clay', 'coarse_stone'],
   },
+  // 1.6.6 沙漠与绿洲：2 个沙漠群系（末位追加，既有 30 群系配置一字不改）
+  // 沙丘：极热干燥沙海，砂岩层理 + 高株仙人掌 / 夜开花点缀
+  desert_dunes: {
+    surface: 'dune_sand',
+    filler: 'dune_sand',
+    plants: [
+      { name: 'desert_cactus', weight: 0.004 },
+      { name: 'night_blooming_cactus', weight: 0.0012 },
+      { name: 'desert_marigold', weight: 0.003 },
+      { name: 'oasis_flower', weight: 0.0015 },
+    ],
+    clayChance: 0,
+    cactusChance: 0.004,
+    caneChance: 0,
+    strata: ['dune_sand', 'sandstone', 'dune_sand', 'sand', 'cut_sandstone', 'dune_sand', 'smooth_sandstone'],
+  },
+  // 绿洲：沙漠里的湿谷——沙面 + 芦苇 / 椰枣 / 绿洲花 + 棕榈树，临水甘蔗
+  oasis: {
+    surface: 'sand',
+    filler: 'dirt',
+    plants: [
+      { name: 'oasis_reed', weight: 0.05 },
+      { name: 'oasis_flower', weight: 0.01 },
+      { name: 'date_palm', weight: 0.004 },
+      { name: 'oasis_palm_sapling', weight: 0.004 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0.02,
+    trees: [{ species: 'oasis_palm', weight: 1 }],
+    waterPlants: [
+      { name: 'oasis_reed', weight: 0.6 },
+      { name: 'lily_pad', weight: 0.4 },
+    ],
+    waterPlantChance: 0.12,
+  },
 };
 
 interface ColumnBase {
@@ -1133,6 +1175,9 @@ export class DefaultGenerator implements IWorldGenerator {
       deadLog: id('dead_log'),
       deadLeaves: id('dead_leaves'),
       bloom_cluster: id('bloom_cluster'),
+      // 沙漠与绿洲：绿洲棕榈（树干 / 树苗共用同一纹理名）
+      oasisPalm: id('oasis_palm'),
+      oasisPalmSapling: id('oasis_palm_sapling'),
     };
     // 结构模板按方块名解析；Worker 用同一份全量 id 表复刻，缺方块时该方块静默跳过
     for (const name of STRUCTURE_BLOCK_NAMES) this.ids[name] = id(name);
@@ -1355,6 +1400,9 @@ export class DefaultGenerator implements IWorldGenerator {
     else if (height > SEA_LEVEL + 1 && height <= SEA_LEVEL + 4 && m < 0.2 && t >= 0.35) biome = 'salt_flat';
     else if (t >= 0.35 && t <= 0.68 && m < 0.24) biome = 'wasteland';
     else if (t >= 0.3 && t <= 0.55 && m > 0.24 && m <= 0.42 && height <= SEA_LEVEL + 24) biome = 'dead_forest';
+    // 1.6.6 沙漠与绿洲：oasis 沙漠里的湿谷——暖且高湿（t>0.55 且 m>0.5）+ 列哈希 <0.08 的「绿洲岛」，
+    // 只从 plains 兜底域取格，避免全图泛化。
+    else if (t > 0.55 && m > 0.5 && this.hash2i(x, z, 0x0a51) < 0.08) biome = 'oasis';
     else biome = 'plains';
 
     // 深邃之海：海洋内部分层细化（1.6.2-alpha.1）。
@@ -1369,6 +1417,11 @@ export class DefaultGenerator implements IWorldGenerator {
       else if (t > 0.66 && SEA_LEVEL - seabed <= 8) biome = 'coral_reef';
       else if (m > 0.62) biome = 'kelp_forest';
     }
+
+    // 沙漠与绿洲（1.6.6）：desert_dunes 极热沙海——刻意不进上面的抢占级联（与海洋分层同口径）：
+    // 泛化 desert 落格之后，只把 desert 窗口里按列哈希 <0.06 抽出的干燥端改写为沙丘，
+    // 其余群系零扰动。desert 仍是 94%，dunes 是 desert 的 6% 子集（旧 11 条谓词文本逐字保留）。
+    if (biome === 'desert' && this.hash2i(x, z, 0x0d33) < 0.06) biome = 'desert_dunes';
 
     const info: ColumnBase = { height: seabed, biome, temperature, humidity };
     evictOldest(this.baseCache);
@@ -1726,7 +1779,9 @@ export class DefaultGenerator implements IWorldGenerator {
                   ? I.mangroveLog
                   : s === 'dead'
                     ? I.deadLog
-                    : I.log;
+                    : s === 'oasis_palm'
+                      ? I.oasisPalm
+                      : I.log;
     const leafOf = (s: TreeSpecies) =>
       s === 'birch'
         ? I.birchLeaves
@@ -1742,7 +1797,9 @@ export class DefaultGenerator implements IWorldGenerator {
                   ? I.mangroveLeaves
                   : s === 'dead'
                     ? I.deadLeaves
-                    : I.leaves;
+                    : s === 'oasis_palm'
+                      ? I.oasisPalm
+                      : I.leaves;
 
     for (let gz = gz0; gz <= gz1; gz++) {
       for (let gx = gx0; gx <= gx1; gx++) {

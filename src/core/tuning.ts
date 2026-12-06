@@ -150,6 +150,9 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   cooked_rabbit: { food: 7, saturation: 4.2 },
   garlic: { food: 2, saturation: 1.2 },
   garlic_rice: { food: 8, saturation: 4.8 },
+  // 沙漠与绿洲：椰枣（绿洲群系的主力食物）与椰枣蜜饯
+  date_palm: { food: 3, saturation: 1.8 },
+  date_preserve: { food: 6, saturation: 3.6 },
   rose_tea: { food: 6, saturation: 3.6 },
   // 愿春风永续：蜂蜜由蜜蜂掉落的蜂巢合成，甜度高于花蜜
   honey: { food: 6, saturation: 3.6 },

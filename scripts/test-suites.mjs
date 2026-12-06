@@ -155,6 +155,18 @@ export const SUITES = [
     cmd: 'npm run test:wasteland',
     label: '荒芜的大陆：群系 / 方块段 / 干燥 / 沙尘暴 / 结构',
   },
+  {
+    id: 'desert',
+    group: 'gameplay',
+    cmd: 'npm run test:desert',
+    label: '沙漠与绿洲：2 群系 / 10 方块段 / 芦苇·仙人掌蔓延 / 沙漠热应激 / 沙暴',
+  },
+  {
+    id: 'desert-perf',
+    group: 'gameplay',
+    cmd: 'npm run test:desert-perf',
+    label: '沙漠与绿洲每拍成本守卫（蔓延 + 热应激 + 沙暴，开 / 关对照 min-of-5）',
+  },
   { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
   { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
   { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归 + A2-6 穿戴闭环' },

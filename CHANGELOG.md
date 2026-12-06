@@ -4,6 +4,26 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [1.6.6] 沙漠与绿洲 - 2026-12-06
+
+### 内容
+
+- 新增 2 个沙漠群系：`desert_dunes`（沙丘）与 `oasis`（绿洲），末位追加，既有 30 群系谓词一字不改。
+- 新增 10 个方块（id 281~290）：`dune_sand` 起、夜开仙人掌 `night_blooming_cactus` 收尾，内置方块总数 262、最大 id 290。
+- 芦苇 / 绿洲花 spreadable 蔓延 + 沙漠仙人掌丛化 + 夜开仙人掌夜间绽放（plantRules 扩展通道）。
+- 沙漠热应激（`desertHeat.ts`，镜像 `aridity.ts`）与沙暴（`sandStorm.ts`，镜像 `dustStorm.ts`）纯逻辑系统，新增设置项 `sandStorm`。
+- 性能守卫 `test:desert-perf`：每拍成本开 / 关对照，min-of-5 取最小值，阈值 50ms。
+
+### 兼容性
+
+- id 严格末位追加 281~290，既有 id 与旧存档 `edits` 差分保持有效；群系字符串记录不变。
+- mod 分配器起点后移到 **291**（`MOD_BLOCK_ID_START = 291`，容量 **65245**，291~65535）。
+
+### 验证
+
+- 新增 `test:desert`（60+ 项）与 `test:desert-perf`，挂入 verify 与 verify:node。
+- `test:ids` / `test:terrain-system` 账本更新（32 群系、内置 262、最大 id 290）。
+
 ## [Unreleased]
 
 ### 实验性特性

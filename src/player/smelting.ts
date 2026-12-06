@@ -20,6 +20,8 @@ export const SMELT_RECIPES: Record<string, string> = {
   raw_silver: 'silver_ingot',
   raw_tin: 'tin_ingot',
   sand: 'glass',
+  // 沙漠与绿洲：沙丘沙熔铸成沙玻璃（半透明透光建材）
+  dune_sand: 'sand_glass',
   sandstone: 'smooth_sandstone',
   oak_log: 'charcoal',
   birch_log: 'charcoal',

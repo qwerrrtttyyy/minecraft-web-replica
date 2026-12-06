@@ -222,8 +222,8 @@ describe('terrain-system', () => {
         ok('簇花末位追加为 id 189', !!bloom && bloom.id === 189, bloom ? `${bloom.id}` : 'missing');
         ok('簇花掉落自身', !!bloom && bloom.drops.length === 1 && bloom.drops[0].name === 'self');
         ok(
-          '方块总数由 168 增至 252（簇花 + 极寒冰 + 深邃之海 + 热带风光 + 荒芜的大陆）',
-          reg.all().length === 252,
+          '方块总数由 168 增至 262（簇花 + 极寒冰 + 深邃之海 + 热带风光 + 荒芜的大陆 + 沙漠与绿洲）',
+          reg.all().length === 262,
           `${reg.all().length}`,
         );
         const atlasSrc = fs.readFileSync(path.join(__dirname, '../src/gfx/atlas.ts'), 'utf8');
@@ -237,8 +237,8 @@ describe('terrain-system', () => {
         );
       }
       ok(
-        '内置方块总数 252 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25）',
-        all.length === 252,
+        '内置方块总数 262 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25 + 沙漠与绿洲 10）',
+        all.length === 262,
         `${all.length}`,
       );
       ok(
@@ -536,6 +536,9 @@ describe('terrain-system', () => {
         'wasteland',
         'dead_forest',
         'salt_flat',
+        // 1.6.6 沙漠与绿洲：2 个沙漠群系（第 31~32 个，末尾追加）
+        'desert_dunes',
+        'oasis',
       ];
       const NEW_BIOMES = [
         'jungle',
@@ -546,15 +549,21 @@ describe('terrain-system', () => {
         'birch_forest',
         'snowy_taiga',
         'flower_forest',
+        'desert_dunes',
+        'oasis',
       ];
-      ok('群系配置表覆盖全部 30 个群系', biomes.length === 30 && biomes.every((b) => BIOME_PROFILES[b]));
+      ok('群系配置表覆盖全部 32 个群系', biomes.length === 32 && biomes.every((b) => BIOME_PROFILES[b]));
       ok(
-        '8 个新群系配置全部存在',
+        '10 个新群系配置全部存在',
         NEW_BIOMES.every((b) => !!BIOME_PROFILES[b]),
       );
       ok(
         '荒芜的大陆 3 群系配置齐全',
         ['wasteland', 'dead_forest', 'salt_flat'].every((b) => !!BIOME_PROFILES[b]),
+      );
+      ok(
+        '沙漠与绿洲 2 群系配置齐全',
+        ['desert_dunes', 'oasis'].every((b) => !!BIOME_PROFILES[b]),
       );
       ok(
         'DEFAULT_TERRAIN.treeDensity 覆盖 8 个新群系键',
@@ -809,7 +818,7 @@ describe('terrain-system', () => {
       // seed 777 的 ±7 区块（±112）只覆盖 15 个群系，缺 ocean / snowy_tundra / snowy_taiga；
       // 按设计口径先把采样半径扩到 ±12 区块（±192），不调整任何气候阈值或级联条件。
       ok(
-        'seed 777 的 ±12 区块内 27 个群系都有地表实例（x/z=-192..192 step 4）',
+        'seed 777 的 ±12 区块内 32 个群系都有地表实例（x/z=-192..192 step 4）',
         (() => {
           const gen = new DefaultGenerator(777, reg);
           const seen = new Set();
@@ -1186,8 +1195,8 @@ describe('terrain-system', () => {
       const { reg } = make(1);
       const all = reg.all();
       ok(
-        '方块总数增至 252（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25）',
-        all.length === 252,
+        '方块总数增至 262（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25 + 沙漠与绿洲 10）',
+        all.length === 262,
         `${all.length}`,
       );
       ok(
@@ -1379,8 +1388,8 @@ describe('terrain-system', () => {
         reg.byNameGet('coal_ore').drops[0].max === 2,
     );
     ok(
-      '方块总数 252（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25）',
-      reg.all().length === 252,
+      '方块总数 262（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25 + 沙漠与绿洲 10）',
+      reg.all().length === 262,
     );
     // 矿产扩充掉落闭环：银 / 锡粗矿、紫水晶宝石
     ok(
