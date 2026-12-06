@@ -39,9 +39,9 @@ describe('block-id-budget', () => {
     registerBuiltinBlocks(reg);
     const builtin = reg.all();
     const builtinMax = Math.max(...builtin.map((d) => d.id));
-    ok('内置方块总数为 227', builtin.length === 227, `${builtin.length}`);
-    ok('内置最大 id 为 255（提基火把）', builtinMax === 255, `${builtinMax}`);
-    ok('内置 id 全部 ≤ 255（230~255 已被热带风光占用）', builtinMax <= 255, `${builtinMax}`);
+    ok('内置方块总数为 239', builtin.length === 239, `${builtin.length}`);
+    ok('内置最大 id 为 267（礁珊瑚收尾）', builtinMax === 267, `${builtinMax}`);
+    ok('内置 id 全部 ≤ 267（264~267 已被遥远的地平线占用）', builtinMax <= 267, `${builtinMax}`);
 
     const ids = EXPANSION_PLANTS.map((p) => p.id);
     ok('插件植物 28 种', EXPANSION_PLANTS.length === 28, `${EXPANSION_PLANTS.length}`);
@@ -69,6 +69,16 @@ describe('block-id-budget', () => {
       `${reg.byNameGet('palm_log').id}~${reg.byNameGet('mangrove_sapling').id}`,
     );
     ok(
+      '山地之王段 256~263 用满：片麻岩起、霜茅收尾，无空洞',
+      reg.byNameGet('gneiss').id === 256 && reg.byNameGet('frost_grass').id === 263,
+      `${reg.byNameGet('gneiss').id}~${reg.byNameGet('frost_grass').id}`,
+    );
+    ok(
+      '遥远的地平线段 264~267 用满：脊岩起、礁珊瑚收尾，无空洞',
+      reg.byNameGet('ridge_stone').id === 264 && reg.byNameGet('skerry_coral').id === 267,
+      `${reg.byNameGet('ridge_stone').id}~${reg.byNameGet('skerry_coral').id}`,
+    );
+    ok(
       'mod 预算：256~65535 共 65280 个 id（id 不再是天花板，图集 4096 tile 才是）',
       65535 - 256 + 1 === 65280,
       `${65535 - 256 + 1}`,
@@ -85,9 +95,9 @@ describe('block-id-budget', () => {
     // 分配器从 256 起、上限 65535：区块数据是 Uint16Array，超过 65535 会被静默截断，
     // 因此 MAX_BLOCK_ID 是唯一的硬边界（内置段 1~255 已被深邃之海与热带风光占满）。
     const { MOD_BLOCK_ID_START, MOD_BLOCK_ID_CAPACITY, MAX_BLOCK_ID } = await import('../src/world/blocks');
-    ok('分配器起点为 256', MOD_BLOCK_ID_START === 256, `${MOD_BLOCK_ID_START}`);
+    ok('分配器起点为 268', MOD_BLOCK_ID_START === 268, `${MOD_BLOCK_ID_START}`);
     ok('分配器上限为 65535（16 位）', MAX_BLOCK_ID === 65535, `${MAX_BLOCK_ID}`);
-    ok('分配器槽位共 65280 个（256~65535）', MOD_BLOCK_ID_CAPACITY === 65535 - 256 + 1, `${MOD_BLOCK_ID_CAPACITY}`);
+    ok('分配器槽位共 65268 个（268~65535）', MOD_BLOCK_ID_CAPACITY === 65535 - 268 + 1, `${MOD_BLOCK_ID_CAPACITY}`);
 
     const modInput = (name) => ({
       name,
@@ -106,8 +116,8 @@ describe('block-id-budget', () => {
     registerBuiltinBlocks(modReg);
     const autoIds = [];
     for (let i = 0; i < MOD_BLOCK_ID_CAPACITY; i++) autoIds.push(modReg.register(modInput(`my_mod:b${i}`)).id);
-    ok('内置注册后 mod 分配从 256 开始', autoIds[0] === 256, `${autoIds[0]}`);
-    ok('65280 个 mod 方块占满 256~65535', autoIds[MOD_BLOCK_ID_CAPACITY - 1] === 65535, `${autoIds.at(-1)}`);
+    ok('内置注册后 mod 分配从 268 开始', autoIds[0] === 268, `${autoIds[0]}`);
+    ok('65268 个 mod 方块占满 268~65535', autoIds[MOD_BLOCK_ID_CAPACITY - 1] === 65535, `${autoIds.at(-1)}`);
     ok(
       'mod 分配 id 唯一且全部落在 256~65535',
       new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 256 && id <= 65535),

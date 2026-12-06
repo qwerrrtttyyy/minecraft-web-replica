@@ -419,8 +419,8 @@ describe('生成管线结构不变量', () => {
     expect(Math.max(...nonAirCounts)).toBeLessThan(24000);
     expect(bedrockMiss).toBe(0);
     expect(airAtSurface).toBe(0);
-    // 该种子在 ±32 格内的群系组合（forest + alpine 交界）
-    expect([...biomes].sort()).toEqual(['alpine', 'forest']);
+    // 该种子在 ±32 格内的群系组合（forest + alpine 交界；远山脊由 alpine 暖高脊细分而来）
+    expect([...biomes].sort()).toEqual(['alpine', 'distant_ridge', 'forest']);
 
     // 仅作参考，不作为失败条件
     console.log(`    [参考] 16 区块生成 ${ms.toFixed(0)} ms（均值 ${(ms / 16).toFixed(1)} ms/区块）`);

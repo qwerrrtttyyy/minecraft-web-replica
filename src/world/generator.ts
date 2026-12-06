@@ -88,7 +88,12 @@ export type BiomeId =
   | 'frozen_ocean'
   | 'palm_beach'
   | 'mangrove'
-  | 'volcano';
+  | 'volcano'
+  // 山地之王：雪峰群系（末尾追加，既有 27 项顺序不动；存档 / 诊断按字符串记录 biome 名）
+  | 'snowpeak'
+  // 遥远的地平线：远山脊 / 礁屿群岛（末尾追加，既有 28 项顺序不动）
+  | 'distant_ridge'
+  | 'skerry';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -164,6 +169,11 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     palm_beach: 0.12,
     mangrove: 0.28,
     volcano: 0,
+    // 山地之王：雪峰无乔木（山巅只有霜岩与冰晶）
+    snowpeak: 0,
+    // 遥远的地平线：远山脊稀疏云杉、礁屿无乔木
+    distant_ridge: 0.15,
+    skerry: 0,
   },
   oreRichness: 1,
   densityTerrain: false,
@@ -860,6 +870,71 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     caneChance: 0,
     strata: ['black_sand', 'volcanic_rock', 'volcanic_rock', 'volcanic_scoria'],
   },
+  // ---- 山地之王：雪峰（第 28 个群系，抢占 alpine 的极冷山巅格；谓词见 base 级联「抢占台账」） ----
+  // 地表积雪、雪线下为霜岩；无乔木；散布冰晶之花与霜茅，地下同 alpine 的弱光植物。
+  snowpeak: {
+    surface: 'snow',
+    filler: 'frost_stone',
+    plants: [
+      { name: 'snowpeak_flower', weight: 0.02 },
+      { name: 'frost_grass', weight: 0.03 },
+      { name: 'edelweiss', weight: 0.006 },
+      { name: 'snow_lily', weight: 0.005 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    cavePlants: [
+      { name: 'glow_moss', weight: 0.37 },
+      { name: 'glow_fern', weight: 0.22 },
+      { name: 'moonflower', weight: 0.15 },
+      { name: 'glow_cordyceps', weight: 0.26 },
+    ],
+    caveChance: 0.055,
+  },
+  // ---- 遥远的地平线：远山脊 / 礁屿群岛（第 29~30 群系，谓词见 base 级联）----
+  // 远山脊：暖高脊露岩 + 稀疏云杉与石南；礁屿群岛：最浅的暖海浅滩，珊瑚礁石成片。
+  distant_ridge: {
+    surface: 'ridge_stone',
+    filler: 'stone',
+    plants: [
+      { name: 'ridge_heather', weight: 0.02 },
+      { name: 'moss_carpet', weight: 0.015 },
+      { name: 'sage', weight: 0.008 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [{ species: 'spruce', weight: 1 }],
+    cavePlants: [
+      { name: 'glow_moss', weight: 0.37 },
+      { name: 'glow_fern', weight: 0.22 },
+      { name: 'moonflower', weight: 0.15 },
+      { name: 'glow_cordyceps', weight: 0.26 },
+    ],
+    caveChance: 0.055,
+  },
+  skerry: {
+    surface: 'skerry_sand',
+    filler: 'sand',
+    plants: [],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    waterPlants: [
+      { name: 'seagrass', weight: 0.4 },
+      { name: 'kelp', weight: 0.2 },
+      { name: 'tube_coral_fan', weight: 0.2 },
+      { name: 'brain_coral_fan', weight: 0.2 },
+    ],
+    waterPlantChance: 0.3,
+    coralPatch: {
+      chance: 0.3,
+      blocks: ['tube_coral', 'brain_coral', 'bubble_coral', 'fire_coral', 'horn_coral', 'skerry_coral'],
+    },
+    floaters: [{ name: 'lily_pad', weight: 1 }],
+    lilyChance: 0.05,
+  },
 };
 
 interface ColumnBase {
@@ -1262,6 +1337,10 @@ export class DefaultGenerator implements IWorldGenerator {
     else if (m > 0.62 && t >= 0.3 && t <= 0.62 && height <= SEA_LEVEL + 8) biome = 'swamp';
     // 热带风光：红树林湿地（抢占 jungle 的最暖低洼格，旧 jungle 谓词不动）
     else if (t > 0.68 && m > 0.62 && height <= SEA_LEVEL + 4) biome = 'mangrove';
+    // 山地之王：雪峰（抢占 alpine 的极冷山巅格；旧 alpine 谓词一字不改，新规则插在其前）
+    else if (height >= 58 && t < 0.35) biome = 'snowpeak';
+    // 遥远的地平线：远山脊（抢占 alpine 的极高暖脊格；旧 alpine 谓词一字不改，条件收窄保留充足 alpine）
+    else if (alt > 0.74 && t >= 0.45) biome = 'distant_ridge';
     else if (alt > 0.55 || (t < 0.2 && height > 50)) biome = 'alpine';
     // 1.6.1-alpha.1 极寒：冰川（抢占最冷域，条件收窄）
     else if (t < 0.08 && height > SEA_LEVEL + 6) biome = 'glacier';
@@ -1303,6 +1382,8 @@ export class DefaultGenerator implements IWorldGenerator {
     if (biome === 'ocean') {
       if (t < 0.14) biome = 'frozen_ocean';
       else if (seabed <= 18) biome = 'deep_ocean';
+      // 遥远的地平线：礁屿群岛——最浅（海平面下 1~2 格）的暖海独立成礁屿浅滩
+      else if (SEA_LEVEL - seabed <= 2 && t > 0.55) biome = 'skerry';
       else if (t > 0.66 && SEA_LEVEL - seabed <= 8) biome = 'coral_reef';
       else if (m > 0.62) biome = 'kelp_forest';
     }
@@ -1415,8 +1496,13 @@ export class DefaultGenerator implements IWorldGenerator {
         const profile = this.profiles[c.biome];
         // sandy：沙质海床 / 沙漠地表，陡坡不露石头。deep_ocean 计入，
         // 让海沟沟壁保持海沟石 / 深海泥材质而不是普通石头。
-        const sandy = c.biome === 'ocean' || c.biome === 'beach' || c.biome === 'desert' || c.biome === 'deep_ocean';
-        const snowy = c.biome === 'alpine';
+        const sandy =
+          c.biome === 'ocean' ||
+          c.biome === 'beach' ||
+          c.biome === 'desert' ||
+          c.biome === 'deep_ocean' ||
+          c.biome === 'skerry';
+        const snowy = c.biome === 'alpine' || c.biome === 'snowpeak';
         const steep = c.slope > 0.58;
 
         // 陡坡露石只作用于非沙质 / 非雪线群系（与旧行为一致）

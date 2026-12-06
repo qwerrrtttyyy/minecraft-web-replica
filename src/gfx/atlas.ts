@@ -3962,6 +3962,157 @@ export class TextureAtlas {
       }
     });
     this.painters.set('mangrove_sapling', saplingPainter(0x4c6a34, 0x5f8a44, 0x6e4a38));
+    // ---- 1.6.5 山地之王：雪峰山岩 / 冰晶 / 高山植物，追加在末尾保持既有 tile 索引不变 ----
+    // 片麻岩：交替明暗条带模拟变质岩片麻纹理
+    this.painters.set('gneiss', (p, rng) => {
+      fillNoise(p, rng, 0x8a8a90, 8);
+      for (let y = 0; y < TILE; y++) {
+        const band = Math.sin(y * 0.9) * 0.5 + 0.5;
+        if (band > 0.66) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0xa8a6ac, rng, 6));
+        else if (band < 0.3) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x6e6d74, rng, 6));
+      }
+      blob(p, rng, 0xb8b6bc, 5, 3);
+      shadeEdges(p, 0.9);
+    });
+    // 片岩：深灰绿片理层理
+    this.painters.set('schist', (p, rng) => {
+      fillNoise(p, rng, 0x6a7370, 7);
+      for (const y of [1, 4, 8, 12]) {
+        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x515a58, rng, 5));
+      }
+      blob(p, rng, 0x86908a, 5, 3);
+      shadeEdges(p, 0.9);
+    });
+    // 霜岩：冷灰蓝岩体 + 白色霜斑
+    this.painters.set('frost_stone', (p, rng) => {
+      fillNoise(p, rng, 0x8fa2b4, 7);
+      blob(p, rng, 0x6f8296, 6, 4);
+      blob(p, rng, 0xeaf2ff, 7, 2);
+      shadeEdges(p, 0.9);
+    });
+    // 霜岩砖：交错砖缝
+    this.painters.set('frost_bricks', (p, rng) => {
+      fillNoise(p, rng, 0x9aacbe, 6);
+      for (const y of [4, 8, 12]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x6d7f91, rng, 5));
+      for (const [x0, y0] of [
+        [8, 0],
+        [0, 4],
+        [8, 8],
+        [0, 12],
+      ] as const) {
+        for (let y = y0; y < y0 + 4; y++) p.set(x0, y, jitter(0x6d7f91, rng, 5));
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 冰晶块：半透明冰蓝 + 明亮晶棱
+    this.painters.set('ice_crystal_block', (p, rng) => {
+      p.clear();
+      for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x9fd8ef, rng, 8), 210);
+      for (let k = 0; k < 6; k++) {
+        const x = 1 + ((rng() * 14) | 0);
+        const y = 1 + ((rng() * 14) | 0);
+        p.set(x, y, 0xeafaff);
+        p.set(Math.min(15, x + 1), y, 0xd0f0ff);
+        p.set(x, Math.min(15, y + 1), 0xd0f0ff);
+      }
+      shadeEdges(p, 0.9);
+    });
+    // 冰晶灯：明亮蓝白晶核
+    this.painters.set('ice_crystal_lamp', (p, rng) => {
+      fillNoise(p, rng, 0xbfeaff, 6);
+      for (let y = 4; y <= 11; y++) for (let x = 4; x <= 11; x++) p.set(x, y, jitter(0xeafaff, rng, 6));
+      for (const [x, y] of [
+        [7, 7],
+        [8, 8],
+        [7, 8],
+        [8, 7],
+      ] as const) {
+        p.set(x, y, 0xffffff);
+      }
+      for (const [x, y] of [
+        [2, 3],
+        [13, 4],
+        [3, 12],
+        [12, 11],
+      ] as const) {
+        p.set(x, y, jitter(0xd8f4ff, rng, 5));
+      }
+      shadeEdges(p, 0.94);
+    });
+    // 雪峰花：淡蓝白五瓣花
+    this.painters.set('snowpeak_flower', (p, rng) => {
+      p.clear();
+      for (let y = 8; y < TILE; y++) p.set(7, y, jitter(0x3e7a22, rng, 6));
+      p.set(6, 12, 0x4c8f2b);
+      p.set(5, 13, 0x4c8f2b);
+      p.set(8, 11, 0x4c8f2b);
+      const cx = 7.5;
+      const cy = 6;
+      for (let y = 2; y <= 10; y++) {
+        for (let x = 3; x <= 12; x++) {
+          const dx = (x - cx) / 3.2;
+          const dy = (y - cy) / 3.2;
+          const d = dx * dx + dy * dy;
+          if (d > 1) continue;
+          const ang = Math.atan2(dy, dx);
+          const lobe = 0.62 + 0.38 * Math.cos(ang * 5);
+          if (d > 0.32 && lobe < 0.62) continue;
+          let hex = 0xdfeaf7;
+          if (d > 0.72) hex = 0x9fc0e0;
+          else if (-dx * 0.7 - dy > 0.32) hex = 0xffffff;
+          p.set(x, y, jitter(hex, rng, 6));
+        }
+      }
+      p.set(7, 6, jitter(0xf2d24a, rng, 5));
+      p.set(8, 6, jitter(0xf2d24a, rng, 5));
+    });
+    // 霜茅：带霜尖的草叶
+    this.painters.set('frost_grass', (p, rng) => {
+      p.clear();
+      for (let b = 0; b < 5; b++) {
+        const bx = 2 + b * 3;
+        const top = 6 + ((rng() * 4) | 0);
+        for (let y = top; y < TILE; y++) p.set(bx, y, jitter(0x8fae6a, rng, 8));
+        p.set(bx, top, 0xeaf4ff);
+        p.set(bx, top + 1, jitter(0xbcd2e6, rng, 6));
+      }
+      for (let x = 2; x < 14; x++) p.set(x, 15, jitter(0x5c7048, rng, 6));
+      shadeEdges(p, 0.9);
+    });
+    // ---- 1.6.6 遥远的地平线：远山脊岩 / 石南 / 礁砂 / 礁珊瑚，追加在末尾保持既有 tile 索引不变 ----
+    this.painters.set('ridge_stone', (p, rng) => {
+      fillNoise(p, rng, 0x8b8378, 8);
+      for (let y = 0; y < TILE; y++) {
+        if (y % 4 === 0) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x6f675c, rng, 5));
+      }
+      blob(p, rng, 0xa39a8c, 5, 3);
+      blob(p, rng, 0x594f45, 4, 3);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('ridge_heather', (p, rng) => {
+      p.clear();
+      for (let b = 0; b < 4; b++) {
+        const bx = 3 + b * 3;
+        const top = 8 + ((rng() * 3) | 0);
+        for (let y = top; y < 15; y++) p.set(bx, y, jitter(0x4c6a34, rng, 7));
+        for (let k = 0; k < 4; k++) p.set(bx - 1 + (k % 2), top - 1 + (k >> 1), jitter(0x9a5fb0, rng, 8));
+        p.set(bx, top, jitter(0xc98fd8, rng, 6));
+      }
+      for (let x = 2; x < 14; x++) p.set(x, 15, jitter(0x3e5a2a, rng, 6));
+    });
+    this.painters.set('skerry_sand', (p, rng) => {
+      fillNoise(p, rng, 0xe8dcc0, 7);
+      blob(p, rng, 0xd8c9a4, 6, 3);
+      for (let i = 0; i < 10; i++) p.set((rng() * 16) | 0, (rng() * 16) | 0, jitter(0xfff6e6, rng, 6));
+      shadeEdges(p, 0.94);
+    });
+    this.painters.set('skerry_coral', (p, rng) => {
+      fillNoise(p, rng, 0xd9726a, 8);
+      blob(p, rng, 0xe88a7a, 6, 4);
+      blob(p, rng, 0xb64f4a, 5, 3);
+      for (let i = 0; i < 8; i++) p.set((rng() * 16) | 0, (rng() * 16) | 0, 0x7a2f2c);
+      shadeEdges(p, 0.9);
+    });
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 
