@@ -47,6 +47,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 | `test:bee`            | 蜜蜂：模型 / 飞行物理 / 访花授粉 / 行为树 / 种群上限与夜晚清退 23 项                                                                                                              |
 | `test:ids`            | 方块 id 预算守卫：内置 201 / 最大 229、插件 22 / 最大 197、剩余预算 26 项                                                                                                         |
 | `test:ocean`          | 深邃之海：id 段 201~229、4 海洋群系实证、鱼群 / 食物链 / 海底结构 / 气泡柱供氧 30 项                                                                                              |
+| `test:geology`        | 地脉苏醒：应力轴 / 三灾害联动 / 改写 record 口径 / 分帧队列 / 状态派生 / 版本不快进守卫                                                                                         |
 | `test:plant-energy`   | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 54 组                                                                                                                          |
 | `test:crafting`       | 合成系统：配方表结构 / 有序与无序匹配 / 3×3 内偏移摆放 / 材料组 / 2×2 与 3×3 尺寸差异 / 背包取放闭环 99 项                                                                        |
 | `test:smelting`       | 远端熔炉烧炼纯逻辑 37 项（配方 / 燃料 / `putFuelFrom` / tick / 序列化）                                                                                                           |
@@ -62,6 +63,8 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 `test:wind` / `test:bee` / `test:ocean` / `test:ids` 挂入 verify；插件植物共 22 种。
 
 1.6.4「热带风光」更新后：`test:terrain-system` 扩为 **140 组**（**27 群系**，新增棕榈岛滩 / 红树林 / 火山岛），末位追加热带段 `palm_log` … `mangrove_sapling`（id **230~255**），内置方块总数 **227**、最大 id **255**；因 230~255 被内置占满，mod 分配器起点后移到 **256**（容量 **65280**）；新增 `test:tropic`（45 项）挂入 verify 与 verify:node；插件植物 28 种（新增 92~97 热带花卉洞位）。
+
+1.7.0-alpha.2「地脉苏醒」更新后：新增 `test:geology` 挂入 verify 与 verify:node（gameplay 组 / CI 阶段 6）；**零新增方块 id / 零新增群系 / 零新增存档字段**，`test:ids` 与 `test:terrain-system` 账本不变；版本按规则从 `1.7.0-alpha.1` 逐级推进到 `1.7.0-alpha.2`（不跨 minor、不跳阶段），`RELEASE` 保持 `v1`。设计契约见 `docs/GEO-UPDATE.md`，调度见 `docs/GEO-UPDATE-PLAN.md`。
 
 **执行顺序**：纯逻辑测试全部由 Vitest 直吃 `src` TS，无快照前置；`npm run test:vitest` 覆盖全部 `test/*.test.ts`，`verify:node` 为本地 Node 侧门禁。
 
