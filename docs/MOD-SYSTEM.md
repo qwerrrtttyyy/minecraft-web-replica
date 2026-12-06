@@ -60,7 +60,8 @@
 ```
 loadSaveResult(provider)          // 读档：只拿到 palette 名字，还没有方块注册表
   └─ world.stageEdits(palette, edits)   // 阶段一：暂存原名，不解析
-plugins.registerBuiltin + enable  // mod / 内置内容在这里注册（方块、配方、熔炼…）
+plugins.registerBuiltin + enable  // 内置插件（可信，可拿 BuiltinDeps）
+plugins.register + enable         // 数据 mod（公开 register，不打 trusted，同一位置）
   └─ world.commitStagedEdits()    // 阶段二：注册完成后把原名解析成数字 id
       └─ smelting.restore(...)    // 熔炉实例恢复（判据读 world.edits）
           └─ smelting.degradeUnknownSlots(...)  // 材料校验：必须在注册之后
@@ -73,9 +74,11 @@ plugins.registerBuiltin + enable  // mod / 内置内容在这里注册（方块�
    解析不到的条目进 `unresolved`，**该格保持 air 但不丢名字**。
 3. **熔炉材料校验同理**。`degradeUnknownSlots`（`src/main.ts` 启动序列末尾）必须晚于所有内容注册；
    早一步就会把 mod 材料判成未知、清空槽位，再被自动保存固化 —— 这是丢档，不是显示错误。
-4. **推论（最重要的一条）**：构建期 mod 必须走 **builtin 的启动注册路径**
-   （`registerBuiltin` + 在 `commitStagedEdits` 之前 `enable`），
-   不能依赖运行期 `CraftAPI.plugins.enable`。后者必然晚于 `degradeUnknownSlots`。
+4. **推论（最重要的一条）**：构建期 mod 必须在**与内置插件相同的启动位置**注册并启用
+   （组装根里 `plugins.register(def)` + `enable(id)`，位置在 `commitStagedEdits` 之前），
+   不能依赖运行期 `CraftAPI.plugins.enable`——后者必然晚于 `degradeUnknownSlots`。
+   注意 mod **不走** `registerBuiltin`：那条路径会给 id 打 trusted 标记、让插件拿到
+   `BuiltinDeps`（HUD / World / saveNow 等宿主能力），数据 mod 不该有这种能力。
    将来真要支持运行期加载，正解是把降级**整体后移**到「所有 mod 注册完成」之后，
    而不是给降级加白名单。
 
@@ -143,6 +146,45 @@ P1a 之后熔炉未知材料降级为空槽、JEI 索引可重建；P1b 之后 m
 | 燃料 / 食物 / 可燃表 | 名字 → 数值                    | 报错（`override` 可改） | 条目不存在，按「无此特性」处理      |
 
 `priority` 只管匹配顺序（同一输入有多条配方时先试谁），**不构成覆盖**；改既有条目必须显式 `override`。
+
+### 5.1 P2 分发层：`mods/<id>/mod.json`
+
+数据 mod 只有声明、没有代码。构建期 `scripts/generate-mods.mjs` 扫描 `mods/*/mod.json`，
+按 id 升序渲染成 `src/plugins/generated.ts`。生成物**提交进仓库**（可 diff、可 review），
+`npm run check:mods` 校验它与源逐字节一致 —— 手改生成物即失败。
+`package.json` 的 `prebuild` 挂着同一个脚本，所以 `npm run build` 与 CI 阶段 3 都会先重新生成。
+
+| 字段                             | 必填 | 说明                                                                                               |
+| -------------------------------- | ---- | -------------------------------------------------------------------------------------------------- |
+| `id`                             | ✓    | `^[a-z0-9][a-z0-9._:-]{1,63}$`，且必须等于目录名                                                   |
+| `name`                           | ✓    | 展示名                                                                                             |
+| `version` / `description`        |      | 透传给插件 manifest                                                                                |
+| `apiVersion`                     |      | semver 范围；引擎 `PLUGIN_API_VERSION = 2.1.0`，demo 写 `^2.1.0`（写 `^1.0.0` 会被注册拒绝）       |
+| `permissions`                    |      | 13 项插件权限的子集，未知项构建期报错                                                              |
+| `overrides`                      |      | `<目标名>#<字段>`，字段限 `food_value` / `flammable` / `fuel` / `smelt` / `recipe`                 |
+| `tiles`                          |      | tile 名 → `TileSpec`（`base` / `noise` / `patterns`），名字必须带 `<modid>:`                       |
+| `blocks`                         |      | 声明式方块：`name` + `tiles{top,bottom?,side?}` 必填，其余字段（`shape` / `hardness` / …）有默认值 |
+| `recipes`                        |      | `Recipe`：`{ id, label, pattern? \| shapeless?, result: { material, count }, priority? }`          |
+| `smelting`                       |      | `SmeltEntry`：`{ id, output }`（**没有** count 字段，字段名是 `id` 不是 `input`）                  |
+| `fuels` / `foods` / `flammables` |      | `{ id, units }` / `{ id, food, saturation }` / `{ id, chance }`                                    |
+
+**命名规则**：所有 mod 内容名（tile / 方块 / 配方 id / 材料名）必须带 `<modid>:` 前缀，
+与内置裸名区分。`overrides` 的目标是唯一例外 —— 它指向既有条目，允许 `minecraft:stone` 形式，
+`minecraft:` 前缀在生成时归一成内置裸名 `stone`。
+
+**setup 由生成器合成**：`src/plugins/dataMod.ts` 的 `compileDataMod(manifest)` 把声明编译成
+`{ manifest, setup(ctx) }`，`setup` 内部按 **tile → block → 配方 → 熔炼 → 燃料 → 食物 → 可燃表**
+的固定顺序调用 `ctx.api.registerXxx`（`registerBlock` 会校验纹理已注册，顺序不能换）。
+`overrides` 里的条目注册时带 `{ override: true, source: <modid> }`，其余条目只带 `source`。
+`setup` 会再校验一次 manifest，失败即抛，由 `PluginService` 把该 mod 标成 `failed`（失败隔离，
+不会拖垮整局游戏）。
+
+**构建期校验（`npm run check:mods`）**：JSON 与必填字段、id 格式与目录一致、跨 mod 重名、
+内容名前缀、权限白名单、tile 引用、override 目标存在与字段合法、生成物同步、图集容量预检
+（已用 + mod tile + `ATLAS_MIN_FREE_TILES` ≤ `ATLAS_CAPACITY`）。脚本自带 7 组坏样本自检。
+
+**注册路径**：组装根对 mod 调 `plugins.register(def)` + `enable(id)`，**不是** `registerBuiltin` ——
+后者会打 trusted 标记、让插件拿到 `BuiltinDeps`，数据 mod 不该有宿主能力。
 
 ---
 

@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!!**/dist", "!!**/test/artifacts", "!!**/node_modules"]
+    "includes": ["**", "!!**/dist", "!!**/test/artifacts", "!!**/node_modules", "!!**/src/plugins/generated.ts"]
   },
   "formatter": {
     "enabled": true,

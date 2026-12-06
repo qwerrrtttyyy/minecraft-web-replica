@@ -70,7 +70,7 @@ import { boxIntersectsBlock } from './player/physics';
 import { type HotbarState, Player } from './player/player';
 import { filterFurnaceSaves, Smelting } from './player/smelting';
 import { ITEMS, MAX_HEALTH, MAX_HUNGER, parseKey, type Stack, SurvivalState } from './player/survival';
-import { builtinPlugins } from './plugins/builtin';
+import { builtinPlugins, modPlugins } from './plugins/builtin';
 import type { BuiltinDeps } from './plugins/builtin/deps';
 // Rust 插件 V2（v1.6.3 实验性）：两种 WASM 载体 + 编译层服务清单，仅实验开关开启时启用
 import { createRustV2Services, rustV2Plugins } from './plugins/rustV2';
@@ -2728,6 +2728,13 @@ async function boot() {
   // 保证 worldgen:column 扩展点及时挂上；非实验模式则跳过（载体门控也会拒绝 enable）。
   await syncRustV2(settings.experimental);
 
+  // 构建期合入的数据 mod：走公开 register()，**不打 trusted**（拿不到 BuiltinDeps，
+  // 权限按 manifest 裁剪）。注册位置必须与内置插件相同——都在下面的 commitStagedEdits
+  // 与熔炉 degradeUnknownSlots 之前，否则 mod 方块 / 熔炼材料会被判未知并清空槽位（丢档）。
+  // 顺序：内置先启用，mod 随后（mod 可能依赖内置注册的方块 / 配方）。
+  for (const def of modPlugins) plugins.register(def);
+  await Promise.all(modPlugins.map((p) => plugins.enable(p.manifest.id)));
+
   // 插件方块此时已注册：热键栏按完整注册表复解析一次，
   // 修复插件方块在载档早解析阶段被判未知而清空的问题。
   if (loadedHotbar) {
@@ -2754,10 +2761,11 @@ async function boot() {
   // 熔炉槽的材料合法性校验同样必须推迟到这里：载档时 registry 里还没有 mod 条目，
   // 早一步校验就会把 mod 材料判成未知、清空槽位，并被随后的自动保存固化（丢档）。
   //
-  // 注册时机约束（改动前必读）：上面 plugins.registerBuiltin + enable 是
-  // 唯一在本次降级之前完成 setup 的插件入口，因此「构建期合入的 mod」必须走同一条
-  // builtin 启动注册路径；运行期经 CraftAPI.plugins.enable 启用的 mod 必然晚于这里，
-  // 其配方 / 熔炼材料会被判未知并清空槽位。详见 docs/experience/plugin-save.md。
+  // 注册时机约束（改动前必读）：上面 builtinPlugins + modPlugins 的 register / enable 是
+  // 唯一在本次降级之前完成 setup 的插件入口，因此「构建期合入的 mod」必须走同一条启动
+  // 注册路径（mod 用公开 register()，不打 trusted，但位置与内置相同）；运行期经
+  // CraftAPI.plugins.enable 启用的 mod 必然晚于这里，其配方 / 熔炼材料会被判未知并清空槽位。
+  // 详见 docs/experience/plugin-save.md 与 docs/MOD-SYSTEM.md §3。
   const furnaceWarnings: string[] = [];
   const degradedSlots = smelting.degradeUnknownSlots(furnaceWarnings);
   if (degradedSlots > 0) {
