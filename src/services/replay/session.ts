@@ -7,6 +7,10 @@
  *  - **访客**：发送 `HELLO`，收到 `EDIT` 后交给 `EditLog.applyRemote()` 回放；
  *    每 500ms（由 MultiplayerLink 驱动）发 `PROGRESS` 上报自己应用到第几条。
  *
+ * 位置同步（v1.7.1-alpha.1 PR-2）：高频、低价值，独立成帧不进编辑史。
+ * 访客上报 `CLIENT_POSITION` → 宿主解码、通知渲染面、并把同一 body 重封为
+ * `POSITION` 广播全房间；宿主自身采样走 `publishPosition()` 直接广播。
+ *
  * **丢包自愈**：宿主只在 `seq > 访客上报值` 时补发缺口，追平后零额外流量。
  * 早期「加入即全量 SNAPSHOT」的做法已移除——历史编辑现在按同样的增量通道补齐。
  * 为了防止内存随游戏时长无界增长，宿主把编辑史压成两层（见 `HISTORY_WINDOW`）：
@@ -18,6 +22,7 @@
 import { type BlockId, type EditSource, parseBlockKey } from '../../core/types';
 import { MAX_BLOCK_ID } from '../../world/blocks';
 import { EditLog, type NetEdit } from './editLog';
+import { decodePositionsMessage, encodePositionsMessage, type NetPosition } from './position';
 import {
   decodeControl,
   decodeEditsMessage,
@@ -59,6 +64,13 @@ export interface HostSessionOptions {
   readonly transport: NetTransport;
   /** 房间可容纳的访客上限（默认 8）；满房后新 HELLO 会被拒收 */
   readonly capacity?: number;
+  /** 本端标识，写入 POSITION 帧的 id（默认 'host'） */
+  readonly selfId?: string;
+  /**
+   * 访客位置上报出口（宿主渲染远端玩家用）。
+   * 回调只做「记录」，不写世界、不参与 seq——位置不是权威状态。
+   */
+  readonly onPeerPosition?: (peerId: string, pos: NetPosition) => void;
   /**
    * 把（访客提交的）新编辑写进宿主自己的世界。
    * 实现必须不触发外发钩子——广播由 `commitRemote()` 显式做，否则会二次回环。
@@ -86,13 +98,24 @@ export class HostSession {
   private warnedAboutRejection = false;
   private readonly transport: NetTransport;
   private readonly applyLocal: HostSessionOptions['applyLocal'];
+  private readonly selfId: string;
+  private readonly onPeerPosition: HostSessionOptions['onPeerPosition'];
   private closed = false;
 
   constructor(opts: HostSessionOptions) {
     this.transport = opts.transport;
     this.applyLocal = opts.applyLocal;
+    this.selfId = opts.selfId ?? 'host';
+    this.onPeerPosition = opts.onPeerPosition;
     this.capacity = opts.capacity ?? DEFAULT_ROOM_CAPACITY;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
+  }
+
+  /** 本机位置出口：采样器驱动，广播一条 POSITION（id 为本端标识） */
+  publishPosition(pos: Omit<NetPosition, 'id'>): void {
+    if (this.closed) return;
+    const frame = encodePositionsMessage(MESSAGE_TYPE.POSITION, [{ ...pos, id: this.selfId }]);
+    if (frame) this.transport.send(frame);
   }
 
   /** 本机主动改动出口：分配 seq → 记录 → 广播（对应 World.editHook） */
@@ -193,6 +216,18 @@ export class HostSession {
         edits = null;
       }
       if (edits) for (const e of edits) this.commitRemote(e.k, e.id, e.source);
+    } else if (msg.type === MESSAGE_TYPE.CLIENT_POSITION) {
+      let positions: ReturnType<typeof decodePositionsMessage> = null;
+      try {
+        positions = decodePositionsMessage(msg);
+      } catch {
+        positions = null;
+      }
+      if (!positions || positions.length === 0) return;
+      // 位置不是权威状态：不做范围校验（量化层已饱和），只通知渲染面
+      for (const p of positions) this.onPeerPosition?.(p.id || from, p);
+      // 同一 body 原样重封成 POSITION 广播——省一次重编码，也保证帧格式一致
+      this.transport.send(encodeMessage(MESSAGE_TYPE.POSITION, msg.body));
     }
   }
 
@@ -275,6 +310,10 @@ export interface GuestSessionOptions {
   readonly world: SessionWorld;
   /** 加入时的自我介绍，默认 'guest' */
   readonly name?: string;
+  /** 本端标识（信令标签），写入 CLIENT_POSITION 帧的 id；默认 'guest' */
+  readonly peerId?: string;
+  /** 远端位置出口（渲染别的玩家用）；宿主与其他访客的位置都从这里过 */
+  readonly onRemotePosition?: (peerId: string, pos: NetPosition) => void;
 }
 
 export class GuestSession {
@@ -292,12 +331,23 @@ export class GuestSession {
   private readonly transport: NetTransport;
   private readonly world: SessionWorld;
   private readonly name: string;
+  private readonly peerId: string;
+  private readonly onRemotePosition: GuestSessionOptions['onRemotePosition'];
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
     this.world = opts.world;
     this.name = opts.name ?? GUEST_NAME;
+    this.peerId = opts.peerId ?? GUEST_NAME;
+    this.onRemotePosition = opts.onRemotePosition;
     opts.transport.onMessage((_from, data) => this.onMessage(data));
+  }
+
+  /** 本机位置出口：采样器驱动，以 CLIENT_POSITION 上报宿主（不带权威） */
+  publishPosition(pos: Omit<NetPosition, 'id'>): void {
+    if (this.closed) return;
+    const frame = encodePositionsMessage(MESSAGE_TYPE.CLIENT_POSITION, [{ ...pos, id: this.peerId }]);
+    if (frame) this.transport.send(frame);
   }
 
   /** 发起加入：仅一条 HELLO，其余等宿主回应 */
@@ -401,6 +451,16 @@ export class GuestSession {
       case MESSAGE_TYPE.MEMBERS: {
         const members = decodeMembersMessage(msg);
         if (members) this.members = members;
+        break;
+      }
+      case MESSAGE_TYPE.POSITION: {
+        let positions: ReturnType<typeof decodePositionsMessage> = null;
+        try {
+          positions = decodePositionsMessage(msg);
+        } catch {
+          positions = null;
+        }
+        if (positions) for (const p of positions) this.onRemotePosition?.(p.id, p);
         break;
       }
       case MESSAGE_TYPE.BYE:

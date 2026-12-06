@@ -2160,6 +2160,14 @@ async function boot() {
     player,
     survival,
     registry,
+    scene: engine.scene,
+    // 插件自有的逐帧能力（如联机远端玩家插值）经此复用主调度器；返回注销函数
+    addFrameSystem: (spec) => {
+      scheduler.add(spec);
+      return () => {
+        scheduler.remove(spec.name);
+      };
+    },
     get panelHost() {
       return panelHost;
     },

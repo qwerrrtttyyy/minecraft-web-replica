@@ -17,6 +17,7 @@
 import type { BlockId, EditSource } from '../../core/types';
 import { DEFAULT_PEER, HostTransport } from './hostTransport';
 import { acquireWorldSimulation } from './policy';
+import type { NetPosition } from './position';
 import { decodeSignals, encodeSignals, ManualSignaling, RtcTransport, type SignalMessage } from './rtcTransport';
 import { DEFAULT_ROOM_CAPACITY, GuestSession, HostSession } from './session';
 import type { NetTransport } from './transport';
@@ -106,9 +107,41 @@ export interface MultiplayerLinkOptions {
    * 单测传 0 可关掉定时器；生产默认 500ms。
    */
   readonly pumpIntervalMs?: number;
+  /** 位置采样间隔（毫秒）：生产默认 66（约 15Hz）；单测传 0 关掉定时器，手动调 `samplePosition()` */
+  readonly positionIntervalMs?: number;
   /** 房间默认选项（宿主侧） */
   readonly room?: RoomOptions;
 }
+
+/** 本端位置采样值（渲染层从 Player 每帧读） */
+export interface PositionSample {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly moving: boolean;
+}
+
+/** 采样变化的判定门限：低于它不发送（位置是高频低价值数据，能省一帧是一帧） */
+const POSITION_MOVE_EPS_SQ = (1 / 32) ** 2;
+const POSITION_ANGLE_EPS = 0.03;
+
+/** 角度差按圆周取最短，避免 0 与 2π 附近误判为「大变化」 */
+const angleDelta = (a: number, b: number): number => {
+  const twoPi = Math.PI * 2;
+  return Math.abs(((((a - b) % twoPi) + twoPi * 1.5) % twoPi) - Math.PI);
+};
+
+const positionChanged = (a: PositionSample, b: PositionSample): boolean => {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  const dz = a.z - b.z;
+  if (dx * dx + dy * dy + dz * dz > POSITION_MOVE_EPS_SQ) return true;
+  if (angleDelta(a.yaw, b.yaw) > POSITION_ANGLE_EPS) return true;
+  if (Math.abs(a.pitch - b.pitch) > POSITION_ANGLE_EPS) return true;
+  return a.moving !== b.moving;
+};
 
 export class MultiplayerLink {
   private readonly guestSignaling = new ManualSignaling();
@@ -127,14 +160,23 @@ export class MultiplayerLink {
   private readonly produced = new Map<string, SignalMessage[]>();
   private logs: string[] = [];
   private readonly pumpIntervalMs: number;
+  private readonly positionIntervalMs: number;
   private readonly roomOptions: RoomOptions | undefined;
   /** 本次开房生效的人数上限（未开房为 0） */
   private capacity = 0;
   private pumpTimer = 0;
+  private positionTimer = 0;
+  /** 本端位置采样源（插件从 Player 接入）；null 表示不同步位置 */
+  private positionProvider: (() => PositionSample | null) | null = null;
+  /** 上次实际发出去的快照，用于变化过滤 */
+  private lastSent: PositionSample | null = null;
+  /** 他端最新位置（渲染层每帧读）；键 = peerId */
+  private readonly remotePositions = new Map<string, NetPosition>();
 
   constructor(opts: MultiplayerLinkOptions = {}) {
     this.transportFactory = opts.transportFactory;
     this.pumpIntervalMs = opts.pumpIntervalMs ?? 500;
+    this.positionIntervalMs = opts.positionIntervalMs ?? 66;
     this.roomOptions = opts.room;
   }
 
@@ -168,6 +210,11 @@ export class MultiplayerLink {
     const host = new HostSession({
       transport: hostTransport,
       capacity,
+      selfId: 'host',
+      // 访客位置到达：只记录给渲染面，不写世界、不参与权威
+      onPeerPosition: (peerId, pos) => {
+        this.remotePositions.set(peerId, pos);
+      },
       // 访客提交的编辑写进宿主世界：用 applyRemoteEdit（不触发 editHook），避免二次广播
       applyLocal: (k, id, source) => {
         world.applyRemoteEdit(k, id, { persist: source === 'persist' });
@@ -180,6 +227,7 @@ export class MultiplayerLink {
     this.publisher = (k, id, source) => host.publish(k, id, source);
     world.editHook = this.publisher;
     this.startPump();
+    this.syncPositionPump(); // provider 可能先于开房注册
     this.log(`房间已创建（上限 ${capacity ?? 8} 人，等待对方加入）`);
   }
 
@@ -191,8 +239,17 @@ export class MultiplayerLink {
     if (this.isActive) return 0;
     this.world = world;
     // 先建传输（注册信令回调），再投递对方消息，顺序不能反
-    const transport = this.createTransport('guest', true);
-    const session = new GuestSession({ transport, world, name: opts?.name });
+    const tag = newGuestTag();
+    const transport = this.createTransport('guest', true, tag);
+    const session = new GuestSession({
+      transport,
+      world,
+      name: opts?.name,
+      peerId: tag,
+      onRemotePosition: (peerId, pos) => {
+        this.remotePositions.set(peerId, pos);
+      },
+    });
     this.guest = session;
     this.priorHook = world.editHook;
     this.publisher = (k, id, source) => session.publish(k, id, source);
@@ -203,7 +260,45 @@ export class MultiplayerLink {
     this.releaseSimulation = acquireWorldSimulation(false);
     this.log('已加入：本机只接收世界的权威变化');
     this.startPump();
+    this.syncPositionPump();
     return count;
+  }
+
+  /**
+   * 接入本端位置源（宿主与访客都适用）。传入 null 关闭同步。
+   * 面板开关不影响它——只要还在房间里，位置就该持续同步。
+   */
+  setLocalPositionProvider(provider: (() => PositionSample | null) | null): void {
+    this.positionProvider = provider;
+    this.lastSent = null;
+    this.syncPositionPump();
+  }
+
+  /** 按当前状态（有无采样源 / 是否已开房）启停位置定时器 */
+  private syncPositionPump(): void {
+    if (!this.positionProvider || !this.isActive || this.positionIntervalMs <= 0) {
+      this.stopPositionPump();
+      return;
+    }
+    if (this.positionTimer === 0) {
+      this.positionTimer = setInterval(() => this.samplePosition(), this.positionIntervalMs) as unknown as number;
+    }
+  }
+
+  /** 他端最新位置表（渲染层每帧读取；不消费、不逐出，掉线由渲染层超时剔除） */
+  getRemotePositions(): ReadonlyMap<string, NetPosition> {
+    return this.remotePositions;
+  }
+
+  /** 单次位置采样（定时器驱动；测试可直接调） */
+  samplePosition(): void {
+    if (!this.positionProvider || !this.isActive) return;
+    const s = this.positionProvider();
+    if (!s) return;
+    if (this.lastSent && !positionChanged(this.lastSent, s)) return;
+    this.lastSent = s;
+    if (this.host) this.host.publishPosition({ ...s });
+    else if (this.guest) this.guest.publishPosition({ ...s });
   }
 
   /** 启动后台心跳：信令出入站刷新 + 丢包补发 + 掉线成员清理，独立于面板是否可见 */
@@ -215,6 +310,12 @@ export class MultiplayerLink {
   private stopPump(): void {
     clearInterval(this.pumpTimer as unknown as Parameters<typeof clearInterval>[0]);
     this.pumpTimer = 0;
+  }
+
+  private stopPositionPump(): void {
+    if (this.positionTimer === 0) return;
+    clearInterval(this.positionTimer as unknown as Parameters<typeof clearInterval>[0]);
+    this.positionTimer = 0;
   }
 
   /** 单次泵（面板 / 测试可直接调，不必等定时器） */
@@ -230,6 +331,8 @@ export class MultiplayerLink {
       for (const peerId of this.hostTransport.pollDeadPeers()) {
         this.hostTransport.removePeer(peerId);
         this.host?.dropPeer(peerId);
+        // 远端表现由渲染层按「源表消失」剔除，这里同步清掉位置表
+        this.remotePositions.delete(peerId);
         this.log(`成员已离开：${peerId}`);
       }
     }
@@ -326,6 +429,10 @@ export class MultiplayerLink {
 
   dispose(): void {
     this.stopPump();
+    this.stopPositionPump();
+    this.positionProvider = null;
+    this.lastSent = null;
+    this.remotePositions.clear();
     this.releaseSimulation?.();
     this.releaseSimulation = null;
     // editHook 是单槽位：只在「当前仍是我们挂的那个」时还原，避免踩掉其他占用者
@@ -344,7 +451,7 @@ export class MultiplayerLink {
     this.produced.clear();
   }
 
-  private createTransport(selfId: string, polite: boolean): NetTransport {
+  private createTransport(selfId: string, polite: boolean, tag?: string): NetTransport {
     if (this.transportFactory) return this.transportFactory(selfId, polite);
     const isGuest = selfId === 'guest';
     const transport: NetTransport = new RtcTransport({
@@ -353,7 +460,7 @@ export class MultiplayerLink {
       signaling: this.guestSignaling,
       polite,
       // 访客带本端信标，宿主据此区分多个访客；单访客（默认）不带标签，文本逐字节兼容
-      tag: isGuest ? newGuestTag() : undefined,
+      tag: isGuest ? tag : undefined,
       config: { iceServers: [] }, // 手工信令阶段不做 STUN 打洞：同网段 host candidate 足够
       log: (line) => this.log(line),
     });

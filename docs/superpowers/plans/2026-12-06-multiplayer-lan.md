@@ -105,11 +105,16 @@
 - Produces: `POSITION` 紧凑二进制帧（短 id + float32 ×5：x,y,z,yaw,pitch，约 24B）；远端玩家渲染入口。
 - Consumes: `Player.pos` / `eyePosition()` / `viewDirection()`；既有 `events`（`player:move`）。
 
-- [ ] **Step 1: 位置帧** 独立于整数 netCodec；默认 15Hz（可配置），停顿超阈值停发；key 用 `peerId`，不用 entity.id。
-- [ ] **Step 2: 收发与表现** 访客发自身位置 → 宿主转发给其他访客（携带来源）；两端渲染远端玩家（最简模型，先不做装备 / 皮肤），插值平滑、丢帧外推限幅。
-- [ ] **Step 3: 验证** 帧往返编解码；多人位置不串台；断线清理远端表现；位置同步不触碰世界系统。
+- [x] **Step 1: 位置帧** 独立于整数 netCodec；默认 15Hz（可配置），停顿超阈值停发；key 用 `peerId`，不用 entity.id。
+- [x] **Step 2: 收发与表现** 访客发自身位置 → 宿主转发给其他访客（携带来源）；两端渲染远端玩家（最简模型，先不做装备 / 皮肤），插值平滑、丢帧外推限幅。
+- [x] **Step 3: 验证** 帧往返编解码；多人位置不串台；断线清理远端表现；位置同步不触碰世界系统。
   Run: `npx vitest run test/multiplayer-*.test.ts`
 
+**实施记录（本地待提交）：**
+- Step 1 布局比原计划更省：id(len+utf8) + x/z 定点 i16(1/16 格) + y u8(格) + yaw/pitch u8 + flags u8，单人约 13~35B（原 float32×5 约 24B 起）；15Hz 由 `positionIntervalMs` 控制，位移/角度低于门限不发。
+- Step 2 渲染复用 `PlayerModel`（与本地玩家同一模型），指数平滑趋近 + yaw 圆周最短路径；未做丢帧外推（15Hz 连续采样下趋近已足够，外推会在卡顿时造假动作）。宿主/访客共用同一张远端位置表。
+- 装配面：`BuiltinDeps` 新增 `scene` 与 `addFrameSystem()`，远端玩家渲染经主调度器随帧驱动；面板开关不影响位置同步。
+- Step 3 用例落在新建 `test/multiplayer-position.test.ts`（16 项）：编解码往返与坏帧拒绝、星型转发不串台、采样过滤、渲染器增删/趋近/yaw（渲染器经注入替身模型，规避 Node 无 DOM）。`npm run typecheck` / Biome / `npm run build` 均通过。
 ---
 
 ### PR-3: 实体同步（生物 + 掉落物）

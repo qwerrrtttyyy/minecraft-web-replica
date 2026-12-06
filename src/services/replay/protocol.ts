@@ -20,6 +20,7 @@ import type { NetEdit } from './editLog';
  * 信封版本。v3：方块 id 从 8 位扩到 16 位，system 标志位从 bit8 上移到 bit16
  * （见 `editsToRecords` / `decodeEditsMessage`），旧版帧不再兼容。
  * v4：多访客「独乐不如众乐」——新增 MEMBERS / ROOM_CLOSED 控制帧，
+ * 以及 POSITION / CLIENT_POSITION 高频位置帧（body 布局见 position.ts），
  * 两端须同版本（旧版帧照旧被丢弃并计数）。
  */
 export const PROTOCOL_VERSION = 4;
@@ -40,6 +41,13 @@ export const MESSAGE_TYPE = {
   MEMBERS: 8,
   /** 房间关闭（宿主主动关房，面向全房间，语义同 BYE） */
   ROOM_CLOSED: 9,
+  /**
+   * 位置广播（高频）：body 为 position.ts 的紧凑布局。
+   * 宿主的本地采样与「转发访客上报」共用此帧型，id 字段区分来源。
+   */
+  POSITION: 10,
+  /** 访客上报自己的位置（不带权威，宿主转译成 POSITION 广播） */
+  CLIENT_POSITION: 11,
 } as const;
 
 const MAGIC_0 = 0x4d; /* 'M' */

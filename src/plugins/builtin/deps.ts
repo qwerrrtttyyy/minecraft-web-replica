@@ -1,6 +1,8 @@
+import type * as THREE from 'three';
 import type { SoundEngine } from '../../audio/sound';
 import type { HotbarState, Player } from '../../player/player';
 import type { Stack, SurvivalState } from '../../player/survival';
+import type { SystemPhase } from '../../services/perf/FrameScheduler';
 import type { PanelHost } from '../../services/ui/PanelHost';
 import type { HUD } from '../../ui/hud';
 import type { BlockRegistry } from '../../world/blocks';
@@ -18,6 +20,18 @@ export interface BuiltinDeps {
   player: Player;
   survival: SurvivalState;
   registry: BlockRegistry;
+  /** 渲染场景（联机远端玩家等需要把模型挂进场景的插件用） */
+  scene: THREE.Scene;
+  /**
+   * 注册一个逐帧系统（复用主调度器）；返回注销函数。
+   * 供必须随帧驱动的插件能力（如远端玩家插值渲染）使用。
+   */
+  addFrameSystem(spec: {
+    name: string;
+    phase?: SystemPhase;
+    priority?: number;
+    update(dt: number, t?: number): void;
+  }): () => void;
   /** 面板宿主与联机世界实例（core:multiplayer 经 BuiltinDeps 取用，不直取受限令牌） */
   panelHost: PanelHost;
   world: World;

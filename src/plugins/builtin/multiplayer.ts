@@ -1,3 +1,4 @@
+import { RemotePlayerRenderer } from '../../entity/remotePlayers';
 import { TOKENS } from '../../services';
 import type { PluginDefinition } from '../../services/plugins';
 import { MultiplayerLink } from '../../services/replay/linkup';
@@ -43,8 +44,28 @@ export const multiplayerPlugin: PluginDefinition = {
       onHide: () => panel.hide(),
     });
 
+    // 远端玩家渲染：只要还在房间里就随帧插值，与面板是否打开无关；
+    // 位置源（Player 每帧的 pos/yaw/pitch）一併接入，未开房时采样泵不跑。
+    const renderer = new RemotePlayerRenderer(d.scene, () => link.getRemotePositions());
+    const removeFrameSystem = d.addFrameSystem({
+      name: 'multiplayer.remote-players',
+      phase: 'render',
+      priority: 5,
+      update: (dt) => renderer.update(dt),
+    });
+    link.setLocalPositionProvider(() => ({
+      x: d.player.pos.x,
+      y: d.player.pos.y,
+      z: d.player.pos.z,
+      yaw: d.player.yaw,
+      pitch: d.player.pitch,
+      moving: Math.hypot(d.player.vel.x, d.player.vel.z) > 0.6,
+    }));
+
     ctx.onDispose(() => {
       unregister();
+      removeFrameSystem();
+      renderer.dispose();
       panel.dispose();
       link.dispose();
     });
