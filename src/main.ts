@@ -1,5 +1,6 @@
 import './ui/styles.css';
 import './ui/vanilla-ui.css';
+import './ui/ui-polish.css';
 import * as THREE from 'three';
 import { AIService } from './ai/AIService';
 import {
@@ -2707,6 +2708,9 @@ async function boot() {
         // 冻结玩家而不是世界：摄影模式只跳过玩家更新（含玩家侧相机写入），
         // 天气 / 实体 / 火焰 / 植物 / AI 继续推进，区块中心仍跟着玩家。
         if (!photo?.active && canWritePlayerCamera(engine.cameraOwner)) player.update(dt);
+        // 攻击蓄力条每帧同步（只读玩家蓄力值，暂停 / 摄影模式同样安全）
+        // 蓄力条复用：拉弓时显示弓蓄力，否则显示近战攻击蓄力
+        hud.setAttackCharge(player.isDrawingBow ? player.bowCharge : player.attackCharge);
         aiService.update(dt, { playerPos: player.pos, daylight: sky.daylight, playerDead: survival.dead });
         entities.update(dt, {
           playerPos: player.pos,

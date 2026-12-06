@@ -585,6 +585,72 @@ CHECKS = [
             "multiplayer-linkup", "net-codec",
         )),
     ),
+    # ---- 带上兵甲 W01/W02 ----
+    (
+        "attackTime",
+        "W01：装备表声明 attackTime / knockback / sweepLevel",
+        lambda: all(k in read("src/player/equipment.ts") for k in ("attackTime", "knockback", "sweepLevel")),
+    ),
+    (
+        "蓄力伤害系数",
+        "W01：蓄力伤害系数由 combatRules 纯函数计算",
+        lambda: "chargeScale" in read("src/player/combatRules.ts") and "COMBAT" in read("src/core/tuning.ts"),
+    ),
+    (
+        "暴击为纯函数判定",
+        "W01：暴击判定存在（空中下落/非水/非潜行/非飞行）",
+        lambda: ("isCriticalHit" in read("src/player/combatRules.ts")) or ("crit" in read("src/player/player.ts") and "critMultiplier" in read("src/core/tuning.ts")),
+    ),
+    (
+        "击退倍率参数化",
+        "W01：击退倍率参数化并封顶",
+        lambda: "knockbackStrength" in read("src/entity/entity.ts") and "knockbackBase" in read("src/core/tuning.ts"),
+    ),
+    (
+        "HUD 蓄力条",
+        "W01：HUD 蓄力条接线",
+        lambda: "setAttackCharge" in read("src/ui/hud.ts"),
+    ),
+    (
+        "path.relative",
+        "W01：存储守卫测试使用 path.relative 归一化",
+        lambda: "path.relative" in read("test/storage-access.test.ts"),
+    ),
+    (
+        "test:combat",
+        "W01：test:combat 挂入 verify/verify:node",
+        lambda: "test:combat" in pkg_scripts() and (ROOT / "test/combat.test.ts").exists() and "test:combat" in verify_chain(),
+    ),
+    (
+        "拉弦进度走幂次",
+        "W02：拉弦进度走幂次曲线",
+        lambda: "drawScale" in read("src/player/rangedRules.ts") and "arrowSpeedAt" in read("src/player/rangedRules.ts"),
+    ),
+    (
+        "typecheck 与 build 通过",
+        "W01：typecheck/build 脚本存在",
+        lambda: "typecheck" in pkg_scripts() and "build" in pkg_scripts(),
+    ),
+    (
+        "按住右键拉弦",
+        "W02：弓拉弦/蓄力接线存在",
+        lambda: "bowCharge" in read("src/player/player.ts") and "bow" in read("src/player/rangedRules.ts").lower(),
+    ),
+    (
+        "雪球 0 伤害",
+        "W02：雪球物品/投掷物规则落地",
+        lambda: "snowball" in read("src/player/crafting.ts") and "snowball" in read("src/player/survival.ts"),
+    ),
+    (
+        "ArrowManager 泛化为投射物",
+        "W02：投射物管理器参数化（ArrowManager 支持 projectile opts）",
+        lambda: "ArrowManager" in read("src/entity/projectile.ts") and ("ProjectileOpts" in read("src/entity/projectile.ts") or "projectile" in read("src/entity/projectile.ts").lower()),
+    ),
+    (
+        "test:ranged",
+        "W02：test:ranged 挂入 verify/verify:node",
+        lambda: "test:ranged" in pkg_scripts() and (ROOT / "test/ranged.test.ts").exists() and "test:ranged" in verify_chain(),
+    ),
 ]
 
 

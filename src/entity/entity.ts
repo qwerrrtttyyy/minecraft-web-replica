@@ -5,6 +5,7 @@ import {
   ANIMALS,
   BEES,
   BREED,
+  COMBAT,
   CRAB,
   FISH,
   NEW_MOBS,
@@ -52,6 +53,14 @@ import {
   buildZombie,
   type MobModel,
 } from './models';
+
+/**
+ * 近战击退强度（含上限）：倍率乘基础速度后封顶。
+ * 抽为模块级纯函数，便于单测与后续「击退」附魔对账。
+ */
+export function knockbackStrength(multiplier: number): number {
+  return Math.max(0, Math.min(COMBAT.knockbackMax, COMBAT.knockbackBase * multiplier));
+}
 
 /**
  * 实体系统（扩展点：CraftAPI.registerEntity）。
@@ -199,8 +208,8 @@ export class Entity implements PhysicsBody {
     return this.baby ? BREED.babyScale : 1;
   }
 
-  /** 受击：扣血 + 轻微击退 */
-  hurt(amount: number, fromX?: number, fromZ?: number) {
+  /** 受击：扣血 + 击退；knockback 为武器 / 附魔提供的倍率（默认 1 = 基准） */
+  hurt(amount: number, fromX?: number, fromZ?: number, knockback = 1) {
     if (this.dead) return;
     this.hp = Math.max(0, this.hp - amount);
     this.hurtCooldown = 0.35;
@@ -209,8 +218,9 @@ export class Entity implements PhysicsBody {
       const dx = this.pos.x - fromX;
       const dz = this.pos.z - fromZ;
       const d = Math.hypot(dx, dz) || 1;
-      this.vel.x += (dx / d) * 3.2;
-      this.vel.z += (dz / d) * 3.2;
+      const k = knockbackStrength(knockback);
+      this.vel.x += (dx / d) * k;
+      this.vel.z += (dz / d) * k;
       this.vel.y = Math.max(this.vel.y, 2.6);
     }
     // 闪光目标按体型基准缩放：写死 1 会让幼崽挨一下就长成成体尺寸

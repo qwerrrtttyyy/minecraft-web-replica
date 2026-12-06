@@ -134,6 +134,8 @@ export interface GameEvents {
   'bow:shoot': { x: number; y: number; z: number };
   /** 箭矢命中：生物给出类型，方块给出坐标 */
   'arrow:shoot': { x: number; y: number; z: number };
+  /** 雪球出手（PR-2 投掷物，命中反馈复用 arrow:hit） */
+  'snowball:throw': { x: number; y: number; z: number };
   'arrow:hit': { kind: 'entity'; type: string } | { kind: 'block'; x: number; y: number; z: number };
   // ---- 内容更新：村民与流浪商人（1.6.3-alpha.1） ----
   /** 右键村民 / 流浪商人请求打开交易面板（kind 决定用哪张报价表） */
