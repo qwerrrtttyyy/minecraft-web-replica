@@ -88,20 +88,19 @@ export const AIR: BlockId = 0;
 
 /**
  * mod 方块自动分配的起始 id。
- * 230~255 已被「热带风光」内置方块占满，256~280 又被「荒芜的大陆」占用
- * （`cracked_dirt` 256 … `ember_rock` 280），「沙漠与绿洲」再占 281~290
- * （`dune_sand` 281 … `night_blooming_cactus` 290），「草原生态」顺延 291~294
- * （`silvergrass` 291 … `hay_bale` 294）——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 295（容量 65241）。
+ * 230~255 已被「热带风光」内置方块占满，256~280 为「荒芜的大陆」，
+ * 281~290 为「沙漠与绿洲」，291~294 为「草原生态」，295~306 为「山地之王 + 遥远的地平线」
+ * （`gneiss` 295 … `skerry_coral` 306）——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 307（容量 65229）。
  */
-export const MOD_BLOCK_ID_START = 295;
+export const MOD_BLOCK_ID_START = 307;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（295~65535，共 65241 个） */
+/** mod 方块槽位总数（307~65535，共 65229 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -438,6 +437,11 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     silvergrass: 0.86,
     meadow_thistle: 0.7,
     goldenrod: 0.8,
+    // 1.6.5 山地之王·雪峰植物
+    snowpeak_flower: 0.55,
+    frost_grass: 0.82,
+    // 1.6.6 遥远的地平线·远山脊石南
+    ridge_heather: 0.6,
   };
 
   const plant = (name: string, label: string, drops?: DropSpec[], extra: Partial<BlockInput> = {}) =>
@@ -1408,4 +1412,24 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   plant('goldenrod', '金菊');
   // 干草捆：牧草打成的方块，硬度和音色取植物类，供后续批次接入燃料 / 饲料闭环
   cube('hay_bale', '干草捆', {}, { sound: 'plant', hardness: 0.5, drops: [{ name: 'self' }] });
+  // ---- 山地之王 / 遥远的地平线（1.6.7 集成，id 295~306 末位追加） ----
+  // 山岩建材：片麻岩 / 片岩 / 霜岩 / 霜岩砖
+  cube('gneiss', '片麻岩', {}, { id: 295, sound: 'stone', hardness: 1.8 });
+  cube('schist', '片岩', {}, { id: 296, sound: 'stone', hardness: 1.6 });
+  cube('frost_stone', '霜岩', {}, { id: 297, sound: 'stone', hardness: 1.8 });
+  cube('frost_bricks', '霜岩砖', {}, { id: 298, sound: 'stone', hardness: 2 });
+  cube(
+    'ice_crystal_block',
+    '冰晶块',
+    {},
+    { id: 299, opaque: false, cullSame: true, transparentPass: true, sound: 'glass', hardness: 0.6 },
+  );
+  cube('ice_crystal_lamp', '冰晶灯', {}, { id: 300, lightEmission: 15, sound: 'glass', hardness: 0.5 });
+  plant('snowpeak_flower', '雪峰花', undefined, { id: 301 });
+  plant('frost_grass', '霜茅', [{ name: 'self' }], { id: 302, tint: true });
+  // 远山脊露岩建材 / 石南 / 礁屿浅滩砂与珊瑚
+  cube('ridge_stone', '脊岩', {}, { id: 303, sound: 'stone', hardness: 1.9 });
+  plant('ridge_heather', '脊石南', undefined, { id: 304 });
+  cube('skerry_sand', '礁砂', {}, { id: 305, sound: 'sand', hardness: 0.5, falling: true });
+  cube('skerry_coral', '礁珊瑚', {}, { id: 306, sound: 'stone', hardness: 1.2 });
 }

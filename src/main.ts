@@ -104,6 +104,7 @@ import { ColdSystem, environmentPenalty } from './world/cold';
 import { type ColdWavePhase, ColdWaveSystem } from './world/coldWave';
 import { DesertHeatSystem } from './world/desertHeat';
 import { DESERT_PLANT_RULES } from './world/desertPlantRules';
+import { DISTANT_LOD_PRESETS, sampleDistantProfile } from './world/distantLod';
 import { DustStormSystem } from './world/dustStorm';
 import { seasonAt, weatherAt } from './world/ecology';
 import { FireSystem, isHeatBlock } from './world/fire';
@@ -2825,6 +2826,8 @@ async function boot() {
   let diagCacheAt = -1e9;
   let plantStatsCache: ReturnType<typeof botany.stats> | null = null;
   let plantStatsAt = -1e9;
+  let distantCache: ReturnType<typeof sampleDistantProfile> | null = null;
+  let distantAt = -1e9;
   let diagCache: ReturnType<DiagnosticsRunner['run']> | null = null;
   function cachedDiagnostics(): ReturnType<DiagnosticsRunner['run']> {
     const now = performance.now();
@@ -2853,6 +2856,13 @@ async function boot() {
       plantStatsCache = plants;
       plantStatsAt = performance.now();
     }
+    // 超视距远景 LOD 采样：1s 缓存，F3 打开时显示「遥远的地平线」轮廓统计
+    let distant = distantCache;
+    if (!distant || performance.now() - distantAt > 1000) {
+      distant = sampleDistantProfile(world.generator, p.x, p.z, DISTANT_LOD_PRESETS.medium);
+      distantCache = distant;
+      distantAt = performance.now();
+    }
     const qstats = qualityGovernor.stats();
     return [
       `Minecraft TS ${RELEASE} (${VERSION}) · three.js r170`,
@@ -2876,6 +2886,7 @@ async function boot() {
         ? `模式: 生存  生命 ${Math.ceil(survival.health)}/${MAX_HEALTH}  饥饿 ${Math.ceil(survival.hunger)}/${MAX_HUNGER}  饱和度 ${Math.ceil(survival.saturation)}/${MAX_HUNGER}  温暖 ${Math.round(survival.warmth)}/100  背包 ${survival.inventory.size} 种`
         : `模式: 创造${player.fly ? '（飞行）' : ''}`,
       `渲染距离: ${chunks.renderDistance}${isMobile ? '（移动端）' : ''}`,
+      `远景: 最高脊 ${distant.maxRidge} 格 · 群系 ${distant.biomes.length} 种 · LOD ${distant.segments}×${distant.rings}`,
       `脱困次数: ${player.unstuckCount}  透明排序条目: ${chunks.transparentOrderCount}`,
       `实验: 地形 ${worldType === 'flat' ? 'flat' : terrainMode === 'density' ? 'density' : 'classic'} · 光照 ${chunks.lightingMode} (${chunks.vertexLightBytes} B/顶点) · 材质 ${activeTexturePackName}`,
     ].join('\n');
