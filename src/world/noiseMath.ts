@@ -125,6 +125,147 @@ export function makeNoiseFunctions(perm: Uint8Array): NoiseFunctions {
   return { noise2, noise3, fbm2, fbm3, ridged2 };
 }
 
+/**
+ * 行星周期噪声：px/pz 是当前频率下 X/Z 方向的整数晶格数。
+ * 调用方在 fbm 每层传入 px*freq / pz*freq；Y 不参与回绕。
+ *
+ * 与 makeNoiseFunctions 分开实现，避免在经典热路径上增加取模分支，
+ * 也保证旧世界的运算顺序与哈希逐位不变。
+ */
+export interface PeriodicNoiseFunctions {
+  noise2(x: number, z: number, px: number, pz: number): number;
+  noise3(x: number, y: number, z: number, px: number, pz: number): number;
+  fbm2(x: number, z: number, octaves: number, lacunarity: number, gain: number, px: number, pz: number): number;
+  fbm3(
+    x: number,
+    y: number,
+    z: number,
+    octaves: number,
+    lacunarity: number,
+    gain: number,
+    px: number,
+    pz: number,
+  ): number;
+  ridged2(x: number, z: number, octaves: number, lacunarity: number, gain: number, px: number, pz: number): number;
+}
+
+export function makePeriodicNoiseFunctions(perm: Uint8Array): PeriodicNoiseFunctions {
+  const wrap = (n: number, period: number): number => ((n % period) + period) % period;
+  const hash2 = (x: number, z: number, px: number, pz: number): number => {
+    const xi = wrap(x, px) & 255;
+    const zi = wrap(z, pz);
+    return perm[(perm[xi] + zi) & 255] / 255;
+  };
+  const hash3 = (x: number, y: number, z: number, px: number, pz: number): number => {
+    const xi = wrap(x, px) & 255;
+    const zi = wrap(z, pz);
+    return perm[(perm[(perm[xi] + y) & 255] + zi) & 255] / 255;
+  };
+  const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+  const noise2 = (x: number, z: number, px: number, pz: number): number => {
+    const xi = Math.floor(x);
+    const zi = Math.floor(z);
+    const xf = x - xi;
+    const zf = z - zi;
+    const u = xf * xf * (3 - 2 * xf);
+    const v = zf * zf * (3 - 2 * zf);
+    const a = hash2(xi, zi, px, pz);
+    const b = hash2(xi + 1, zi, px, pz);
+    const c = hash2(xi, zi + 1, px, pz);
+    const d = hash2(xi + 1, zi + 1, px, pz);
+    const val = a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    return val * 2 - 1;
+  };
+
+  const noise3 = (x: number, y: number, z: number, px: number, pz: number): number => {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const zi = Math.floor(z);
+    const xf = x - xi;
+    const yf = y - yi;
+    const zf = z - zi;
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+    const w = zf * zf * (3 - 2 * zf);
+    const c00 = lerp(hash3(xi, yi, zi, px, pz), hash3(xi + 1, yi, zi, px, pz), u);
+    const c10 = lerp(hash3(xi, yi + 1, zi, px, pz), hash3(xi + 1, yi + 1, zi, px, pz), u);
+    const c01 = lerp(hash3(xi, yi, zi + 1, px, pz), hash3(xi + 1, yi, zi + 1, px, pz), u);
+    const c11 = lerp(hash3(xi, yi + 1, zi + 1, px, pz), hash3(xi + 1, yi + 1, zi + 1, px, pz), u);
+    return lerp(lerp(c00, c10, v), lerp(c01, c11, v), w) * 2 - 1;
+  };
+
+  const fbm2 = (
+    x: number,
+    z: number,
+    octaves: number,
+    lacunarity: number,
+    gain: number,
+    px: number,
+    pz: number,
+  ): number => {
+    let sum = 0;
+    let amp = 1;
+    let freq = 1;
+    let norm = 0;
+    for (let i = 0; i < octaves; i++) {
+      sum += noise2(x * freq, z * freq, px * freq, pz * freq) * amp;
+      norm += amp;
+      amp *= gain;
+      freq *= lacunarity;
+    }
+    return sum / norm;
+  };
+
+  const ridged2 = (
+    x: number,
+    z: number,
+    octaves: number,
+    lacunarity: number,
+    gain: number,
+    px: number,
+    pz: number,
+  ): number => {
+    let sum = 0;
+    let amp = 1;
+    let freq = 1;
+    let norm = 0;
+    for (let i = 0; i < octaves; i++) {
+      const r = 1 - Math.abs(noise2(x * freq, z * freq, px * freq, pz * freq));
+      sum += r * r * amp;
+      norm += amp;
+      amp *= gain;
+      freq *= lacunarity;
+    }
+    return sum / norm;
+  };
+
+  const fbm3 = (
+    x: number,
+    y: number,
+    z: number,
+    octaves: number,
+    lacunarity: number,
+    gain: number,
+    px: number,
+    pz: number,
+  ): number => {
+    let sum = 0;
+    let amp = 1;
+    let freq = 1;
+    let norm = 0;
+    for (let i = 0; i < octaves; i++) {
+      sum += noise3(x * freq, y * freq, z * freq, px * freq, pz * freq) * amp;
+      norm += amp;
+      amp *= gain;
+      freq *= lacunarity;
+    }
+    return sum / norm;
+  };
+
+  return { noise2, noise3, fbm2, fbm3, ridged2 };
+}
+
 /** 等价性自检的固定采样点：覆盖小数 / 负数 / 大坐标 / 零点，坐标域保持在 i32 之内 */
 export const EQUIVALENCE_SAMPLES: readonly (readonly [number, number, number])[] = (() => {
   const out: [number, number, number][] = [];

@@ -17,6 +17,7 @@
  */
 import { type BlockId, type EditSource, parseBlockKey } from '../../core/types';
 import { MAX_BLOCK_ID } from '../../world/blocks';
+import { isPlanetSize, type WorldDescriptor } from '../../world/planet';
 import { EditLog, type NetEdit } from './editLog';
 import {
   decodeControl,
@@ -30,12 +31,53 @@ import {
   MESSAGE_TYPE,
   PROGRESS_BODY,
   WELCOME_BODY,
+  type WorldIdentity,
 } from './protocol';
 import type { NetTransport } from './transport';
 
-/** 会话需要的世界写入面（`World` 天然满足） */
-export interface SessionWorld {
+/** 握手所需的最小世界身份面；宿主可只提供这一部分。 */
+export interface SessionWorldIdentity {
+  generator?: { readonly seed?: number } | undefined;
+  planet?: { readonly descriptor: WorldDescriptor } | undefined;
+}
+
+/** 会话需要的世界写入面（`World` 天然满足）；generator / planet 仅用于握手身份。 */
+export interface SessionWorld extends SessionWorldIdentity {
   applyRemoteEdit(k: string, id: BlockId, opts?: { persist?: boolean }): boolean;
+}
+
+/** 从世界运行时提取身份；缺少 seed 的旧测试存根不发送，缺少 planet 时按 infinite 处理。 */
+function identityOf(world: SessionWorldIdentity | undefined): WorldIdentity | undefined {
+  const seed = world?.generator?.seed;
+  if (typeof seed !== 'number' || !Number.isFinite(seed)) return undefined;
+  const descriptor = world?.planet?.descriptor ?? { type: 'infinite' as const };
+  if (descriptor.type === 'infinite') return { seed, type: 'infinite' };
+  if (descriptor.type === 'planet' && isPlanetSize(descriptor.size)) {
+    return { seed, type: 'planet', size: descriptor.size };
+  }
+  return undefined;
+}
+
+/** 远端字段存在时严格解析；undefined 表示旧对端未提供，null 表示字段损坏。 */
+function parseRemoteIdentity(value: unknown): WorldIdentity | undefined | null {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const w = value as Record<string, unknown>;
+  if (typeof w.seed !== 'number' || !Number.isFinite(w.seed)) return null;
+  if (w.type === 'infinite') return { seed: w.seed, type: 'infinite' };
+  if (w.type === 'planet' && typeof w.size === 'number' && isPlanetSize(w.size)) {
+    return { seed: w.seed, type: 'planet', size: w.size };
+  }
+  return null;
+}
+
+function sameWorldIdentity(a: WorldIdentity, b: WorldIdentity): boolean {
+  return a.seed === b.seed && a.type === b.type && (a.type === 'infinite' || a.size === b.size);
+}
+
+function identityText(w: WorldIdentity | undefined | null): string {
+  if (!w) return '未知';
+  return w.type === 'planet' ? `planet:${w.size}@${w.seed}` : `infinite@${w.seed}`;
 }
 
 const GUEST_NAME = 'guest';
@@ -52,6 +94,8 @@ const RESYNC_RETRY_HEARTBEATS = 2;
 
 export interface HostSessionOptions {
   readonly transport: NetTransport;
+  /** 宿主世界身份：可选；提供 generator.seed / planet.descriptor 时参与握手校验。 */
+  readonly world?: SessionWorldIdentity;
   /**
    * 把（访客提交的）新编辑写进宿主自己的世界。
    * 实现必须不触发外发钩子——广播由 `commitRemote()` 显式做，否则会二次回环。
@@ -71,6 +115,7 @@ export class HostSession {
   private warnedAboutRejection = false;
   private readonly transport: NetTransport;
   private readonly applyLocal: HostSessionOptions['applyLocal'];
+  private readonly worldIdentity: WorldIdentity | undefined;
   /** 补发冷却：防止每个心跳都重发同一批，又保证丢帧后能重试 */
   private resyncCooldown = 0;
   private closed = false;
@@ -78,6 +123,7 @@ export class HostSession {
   constructor(opts: HostSessionOptions) {
     this.transport = opts.transport;
     this.applyLocal = opts.applyLocal;
+    this.worldIdentity = identityOf(opts.world);
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
 
@@ -130,9 +176,24 @@ export class HostSession {
       return;
     }
     if (msg.type === MESSAGE_TYPE.HELLO) {
+      const body = decodeControl<{ world?: unknown }>(msg);
+      const remoteWorld = parseRemoteIdentity(body?.world);
+      if (remoteWorld === null) {
+        this.onNotice?.('拒绝世界信息无效的访客');
+        this.transport.send(encodeMessage(MESSAGE_TYPE.BYE));
+        return;
+      }
+      // 任一端缺少身份字段都按旧版本兼容；两端都提供时必须完全一致。
+      if (this.worldIdentity && remoteWorld && !sameWorldIdentity(this.worldIdentity, remoteWorld)) {
+        this.onNotice?.(
+          `拒绝世界身份不一致的访客：host=${identityText(this.worldIdentity)} guest=${identityText(remoteWorld)}`,
+        );
+        this.transport.send(encodeMessage(MESSAGE_TYPE.BYE));
+        return;
+      }
       // 新加入者默认什么都没拿到：reported 归零，等它的 PROGRESS 心跳把缺口报上来
       this.reported = 0;
-      this.transport.send(encodeControl(MESSAGE_TYPE.WELCOME, WELCOME_BODY(this.log.head)));
+      this.transport.send(encodeControl(MESSAGE_TYPE.WELCOME, WELCOME_BODY(this.log.head, this.worldIdentity)));
     } else if (msg.type === MESSAGE_TYPE.PROGRESS) {
       const body = decodeControl<{ have: number }>(msg);
       const have = body && Number.isInteger(body.have) ? body.have : 0;
@@ -215,10 +276,12 @@ export class HostSession {
 
 export interface GuestSessionOptions {
   readonly transport: NetTransport;
-  /** 回放目标世界（写面只需 `applyRemoteEdit`） */
+  /** 回放目标世界（`applyRemoteEdit` 必需，身份字段可选） */
   readonly world: SessionWorld;
   /** 加入时的自我介绍，默认 'guest' */
   readonly name?: string;
+  /** 世界不一致 / 被宿主拒绝时的诊断出口 */
+  readonly onNotice?: (line: string) => void;
 }
 
 export class GuestSession {
@@ -230,21 +293,27 @@ export class GuestSession {
   private outgoing: { k: string; id: BlockId; source: EditSource }[] = [];
   private flushScheduled = false;
   private rejectedFrames = 0;
+  private worldMismatch = false;
+  private mismatchDetail: string | null = null;
+  private welcomed = false;
 
   private readonly transport: NetTransport;
   private readonly world: SessionWorld;
   private readonly name: string;
+  private readonly worldIdentity: WorldIdentity | undefined;
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
     this.world = opts.world;
     this.name = opts.name ?? GUEST_NAME;
+    this.worldIdentity = identityOf(opts.world);
+    this.onNotice = opts.onNotice;
     opts.transport.onMessage((_from, data) => this.onMessage(data));
   }
 
   /** 发起加入：仅一条 HELLO，其余等宿主回应 */
   start(): void {
-    this.transport.send(encodeControl(MESSAGE_TYPE.HELLO, HELLO_BODY(this.name)));
+    this.transport.send(encodeControl(MESSAGE_TYPE.HELLO, HELLO_BODY(this.name, this.worldIdentity)));
   }
 
   /**
@@ -252,7 +321,7 @@ export class GuestSession {
    * 用 microtask 合批——连点放置时一次发一批，避免每条一个消息。
    */
   publish(k: string, id: BlockId, source: EditSource): void {
-    if (this.closed) return;
+    if (this.closed || this.worldMismatch) return;
     this.outgoing.push({ k, id, source });
     if (this.flushScheduled) return;
     this.flushScheduled = true;
@@ -271,7 +340,7 @@ export class GuestSession {
 
   /** 心跳：告诉宿主「我应用到第几条了」，宿主据此补发丢掉的帧 */
   tick(): void {
-    if (this.closed) return;
+    if (this.closed || this.worldMismatch) return;
     this.transport.send(encodeControl(MESSAGE_TYPE.PROGRESS, PROGRESS_BODY(this.log.have)));
   }
 
@@ -288,6 +357,18 @@ export class GuestSession {
     return this.closed;
   }
 
+  /** 宿主明确拒绝，或 WELCOME 表明两端世界身份不一致；此后不再回放远端编辑。 */
+  get mismatch(): boolean {
+    return this.worldMismatch;
+  }
+
+  get mismatchReason(): string | null {
+    return this.mismatchDetail;
+  }
+
+  /** 诊断出口（构造时也可经 options.onNotice 注入） */
+  onNotice?: (line: string) => void;
+
   /** 被丢弃的坏帧计数（含协议版本不符） */
   get rejected(): number {
     return this.rejectedFrames;
@@ -297,6 +378,18 @@ export class GuestSession {
     if (this.closed) return;
     this.closed = true;
     this.transport.close();
+  }
+
+  private markMismatch(detail: string, closeTransport = false): void {
+    if (this.worldMismatch) return;
+    this.worldMismatch = true;
+    this.mismatchDetail = detail;
+    this.outgoing.length = 0;
+    this.onNotice?.(detail);
+    if (closeTransport) {
+      this.closed = true;
+      this.transport.close();
+    }
   }
 
   private onMessage(data: Uint8Array): void {
@@ -314,14 +407,36 @@ export class GuestSession {
       this.rejectedFrames++;
       return;
     }
+    if (this.worldMismatch) {
+      if (msg.type === MESSAGE_TYPE.BYE && !this.closed) {
+        this.closed = true;
+        this.transport.close();
+      }
+      return;
+    }
     switch (msg.type) {
       case MESSAGE_TYPE.WELCOME: {
-        const body = decodeControl<{ hostSeq: number }>(msg);
-        if (body && Number.isFinite(body.hostSeq)) this.hostSeq = body.hostSeq;
+        const body = decodeControl<{ hostSeq: number; world?: unknown }>(msg);
+        if (!body) break;
+        this.welcomed = true;
+        if (Number.isFinite(body.hostSeq)) this.hostSeq = body.hostSeq;
+        const remoteWorld = parseRemoteIdentity(body.world);
+        if (remoteWorld === null) {
+          this.markMismatch('宿主返回的世界信息无效，已停止世界同步', true);
+          break;
+        }
+        if (this.worldIdentity && remoteWorld && !sameWorldIdentity(this.worldIdentity, remoteWorld)) {
+          this.markMismatch(
+            `世界不一致，已停止同步：local=${identityText(this.worldIdentity)} host=${identityText(remoteWorld)}`,
+          );
+        }
         break;
       }
       case MESSAGE_TYPE.EDIT:
       case MESSAGE_TYPE.SNAPSHOT: {
+        // 正常流程先收到 WELCOME；没有 WELCOME 的旧链路 / 丢包场景仍允许直接回放。
+        // 一旦收到过携带不一致身份的 WELCOME，worldMismatch 会在上方拦截所有后续帧。
+        if (this.welcomed && this.worldMismatch) return;
         let edits: ReturnType<typeof decodeEditsMessage> = null;
         try {
           edits = decodeEditsMessage(msg);
@@ -336,8 +451,13 @@ export class GuestSession {
         break;
       }
       case MESSAGE_TYPE.BYE:
-        this.closed = true;
-        this.transport.close();
+        // 身份不一致时宿主在 WELCOME 前直接 BYE；已完成握手后的 BYE 仍按正常关闭处理。
+        if (!this.welcomed) {
+          this.markMismatch('宿主在世界握手完成前拒绝加入（可能是世界信息不一致）', true);
+        } else {
+          this.closed = true;
+          this.transport.close();
+        }
         break;
       default:
         break;

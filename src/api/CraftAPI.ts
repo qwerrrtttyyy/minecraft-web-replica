@@ -39,9 +39,26 @@ import type { BlockDefinition, BlockInput, BlockRegistry } from '../world/blocks
 import type { Botany, BotanyStats } from '../world/botany';
 import type { ChunkManager } from '../world/chunkManager';
 import type { BiomeId, ColumnInfo, IWorldGenerator } from '../world/generator';
+import type { WorldDescriptor } from '../world/planet';
 import type { PlantRule, PlantRuleInfo } from '../world/plantRules';
 import type { PlantTrait } from '../world/plantTraits';
 import type { World } from '../world/world';
+
+/**
+ * 行星拓扑的门面适配面。planet 由行星世界模块挂载；这里全部按可选能力读取，
+ * 以便旧版 World / 测试存根无需构造完整拓扑也能通过类型检查。
+ */
+interface PlanetAPI {
+  readonly descriptor?: WorldDescriptor;
+  info?(): WorldDescriptor;
+  canonical?(x: number, z: number): { x: number; z: number };
+  distance?(x1: number, z1: number, x2: number, z2: number): number;
+  latitude?(z: number): number;
+}
+
+function planetOf(world: World): PlanetAPI | undefined {
+  return (world as World & { planet?: PlanetAPI }).planet;
+}
 
 /**
  * 摄影模式对外视图。组装根注入运行时实例，门面只做转发：
@@ -190,6 +207,14 @@ export interface CraftAPI {
 
   world: {
     seed(): number;
+    /** 当前世界形态；未挂载行星拓扑的旧世界按 infinite 返回 */
+    info(): WorldDescriptor;
+    /** 把世界坐标规范化到当前行星的连续表面；无限世界原样返回 */
+    canonical(x: number, z: number): { x: number; z: number };
+    /** 两点沿行星表面的最短距离；无限世界为欧氏距离 */
+    distance(x1: number, z1: number, x2: number, z2: number): number;
+    /** z 对应的纬度（弧度或拓扑约定值，由 PlanetTopology 定义） */
+    latitude(z: number): number;
     getBlock(x: number, y: number, z: number): number;
     setBlock(x: number, y: number, z: number, id: number): boolean;
     /** 生成期装饰写入：不记录存档差分、不标脏（需 world:write 权限） */
@@ -454,6 +479,10 @@ export function createCraftAPI(d: APIDeps): CraftAPI {
     photo: d.photo,
     world: {
       seed: () => d.world.generator.seed,
+      info: () => planetOf(d.world)?.info?.() ?? planetOf(d.world)?.descriptor ?? { type: 'infinite' as const },
+      canonical: (x, z) => planetOf(d.world)?.canonical?.(x, z) ?? { x, z },
+      distance: (x1, z1, x2, z2) => planetOf(d.world)?.distance?.(x1, z1, x2, z2) ?? Math.hypot(x2 - x1, z2 - z1),
+      latitude: (z) => planetOf(d.world)?.latitude?.(z) ?? 0,
       getBlock: (x, y, z) => d.world.getBlock(x, y, z),
       setBlock: (x, y, z, id) => d.world.setBlock(x, y, z, id),
       decorate: (x, y, z, id) => d.world.setBlockGeneratedWithLight(x, y, z, id),

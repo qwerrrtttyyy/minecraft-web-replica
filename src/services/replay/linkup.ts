@@ -15,7 +15,7 @@
 import type { BlockId, EditSource } from '../../core/types';
 import { acquireWorldSimulation } from './policy';
 import { decodeSignals, encodeSignals, ManualSignaling, RtcTransport, type SignalMessage } from './rtcTransport';
-import { GuestSession, HostSession } from './session';
+import { GuestSession, HostSession, type SessionWorld, type SessionWorldIdentity } from './session';
 import type { NetTransport } from './transport';
 
 export type LinkRole = 'none' | 'host' | 'guest';
@@ -41,8 +41,7 @@ const LOG_LIMIT = 8;
  * 编排只需要世界的两个面：本机编辑外发钩子、远端编辑回放入口。
  * `World` 天然满足；测试用存根也能满足，避免把整个引擎拖进单测。
  */
-export interface LinkWorld {
-  applyRemoteEdit(k: string, id: BlockId, opts?: { persist?: boolean }): boolean;
+export interface LinkWorld extends SessionWorld {
   editHook?: ((k: string, id: BlockId, source: EditSource) => void) | undefined;
 }
 
@@ -102,12 +101,14 @@ export class MultiplayerLink {
   }
 
   /** 创建房间：本机成为宿主，之后本机的一切方块改动都会广播给访客 */
-  hostRoom(world: LinkWorld): void {
+  hostRoom(world: LinkWorld, options: { world?: SessionWorldIdentity } = {}): void {
     if (this.isActive) return;
     this.world = world;
     const transport = this.createTransport('host', false);
     const host = new HostSession({
       transport,
+      // 通常直接使用 LinkWorld；显式 world 仅用于世界外观与写入面分离的接入方。
+      world: options.world ?? world,
       // 访客提交的编辑写进宿主世界：用 applyRemoteEdit（不触发 editHook），避免二次广播
       applyLocal: (k, id, source) => {
         world.applyRemoteEdit(k, id, { persist: source === 'persist' });
@@ -131,7 +132,11 @@ export class MultiplayerLink {
     this.world = world;
     // 先建传输（注册信令回调），再投递对方消息，顺序不能反
     const transport = this.createTransport('guest', true);
-    const session = new GuestSession({ transport, world });
+    const session = new GuestSession({
+      transport,
+      world,
+      onNotice: (line) => this.log(line),
+    });
     this.guest = session;
     this.priorHook = world.editHook;
     this.publisher = (k, id, source) => session.publish(k, id, source);
