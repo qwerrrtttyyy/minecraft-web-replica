@@ -4592,6 +4592,7 @@ export class TextureAtlas {
         for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x8a6a3a, rng, 6));
       }
       shadeEdges(p, 0.92);
+    });
     // ---- 1.6.5 山地之王：雪峰山岩 / 冰晶 / 高山植物，追加在末尾保持既有 tile 索引不变 ----
     // 片麻岩：交替明暗条带模拟变质岩片麻纹理
     this.painters.set('gneiss', (p, rng) => {

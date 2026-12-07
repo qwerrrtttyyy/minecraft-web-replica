@@ -2,8 +2,8 @@
  * 「山地之王」内容更新回归（1.6.5）。
  *
  * 纯逻辑、零 three/DOM，覆盖：
- *   1. 雪峰方块段 id 256~263 完整性与关键属性（山岩建材 / 半透明冰晶块 / 15 级冰晶灯 / 十字植物）
- *   2. 内置方块总数 239、最大 id 267、mod 分配器起点后移到 268
+ *   1. 雪峰方块段 id 295~302 完整性与关键属性（山岩建材 / 半透明冰晶块 / 15 级冰晶灯 / 十字植物）
+ *   2. 内置方块总数 278、最大 id 306、mod 分配器起点后移到 307
  *   3. 雪峰群系 snowpeak：地表雪 / 填充霜岩 / 无乔木、配置表驱动植物
  *   4. 生成实证：seed 777 ±12 区块出现 snowpeak 且与 alpine 并存，格点满足高度 / 温度约束
  *   5. 雪峰区块地表为雪、雪下为霜岩
@@ -17,7 +17,7 @@ import { describe, it } from 'vitest';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 describe('snowpeak', () => {
-  it('山地之王：雪峰群系 / 方块段 256~263 / 生成实证', async () => {
+  it('山地之王：雪峰群系 / 方块段 295~302 / 生成实证', async () => {
     const assert = await import('node:assert');
     const fs = await import('node:fs');
     const { BlockRegistry, registerBuiltinBlocks, MOD_BLOCK_ID_START } = await import('../src/world/blocks');
@@ -33,7 +33,7 @@ describe('snowpeak', () => {
     const reg = new BlockRegistry();
     registerBuiltinBlocks(reg);
 
-    // == 1) 方块段 256~263 末位追加 ==
+    // == 1) 方块段 295~302 末位追加 ==
     const SEG = [
       'gneiss',
       'schist',
@@ -45,8 +45,8 @@ describe('snowpeak', () => {
       'frost_grass',
     ];
     ok(
-      '雪峰方块段 256~263 连续末位追加',
-      SEG.every((n, i) => reg.byNameGet(n)?.id === 256 + i),
+      '雪峰方块段 295~302 连续末位追加',
+      SEG.every((n, i) => reg.byNameGet(n)?.id === 295 + i),
       SEG.map((n) => `${n}=${reg.byNameGet(n)?.id}`).join(' '),
     );
     ok(
@@ -76,9 +76,9 @@ describe('snowpeak', () => {
     );
 
     // == 2) 预算账本 ==
-    ok('新内置方块后 mod 分配器起点后移到 268', MOD_BLOCK_ID_START === 268, `${MOD_BLOCK_ID_START}`);
-    ok('内置最大 id 为 267（礁珊瑚收尾）', Math.max(...reg.all().map((d) => d.id)) === 267);
-    ok('内置方块总数为 239', reg.all().length === 239, `${reg.all().length}`);
+    ok('新内置方块后 mod 分配器起点后移到 307', MOD_BLOCK_ID_START === 307, `${MOD_BLOCK_ID_START}`);
+    ok('内置最大 id 为 306（礁珊瑚收尾）', Math.max(...reg.all().map((d) => d.id)) === 306);
+    ok('内置方块总数为 278', reg.all().length === 278, `${reg.all().length}`);
 
     // == 3) 群系配置 ==
     const p = BIOME_PROFILES.snowpeak;

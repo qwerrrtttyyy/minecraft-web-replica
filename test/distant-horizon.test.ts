@@ -5,7 +5,7 @@ import { describe, it } from 'vitest';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 describe('distant-horizon', () => {
-  it('遥远的地平线：远山/礁屿群系 + 方块 264~267 + 超视距 LOD 采样', async () => {
+  it('遥远的地平线：远山/礁屿群系 + 方块 303~306 + 超视距 LOD 采样', async () => {
     const assert = await import('node:assert');
     const fs = await import('node:fs');
     const { BlockRegistry, registerBuiltinBlocks, MOD_BLOCK_ID_START } = await import('../src/world/blocks');
@@ -22,11 +22,11 @@ describe('distant-horizon', () => {
     const reg = new BlockRegistry();
     registerBuiltinBlocks(reg);
 
-    // == 1) 方块段 264~267 末位追加 ==
+    // == 1) 方块段 303~306 末位追加 ==
     const SEG = ['ridge_stone', 'ridge_heather', 'skerry_sand', 'skerry_coral'];
     ok(
-      '地平线方块段 264~267 连续末位追加',
-      SEG.every((n, i) => reg.byNameGet(n)?.id === 264 + i),
+      '地平线方块段 303~306 连续末位追加',
+      SEG.every((n, i) => reg.byNameGet(n)?.id === 303 + i),
       SEG.map((n) => `${n}=${reg.byNameGet(n)?.id}`).join(' '),
     );
     ok(
@@ -37,9 +37,9 @@ describe('distant-horizon', () => {
     ok('礁砂受重力下落', reg.byNameGet('skerry_sand')?.falling === true);
 
     // == 2) 预算账本 ==
-    ok('mod 分配器起点后移到 268', MOD_BLOCK_ID_START === 268, `${MOD_BLOCK_ID_START}`);
-    ok('内置最大 id 为 267（礁珊瑚收尾）', Math.max(...reg.all().map((d) => d.id)) === 267);
-    ok('内置方块总数为 239', reg.all().length === 239, `${reg.all().length}`);
+    ok('mod 分配器起点后移到 307', MOD_BLOCK_ID_START === 307, `${MOD_BLOCK_ID_START}`);
+    ok('内置最大 id 为 306（礁珊瑚收尾）', Math.max(...reg.all().map((d) => d.id)) === 306);
+    ok('内置方块总数为 278', reg.all().length === 278, `${reg.all().length}`);
 
     // == 3) 群系配置 ==
     const dr = BIOME_PROFILES.distant_ridge;
