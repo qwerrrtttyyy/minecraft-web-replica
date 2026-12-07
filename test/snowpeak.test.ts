@@ -3,7 +3,7 @@
  *
  * 纯逻辑、零 three/DOM，覆盖：
  *   1. 雪峰方块段 id 295~302 完整性与关键属性（山岩建材 / 半透明冰晶块 / 15 级冰晶灯 / 十字植物）
- *   2. 内置方块总数 278、最大 id 306、mod 分配器起点后移到 307
+ *   2. 内置方块总数 278、最大 id 306、mod 分配器起点后移到 315
  *   3. 雪峰群系 snowpeak：地表雪 / 填充霜岩 / 无乔木、配置表驱动植物
  *   4. 生成实证：seed 777 ±12 区块出现 snowpeak 且与 alpine 并存，格点满足高度 / 温度约束
  *   5. 雪峰区块地表为雪、雪下为霜岩
@@ -76,7 +76,7 @@ describe('snowpeak', () => {
     );
 
     // == 2) 预算账本 ==
-    ok('新内置方块后 mod 分配器起点后移到 307', MOD_BLOCK_ID_START === 307, `${MOD_BLOCK_ID_START}`);
+    ok('新内置方块后 mod 分配器起点后移到 315', MOD_BLOCK_ID_START === 315, `${MOD_BLOCK_ID_START}`);
     ok('内置最大 id 为 306（礁珊瑚收尾）', Math.max(...reg.all().map((d) => d.id)) === 306);
     ok('内置方块总数为 278', reg.all().length === 278, `${reg.all().length}`);
 

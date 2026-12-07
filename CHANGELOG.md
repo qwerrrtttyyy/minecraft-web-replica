@@ -10,7 +10,7 @@
 
 - **地质应力轴**：新增 `GeologySystem`（`src/world/geology.ts`）与 `GEO` 数值中心，镜像 `COLD_WAVE` / `HEAT_WAVE` 的 `seed + dayCount` 确定性周期骨架（预警 → 活跃 → 消退 → 平静）。运行时状态完全由已入档的 `seed + dayCount` 复现，**不新增存档字段**；阶段原子切换、强度按 `dt` 指数逼近，帧率无关。
 - **三灾害联动**：震中由 `(seed, cycle, 玩家所在位置)` 派生，地带由 `generator.biomeAt` 经 `classifyZone` 注入。低强度只释放为地震；达到阈值后 `volcano` 群系唤醒火山、海洋 / 沿海群系推海啸。地震是另两者的前震，`geo:quake:*` / `geo:eruption:*` / `geo:tsunami:*` 事件只在阶段边沿发出。
-- **活动火山复用既有资产**：地质更新本身不新增群系 / 方块 id（集成版最终账本为 35 群系、278 种内置方块、最大 id 306、mod 起点 307）。喷发改写复用 230~255 段的 `magma_crust` / `volcanic_rock` / `black_sand`，按距火山口半径分层铺开。
+- **活动火山复用既有资产**：地质更新本身不新增群系 / 方块 id（集成版最终账本为 35 群系、278 种内置方块、最大 id 306、内置插件段 307~314、mod 起点 315）。喷发改写复用 230~255 段的 `magma_crust` / `volcanic_rock` / `black_sand`，按距火山口半径分层铺开。
 - **海啸波前 / 冲刷分离**：`tsunamiWrites` 把波前水面标为 `record=false`（瞬时、不进 `edits`，消退时写回 `air`），上岸冲刷 / 沉积标为 `record=true`（不可逆）。地震裂缝与火山熔岩同样持久写入 `edits` 差分。
 - **分帧写入队列**：`GeoWriteQueue` 每帧最多消费 `GEO.writesPerFrame` 条，单次事件排入上限 `GEO.maxWritesPerEvent`；持久改写走 `world.setBlock(..., true)`，沿用既有光照增量更新与脏区块重网格，不做全图扫描。
 - **生存挑战与总闸**：主震范围内按节拍经 `survival.damage(..., 'quake')` 掉血（复用无敌帧）；设置页新增「地质活动」开关（`geology`，默认开，随「天气与季节」总闸联动，关闭后平滑回平静、已落盘地形不回滚）；F3 新增应力 / 灾害类型 / 火山状态 / 波前进度 / 队列长度；预警走 Web Audio 既有低频轰鸣与粒子池，零外部素材。
@@ -38,13 +38,13 @@
 ### 兼容性
 
 - 方块 id 严格末位追加（295~306），旧存档 `edits` 差分不受影响；地形生成随新群系规则变化（极冷山巅现为雪峰、极高暖脊现为远山脊、最浅暖海现为礁屿浅滩）。
-- **mod 方块自动分配器起点 307（容量 65229）**——「id 只追加」，295~306 已被本次内置方块占满；`MAX_BLOCK_ID` 保持 65535（`Uint16Array`）。
+- **mod 方块自动分配器起点 315（容量 65221）**——「id 只追加」，295~306 已被本次内置方块占满，307~314 留给内置插件「飘摇的植物」；`MAX_BLOCK_ID` 保持 65535（`Uint16Array`）。
 
 ### 验证
 
 - 新增 `test:snowpeak` / `test:distant-horizon` 专注测试（方块段完整性 / 群系配置 / seed 777 生成实证 / 地表雪与霜岩 / LOD 采样确定性·段数·高度范围·档位 / 纹理登记），挂入 `verify`、`verify:node` 与 CI 阶段 6。
-- `test:terrain-system` 扩为 143 组（**35 群系**）；`test:terrain-system` / `test:ids` / `test:botany-rules` / `test:registry-namespace` / `test:tropic` 的账本同步为「内置 278 / 最大 306 / mod 起点 307 / 容量 65229」。
-- `check-docs` 群系计数口径同步为 35、内置方块计数同步为 278 / 最大 id 306 / 新内置从 307 起。
+- `test:terrain-system` 扩为 143 组（**35 群系**）；`test:terrain-system` / `test:ids` / `test:botany-rules` / `test:registry-namespace` / `test:tropic` 的账本同步为「内置 278 / 最大 306 / 插件段 307~314 / mod 起点 315 / 容量 65221」。
+- `check-docs` 群系计数口径同步为 35、内置方块计数同步为 278 / 最大 id 306 / 新内置从 315 起。
 
 ### 联机：独乐不如众乐（#86）
 
@@ -227,7 +227,7 @@
 
 ### 内容更新：8 种风摇植物与风场联动生态
 
-- **独立内置插件 `core:sway-plants`**：8 种风摇植物 id 281~288 —— 风苇 `sway_reed` 281 / 垂藤 `hanging_vine` 282 / 蒲苇 `pampas` 283 / 气生藓 `gust_moss` 284 / 风絮草 `drift_puff` 285 / 飘带草 `ribbon_grass` 286 / 翠帷蕨 `veil_fern` 287 / 风郁金香 `wind_tulip` 288。1~255 段已被内置 + 既有插件占满，本批取 mod 分配器空间下界；内置插件先于 mod 注册，分配器「线性扫描第一个空位」确定性跳过这些 id，启用本插件后 mod 自动分配实际从 289 起，两端一致。
+- **独立内置插件 `core:sway-plants`**：8 种风摇植物 id **307~314** —— 风苇 `sway_reed` 307 / 垂藤 `hanging_vine` 308 / 蒲苇 `pampas` 309 / 气生藓 `gust_moss` 310 / 风絮草 `drift_puff` 311 / 飘带草 `ribbon_grass` 312 / 翠帷蕨 `veil_fern` 313 / 风郁金香 `wind_tulip` 314。**集成版重编号**：原 281~288 与沙漠 / 草原 / 山地等内置段冲突，按「id 只追加」统一挪到内置段末尾 307~314；内置插件先于 mod 注册，分配器「线性扫描第一个空位」确定性跳过这些 id，mod 自动分配从 315 起，两端一致。
 - **摇曳几何**：8 种全部走 cross 十字面 + 差异化 `crossHeight`（气生藓 0.35 贴地矮丛 → 风苇 1.0 顶格高秆），摇曳权重由 mesher 现有 `aSway` 顶点通道按高度渐变，底部固定、顶部随风摆，不新增 shader 通道。
 - **风场联动机制（全部以 WindSystem 采样为唯一真源）**：风苇借风拔高（持续风 ≥0.5 补能、阵风 ≥0.6 + 蓄能足时竖直拔高一节）；垂藤静风贴地、风起才朝树冠攀垂（顶棚或侧墙支撑限定）；蒲苇强风捕风蓄能；气生藓孢子随风上树、贴干才活跃；风絮草阵风沿下风最远 3 格落种（概率乘季节倍率，冬季减半）；飘带草雨天 + 起风叠加补能；翠帷蕨只在柔光窗口 [0.15, 0.5) 舒展、直晒静默；风郁金香阵风背风面落种，与风铃草「迎风播种」互补。
 - **7 条生态规则**全部通过 `CraftAPI.botany.registerRule` 注入，owner 为 `core:sway-plants`，停用即整体注销；既有生态回归路径不变。
@@ -237,7 +237,7 @@
 ### 验证
 
 - 新增 `test:sway-plants` 8 组挂入 `verify` / `verify:node` 与 `test-suites.mjs`（gameplay 组）：id 段契约、crossHeight / spawn 域、7 条新规则的确定性 fake-ctx 行为（静风不动作 / 阵风播种 / 背风落种 / 遮荫窗口 / 风雨叠加）、planSwaySpawn 确定性与临水约束。
-- `test:ids` 账本更新为「插件 36 种（botany-expansion 28 + sway-plants 8，新增 281~288 段）」。
+- `test:ids` 账本更新为「插件 36 种（botany-expansion 28 + sway-plants 8，新增 307~314 段）」。
 
 ## [1.6.4] 热带风光 - 2026-12-05
 

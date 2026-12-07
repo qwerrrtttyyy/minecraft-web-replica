@@ -174,6 +174,12 @@ export const SUITES = [
     label: '地脉苏醒：应力轴 / 三灾害联动 / 改写 record 口径 / 分帧队列 / 版本不快进',
   },
   {
+    id: 'sway-plants',
+    group: 'gameplay',
+    cmd: 'npm run test:sway-plants',
+    label: '飘摇的植物：id 段 307~314 / crossHeight / 风场联动规则 / 生成权重',
+  },
+  {
     id: 'prairie',
     group: 'gameplay',
     cmd: 'npm run test:prairie',

@@ -37,7 +37,7 @@ describe('distant-horizon', () => {
     ok('礁砂受重力下落', reg.byNameGet('skerry_sand')?.falling === true);
 
     // == 2) 预算账本 ==
-    ok('mod 分配器起点后移到 307', MOD_BLOCK_ID_START === 307, `${MOD_BLOCK_ID_START}`);
+    ok('mod 分配器起点后移到 315', MOD_BLOCK_ID_START === 315, `${MOD_BLOCK_ID_START}`);
     ok('内置最大 id 为 306（礁珊瑚收尾）', Math.max(...reg.all().map((d) => d.id)) === 306);
     ok('内置方块总数为 278', reg.all().length === 278, `${reg.all().length}`);
 

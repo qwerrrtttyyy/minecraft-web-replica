@@ -84,14 +84,14 @@ const noWind: WindSample = { dx: 1, dz: 0, strength: 0, gust: 0 };
 const strongWind: WindSample = { dx: 1, dz: 0, strength: 0.6, gust: 0.8 };
 
 describe('sway-plants', () => {
-  it('8 种风摇植物占用 281~288，无空洞、既有段不动', () => {
+  it('8 种风摇植物占用 307~314，无空洞、既有段不动', () => {
     expect(SWAY_PLANTS.length).toBe(8);
     expect(new Set(SWAY_PLANTS.map((p) => p.id)).size).toBe(8);
-    expect(Math.min(...SWAY_PLANTS.map((p) => p.id))).toBe(281);
-    expect(Math.max(...SWAY_PLANTS.map((p) => p.id))).toBe(288);
-    // 1~280 段（内置 + 既有插件）不动，新植物只允许落在 281~288
-    expect(SWAY_PLANTS.filter((p) => p.id < 281).length).toBe(0);
-    expect(SWAY_PLANTS.filter((p) => p.id > 288).length).toBe(0);
+    expect(Math.min(...SWAY_PLANTS.map((p) => p.id))).toBe(307);
+    expect(Math.max(...SWAY_PLANTS.map((p) => p.id))).toBe(314);
+    // 1~306 段（内置 + 既有插件）不动，新植物只允许落在 307~314
+    expect(SWAY_PLANTS.filter((p) => p.id < 307).length).toBe(0);
+    expect(SWAY_PLANTS.filter((p) => p.id > 314).length).toBe(0);
   });
 
   it('摇曳几何与生成域契约', () => {

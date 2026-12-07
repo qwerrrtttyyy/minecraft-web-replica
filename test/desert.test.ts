@@ -3,7 +3,7 @@
  *
  * 纯逻辑、零 three 场景依赖，覆盖：
  *   1. 方块 id 预算段 281~290 完整性与关键属性（dune_sand 下落、sand_glass 半透明、
- *      night_blooming_cactus 9 级光源、掉落表）与 mod 起点后移 307
+ *      night_blooming_cactus 9 级光源、掉落表）与 mod 起点后移 315
  *   2. 沙漠群系：desert_dunes / oasis 自然出现，配置表驱动的地表与植物
  *   3. 树形：绿洲棕榈（oasis_palm）buildTree 输出
  *   4. 蔓延规则：芦苇 / 绿洲花 spreadable、夜开仙人掌夜间绽放、沙漠仙人掌丛化（fake-ctx）
@@ -59,8 +59,8 @@ describe('desert', () => {
       DESERT_NAMES.every((n, i) => reg.byNameGet(n)?.id === 281 + i),
     );
     ok(
-      '历次内容用满 281~306 后 mod 分配器起点后移到 307、容量 65229',
-      MOD_BLOCK_ID_START === 307 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65229,
+      '历次内容用满 281~306 后 mod 分配器起点后移到 315、容量 65221',
+      MOD_BLOCK_ID_START === 315 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65221,
     );
     ok('既有 280 以内的方块 id 未被重排（余烬岩 280 / 盐壳 263 锚点）', reg.byNameGet('ember_rock')?.id === 280);
     ok('沙丘沙保留下落方块语义（falling）', reg.byNameGet('dune_sand')?.falling === true);

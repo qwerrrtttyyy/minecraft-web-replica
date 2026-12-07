@@ -3,8 +3,8 @@
  *
  * 8 种风摇植物 + 7 条风场联动生态规则 + 按群系自然生成，全部经公开 API 注册。
  * 刻意与 botanyContent（core:botany-expansion）拆成独立插件：
- * - id 段 281~288 位于 mod 分配器空间（起点见 blocks.ts 的 MOD_BLOCK_ID_START）之内，
- *   内置插件先于 mod 注册，分配器「线性扫描第一个空位」会确定性跳过这些已占用 id；
+ * - id 段 307~314 紧接内置方块末位（306）之后、mod 分配器起点（315）之前，
+ *   仍属内置段；内置插件先于 mod 注册，分配器从 315 起线性扫描，两端结果一致；
  * - 停用本插件后规则与特性注销，方块退回静态装饰，mod id 不受影响。
  *
  * 摇曳几何：全部 cross 十字面 + 差异化 crossHeight，摇曳权重由 mesher 现有
@@ -26,7 +26,7 @@ type Painter = (setPixel: (x: number, y: number, hex: number, alpha?: number) =>
 export interface SwayPlant {
   name: string;
   label: string;
-  /** 显式固定 id：281~288 段；存档差分按方块名（palette）持久化，不依赖 id 稳定 */
+  /** 显式固定 id：307~314 段；存档差分按方块名（palette）持久化，不依赖 id 稳定 */
   id: number;
   trait: PlantTrait;
   /** 群系 → 每列生成权重（0 / 缺省表示不生成） */
@@ -88,7 +88,7 @@ const TULIP_GUST_MIN = 0.65;
 const TULIP_SOW_CHANCE = 0.1;
 
 /**
- * 8 种风摇植物（插件 id 281~288 末位追加）。
+ * 8 种风摇植物（插件 id 307~314 末位追加）。
  * 设计分工：风苇高秆借风拔高 / 垂藤向树冠攀垂 / 蒲苇强风蓄能 / 气生藓贴干附生 /
  * 风絮草远距飘散 / 飘带草风雨同补 / 翠帷蕨栖荫 / 风郁金香背风落种，
  * 全部繁殖与生长动作都以 WindSystem 采样为唯一真源。
@@ -97,7 +97,7 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
   {
     name: 'sway_reed',
     label: '风苇',
-    id: 281,
+    id: 307,
     trait: {
       metabolism: 'hydro',
       bloom: 78,
@@ -126,7 +126,7 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
   {
     name: 'hanging_vine',
     label: '垂藤',
-    id: 282,
+    id: 308,
     trait: {
       metabolism: 'solar',
       bloom: 74,
@@ -150,7 +150,7 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
   {
     name: 'pampas',
     label: '蒲苇',
-    id: 283,
+    id: 309,
     trait: {
       metabolism: 'solar',
       bloom: 82,
@@ -178,7 +178,7 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
   {
     name: 'gust_moss',
     label: '气生藓',
-    id: 284,
+    id: 310,
     trait: {
       metabolism: 'hydro',
       bloom: 70,
@@ -200,7 +200,7 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
   {
     name: 'drift_puff',
     label: '风絮草',
-    id: 285,
+    id: 311,
     trait: {
       metabolism: 'solar',
       bloom: 76,
@@ -222,7 +222,7 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
   {
     name: 'ribbon_grass',
     label: '飘带草',
-    id: 286,
+    id: 312,
     trait: {
       metabolism: 'hydro',
       bloom: 72,
@@ -248,7 +248,7 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
   {
     name: 'veil_fern',
     label: '翠帷蕨',
-    id: 287,
+    id: 313,
     trait: {
       metabolism: 'solar',
       bloom: 74,
@@ -277,7 +277,7 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
   {
     name: 'wind_tulip',
     label: '风郁金香',
-    id: 288,
+    id: 314,
     trait: {
       metabolism: 'solar',
       bloom: 80,
