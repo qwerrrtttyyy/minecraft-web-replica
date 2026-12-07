@@ -92,6 +92,11 @@
 - **`test:perf` 保留 main 版 min-of-5 + 50ms 绝对阈值**，开 / 关比值降级为打印项：比值对「on / off 同步退化」完全失明（`fire.ts` 加全图扫描时两边一起慢，比值不变），且 1.5× 相对实测 1.07× 只有 1.4 倍余量，跨 CI 机器极易 flaky。AGENTS.md / docs/TESTING 口径同步。
 - 地形回归适配新群系：`test:terrain` 矿脉扫描改为多候选区块取含煤样本（火山岛地层不产矿属合法新行为）、跨区块树冠搜索扩至 400 seed 并加镜像根位；`test:structure` / `test:wind` / `test:save-v3-palette` / `test:block-registry-namespace` / `test:botany-rules` 的 id 预算与结构 kinds 断言同步（230~255 被内置占满后 mod 起点后移到 256）。
 
+
+### 工程改进：存档迁移守卫（取自 #83）
+
+- 新增 `test/save-migration.test.ts` 与 golden 快照 `test/fixtures/save-v3.schema.json`：v3 顶层字段集合增删必须同步快照并在 CHANGELOG 说明兼容性；v1 / v2 / 未知版本 / 非对象输入一律判 `null`；`dayTime` 越界整档拒绝；palette 越界索引不污染载档结果。
+- 挂入 `verify` / `verify:node` / CI 阶段 5 与 `test-suites.mjs` 清单；`#83` 的 `terrainTypes.ts` 拆分与 `noUnused*` 收紧属纯工程重构，留作后续独立 PR，不阻塞本次功能集成。
 ### 移动端稳定性（#94）
 
 ### 性能

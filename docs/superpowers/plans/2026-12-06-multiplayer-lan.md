@@ -150,12 +150,12 @@
 **Files:**
 - Add: `src/services/replay/outboundBudget.ts`、`test/multiplayer-budget.test.ts`、`test/multiplayer-experiment.test.ts`
 - Modify: `src/services/replay/hostTransport.ts`、`src/services/replay/session.ts`、`src/services/replay/linkup.ts`、`docs/EXPERIMENTS.md`、`docs/TESTING.md`
-- 与原计划的差异：不新增 `core/options.ts` 设置行——预算阈值（窗口 1s / 64KiB、慢 peer 水位差 240）作为内部常量并在 EXPERIMENTS §13 说明；UI 只在联机状态里暴露 outbound / slowPeers 计数，不给终端用户旋钮。
+- 与原计划的差异：不新增 `core/options.ts` 设置行——预算阈值（窗口 1s / 64KiB、慢 peer 水位差 240）作为内部常量并在 EXPERIMENTS §14 说明；UI 只在联机状态里暴露 outbound / slowPeers 计数，不给终端用户旋钮。
 
 - [x] **Step 1: 广播预算** `OutboundBudget` per-peer 滚动窗口（默认 1s / 64KiB）：critical（编辑 / 成员 / 房间控制）恒放行不占配额；resync / position / entity 超限丢弃并计数。`HostTransport.sendOut / sendOutTo` 分类出口 + `slowPeers()`（水位差 > 240）只收关键帧。
 - [x] **Step 2: 内存** 编辑史仍单份（4 访客 vs 单人 `bufferedEdits` 差 ≤ 4 条）；per-peer 只有预算窗口与水位小状态，`removePeer` / `forget` 同步收缩；成员上限沿用 capacity=8。
-- [x] **Step 3: 实测** 合成基准 `test/multiplayer-experiment.test.ts`（回环星型，1 宿主 + N 访客四档 arm：单人基线 / 三人无预算 / 三人正常预算 / 三人极小预算），数据落 EXPERIMENTS §13；strict 口径未动。帧率 / 内存真机对照仍需浏览器组复测（本机无 Chromium）。
-- [x] **Step 4: 文档** EXPERIMENTS §13 + TESTING multiplayer 条目；无新增设置，故无设置链路改动。
+- [x] **Step 3: 实测** 合成基准 `test/multiplayer-experiment.test.ts`（回环星型，1 宿主 + N 访客四档 arm：单人基线 / 三人无预算 / 三人正常预算 / 三人极小预算），数据落 EXPERIMENTS §14；strict 口径未动。帧率 / 内存真机对照仍需浏览器组复测（本机无 Chromium）。
+- [x] **Step 4: 文档** EXPERIMENTS §14 + TESTING multiplayer 条目；无新增设置，故无设置链路改动。
 
 **实施记录（本地待提交）**：预算与慢 peer 降级落在传输 / 会话装配层，渲染与单机路径零变化；单测 12 项 + 合成基准 4 项全绿。
 
@@ -168,7 +168,7 @@
 - Modify: `src/ui/multiplayerPanel.ts`、`src/plugins/builtin/multiplayer.ts`、`src/ui/styles.css`（`.mp-qr`）、`CHANGELOG.md`、`README.md`、`docs/ARCHITECTURE.md`、`docs/EXPERIMENTS.md`、`docs/TESTING.md`、`package.json` / lock（`qr-creator`）
 
 - [x] **Step 1: 入口与房间码** 暂停菜单「联机」→ 按钮改「对局域网开放」；面板展示房间短码（FNV-1a 6 hex，口头核对）+ 完整 base64 信令；文案对齐 Java「本地世界已开放」语义。
-- [x] **Step 2: 扫码** `qr-creator@1.0.0`（MIT，gzip ≈4.75KB）动态 import，仅宿主开房且码非空时加载；无 canvas / 超长（>2800B）/ 加载失败容器内文字降级；构建增量实测 dist +16,569B（+1.2%），记入 EXPERIMENTS §14。
+- [x] **Step 2: 扫码** `qr-creator@1.0.0`（MIT，gzip ≈4.75KB）动态 import，仅宿主开房且码非空时加载；无 canvas / 超长（>2800B）/ 加载失败容器内文字降级；构建增量实测 dist +16,569B（+1.2%），记入 EXPERIMENTS §15。
 - [x] **Step 3: 加入路径** 粘贴房间码「加入房间」（未连接=joinRoom）；新增③「投递」区（已连接=submitCode，宿主按 peer 标签路由、访客投给房主），把「两次搬运」做成显式按钮。
 - [x] **Step 4: 文案与文档** 面板/README/ARCHITECTURE 明示平台限制（无 UDP/mDNS、交互流程仿真、同一网络、手工搬运一次）；CHANGELOG 补全「独乐不如众乐」五段条目。
 - [x] **Step 5: 验证** 面板沿用 `.plugin-panel` / `.mc-*` 规范（仅新增 `.mp-qr` 一条样式）；`test/multiplayer-roomcode.test.ts` 7 项（短码锚定值 / jsdom 按钮流程 / 投递 / QR 三态降级）；浏览器组（真实扫码识别率）由用户执行。

@@ -87,7 +87,7 @@
 **平台限制**：浏览器没有 UDP 监听 / mDNS 自动发现，做不到 Java 版那种「多人列表
 自动出现」——这是交互流程仿真，底层仍是 WebRTC 手工信令 + 同一网络（host candidate
 直连，无需 STUN），需要人工搬运一次。详见 [CHANGELOG.md](CHANGELOG.md) 与
-[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) §13 / §14。
+[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) §14 / §15。
 
 ## 版本轨道与预览版
 

@@ -83,6 +83,12 @@ export const SUITES = [
   { id: 'edits', group: 'engine', cmd: 'npm run test:edits', label: '世界编辑差分' },
   { id: 'save-v3', group: 'engine', cmd: 'npm run test:save-v3', label: '存档 v3 palette / 两阶段解析 / 缺 mod 降级' },
   {
+    id: 'save-migration',
+    group: 'engine',
+    cmd: 'npm run test:save-migration',
+    label: '存档迁移守卫（golden schema / 坏档拒绝）',
+  },
+  {
     id: 'storage-access',
     group: 'engine',
     cmd: 'npm run test:storage-access',

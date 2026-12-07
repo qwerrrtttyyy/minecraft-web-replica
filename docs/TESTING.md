@@ -62,6 +62,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 27  | `npm run test:botany`             | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 34 组                                                                                                                                                                                                               | ✓      |
 | 28  | `npm run test:plant-energy`       | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 / 季节天气 / 土壤养分 54 组                                                                                                                                                                                | ✓      |
 | 24a | `npm run test:save-v3`            | 存档 v3：palette 命名空间往返 / 两阶段解析（stage → commit）/ 缺 mod 降级与恢复 / 覆盖清理 / 旧档 legacy 与坏档 corrupt 分流                                                                                                                                  | ✓      |
+| 24b | `npm run test:save-migration`    | 存档迁移守卫：v3 顶层字段 golden schema 快照、v1 / v2 / 未知版本 / 非对象一律拒绝、dayTime 越界整档拒绝、palette 越界索引不污染载档结果                                                                                                                                  | ✓      |
 | 24b | `npm run test:storage-access`     | 存储访问器守卫：TS 编译器 API 按类型判定 `Chunk` 的 `data` / `sky` / `block` 访问（别名 / 非空断言 / 中括号 / 方法形式全覆盖）+ 逃逸口清单固定                                                                                                                | ✓      |
 | 24c | `npm run test:registry-namespace` | 方块命名空间解析：mod 名（含 `:`）禁止显式 id / 从 201 起按注册顺序确定性分配 / 格式校验（空段、多冒号、非法字符）/ 55 槽位耗尽 / 重名 / 内置裸名路径不变                                                                                                     | ✓      |
 | 24d | `npm run test:content-registries` | 内容注册表：配方 / 熔炼 / 燃料 / 食物 / 可燃表 `register` 重复报错与显式 override、配方 priority 生效、JEI 索引重建、五个注册口的权限裁剪、熔炉载档时序（差分过滤 → restore → 注册 → 降级，mod 材料不被清空）与真未知材料降级、食物缺键不抛错、注册顺序确定性 | ✓      |
@@ -224,7 +225,7 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   生产顺序（未开房静默 / 开房接线 / 幂等 / 反接线还原）、非 ASCII netId despawn
   往返、镜像池朝向持续趋近与离场 dispose 契约（实体池 + 远端玩家渲染器）。
   带宽对照为确定性合成基准（`test/multiplayer-experiment.test.ts`：1 宿主 + N 访客
-  回环星型，四档 arm），数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §13；真实帧率 /
+  回环星型，四档 arm），数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §14；真实帧率 /
   内存与扫码识别仍需真机复测。
 - **test:mesher-hotspot**（`npm run test:mesher-hotspot`，已挂入 `verify`）：生产路径输出护栏。
   脚本用 seed 2026 的 24 区块（`SnapshotMeshSource` + Greedy 默认配置）打包四通道几何，
