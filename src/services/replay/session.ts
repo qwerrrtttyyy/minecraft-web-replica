@@ -7,6 +7,10 @@
  *  - **访客**：发送 `HELLO`，收到 `EDIT` 后交给 `EditLog.applyRemote()` 回放；
  *    每 500ms（由 MultiplayerLink 驱动）发 `PROGRESS` 上报自己应用到第几条。
  *
+ * 位置同步（v1.7.1-alpha.1 PR-2）：高频、低价值，独立成帧不进编辑史。
+ * 访客上报 `CLIENT_POSITION` → 宿主解码、通知渲染面、并把同一 body 重封为
+ * `POSITION` 广播全房间；宿主自身采样走 `publishPosition()` 直接广播。
+ *
  * **丢包自愈**：宿主只在 `seq > 访客上报值` 时补发缺口，追平后零额外流量。
  * 早期「加入即全量 SNAPSHOT」的做法已移除——历史编辑现在按同样的增量通道补齐。
  * 为了防止内存随游戏时长无界增长，宿主把编辑史压成两层（见 `HISTORY_WINDOW`）：
@@ -18,17 +22,23 @@
 import { type BlockId, type EditSource, parseBlockKey } from '../../core/types';
 import { MAX_BLOCK_ID } from '../../world/blocks';
 import { EditLog, type NetEdit } from './editLog';
+import { decodeEntityDespawn, decodeEntityMove, decodeEntitySpawn, type EntityNetEvent } from './entitySync';
+import type { OutboundClass } from './outboundBudget';
+import { decodePositionsMessage, encodePositionsMessage, type NetPosition } from './position';
 import {
   decodeControl,
   decodeEditsMessage,
+  decodeMembersMessage,
   decodeMessage,
   encodeControl,
   encodeEditsMessage,
+  encodeMembersMessage,
   encodeMessage,
   encodePendingEditsMessage,
   HELLO_BODY,
   MESSAGE_TYPE,
   PROGRESS_BODY,
+  type RoomMember,
   WELCOME_BODY,
 } from './protocol';
 import type { NetTransport } from './transport';
@@ -49,14 +59,40 @@ const HISTORY_WINDOW = 2000;
 const COMPACT_CELL_LIMIT = 200_000;
 /** 补发帧可能丢失：连续多少个心跳未收到进度推进就重发同一批 */
 const RESYNC_RETRY_HEARTBEATS = 2;
+/** 房间默认人数上限（含宿主不计入在线名单，仅计访客） */
+export const DEFAULT_ROOM_CAPACITY = 8;
+
+/**
+ * 慢 peer 阈值（PR-4）：编辑水位落后宿主超过这个值就认定它消费不过来，
+ * 只给它发关键帧（表现层全部降级）。取 240 是「明显落后」而非瞬时抖动——
+ * 正常 500ms 心跳 + 补发下几乎不会命中。
+ */
+export const SLOW_LAG_EDITS = 240;
+
+/** 分类出站发送器：由宿主传输聚合器实现（广播或定向）；未注入时退回普通 send/sendTo */
+export type OutboundSender = (data: Uint8Array, cls: OutboundClass, peerId?: string) => void;
 
 export interface HostSessionOptions {
   readonly transport: NetTransport;
+  /** 房间可容纳的访客上限（默认 8）；满房后新 HELLO 会被拒收 */
+  readonly capacity?: number;
+  /** 本端标识，写入 POSITION 帧的 id（默认 'host'） */
+  readonly selfId?: string;
+  /**
+   * 访客位置上报出口（宿主渲染远端玩家用）。
+   * 回调只做「记录」，不写世界、不参与 seq——位置不是权威状态。
+   */
+  readonly onPeerPosition?: (peerId: string, pos: NetPosition) => void;
   /**
    * 把（访客提交的）新编辑写进宿主自己的世界。
    * 实现必须不触发外发钩子——广播由 `commitRemote()` 显式做，否则会二次回环。
    */
   readonly applyLocal?: (k: string, id: BlockId, source: EditSource) => void;
+  /**
+   * 分类出站出口（PR-4）：位置 / 实体增量 / 历史补发经它发送，由传输层做预算与慢 peer 降级。
+   * 未注入时这些帧退回普通广播（旧行为不变）。
+   */
+  readonly sendOut?: OutboundSender;
 }
 
 export class HostSession {
@@ -65,20 +101,47 @@ export class HostSession {
   private readonly windowEdits: NetEdit[] = [];
   /** 压缩表：更早的编辑只留「每格最后一次写入」，供落后很多的访客重建状态 */
   private readonly compacted = new Map<string, NetEdit>();
-  /** 访客上报的已应用水位：只有 `seq > reported` 的编辑才需要补发 */
-  private reported = 0;
+  /**
+   * 各访客上报的已应用水位：只有 `seq > reported[peer]` 的编辑才需要向该 peer 补发。
+   * 多访客下彼此独立——A 卡顿不能拖累 B 的补发。
+   */
+  private readonly reported = new Map<string, number>();
+  /** 补发冷却：防止每个心跳都向同一 peer 重发同一批，又保证丢帧后能重试 */
+  private readonly resyncCooldown = new Map<string, number>();
+  /** 在线成员名单（peerId -> 昵称），随 HELLO 增减并向全房间广播 */
+  private readonly members = new Map<string, string>();
+  private readonly capacity: number;
   private rejectedFrames = 0;
   private warnedAboutRejection = false;
   private readonly transport: NetTransport;
   private readonly applyLocal: HostSessionOptions['applyLocal'];
-  /** 补发冷却：防止每个心跳都重发同一批，又保证丢帧后能重试 */
-  private resyncCooldown = 0;
+  private readonly selfId: string;
+  private readonly onPeerPosition: HostSessionOptions['onPeerPosition'];
+  private readonly sendOut: OutboundSender | undefined;
   private closed = false;
 
   constructor(opts: HostSessionOptions) {
     this.transport = opts.transport;
     this.applyLocal = opts.applyLocal;
+    this.selfId = opts.selfId ?? 'host';
+    this.onPeerPosition = opts.onPeerPosition;
+    this.sendOut = opts.sendOut;
+    this.capacity = opts.capacity ?? DEFAULT_ROOM_CAPACITY;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
+  }
+
+  /** 分类发送：注入时走预算通道，否则退回广播（兼容回环测试与旧装配） */
+  private out(data: Uint8Array, cls: OutboundClass, peerId?: string): void {
+    if (this.sendOut) this.sendOut(data, cls, peerId);
+    else if (peerId !== undefined && this.transport.sendTo) this.transport.sendTo(peerId, data);
+    else this.transport.send(data);
+  }
+
+  /** 本机位置出口：采样器驱动，广播一条 POSITION（id 为本端标识） */
+  publishPosition(pos: Omit<NetPosition, 'id'>): void {
+    if (this.closed) return;
+    const frame = encodePositionsMessage(MESSAGE_TYPE.POSITION, [{ ...pos, id: this.selfId }]);
+    if (frame) this.out(frame, 'position');
   }
 
   /** 本机主动改动出口：分配 seq → 记录 → 广播（对应 World.editHook） */
@@ -110,19 +173,52 @@ export class HostSession {
     return this.windowEdits.length + this.compacted.size;
   }
 
+  /**
+   * 慢 peer 判定（PR-4）：编辑水位落后宿主超过 `SLOW_LAG_EDITS` 的对端只收关键帧。
+   * 传输聚合器读它做降级；判定只看水位差，不做时间平滑（补发机制本身已抗抖动）。
+   * 注意：新加入者 reported=0，房间编辑数超阈值即被判慢——定向补发（resync）在
+   * HostTransport.sendOutTo 里豁免此判定，否则它永远追不上水位（死锁）。
+   */
+  slowPeers(): Set<string> {
+    const out = new Set<string>();
+    for (const [peerId, reported] of this.reported) {
+      if (this.log.head - reported > SLOW_LAG_EDITS) out.add(peerId);
+    }
+    return out;
+  }
+
   /** 被丢弃的坏帧计数（含协议版本不符） */
   get rejected(): number {
     return this.rejectedFrames;
   }
 
-  close(): void {
+  /** 在线成员快照（不含宿主） */
+  get memberList(): RoomMember[] {
+    return [...this.members.entries()].map(([id, name]) => ({ id, name }));
+  }
+
+  /**
+   * 关闭会话。`roomClosed=true` 向全房间广播 ROOM_CLOSED（房主主动关房），
+   * 否则沿用 BYE（兼容旧版单访客语义）。
+   */
+  close(roomClosed = false): void {
     if (this.closed) return;
     this.closed = true;
-    this.transport.send(encodeMessage(MESSAGE_TYPE.BYE));
+    this.transport.send(encodeMessage(roomClosed ? MESSAGE_TYPE.ROOM_CLOSED : MESSAGE_TYPE.BYE));
     this.transport.close();
   }
 
-  private onMessage(_from: string, data: Uint8Array): void {
+  /** 某个 peer 掉线：移出名单并广播最新成员快照（不影响其他 peer） */
+  dropPeer(peerId: string): void {
+    if (!this.members.has(peerId)) return;
+    this.members.delete(peerId);
+    this.reported.delete(peerId);
+    this.resyncCooldown.delete(peerId);
+    if (this.closed) return;
+    this.transport.send(encodeMembersMessage(MESSAGE_TYPE.MEMBERS, this.memberList));
+  }
+
+  private onMessage(from: string, data: Uint8Array): void {
     if (this.closed) return;
     const msg = decodeMessage(data);
     if (!msg) {
@@ -130,15 +226,28 @@ export class HostSession {
       return;
     }
     if (msg.type === MESSAGE_TYPE.HELLO) {
+      const body = decodeControl<{ name?: string }>(msg);
+      const name = typeof body?.name === 'string' && body.name.length > 0 ? body.name : GUEST_NAME;
+      if (!this.members.has(from) && this.members.size >= this.capacity) {
+        // 满房：定向拒收（不广播，避免误伤其他在线访客），对方按房间已关处理
+        this.onNotice?.(`房间已满（上限 ${this.capacity}），已拒绝新访客`);
+        this.transport.sendTo?.(from, encodeMessage(MESSAGE_TYPE.ROOM_CLOSED));
+        return;
+      }
       // 新加入者默认什么都没拿到：reported 归零，等它的 PROGRESS 心跳把缺口报上来
-      this.reported = 0;
+      this.reported.set(from, 0);
+      this.resyncCooldown.set(from, 0);
+      this.members.set(from, name);
       this.transport.send(encodeControl(MESSAGE_TYPE.WELCOME, WELCOME_BODY(this.log.head)));
+      this.transport.send(encodeMembersMessage(MESSAGE_TYPE.MEMBERS, this.memberList));
     } else if (msg.type === MESSAGE_TYPE.PROGRESS) {
       const body = decodeControl<{ have: number }>(msg);
       const have = body && Number.isInteger(body.have) ? body.have : 0;
-      if (have > this.reported) this.reported = have;
-      if (this.resyncCooldown > 0) this.resyncCooldown -= 1;
-      this.resync();
+      const prev = this.reported.get(from) ?? 0;
+      if (have > prev) this.reported.set(from, have);
+      const cool = this.resyncCooldown.get(from) ?? 0;
+      if (cool > 0) this.resyncCooldown.set(from, cool - 1);
+      this.resync(from);
     } else if (msg.type === MESSAGE_TYPE.CLIENT_EDIT) {
       let edits: ReturnType<typeof decodeEditsMessage> = null;
       try {
@@ -147,6 +256,18 @@ export class HostSession {
         edits = null;
       }
       if (edits) for (const e of edits) this.commitRemote(e.k, e.id, e.source);
+    } else if (msg.type === MESSAGE_TYPE.CLIENT_POSITION) {
+      let positions: ReturnType<typeof decodePositionsMessage> = null;
+      try {
+        positions = decodePositionsMessage(msg);
+      } catch {
+        positions = null;
+      }
+      if (!positions || positions.length === 0) return;
+      // 位置不是权威状态：不做范围校验（量化层已饱和），只通知渲染面
+      for (const p of positions) this.onPeerPosition?.(p.id || from, p);
+      // 同一 body 原样重封成 POSITION 广播——省一次重编码，也保证帧格式一致
+      this.out(encodeMessage(MESSAGE_TYPE.POSITION, msg.body), 'position');
     }
   }
 
@@ -175,13 +296,14 @@ export class HostSession {
    * 不乐观推进 `reported`——只有访客 PROGRESS 真正前移才更新水位；
    * 补发帧若丢失，几个心跳后冷却归零会重发同一批。
    */
-  private resync(): void {
-    if (this.reported >= this.log.head) return;
-    if (this.resyncCooldown > 0) return;
-    const missing = this.collectMissing(this.reported);
+  private resync(peerId: string): void {
+    const reported = this.reported.get(peerId) ?? 0;
+    if (reported >= this.log.head) return;
+    if ((this.resyncCooldown.get(peerId) ?? 0) > 0) return;
+    const missing = this.collectMissing(reported);
     if (missing.length === 0) return;
-    this.transport.send(encodeEditsMessage(MESSAGE_TYPE.EDIT, missing));
-    this.resyncCooldown = RESYNC_RETRY_HEARTBEATS;
+    this.out(encodeEditsMessage(MESSAGE_TYPE.EDIT, missing), 'resync', peerId);
+    this.resyncCooldown.set(peerId, RESYNC_RETRY_HEARTBEATS);
   }
 
   /**
@@ -219,6 +341,12 @@ export interface GuestSessionOptions {
   readonly world: SessionWorld;
   /** 加入时的自我介绍，默认 'guest' */
   readonly name?: string;
+  /** 本端标识（信令标签），写入 CLIENT_POSITION 帧的 id；默认 'guest' */
+  readonly peerId?: string;
+  /** 远端位置出口（渲染别的玩家用）；宿主与其他访客的位置都从这里过 */
+  readonly onRemotePosition?: (peerId: string, pos: NetPosition) => void;
+  /** 实体事件出口（PR-3）：生物 / 掉落物的生成、移除、位移，交给镜像池 */
+  readonly onEntityEvent?: (event: EntityNetEvent) => void;
 }
 
 export class GuestSession {
@@ -230,16 +358,31 @@ export class GuestSession {
   private outgoing: { k: string; id: BlockId; source: EditSource }[] = [];
   private flushScheduled = false;
   private rejectedFrames = 0;
+  /** 宿主广播的在线成员名单（不含自己也会列出，便于 UI 展示） */
+  private members: RoomMember[] = [];
 
   private readonly transport: NetTransport;
   private readonly world: SessionWorld;
   private readonly name: string;
+  private readonly peerId: string;
+  private readonly onRemotePosition: GuestSessionOptions['onRemotePosition'];
+  private readonly onEntityEvent: GuestSessionOptions['onEntityEvent'];
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
     this.world = opts.world;
     this.name = opts.name ?? GUEST_NAME;
+    this.peerId = opts.peerId ?? GUEST_NAME;
+    this.onRemotePosition = opts.onRemotePosition;
+    this.onEntityEvent = opts.onEntityEvent;
     opts.transport.onMessage((_from, data) => this.onMessage(data));
+  }
+
+  /** 本机位置出口：采样器驱动，以 CLIENT_POSITION 上报宿主（不带权威） */
+  publishPosition(pos: Omit<NetPosition, 'id'>): void {
+    if (this.closed) return;
+    const frame = encodePositionsMessage(MESSAGE_TYPE.CLIENT_POSITION, [{ ...pos, id: this.peerId }]);
+    if (frame) this.transport.send(frame);
   }
 
   /** 发起加入：仅一条 HELLO，其余等宿主回应 */
@@ -286,6 +429,11 @@ export class GuestSession {
 
   get isClosed(): boolean {
     return this.closed;
+  }
+
+  /** 房间在线成员快照（来自宿主的 MEMBERS 帧） */
+  get memberList(): readonly RoomMember[] {
+    return this.members;
   }
 
   /** 被丢弃的坏帧计数（含协议版本不符） */
@@ -335,7 +483,38 @@ export class GuestSession {
         }
         break;
       }
+      case MESSAGE_TYPE.MEMBERS: {
+        const members = decodeMembersMessage(msg);
+        if (members) this.members = members;
+        break;
+      }
+      case MESSAGE_TYPE.POSITION: {
+        let positions: ReturnType<typeof decodePositionsMessage> = null;
+        try {
+          positions = decodePositionsMessage(msg);
+        } catch {
+          positions = null;
+        }
+        if (positions) for (const p of positions) this.onRemotePosition?.(p.id, p);
+        break;
+      }
+      case MESSAGE_TYPE.ENTITY_SPAWN: {
+        const event = decodeEntitySpawn(msg);
+        if (event) this.onEntityEvent?.({ kind: 'spawn', event });
+        break;
+      }
+      case MESSAGE_TYPE.ENTITY_DESPAWN: {
+        const event = decodeEntityDespawn(msg);
+        if (event) this.onEntityEvent?.({ kind: 'despawn', event });
+        break;
+      }
+      case MESSAGE_TYPE.ENTITY_MOVE: {
+        const records = decodeEntityMove(msg);
+        if (records) this.onEntityEvent?.({ kind: 'move', records });
+        break;
+      }
       case MESSAGE_TYPE.BYE:
+      case MESSAGE_TYPE.ROOM_CLOSED:
         this.closed = true;
         this.transport.close();
         break;

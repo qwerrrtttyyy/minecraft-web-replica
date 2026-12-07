@@ -8,8 +8,13 @@
  *  - dispose 清空 editHook / 关闭会话与传输（可选模式无残留）
  */
 import { describe, expect, it } from 'vitest';
-
-import { type LinkWorld, MultiplayerLink, trimSignalsWhenConnected } from '../src/services/replay/linkup';
+import { decodeEntitySpawn, type MobLike } from '../src/services/replay/entitySync';
+import {
+  type HostEntitySource,
+  type LinkWorld,
+  MultiplayerLink,
+  trimSignalsWhenConnected,
+} from '../src/services/replay/linkup';
 import { acquireWorldSimulation, worldSimulationPolicy } from '../src/services/replay/policy';
 import { decodeEditsMessage, decodeMessage, MESSAGE_TYPE } from '../src/services/replay/protocol';
 import type { MessageHandler, NetTransport } from '../src/services/replay/transport';
@@ -121,6 +126,50 @@ describe('MultiplayerLink', () => {
     expect(transport.closed).toBe(true);
     expect(link.isActive).toBe(false);
     expect(link.status().roleName).toBe('未连接');
+  });
+
+  it('syncHostEntities：未开房静默、开房后接线并发出生成帧（生产顺序）', () => {
+    const transport = new FakeTransport('host');
+    const link = new MultiplayerLink({ transportFactory: () => transport, pumpIntervalMs: 0 });
+    const { world } = stubWorld();
+    let mobCb: ((e: MobLike) => void) | null = null;
+    let despawnCb: ((netId: string) => void) | null = null;
+    const source: HostEntitySource = {
+      listMobs: () => [],
+      listDrops: () => [],
+      setMobSpawned: (cb) => {
+        mobCb = cb;
+      },
+      setMobDespawned: (cb) => {
+        despawnCb = cb;
+      },
+      setDropSpawned: () => {},
+      setDropRemoved: () => {},
+    };
+
+    // setup 期调用（旧生产顺序）：isActive=false，必须无操作（审查 F2）
+    link.syncHostEntities(source);
+    expect(mobCb).toBeNull();
+
+    // 开房后再接：这才真正接线（真实装配见 builtin/multiplayer 的 onHost）
+    link.hostRoom(world);
+    const stop = link.syncHostEntities(source);
+    expect(typeof stop).toBe('function');
+    expect(mobCb).not.toBeNull();
+    // 幂等：重复调用返回同一个反接线函数，不叠加广播器
+    expect(link.syncHostEntities(source)).toBe(stop);
+
+    mobCb?.({ netId: 'm:pig:1', typeId: 'pig', pos: { x: 1, y: 64, z: 2 }, yaw: 0, baby: false });
+    const msg = decodeMessage(transport.sent.at(-1)!);
+    expect(msg?.type).toBe(MESSAGE_TYPE.ENTITY_SPAWN);
+    expect(decodeEntitySpawn(msg!)?.netId).toBe('m:pig:1');
+
+    despawnCb?.('m:pig:1');
+    expect(decodeMessage(transport.sent.at(-1)!)?.type).toBe(MESSAGE_TYPE.ENTITY_DESPAWN);
+
+    stop(); // 反接线还原钩子
+    expect(mobCb).toBeNull();
+    link.dispose();
   });
 
   it('加入房间会停掉本地世界系统模拟，dispose 精确归还', () => {

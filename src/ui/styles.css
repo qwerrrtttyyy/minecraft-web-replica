@@ -2388,3 +2388,38 @@ img {
     flex-direction: column;
   }
 }
+/* 联机面板：多访客时每位访客一份待发信令 */
+.mp-peers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mp-peer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mp-peer .mc-btn {
+  align-self: flex-start;
+}
+.mp-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #d8d8d8;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mp-cap .mc-input {
+  width: 56px;
+}
+/* 房间二维码容器：canvas 由 qr-creator 动态创建；白描边当静区提升扫码识别率 */
+.mp-qr {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
+}
+.mp-qr canvas {
+  outline: 4px solid #f0f0f0;
+  image-rendering: pixelated;
+}

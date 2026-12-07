@@ -672,8 +672,8 @@ RenderPass → UnrealBloomPass → OutputPass → GradePass(自写 shader)
 ```
 
 - `OutputPass` 是色彩空间收口：renderer 全程 `NoToneMapping + SRGBColorSpace`，
-  tone mapping / sRGB 转换只在 composer 里做一次；调色（饱和 / 对比 / 染色 / 暗角）
-  在 OutputPass 之后的 sRGB 空间进行，不做二次色彩空间变换。
+  tone mapping / sRGB 转换只在 composer 里做一次；调色（饱和 / 对比 / 染色 / 暗角 /
+  入水扭曲）在 OutputPass 之后的 sRGB 空间进行，不做二次色彩空间变换。
 - **预设三档**：`off`（默认，惰性初始化，切回即释放全部 RT）/ `vanilla`（仅微饱和对比，
   bloom 关闭）/ `vivid`（泛光 + 调色 + 暗角）。参数集中在 `POST_FX_PRESET_PARAMS`，
   实例侧保留 `params` 快照供昼夜调制与测试微调。
@@ -765,6 +765,11 @@ id 字典序），`list()` 暴露 priority。内置扩展包现含 16 条生态�
 | `PanelHost`（`TOKENS.PanelHost`）               | 服务 | `register` 暂停菜单面板（与合成面板同一暂停态，关闭回来源）、`anchor` 取快捷栏上方锚点、`decorateSlot` 装饰快捷栏格                            |
 
 纯逻辑适配层在 `src/player/playerHooks.ts`，Player 只调用其中函数，玩法全部留给插件。
+
+**联机插件**（`core:multiplayer`，1.7.1-alpha.1）：经 `PanelHost.register` 挂暂停菜单
+「联机」面板，协议与会话在 `src/services/replay/`（传输 / 信令 / 会话 / 宿主聚合 /
+出站预算 / 房间码），渲染镜像在 `src/entity/remoteEntities.ts` / `remotePlayers.ts`。面板不新增核心接口，只经
+PanelHost、帧系统与插件事件接入；房间短码 / 二维码为纯前端展示（qrCode 动态 import）。
 
 **确定性掉落接缝**：`rollDrops(specs, ctx)` 是掉落判定的唯一接缝——测试直接对纯函数
 断言概率 / 区间 / 条件，玩家与实体只是两个 adapter（分别以 `b:x,y,z` 与 `e:id:serial`

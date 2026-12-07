@@ -1,10 +1,12 @@
+import { RemoteEntityPool } from '../../entity/remoteEntities';
+import { RemotePlayerRenderer } from '../../entity/remotePlayers';
 import { TOKENS } from '../../services';
 import type { PluginDefinition } from '../../services/plugins';
-import { MultiplayerLink } from '../../services/replay/linkup';
+import { type HostEntitySource, MultiplayerLink } from '../../services/replay/linkup';
 import { MultiplayerPanel } from '../../ui/multiplayerPanel';
 
 /**
- * 内置插件：联机（基础协作，v1.6.0-beta.3）。
+ * 内置插件：联机（v1.6.0-beta.3 基础协作；v1.7.1-alpha.1「独乐不如众乐」多访客房间）。
  *
  * 定位是**可选模式**：不创建房间时，本插件不挂 editHook、不建连接，
  * 单机行为与未安装时逐项一致（沿用「卸载后无残留」的内置插件纪律）。
@@ -15,8 +17,8 @@ import { MultiplayerPanel } from '../../ui/multiplayerPanel';
 export const multiplayerPlugin: PluginDefinition = {
   manifest: {
     id: 'core:multiplayer',
-    version: '1.6.0-beta.3',
-    description: '基础协作：手工信令联机（剪贴板交换 SDP / ICE），可选模式',
+    version: '1.7.1-alpha.1',
+    description: '多访客房间：手工信令联机（剪贴板交换 SDP / ICE），可选模式',
     permissions: [],
   },
   setup(ctx) {
@@ -26,8 +28,15 @@ export const multiplayerPlugin: PluginDefinition = {
     const link = new MultiplayerLink();
     const panel = new MultiplayerPanel({
       link,
-      onHost: () => link.hostRoom(world),
+      onHost: (capacity) => {
+        link.hostRoom(world, { capacity });
+        // 实体源接线必须在开房成功之后：syncHostEntities 内部要求 isActive，
+        // setup 期调用只会拿到空操作（审查 F2）；重复开房时它自身幂等
+        link.syncHostEntities(hostEntitySource);
+      },
       onJoin: (code) => link.joinRoom(world, code),
+      // 已连接：把对方回传的信令投回去（宿主按 peer 标签路由）；未连接等同加入
+      onDeliver: (code) => (link.isActive ? link.submitCode(code) : link.joinRoom(world, code)),
       onCopy: copyText,
       onPaste: pasteText,
     });
@@ -43,8 +52,72 @@ export const multiplayerPlugin: PluginDefinition = {
       onHide: () => panel.hide(),
     });
 
+    // 远端玩家渲染：只要还在房间里就随帧插值，与面板是否打开无关；
+    // 位置源（Player 每帧的 pos/yaw/pitch）一併接入，未开房时采样泵不跑。
+    const renderer = new RemotePlayerRenderer(d.scene, () => link.getRemotePositions());
+    const removeFrameSystem = d.addFrameSystem({
+      name: 'multiplayer.remote-players',
+      phase: 'render',
+      priority: 5,
+      update: (dt) => renderer.update(dt),
+    });
+    link.setLocalPositionProvider(() => ({
+      x: d.player.pos.x,
+      y: d.player.pos.y,
+      z: d.player.pos.z,
+      yaw: d.player.yaw,
+      pitch: d.player.pitch,
+      moving: Math.hypot(d.player.vel.x, d.player.vel.z) > 0.6,
+    }));
+
+    // 远端实体镜像（PR-3）：访客侧只按网络帧增删 / 插值，不本地推进 AI。
+    // 建模工厂由组装根注入（生物复用同款 MobModel 构建器，掉落物复用共享网格）。
+    const entityPool = new RemoteEntityPool(d.scene, d.createRemoteEntityObject);
+    const unsubscribeEntityEvents = link.onEntityEvent((event) => {
+      if (event.kind === 'spawn') entityPool.applySpawn(event.event);
+      else if (event.kind === 'despawn') entityPool.applyDespawn(event.event);
+      else entityPool.applyMove(event.records);
+    });
+    const removeEntityFrameSystem = d.addFrameSystem({
+      name: 'multiplayer.remote-entities',
+      phase: 'render',
+      priority: 6,
+      update: (dt) => entityPool.update(dt),
+    });
+    // 宿主侧数据源：只在已开房且活跃时接线（link 内部判断），离开时由 link.dispose 收线
+    const hostEntitySource: HostEntitySource = {
+      listMobs: () =>
+        d.entities.entities.map((e) => ({
+          netId: e.netId,
+          typeId: e.type.id,
+          pos: e.pos,
+          yaw: e.yaw,
+          baby: e.baby,
+        })),
+      listDrops: () => d.drops.items.map((i) => ({ netId: i.netId, name: i.name, pos: i.pos })),
+      setMobSpawned: (cb) => {
+        d.entities.onEntitySpawned = cb
+          ? (e) => cb({ netId: e.netId, typeId: e.type.id, pos: e.pos, yaw: e.yaw, baby: e.baby })
+          : null;
+      },
+      setMobDespawned: (cb) => {
+        d.entities.onEntityDespawned = cb ? (e) => cb(e.netId) : null;
+      },
+      setDropSpawned: (cb) => {
+        d.drops.onItemSpawned = cb ? (i) => cb({ netId: i.netId, name: i.name, pos: i.pos }) : null;
+      },
+      setDropRemoved: (cb) => {
+        d.drops.onItemRemoved = cb ? (i) => cb(i.netId) : null;
+      },
+    };
+
     ctx.onDispose(() => {
       unregister();
+      removeFrameSystem();
+      removeEntityFrameSystem();
+      unsubscribeEntityEvents();
+      renderer.dispose();
+      entityPool.dispose();
       panel.dispose();
       link.dispose();
     });

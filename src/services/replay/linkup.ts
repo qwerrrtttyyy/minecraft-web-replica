@@ -1,24 +1,46 @@
 /**
- * 联机编排（v1.6.0-beta.3 M3）：把传输、会话、世界钩子与「人工搬运」的信令文本
- * 收拢成一个对象，供插件 UI 驱动。
+ * 联机编排（v1.6.0-beta.3 M3；v1.7.1-alpha.1「独乐不如众乐」扩展为多访客）。
  *
  * 宿主侧只做一件事——把本机编辑广播出去：
  *   `world.editHook = (k, id, source) => host.publish(k, id, source)`
  * 访客侧只做一件事——把收到的编辑回放进世界：
  *   `new GuestSession({ transport, world })`（内部走 `world.applyRemoteEdit`）。
  *
- * 信令文本是**累积**的 base64 单行串：本地产生过的 offer/answer/candidate 全部留在里面，
- * 操作员反复互相粘贴即可。重复投递由传输层的完美协商与候选去重自然吸收；
- * 代价是文本会越用越长——等 M3 后续接入真实剪贴板 / 信令中继时再优化。
+ * **多访客形态**：宿主的 N 条 PeerConnection 由 `HostTransport` 聚合成一个
+ * `NetTransport`（`send` 广播、`sendTo` 定向、`onMessage` 标注来源 peerId）；
+ * 信令文本按 `SignalMessage.peer` 标签路由到对应 peer，互不串台。
+ *
+ * 信令文本仍是**累积**的 base64 单行串：本地产生过的 offer/answer/candidate 全部留在里面，
+ * 操作员反复互相粘贴即可。重复投递由传输层的完美协商与候选去重自然吸收。
  */
 
 import type { BlockId, EditSource } from '../../core/types';
+import {
+  type DropLike,
+  ENTITY_KIND,
+  type EntityNetEvent,
+  encodeEntityDespawn,
+  encodeEntitySpawn,
+  HostEntityBroadcaster,
+  type MobLike,
+} from './entitySync';
+import { DEFAULT_PEER, HostTransport } from './hostTransport';
+import { OutboundBudget, type OutboundStats } from './outboundBudget';
 import { acquireWorldSimulation } from './policy';
+import type { NetPosition } from './position';
 import { decodeSignals, encodeSignals, ManualSignaling, RtcTransport, type SignalMessage } from './rtcTransport';
-import { GuestSession, HostSession } from './session';
+import { DEFAULT_ROOM_CAPACITY, GuestSession, HostSession } from './session';
 import type { NetTransport } from './transport';
 
 export type LinkRole = 'none' | 'host' | 'guest';
+
+/** 房间选项（仅宿主侧生效） */
+export interface RoomOptions {
+  /** 房东昵称（可选，仅用于展示） */
+  readonly name?: string;
+  /** 可容纳的访客上限，默认 8 */
+  readonly capacity?: number;
+}
 
 export interface LinkStatus {
   readonly role: LinkRole;
@@ -32,10 +54,23 @@ export interface LinkStatus {
   /** 被丢弃的坏帧计数（两端协议版本不符时会持续增长） */
   readonly rejected: number;
   readonly roleName: string;
+  /** 在线成员（多访客；不含宿主） */
+  readonly members: readonly { id: string; name: string }[];
+  /** 已建立的 peer 通道（含默认 peer），用于面板区分信令槽位 */
+  readonly peers: readonly string[];
+  /** 人数上限（未开房为 0） */
+  readonly capacity: number;
+  /** 出站预算统计（PR-4；未配置预算时为 null） */
+  readonly outbound: OutboundStats | null;
+  /** 被判定为「慢」的 peer（只收关键帧） */
+  readonly slowPeers: readonly string[];
   readonly logs: readonly string[];
 }
 
 const LOG_LIMIT = 8;
+
+/** 空集合共享实例：慢 peer 未命中时避免每次 new Set */
+const NO_SLOW_PEERS: ReadonlySet<string> = new Set<string>();
 
 /**
  * 编排只需要世界的两个面：本机编辑外发钩子、远端编辑回放入口。
@@ -46,8 +81,30 @@ export interface LinkWorld {
   editHook?: ((k: string, id: BlockId, source: EditSource) => void) | undefined;
 }
 
-/** 传输工厂：默认真实 WebRTC；单测注入内存假传输即可离线跑通整条编排 */
-export type TransportFactory = (selfId: string, polite: boolean) => NetTransport;
+/**
+ * 传输工厂：默认真实 WebRTC；单测注入内存假传输即可离线跑通整条编排。
+ * 宿主多访客下 `peerId` 为具体对端键；`signaling` 是该 peer 专属的手工信令通道
+ * （测试用它注入消息，生产路径忽略——真实传输自建）。
+ */
+export type TransportFactory = (
+  selfId: string,
+  polite: boolean,
+  peerId?: string,
+  signaling?: ManualSignaling,
+) => NetTransport;
+
+let guestTagCounter = 0;
+
+/**
+ * 访客侧的本端信标：让宿主能把多个访客区分开。优先用 Web Crypto 的 UUID
+ * （不触碰 `Math.random`，保持确定性红线）；老环境退回「时间戳 + 自增」。
+ */
+const newGuestTag = (): string => {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === 'function') return `g-${c.randomUUID().slice(0, 8)}`;
+  guestTagCounter += 1;
+  return `g-${Date.now().toString(36)}-${guestTagCounter.toString(36)}`;
+};
 
 /**
  * 通道建立以后，offer / answer / ICE 都成了历史：把累积的信令文本清空，
@@ -67,12 +124,65 @@ export interface MultiplayerLinkOptions {
    * 单测传 0 可关掉定时器；生产默认 500ms。
    */
   readonly pumpIntervalMs?: number;
+  /** 位置采样间隔（毫秒）：生产默认 66（约 15Hz）；单测传 0 关掉定时器，手动调 `samplePosition()` */
+  readonly positionIntervalMs?: number;
+  /**
+   * 出站预算（PR-4）：非关键帧的 per-peer 窗口配额。默认已启用（1s 窗口 / 64KiB）；
+   * 传 `{ maxBytesPerWindow: 0 }` 可关闭限制（仅计数）。
+   */
+  readonly outbound?: { readonly windowMs?: number; readonly maxBytesPerWindow?: number };
+  /** 房间默认选项（宿主侧） */
+  readonly room?: RoomOptions;
 }
 
+/**
+ * 宿主实体源（PR-3）：只要求「可读列表 + 可挂生成 / 移除钩子」。
+ * 由组装根把 `EntityManager` / `DropManager` 适配过来（或测试注入假源）。
+ */
+export interface HostEntitySource {
+  listMobs(): readonly MobLike[];
+  listDrops(): readonly DropLike[];
+  setMobSpawned(cb: ((e: MobLike) => void) | null): void;
+  setMobDespawned(cb: ((netId: string) => void) | null): void;
+  setDropSpawned(cb: ((d: DropLike) => void) | null): void;
+  setDropRemoved(cb: ((netId: string) => void) | null): void;
+}
+
+/** 本端位置采样值（渲染层从 Player 每帧读） */
+export interface PositionSample {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly moving: boolean;
+}
+
+/** 采样变化的判定门限：低于它不发送（位置是高频低价值数据，能省一帧是一帧） */
+const POSITION_MOVE_EPS_SQ = (1 / 32) ** 2;
+const POSITION_ANGLE_EPS = 0.03;
+
+/** 角度差按圆周取最短，避免 0 与 2π 附近误判为「大变化」 */
+const angleDelta = (a: number, b: number): number => {
+  const twoPi = Math.PI * 2;
+  return Math.abs(((((a - b) % twoPi) + twoPi * 1.5) % twoPi) - Math.PI);
+};
+
+const positionChanged = (a: PositionSample, b: PositionSample): boolean => {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  const dz = a.z - b.z;
+  if (dx * dx + dy * dy + dz * dz > POSITION_MOVE_EPS_SQ) return true;
+  if (angleDelta(a.yaw, b.yaw) > POSITION_ANGLE_EPS) return true;
+  if (Math.abs(a.pitch - b.pitch) > POSITION_ANGLE_EPS) return true;
+  return a.moving !== b.moving;
+};
+
 export class MultiplayerLink {
-  private readonly signaling = new ManualSignaling();
+  private readonly guestSignaling = new ManualSignaling();
   private readonly transportFactory: TransportFactory | undefined;
   private transport: NetTransport | null = null;
+  private hostTransport: HostTransport | null = null;
   private host: HostSession | null = null;
   private guest: GuestSession | null = null;
   private world: LinkWorld | null = null;
@@ -81,14 +191,35 @@ export class MultiplayerLink {
   private priorHook: LinkWorld['editHook'] = undefined;
   /** 访客侧停掉本地世界系统模拟；归还函数随 dispose 释放 */
   private releaseSimulation: (() => void) | null = null;
-  private produced: SignalMessage[] = [];
+  /** 待搬运信令按 peer 分桶（键 = 信标 / 默认对端）：多访客下各发各的，互不串台 */
+  private readonly produced = new Map<string, SignalMessage[]>();
   private logs: string[] = [];
   private readonly pumpIntervalMs: number;
+  private readonly positionIntervalMs: number;
+  private readonly roomOptions: RoomOptions | undefined;
+  /** 出站预算（PR-4）：整个编排生命周期共享一份，peer 窗口随 removePeer 清理 */
+  private readonly outboundBudget: OutboundBudget;
+  /** 本次开房生效的人数上限（未开房为 0） */
+  private capacity = 0;
   private pumpTimer = 0;
+  private positionTimer = 0;
+  /** 本端位置采样源（插件从 Player 接入）；null 表示不同步位置 */
+  private positionProvider: (() => PositionSample | null) | null = null;
+  /** 上次实际发出去的快照，用于变化过滤 */
+  private lastSent: PositionSample | null = null;
+  /** 他端最新位置（渲染层每帧读）；键 = peerId */
+  private readonly remotePositions = new Map<string, NetPosition>();
+  /** 实体事件监听者（镜像池订阅）；仅访客侧有事件流入 */
+  private readonly entityListeners = new Set<(event: EntityNetEvent) => void>();
+  /** syncHostEntities 的反接线函数（dispose 时自动调用） */
+  private stopEntitySync: (() => void) | null = null;
 
   constructor(opts: MultiplayerLinkOptions = {}) {
     this.transportFactory = opts.transportFactory;
     this.pumpIntervalMs = opts.pumpIntervalMs ?? 500;
+    this.positionIntervalMs = opts.positionIntervalMs ?? 66;
+    this.roomOptions = opts.room;
+    this.outboundBudget = new OutboundBudget(opts.outbound ?? {});
   }
 
   get role(): LinkRole {
@@ -101,13 +232,38 @@ export class MultiplayerLink {
     return this.transport !== null;
   }
 
-  /** 创建房间：本机成为宿主，之后本机的一切方块改动都会广播给访客 */
-  hostRoom(world: LinkWorld): void {
+  /** 创建房间：本机成为宿主，之后本机的一切方块改动都会广播给所有访客 */
+  hostRoom(world: LinkWorld, opts?: RoomOptions): void {
     if (this.isActive) return;
     this.world = world;
-    const transport = this.createTransport('host', false);
+    const capacity = opts?.capacity ?? this.roomOptions?.capacity;
+    this.capacity = capacity ?? DEFAULT_ROOM_CAPACITY;
+    const factory = this.transportFactory;
+    const hostTransport = new HostTransport({
+      log: (line) => this.log(line),
+      // 测试注入优先：工厂存在时由调用方为每 peer 建传输（信令通道一并交出，便于测试驱动）
+      createPeerTransport: factory
+        ? (peerId, signaling) => factory('host', false, peerId === DEFAULT_PEER ? undefined : peerId, signaling)
+        : undefined,
+      budget: this.outboundBudget,
+      slowPeers: () => this.host?.slowPeers() ?? NO_SLOW_PEERS,
+    });
+    this.hostTransport = hostTransport;
+    // 立即建立默认对端通道：本机编辑才有出口，dispose 也有传输可关（单访客兼容路径）
+    hostTransport.addPeer(DEFAULT_PEER);
     const host = new HostSession({
-      transport,
+      transport: hostTransport,
+      capacity,
+      selfId: 'host',
+      // 位置 / 补发走分类出站：预算与慢 peer 降级都在传输层生效
+      sendOut: (data, cls, peerId) => {
+        if (peerId !== undefined) hostTransport.sendOutTo(peerId, data, cls);
+        else hostTransport.sendOut(data, cls);
+      },
+      // 访客位置到达：只记录给渲染面，不写世界、不参与权威
+      onPeerPosition: (peerId, pos) => {
+        this.remotePositions.set(peerId, pos);
+      },
       // 访客提交的编辑写进宿主世界：用 applyRemoteEdit（不触发 editHook），避免二次广播
       applyLocal: (k, id, source) => {
         world.applyRemoteEdit(k, id, { persist: source === 'persist' });
@@ -115,23 +271,35 @@ export class MultiplayerLink {
     });
     host.onNotice = (line) => this.log(line);
     this.host = host;
+    this.transport = hostTransport;
     this.priorHook = world.editHook;
     this.publisher = (k, id, source) => host.publish(k, id, source);
     world.editHook = this.publisher;
     this.startPump();
-    this.log(`房间已创建（等待对方加入）`);
+    this.syncPositionPump(); // provider 可能先于开房注册
+    this.log(`房间已创建（上限 ${capacity ?? 8} 人，等待对方加入）`);
   }
 
   /**
    * 加入房间：先把对方贴过来的信令喂进去，再启动访客会话。
    * @returns 解析并投递的信令消息条数（0 表示文本为空或不可解析）
    */
-  joinRoom(world: LinkWorld, codeText: string): number {
+  joinRoom(world: LinkWorld, codeText: string, opts?: { name?: string }): number {
     if (this.isActive) return 0;
     this.world = world;
     // 先建传输（注册信令回调），再投递对方消息，顺序不能反
-    const transport = this.createTransport('guest', true);
-    const session = new GuestSession({ transport, world });
+    const tag = newGuestTag();
+    const transport = this.createTransport('guest', true, tag);
+    const session = new GuestSession({
+      transport,
+      world,
+      name: opts?.name,
+      peerId: tag,
+      onRemotePosition: (peerId, pos) => {
+        this.remotePositions.set(peerId, pos);
+      },
+      onEntityEvent: (event) => this.emitEntityEvent(event),
+    });
     this.guest = session;
     this.priorHook = world.editHook;
     this.publisher = (k, id, source) => session.publish(k, id, source);
@@ -142,10 +310,117 @@ export class MultiplayerLink {
     this.releaseSimulation = acquireWorldSimulation(false);
     this.log('已加入：本机只接收世界的权威变化');
     this.startPump();
+    this.syncPositionPump();
     return count;
   }
 
-  /** 启动后台心跳：信令出入站刷新 + 丢包补发，独立于面板是否可见 */
+  /**
+   * 接入本端位置源（宿主与访客都适用）。传入 null 关闭同步。
+   * 面板开关不影响它——只要还在房间里，位置就该持续同步。
+   */
+  setLocalPositionProvider(provider: (() => PositionSample | null) | null): void {
+    this.positionProvider = provider;
+    this.lastSent = null;
+    this.syncPositionPump();
+  }
+
+  /** 按当前状态（有无采样源 / 是否已开房）启停位置定时器 */
+  private syncPositionPump(): void {
+    if (!this.positionProvider || !this.isActive || this.positionIntervalMs <= 0) {
+      this.stopPositionPump();
+      return;
+    }
+    if (this.positionTimer === 0) {
+      this.positionTimer = setInterval(() => this.samplePosition(), this.positionIntervalMs) as unknown as number;
+    }
+  }
+
+  /** 他端最新位置表（渲染层每帧读取；不消费、不逐出，掉线由渲染层超时剔除） */
+  getRemotePositions(): ReadonlyMap<string, NetPosition> {
+    return this.remotePositions;
+  }
+
+  /** 订阅实体事件（镜像池用）；返回退订函数 */
+  onEntityEvent(listener: (event: EntityNetEvent) => void): () => void {
+    this.entityListeners.add(listener);
+    return () => {
+      this.entityListeners.delete(listener);
+    };
+  }
+
+  private emitEntityEvent(event: EntityNetEvent): void {
+    for (const listener of [...this.entityListeners]) listener(event);
+  }
+
+  /**
+   * 原始数据出口：实体帧只有宿主广播（访客不上报实体），因此不加方向参数。
+   * 未开房 / 无传输时静默丢弃，避免面板空转时产生无意义报错。
+   */
+  sendEntityFrame(data: Uint8Array): void {
+    if (!this.isActive) return;
+    const t = this.transport;
+    // 实体增量是非关键帧：多访客下经预算与慢 peer 降级；单访客路径不变
+    if (t instanceof HostTransport) t.sendOut(data, 'entity');
+    else t?.send(data);
+  }
+
+  /**
+   * 接线宿主实体源（PR-3）：生成 / 移除即时发帧，位移增量交给广播器周期扫描。
+   * 仅在「已是宿主且活跃」时生效；返回反接线函数（把钩子还原为 null）。
+   * 幂等：重复调用（如多次点「开房」）不会叠加 broadcaster 定时器。
+   */
+  syncHostEntities(source: HostEntitySource): () => void {
+    if (!this.isActive || !this.host) return () => {};
+    if (this.stopEntitySync) return this.stopEntitySync;
+    source.setMobSpawned((e) => {
+      const frame = encodeEntitySpawn(ENTITY_KIND.MOB, e.netId, e.typeId, e.pos, e.yaw, {
+        baby: !!e.baby,
+      });
+      if (frame) this.sendEntityFrame(frame);
+    });
+    source.setMobDespawned((netId) => {
+      const frame = encodeEntityDespawn(ENTITY_KIND.MOB, netId);
+      if (frame) this.sendEntityFrame(frame);
+    });
+    source.setDropSpawned((d) => {
+      const frame = encodeEntitySpawn(ENTITY_KIND.DROP, d.netId, d.name, d.pos, 0);
+      if (frame) this.sendEntityFrame(frame);
+    });
+    source.setDropRemoved((netId) => {
+      const frame = encodeEntityDespawn(ENTITY_KIND.DROP, netId);
+      if (frame) this.sendEntityFrame(frame);
+    });
+    const broadcaster = new HostEntityBroadcaster(
+      (data) => this.sendEntityFrame(data),
+      () => source.listMobs(),
+      () => source.listDrops(),
+    );
+    broadcaster.start();
+    const stop = (): void => {
+      broadcaster.stop();
+      source.setMobSpawned(null);
+      source.setMobDespawned(null);
+      source.setDropSpawned(null);
+      source.setDropRemoved(null);
+      if (this.stopEntitySync === stop) this.stopEntitySync = null;
+    };
+    // dispose 时由 link 自己收线，调用方不必记得归还
+    this.stopEntitySync = stop;
+    return stop;
+  }
+
+  /** 单次位置采样（定时器驱动；测试可直接调） */
+  samplePosition(): void {
+    if (!this.positionProvider || !this.isActive) return;
+    const s = this.positionProvider();
+    if (!s) return;
+    if (this.lastSent && !positionChanged(this.lastSent, s)) return;
+    this.lastSent = s;
+    if (this.host) this.host.publishPosition({ ...s });
+    else if (this.guest) this.guest.publishPosition({ ...s });
+  }
+
+  /** 启动后台心跳：信令出入站刷新 + 丢包补发 + 掉线成员清理，独立于面板是否可见 */
   private startPump(): void {
     if (this.pumpTimer !== 0 || this.pumpIntervalMs <= 0) return;
     this.pumpTimer = setInterval(() => this.pumpOnce(), this.pumpIntervalMs) as unknown as number;
@@ -156,6 +431,12 @@ export class MultiplayerLink {
     this.pumpTimer = 0;
   }
 
+  private stopPositionPump(): void {
+    if (this.positionTimer === 0) return;
+    clearInterval(this.positionTimer as unknown as Parameters<typeof clearInterval>[0]);
+    this.positionTimer = 0;
+  }
+
   /** 单次泵（面板 / 测试可直接调，不必等定时器） */
   pump(): void {
     this.pumpOnce();
@@ -164,32 +445,91 @@ export class MultiplayerLink {
   private pumpOnce(): void {
     this.tick(); // 收拢本地新产生的信令
     this.guest?.tick(); // 向宿主上报已应用水位（丢了就补）
-    // 通道已建立后，offer/answer/ICE 都成了历史：清空累积串，避免面板里的 base64 越拉越长
-    trimSignalsWhenConnected(this.transport?.state?.().channel, this.produced);
+    // 宿主：清理已断开的 peer（不影响其他在线访客）
+    if (this.hostTransport) {
+      for (const peerId of this.hostTransport.pollDeadPeers()) {
+        this.hostTransport.removePeer(peerId);
+        this.host?.dropPeer(peerId);
+        // 远端表现由渲染层按「源表消失」剔除，这里同步清掉位置表
+        this.remotePositions.delete(peerId);
+        this.log(`成员已离开：${peerId}`);
+      }
+    }
+    // 通道已建立后，offer/answer/ICE 都成了历史：清空累积串，避免面板里的 base64 越拉越长。
+    // 宿主多访客下必须**逐 peer** 判断：A 已连通不代表 B 握手中途不再需要它的候选。
+    if (this.hostTransport) {
+      for (const [peerId, bucket] of this.produced) {
+        trimSignalsWhenConnected(this.hostTransport.channelOf(peerId), bucket);
+      }
+    } else {
+      const channel = this.transport?.state?.().channel;
+      for (const bucket of this.produced.values()) trimSignalsWhenConnected(channel, bucket);
+    }
   }
 
-  /** 取走当前完整的信令文本（复制给对方用） */
-  code(): string {
+  /**
+   * 取走待搬运的信令文本（复制给对方用）。
+   * @param peerId 多访客时可只取某个 peer 的那一份；省略则汇总全部（单访客与旧用法一致）。
+   */
+  code(peerId?: string): string {
     this.tick();
-    return encodeSignals(this.produced);
+    const out: SignalMessage[] = [];
+    if (peerId === undefined) {
+      for (const bucket of this.produced.values()) out.push(...bucket);
+    } else {
+      const bucket = this.produced.get(peerId);
+      if (bucket) out.push(...bucket);
+    }
+    return encodeSignals(out);
   }
 
   /** 粘贴对方发来的信令文本；返回实际投递条数 */
   submitCode(text: string): number {
     const messages = decodeSignals(text);
-    for (const msg of messages) this.signaling.deliverRemote(msg);
+    let delivered = 0;
+    if (this.role === 'host' && this.hostTransport) {
+      // 按 `peer` 标签路由到对应 PeerConnection；无标签归入默认对端（旧格式兼容）
+      for (const msg of messages) {
+        const peerId = msg.peer ?? DEFAULT_PEER;
+        if (!this.hostTransport.hasPeer(peerId)) this.hostTransport.addPeer(peerId);
+        const signaling = this.hostTransport.signalingOf(peerId);
+        if (signaling) {
+          signaling.deliverRemote(msg);
+          delivered += 1;
+        }
+      }
+    } else {
+      for (const msg of messages) this.guestSignaling.deliverRemote(msg);
+      delivered = messages.length;
+    }
     if (messages.length > 0) this.log(`已投递 ${messages.length} 条信令`);
-    return messages.length;
+    return delivered;
   }
 
-  /** 面板定时轮询：收集本地新产生的信令 */
+  /** 面板定时轮询：收集本地新产生的信令，按 peer 分桶 */
   tick(): void {
-    for (const msg of this.signaling.drain()) this.produced.push(msg);
+    if (this.hostTransport) {
+      for (const msg of this.hostTransport.drainSignals()) {
+        this.bucket(msg.peer ?? DEFAULT_PEER).push(msg);
+      }
+      return;
+    }
+    for (const msg of this.guestSignaling.drain()) this.bucket(DEFAULT_PEER).push(msg);
+  }
+
+  private bucket(peerId: string): SignalMessage[] {
+    let bucket = this.produced.get(peerId);
+    if (!bucket) {
+      bucket = [];
+      this.produced.set(peerId, bucket);
+    }
+    return bucket;
   }
 
   status(): LinkStatus {
     const state = this.transport?.state?.();
     const role = this.role;
+    const capacity = this.host ? this.capacity : 0;
     return {
       role,
       signaling: state?.signaling ?? 'new',
@@ -199,12 +539,24 @@ export class MultiplayerLink {
       buffered: this.host?.bufferedEdits ?? 0,
       rejected: (this.host?.rejected ?? 0) + (this.guest?.rejected ?? 0),
       roleName: role === 'host' ? '宿主' : role === 'guest' ? '访客' : '未连接',
+      members: this.host?.memberList ?? [],
+      peers: this.hostTransport?.peerIds ?? [],
+      capacity,
+      outbound: this.hostTransport?.outboundStats() ?? null,
+      slowPeers: this.host ? [...this.host.slowPeers()] : [],
       logs: [...this.logs],
     };
   }
 
   dispose(): void {
     this.stopPump();
+    this.stopPositionPump();
+    this.positionProvider = null;
+    this.lastSent = null;
+    this.remotePositions.clear();
+    this.stopEntitySync?.();
+    this.stopEntitySync = null;
+    this.entityListeners.clear();
     this.releaseSimulation?.();
     this.releaseSimulation = null;
     // editHook 是单槽位：只在「当前仍是我们挂的那个」时还原，避免踩掉其他占用者
@@ -212,22 +564,28 @@ export class MultiplayerLink {
       this.world.editHook = this.priorHook;
     }
     this.publisher = null;
-    this.host?.close();
+    // 宿主卸载 = 关房：发 ROOM_CLOSED 让全房间按「房间已关」处理；访客退出仍发 BYE
+    this.host?.close(true);
     this.guest?.close();
     this.transport?.close();
+    this.hostTransport = null;
     this.host = null;
     this.guest = null;
     this.transport = null;
     this.world = null;
+    this.produced.clear();
   }
 
-  private createTransport(selfId: string, polite: boolean): NetTransport {
+  private createTransport(selfId: string, polite: boolean, tag?: string): NetTransport {
     if (this.transportFactory) return this.transportFactory(selfId, polite);
+    const isGuest = selfId === 'guest';
     const transport: NetTransport = new RtcTransport({
       selfId,
-      peerId: selfId === 'host' ? 'guest' : 'host',
-      signaling: this.signaling,
+      peerId: isGuest ? 'host' : DEFAULT_PEER,
+      signaling: this.guestSignaling,
       polite,
+      // 访客带本端信标，宿主据此区分多个访客；单访客（默认）不带标签，文本逐字节兼容
+      tag: isGuest ? tag : undefined,
       config: { iceServers: [] }, // 手工信令阶段不做 STUN 打洞：同网段 host candidate 足够
       log: (line) => this.log(line),
     });

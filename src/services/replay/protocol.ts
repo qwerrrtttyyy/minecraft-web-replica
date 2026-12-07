@@ -19,8 +19,12 @@ import type { NetEdit } from './editLog';
 /**
  * 信封版本。v3：方块 id 从 8 位扩到 16 位，system 标志位从 bit8 上移到 bit16
  * （见 `editsToRecords` / `decodeEditsMessage`），旧版帧不再兼容。
+ * v4：多访客「独乐不如众乐」——新增 MEMBERS / ROOM_CLOSED 控制帧，
+ * POSITION / CLIENT_POSITION 位置帧（布局见 position.ts），
+ * 以及 ENTITY_SPAWN / ENTITY_DESPAWN / ENTITY_MOVE 实体帧（布局见 entitySync.ts）；
+ * 两端须同版本（旧版帧照旧被丢弃并计数）。
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const MESSAGE_TYPE = {
   HELLO: 1,
   WELCOME: 2,
@@ -34,6 +38,23 @@ export const MESSAGE_TYPE = {
    * 宿主收到后编序号、写进自己的世界并广播给所有人（含提交者）。
    */
   CLIENT_EDIT: 7,
+  /** 房间成员快照（多访客；宿主广播当前在线名单） */
+  MEMBERS: 8,
+  /** 房间关闭（宿主主动关房，面向全房间，语义同 BYE） */
+  ROOM_CLOSED: 9,
+  /**
+   * 位置广播（高频）：body 为 position.ts 的紧凑布局。
+   * 宿主的本地采样与「转发访客上报」共用此帧型，id 字段区分来源。
+   */
+  POSITION: 10,
+  /** 访客上报自己的位置（不带权威，宿主转译成 POSITION 广播） */
+  CLIENT_POSITION: 11,
+  /** 实体生成（宿主权威）：body 布局见 entitySync.ts；kind 区分生物 / 掉落物 */
+  ENTITY_SPAWN: 12,
+  /** 实体移除（宿主权威） */
+  ENTITY_DESPAWN: 13,
+  /** 实体批量位移增量（宿主权威，只发变化的） */
+  ENTITY_MOVE: 14,
 } as const;
 
 const MAGIC_0 = 0x4d; /* 'M' */
@@ -155,6 +176,40 @@ export const WELCOME_BODY = (hostSeq: number): { hostSeq: number } => ({ hostSeq
 
 /** 进度上报：`have` 是访客已回放到的最大 seq */
 export const PROGRESS_BODY = (have: number): { have: number } => ({ have });
+
+/** 房间成员（多访客）。id 为稳定对端标识（用于补发归属），name 仅用于展示。 */
+export interface RoomMember {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** 编码成员快照控制帧（body 为 JSON 成员数组）。 */
+export function encodeMembersMessage(type: number, members: readonly RoomMember[]): Uint8Array {
+  return encodeMessage(type, encoder.encode(JSON.stringify(members)));
+}
+
+/** 解出成员快照（输入为已拆封的信封）；坏 body / 结构不符返回 null。 */
+export function decodeMembersMessage(msg: DecodedMessage): RoomMember[] | null {
+  try {
+    const parsed: unknown = JSON.parse(decoder.decode(msg.body));
+    if (!Array.isArray(parsed)) return null;
+    const members: RoomMember[] = [];
+    for (const item of parsed) {
+      if (
+        !item ||
+        typeof item !== 'object' ||
+        typeof (item as RoomMember).id !== 'string' ||
+        typeof (item as RoomMember).name !== 'string'
+      ) {
+        return null;
+      }
+      members.push({ id: (item as RoomMember).id, name: (item as RoomMember).name });
+    }
+    return members;
+  } catch {
+    return null;
+  }
+}
 
 /** 仅供测试与自检：给定 id 列表构造持久编辑 */
 export function persistEdits(entries: readonly (readonly [string, BlockId])[]): NetEdit[] {
