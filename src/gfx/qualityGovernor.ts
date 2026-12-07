@@ -8,14 +8,23 @@ import { clamp } from '../core/types';
  * - 用 p75（近 N 帧）而不是瞬时 FPS，避免单帧抖动引发来回拉锯；
  * - 降档快、升档慢（先保流畅，再谈清晰度）；
  * - 探测屏幕实际刷新率，高刷屏不被按在 60，低刷档不被逼到 30。
+ *
+ * 默认 'coarse' 模式把倍率限制在固定五档：连续 0.05 微调在移动端会让画面
+ * 持续「呼吸」，而且每个档位都要重配帧缓冲；离散档位只在真正跨档时重建。
  */
 export interface QualityGovernorConfig {
-  /** 目标帧率；effective = min(targetFps, displayHz) */
+  /** 目标帧率；effective = min(targetFps, displayHz, maxTargetFps) */
   targetFps: number;
   /** 允许降到的最低渲染分辨率倍率 */
   minScale: number;
   /** 起始 / 最高倍率（对应画质档位上限：high=1、balanced=0.85、power=0.7） */
   maxScale: number;
+  /** 移动端 auto 模式的目标帧率上限；不设 = 不额外封顶 */
+  maxTargetFps?: number;
+  /** 'coarse'（默认）= 离散档位；'fine' = 旧 0.05 步长（?perf=off 对照） */
+  stepMode?: 'coarse' | 'fine';
+  /** 测试 / 基准：固定刷新率，跳过自动探测 */
+  displayHzOverride?: number;
 }
 
 export interface QualityGovernorStats {
@@ -24,16 +33,27 @@ export interface QualityGovernorStats {
   p75: number;
   displayHz: number;
   effectiveTargetFps: number;
+  stepMode: 'coarse' | 'fine';
 }
 
 /** 统计窗口帧数：足够覆盖一次瞬时卡顿，又不至于让调节过钝 */
 const WINDOW = 96;
-/** 降档冷却：连续超预算这么久才降（快速止损，但不被单帧带节奏） */
+/** fine 模式降档冷却：连续超预算这么久才降（快速止损，但不被单帧带节奏） */
 const DOWN_COOLDOWN_MS = 450;
-/** 升档前的稳定时长：确认真的闲下来才回升清晰度 */
+/** fine 模式升档前的稳定时长：确认真的闲下来才回升清晰度 */
 const UP_STABLE_MS = 2500;
-/** 单次调节步长 */
+/** fine 模式单次调节步长 */
 const STEP = 0.05;
+/** coarse 模式：降档更快、升档更慢，避免在档位之间来回跳 */
+const COARSE_DOWN_COOLDOWN_MS = 300;
+const COARSE_UP_STABLE_MS = 3000;
+/** coarse 模式阈值：留更大死区，档位之间才有稳定停留 */
+const COARSE_DOWN_RATIO = 1.35;
+const COARSE_UP_RATIO = 0.8;
+const FINE_DOWN_RATIO = 1.08;
+const FINE_UP_RATIO = 0.92;
+/** 粗调档位（从高到低）；实际使用时会按 [minScale, maxScale] 过滤 */
+const COARSE_SCALES = [1, 0.85, 0.7, 0.55, 0.4] as const;
 
 export class QualityGovernor {
   private cfg: QualityGovernorConfig;
@@ -45,6 +65,9 @@ export class QualityGovernor {
   private p75Cache = 0;
   private p75Age = 0;
   private startScale: number;
+  /** coarse 模式档位表（降序）与当前索引；fine 模式为空 / 不用 */
+  private ladder: number[] = [];
+  private ladderIndex = 0;
   /** 累计超预算时间 / 稳定低于预算时间 */
   private overMs = 0;
   private underMs = 0;
@@ -58,18 +81,25 @@ export class QualityGovernor {
   constructor(cfg: QualityGovernorConfig) {
     this.cfg = cfg;
     this.startScale = clamp(cfg.maxScale, cfg.minScale, 1);
+    this.rebuildLadder();
     this.clearSamples();
+  }
+
+  private get stepMode(): 'coarse' | 'fine' {
+    return this.cfg.stepMode ?? 'coarse';
   }
 
   /** 重新配置（设置变更 / 画质档位切换时调用） */
   configure(cfg: Partial<QualityGovernorConfig>): void {
     Object.assign(this.cfg, cfg);
-    this.startScale = clamp(this.cfg.maxScale, this.cfg.minScale, 1);
+    this.startScale = clamp(this.startScale, this.cfg.minScale, Math.min(1, this.cfg.maxScale));
+    this.rebuildLadder();
   }
 
   /** 回到上限并清空统计（切回 auto 档时调用，避免沿用上一档的残余倍率） */
   reset(): void {
     this.startScale = clamp(this.cfg.maxScale, this.cfg.minScale, 1);
+    if (this.stepMode === 'coarse') this.snapToLadder();
     this.clearSamples();
     this.overMs = 0;
     this.underMs = 0;
@@ -80,36 +110,50 @@ export class QualityGovernor {
    * dtMs 为引擎帧间隔（含 vsync 等待），即用户真实感知的一帧。
    */
   update(dtMs: number): number {
-    const cfg = this.cfg;
     this.pushSample(dtMs);
     this.pushInterval(dtMs);
 
+    // 样本不足时 p75 没有意义：不累计升降档计时，否则慢帧会在「预热期」
+    // 偷偷攒满冷却，刚拿到第一个有效分位数就立刻降档。
+    if (this.sampleCount < 8) return this.startScale;
+
+    const coarse = this.stepMode === 'coarse';
     const budgetMs = 1000 / this.effectiveTargetFps();
-    // 留 8% 余量：贴着预算跑迟早会被 vsync 抖动打穿
-    const wantDown = budgetMs * 1.08;
-    const wantUp = budgetMs * 0.92;
+    // 阈值留余量：贴着预算跑迟早会被 vsync 抖动打穿
+    const wantDown = budgetMs * (coarse ? COARSE_DOWN_RATIO : FINE_DOWN_RATIO);
+    const wantUp = budgetMs * (coarse ? COARSE_UP_RATIO : FINE_UP_RATIO);
+    const downCooldown = coarse ? COARSE_DOWN_COOLDOWN_MS : DOWN_COOLDOWN_MS;
+    const upStable = coarse ? COARSE_UP_STABLE_MS : UP_STABLE_MS;
     const p75 = this.percentile(0.75);
 
     if (p75 > wantDown) {
       this.overMs += dtMs;
       this.underMs = 0;
-      if (this.overMs >= DOWN_COOLDOWN_MS && this.startScale > cfg.minScale + 1e-6) {
-        this.startScale = Math.max(cfg.minScale, this.startScale - STEP);
-        this.overMs = 0;
-        this.clearSamples(); // 调完清零窗口，下一段重新评估
+      if (this.overMs >= downCooldown) {
+        if (this.canStepDown()) {
+          this.stepDown();
+          this.overMs = 0;
+          this.clearSamples(); // 调完清零窗口，下一段重新评估
+        } else {
+          this.overMs = downCooldown;
+        }
       }
     } else if (p75 < wantUp) {
       this.underMs += dtMs;
       this.overMs = 0;
-      if (this.underMs >= UP_STABLE_MS && this.startScale < cfg.maxScale - 1e-6) {
-        this.startScale = Math.min(cfg.maxScale, this.startScale + STEP);
-        this.underMs = 0;
-        this.clearSamples();
+      if (this.underMs >= upStable) {
+        if (this.canStepUp()) {
+          this.stepUp();
+          this.underMs = 0;
+          this.clearSamples();
+        } else {
+          this.underMs = upStable;
+        }
       }
     } else {
       // 死区：既不升也不降，计时保持但不清零（迟到的好状态仍算数）
-      this.overMs = Math.min(this.overMs + dtMs, DOWN_COOLDOWN_MS);
-      this.underMs = Math.min(this.underMs + dtMs, UP_STABLE_MS);
+      this.overMs = Math.min(this.overMs + dtMs, downCooldown);
+      this.underMs = Math.min(this.underMs + dtMs, upStable);
     }
     return this.startScale;
   }
@@ -124,13 +168,70 @@ export class QualityGovernor {
       p75: this.percentile(0.75),
       displayHz: this.displayHz,
       effectiveTargetFps: this.effectiveTargetFps(),
+      stepMode: this.stepMode,
     };
   }
 
-  /** 目标帧率取设置值与屏幕实测刷新率的较小者 */
+  /** 目标帧率 = min(设置值, 屏幕实测刷新率, 平台上限)，下限 24 */
   effectiveTargetFps(): number {
-    const hz = this.displayHz > 0 ? this.displayHz : 60;
-    return Math.min(this.cfg.targetFps, Math.max(30, Math.round(hz)));
+    const hz = this.cfg.displayHzOverride ?? (this.displayHz > 0 ? this.displayHz : 60);
+    return Math.max(24, Math.min(this.cfg.targetFps, Math.round(hz), this.cfg.maxTargetFps ?? 240));
+  }
+
+  /** 按 maxScale / minScale 重建粗调档位表，并把当前倍率钳到最近档 */
+  private rebuildLadder(): void {
+    if (this.stepMode !== 'coarse') {
+      this.ladder = [];
+      return;
+    }
+    const lo = this.cfg.minScale;
+    const hi = Math.min(1, Math.max(lo, this.cfg.maxScale));
+    const values = [hi, ...COARSE_SCALES, lo].filter((s) => s >= lo - 1e-6 && s <= hi + 1e-6);
+    values.sort((a, b) => b - a);
+    const ladder: number[] = [];
+    for (const s of values) {
+      if (ladder.length === 0 || ladder[ladder.length - 1] - s > 1e-6) ladder.push(s);
+    }
+    this.ladder = ladder;
+    this.snapToLadder();
+  }
+
+  private snapToLadder(): void {
+    if (this.ladder.length === 0) return;
+    let best = 0;
+    for (let i = 1; i < this.ladder.length; i++) {
+      if (Math.abs(this.ladder[i] - this.startScale) < Math.abs(this.ladder[best] - this.startScale)) best = i;
+    }
+    this.ladderIndex = best;
+    this.startScale = this.ladder[best];
+  }
+
+  private canStepDown(): boolean {
+    return this.stepMode === 'coarse'
+      ? this.ladderIndex < this.ladder.length - 1
+      : this.startScale > this.cfg.minScale + 1e-6;
+  }
+
+  private canStepUp(): boolean {
+    return this.stepMode === 'coarse' ? this.ladderIndex > 0 : this.startScale < this.cfg.maxScale - 1e-6;
+  }
+
+  private stepDown(): void {
+    if (this.stepMode === 'coarse') {
+      this.ladderIndex = Math.min(this.ladder.length - 1, this.ladderIndex + 1);
+      this.startScale = this.ladder[this.ladderIndex];
+    } else {
+      this.startScale = Math.max(this.cfg.minScale, this.startScale - STEP);
+    }
+  }
+
+  private stepUp(): void {
+    if (this.stepMode === 'coarse') {
+      this.ladderIndex = Math.max(0, this.ladderIndex - 1);
+      this.startScale = this.ladder[this.ladderIndex];
+    } else {
+      this.startScale = Math.min(this.cfg.maxScale, this.startScale + STEP);
+    }
   }
 
   private clearSamples(): void {

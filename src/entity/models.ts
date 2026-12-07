@@ -1,14 +1,30 @@
 import * as THREE from 'three';
 import { BALL } from './basketball';
+import {
+  sharedBoxGeometry,
+  sharedSphereGeometry,
+  sharedLambert,
+  sharedMappedLambert,
+  sharedBasic,
+  sharedCanvasTexture,
+} from './modelResources';
 
 /**
  * 角色与生物模型：原版风格的盒装模型 + 程序化皮肤纹理。
+ *
+ * 几何 / 材质 / 纹理通过 modelResources 进程级共享，多个实例复用同一引用；
+ * Group / Mesh 本身仍每实例新建，动画闭包与变换不受影响。
  */
 
-const lambert = (color: number) => new THREE.MeshLambertMaterial({ color });
+const lambert = (color: number) => sharedLambert(color);
 
-function box(w: number, h: number, d: number, mat: THREE.Material | THREE.Material[]): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+function box(
+  w: number,
+  h: number,
+  d: number,
+  mat: THREE.Material | THREE.Material[],
+): THREE.Mesh {
+  const m = new THREE.Mesh(sharedBoxGeometry(w, h, d), mat);
   return m;
 }
 
@@ -21,17 +37,8 @@ function limb(w: number, h: number, d: number, mat: THREE.Material | THREE.Mater
   return g;
 }
 
-function faceTexture(draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 8;
-  c.height = 8;
-  const ctx = c.getContext('2d')!;
-  draw(ctx);
-  const t = new THREE.CanvasTexture(c);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestFilter;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+function faceTexture(key: string, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+  return sharedCanvasTexture(key, draw);
 }
 
 const SKIN = 0xb9855c;
@@ -44,7 +51,7 @@ function steveHeadMaterials(): THREE.Material[] {
     ctx.fillStyle = c;
     ctx.fillRect(x, y, 1, 1);
   };
-  const front = faceTexture((ctx) => {
+  const front = faceTexture('steve:front', (ctx) => {
     ctx.fillStyle = '#b9855c';
     ctx.fillRect(0, 0, 8, 8);
     ctx.fillStyle = '#3c2e1e';
@@ -62,24 +69,24 @@ function steveHeadMaterials(): THREE.Material[] {
     px(ctx, 3, 5, '#6e4a32');
     px(ctx, 4, 5, '#6e4a32');
   });
-  const side = faceTexture((ctx) => {
+  const side = faceTexture('steve:side', (ctx) => {
     ctx.fillStyle = '#b9855c';
     ctx.fillRect(0, 0, 8, 8);
     ctx.fillStyle = '#3c2e1e';
     ctx.fillRect(0, 0, 8, 2);
     ctx.fillRect(0, 2, 1, 2);
   });
-  const top = faceTexture((ctx) => {
+  const top = faceTexture('steve:top', (ctx) => {
     ctx.fillStyle = '#3c2e1e';
     ctx.fillRect(0, 0, 8, 8);
   });
-  const skin = faceTexture((ctx) => {
+  const skin = faceTexture('steve:skin', (ctx) => {
     ctx.fillStyle = '#b9855c';
     ctx.fillRect(0, 0, 8, 8);
   });
-  const mk = (t: THREE.Texture) => new THREE.MeshLambertMaterial({ map: t });
+  const mk = (key: string, t: THREE.Texture) => sharedMappedLambert(key, t);
   // BoxGeometry 材质顺序: +x -x +y -y +z -z；正面朝 +z
-  return [mk(side), mk(side), mk(top), mk(skin), mk(front), mk(top)];
+  return [mk('steve:side', side), mk('steve:side', side), mk('steve:top', top), mk('steve:skin', skin), mk('steve:front', front), mk('steve:top', top)];
 }
 
 export class PlayerModel {
@@ -789,13 +796,15 @@ export function buildBee(): MobModel {
   const furLight = lambert(0xf6d25a);
   const stripe = lambert(0x2a2418);
   const eyeM = lambert(0x141414);
-  const wingMat = new THREE.MeshBasicMaterial({
-    color: 0xdff4ff,
-    transparent: true,
-    opacity: 0.55,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
+  const wingMat = sharedBasic('bee:wing', () =>
+    new THREE.MeshBasicMaterial({
+      color: 0xdff4ff,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
   // 身体：略呈椭圆的盒装，长度沿 z 轴
   const body = box(0.46, 0.36, 0.6, fur);
   body.position.y = 0.58;
@@ -919,13 +928,15 @@ export function buildParrot(): MobModel {
   const red = lambert(0xd43a3a);
   const beakM = lambert(0xe8b83a);
   const eyeM = lambert(0x141414);
-  const wingMat = new THREE.MeshBasicMaterial({
-    color: 0xd43a3a,
-    transparent: true,
-    opacity: 0.85,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
+  const wingMat = sharedBasic('parrot:wing', () =>
+    new THREE.MeshBasicMaterial({
+      color: 0xd43a3a,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
   // 身体：略瘦长的盒装，头在前上
   const body = box(0.3, 0.3, 0.44, feather);
   body.position.y = 0.5;
@@ -1094,7 +1105,7 @@ export function buildScorpion(): MobModel {
 /** 篮球：橙色低多边形球体 + 程序化像素分格线，零外部资源 */
 export function buildBasketball(): MobModel {
   const group = new THREE.Group();
-  const tex = faceTexture((ctx) => {
+  const tex = faceTexture('basketball', (ctx) => {
     ctx.fillStyle = '#d2691e';
     ctx.fillRect(0, 0, 8, 8);
     // 明暗斑块保留像素颗粒感
@@ -1118,9 +1129,9 @@ export function buildBasketball(): MobModel {
     ctx.fillRect(1, 6, 1, 1);
     ctx.fillRect(2, 5, 1, 1);
   });
-  const mat = new THREE.MeshLambertMaterial({ map: tex });
+  const mat = sharedMappedLambert('basketball', tex);
   // 球体位于 group 原点；group 渲染时整体上移一个半径（见 Entity.updateBounce）
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(BALL.RADIUS, 12, 8), mat);
+  const ball = new THREE.Mesh(sharedSphereGeometry(BALL.RADIUS, 12, 8), mat);
   group.add(ball);
   return {
     group,

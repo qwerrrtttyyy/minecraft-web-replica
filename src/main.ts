@@ -46,6 +46,8 @@ import { DropManager } from './entity/droppedItem';
 import { EntityManager } from './entity/entity';
 import { FallingSystem } from './entity/falling';
 import { buildBasketball } from './entity/models';
+import { clearModelResourceCache } from './entity/modelResources';
+import { createBench } from './diagnostics/bench';
 import { ArrowManager } from './entity/projectile';
 import { PrimedTnt } from './entity/tnt';
 import { TextureAtlas } from './gfx/atlas';
@@ -148,10 +150,18 @@ async function boot() {
 
   // 调试 / 基准参数必须在创建渲染器之前解析：MSAA 只能在上下文创建时决定
   const qs = new URLSearchParams(location.search);
+  /** 性能对照开关：?perf=off 在同一构建内恢复 D1–D4 的旧行为（真机 A/B 用） */
+  const perfProfile = qs.get('perf') === 'off' ? 'off' : 'on';
+  /** D5 真机基准：?bench=1 运行 35 秒固定场景并输出 JSON */
+  const benchMode = qs.get('bench') === '1';
   const aaParam = qs.get('aa');
   let engine: Engine;
   try {
-    engine = new Engine(app, { aa: aaParam === 'msaa' || aaParam === 'ssaa' ? aaParam : 'off' });
+    engine = new Engine(app, {
+      aa: aaParam === 'msaa' || aaParam === 'ssaa' ? aaParam : 'off',
+      // ?perf=off 恢复移动端旧的 DPR 1.5 上限做真机 A/B
+      maxPixelRatio: perfProfile === 'off' ? 1.5 : undefined,
+    });
   } catch {
     uiRoot.innerHTML =
       '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e8e8e8;font-size:15px;background:#1a1a22;padding:24px;text-align:center">当前浏览器不支持 WebGL，无法运行本演示。请更换现代浏览器（Chrome / Edge / Safari / Firefox）。</div>';
@@ -177,10 +187,12 @@ async function boot() {
 
   // ---- 帧预算 governor：跨端动态分辨率的大脑（桌面 / 移动同一套，仅起点与下限不同）----
   const qualityGovernor = new QualityGovernor({
-    // targetFps 为「设置档」；effective 取 min(它, 屏幕实测刷新率)
+    // targetFps 为「设置档」；effective 取 min(它, 屏幕实测刷新率, maxTargetFps)
     targetFps: 120,
+    maxTargetFps: isMobile ? 60 : 240,
     minScale: isMobile ? 0.4 : 0.5,
     maxScale: 1,
+    stepMode: perfProfile === 'off' ? 'fine' : 'coarse',
   });
   let rawFrameMs = 16.7;
   engine.onRawFrame = (dtSeconds) => {
@@ -281,6 +293,13 @@ async function boot() {
     gameMode = pendingModeRaw === 'creative' ? 'creative' : 'survival';
   } else {
     seed = saved?.seed ?? randomSeed();
+  }
+  // D5 基准：固定种子、创造模式、禁止存档，避免干扰采样
+  if (benchMode) {
+    saved = null;
+    saveBlocked = true;
+    gameMode = 'creative';
+    seed = Number(qs.get('seed')) || 2026;
   }
   // 插件方块要到 plugins.enable 之后才进 registry：热键栏这里先解析一次，
   // 载入完成后再用完整注册表复解析（见下方 plugins.enable 之后），
@@ -452,7 +471,11 @@ async function boot() {
         : settings.genThreads === 'auto'
           ? undefined
           : settings.genThreads,
-    maxChunks: maxChunksParam != null ? Number(maxChunksParam) : undefined,
+    maxChunks: maxChunksParam != null ? Number(maxChunksParam) : perfProfile === 'off' ? 512 : undefined,
+    retentionMargin: perfProfile === 'off' ? 8 : undefined,
+    minResidencySec: perfProfile === 'off' ? 10 : undefined,
+    applyBudgetMs: perfProfile === 'off' ? 0 : undefined,
+    transparentSortIntervalSec: perfProfile === 'off' ? 0.1 : undefined,
     camera: engine.camera,
   });
   // 开发者设置：网格化线程（URL 调试参数优先，其次才看设置页）
@@ -835,6 +858,10 @@ async function boot() {
     qualityGovernor.configure({
       maxScale: 1,
       targetFps: settings.frameTarget === 'auto' ? 120 : settings.frameTarget,
+      // 移动端 auto 档封顶 60：高刷屏上跑 120 只会把分辨率压得更低，得不偿失；
+      // 用户显式选 120 时尊重设置，不强制封顶。
+      maxTargetFps: isMobile && settings.frameTarget === 'auto' ? 60 : 240,
+      stepMode: perfProfile === 'off' ? 'fine' : 'coarse',
     });
     qualityGovernor.reset();
     engine.setQualityScale(qualityGovernor.scale);
@@ -893,6 +920,13 @@ async function boot() {
   let saveAcc = 0;
   let debugAcc = 0;
   let wasUnderwater = false;
+  // D4：HUD 生存条 / 挖掘裂纹降频；?perf=off 用 0 恢复每帧更新
+  let hudStatsAcc = 0;
+  let hudMiningAcc = 0;
+  let lastMiningStage = -1;
+  let lastCrackKey = '';
+  const hudStatsInterval = perfProfile === 'off' ? 0 : 1 / 15;
+  const hudMiningInterval = perfProfile === 'off' ? 0 : 1 / 20;
   let paletteReturn: 'game' | 'menu' = 'game';
   /** 合成界面的来源：关闭后回到菜单还是直接恢复游戏 */
   let craftingReturn: 'game' | 'menu' = 'game';
@@ -1258,7 +1292,10 @@ async function boot() {
     },
     onFrameTarget: (v) => {
       settings.frameTarget = v;
-      qualityGovernor.configure({ targetFps: v === 'auto' ? 120 : v });
+      qualityGovernor.configure({
+        targetFps: v === 'auto' ? 120 : v,
+        maxTargetFps: isMobile && v === 'auto' ? 60 : 240,
+      });
       persistOptions(settings);
       markDirty();
     },
@@ -3151,11 +3188,16 @@ async function boot() {
       // 天空的水下大气：暂停时保持入水状态（sky.update 暂停期间不推进），回档后不闪烁
       sky.setUnderwater(player.eyeInWater && (mode === 'playing' || mode === 'paused'));
       if (mode === 'playing' || mode === 'paused' || mode === 'dead') {
-        hud.setSurvival({
-          ...survival,
-          weather: weather.current.kind,
-          wave: { phase: coldWave.current.phase, intensity: coldWaveIntensity() },
-        });
+        // HUD 生存条：数值变化慢，15Hz 足够；?perf=off 每帧更新
+        hudStatsAcc += dt;
+        if (hudStatsInterval === 0 || hudStatsAcc >= hudStatsInterval) {
+          hudStatsAcc = 0;
+          hud.setSurvival({
+            ...survival,
+            weather: weather.current.kind,
+            wave: { phase: coldWave.current.phase, intensity: coldWaveIntensity() },
+          });
+        }
         const mining =
           mode === 'playing' && player.miningProgress !== null && player.miningBlock
             ? {
@@ -3165,10 +3207,27 @@ async function boot() {
                 targetKey: blockKey(hlTarget?.x ?? 0, hlTarget?.y ?? 0, hlTarget?.z ?? 0),
               }
             : null;
-        hud.setMining(mining);
-        // 目标丢失 / 换块 / 松开挖掘时当帧清除，阶段变化才换 UV
-        crackOverlay.set(mining && hlTarget ? hlTarget : null, mining?.stage ?? 0);
+        // 挖掘 HUD：阶段切换 / 目标变化立即更新（不能延迟），其余按 20Hz 节流
+        const miningStage = mining?.stage ?? -1;
+        hudMiningAcc += dt;
+        if (
+          hudMiningInterval === 0 ||
+          miningStage !== lastMiningStage ||
+          hudMiningAcc >= hudMiningInterval
+        ) {
+          hudMiningAcc = 0;
+          lastMiningStage = miningStage;
+          hud.setMining(mining);
+        }
+        // 裂纹贴片：只在「无→有 / 阶段变化 / 有→无」时重设，同阶段内不重复
+        const crackKey = mining && hlTarget ? `${mining.targetKey}:${mining.stage}` : '';
+        if (crackKey !== lastCrackKey || hudMiningInterval === 0) {
+          lastCrackKey = crackKey;
+          crackOverlay.set(mining && hlTarget ? hlTarget : null, mining?.stage ?? 0);
+        }
       } else {
+        lastMiningStage = -1;
+        lastCrackKey = '';
         crackOverlay.set(null, 0);
       }
       if (mode === 'playing') {
@@ -3252,6 +3311,23 @@ async function boot() {
   // 运行时诊断组：每 10 秒采样一次，异常集合变化时才输出（避免刷屏）
   diagnostics.start();
 
+  // D5 真机基准：进入世界后启动 35 秒采样环，结果挂到 __mcBench 与覆盖层
+  if (benchMode) {
+    await startGame(false);
+    const bench = createBench({
+      engine,
+      player,
+      input,
+      chunks,
+      scheduler,
+      version: VERSION,
+      seed,
+      perfProfile,
+    });
+    (window as unknown as Record<string, unknown>).__mcBench = bench;
+    bench.start();
+  }
+
   // H02：beforeunload 阶段浏览器不等待异步 IndexedDB 事务提交，大概率丢档。
   // 改为 pagehide（关页/刷新/杀进程都会触发）+ visibilitychange（切后台）双触发，
   // 并同步双写 localStorage 镜像兜底（下次启动取 savedAt 较新的一份）
@@ -3278,6 +3354,9 @@ async function boot() {
     photo?.dispose(); // 先归还相机 / 渲染钩子并移除摄影模式的全局监听
     diagnostics.dispose();
     chunks.dispose();
+    // 实体共享模型资源（geometry / material / texture）由 modelResources 缓存，
+    // 页面卸载时统一释放，避免每个实例离场重复 dispose 共享引用。
+    clearModelResourceCache();
     engine.dispose();
   };
   addEventListener('pagehide', (e) => {
@@ -3358,6 +3437,7 @@ async function boot() {
       regenerated: world.regeneratedCount,
       resident: chunks.residentCount,
       maxResident: chunks.maxResident,
+      apply: chunks.meshApplyStats,
       time: world.time,
     }),
     startGame,

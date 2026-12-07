@@ -28,6 +28,31 @@
 - 新增受控实验 `scripts/geo-experiment.mjs`（Node 原生 TS，**不进 `verify` 链**）：确定性 11000 组逐位复现、三灾害触发率 / 玩家感知率、分帧吞吐与队列调度开销、存档差分增量与入队截断、地表高度修正效果、震中漂移对照、读档边沿事件计数、版本轨；原始数据与结论见 docs/EXPERIMENTS.md §11。
 - 设计契约见 docs/GEO-UPDATE.md，调度与版本轨见 docs/GEO-UPDATE-PLAN.md。
 
+
+### 移动端稳定性（#94）
+
+### 性能
+
+- **D1 帧预算队列**：网格落地按每帧预算限流（移动端 3 ms / 桌面 6 ms）、最近优先、加载不限制；`?perf=off` 不限制。
+- **D2 移动端驻留收敛**：512/8/10 → 128/3/4（maxResident / retentionMargin / minResidencySec）。
+- **D3 五档分辨率**：1 / 0.85 / 0.7 / 0.55 / 0.4，auto 模式移动端封顶 60 fps。
+- **D3b 像素比**：移动端 DPR 1.5 → 1.25。
+- **D4 每帧低价值工作**：透明排序 0.1s → 0.25s，HUD 生存条 15Hz、挖掘裂纹 20Hz；`?perf=off` 恢复每帧。
+- **E1 实体模型资源共享**：缓存几何 / 材质 / 纹理，保留每实例动画闭包，页面卸载统一释放。
+
+### 对照入口
+
+- `?perf=off`：同一构建内恢复 D1–D4 旧行为（真机 A/B 用）。
+- `?bench=1`：35 秒固定场景基准，左上角 JSON 覆盖层与 `window.__mcBench.result()`。
+
+### 兼容性
+
+- 无方块 id / 存档格式 / 网络协议 / 玩法数值变化；`?maxChunks` 等 URL 参数仍优先。
+
+### 验证
+
+- 新增 4 个 Vitest 文件（mesh-apply-queue / quality-governor / entity-model-share / bench-stats）；`verify` / `verify:node` 全绿；真机 A/B 数据待补。
+
 ## [1.6.6] 沙漠与绿洲 - 2026-12-06
 
 ### 内容

@@ -23,7 +23,7 @@ describe('chunk-retention', () => {
      * - World 的生成/重复生成计数与逻辑时钟 touch
      */
     const assert = await import('node:assert');
-    const { selectEvictions } = await import('../src/world/chunkRetention');
+    const { selectEvictions, resolveResidencyPolicy, RESIDENCY_POLICY } = await import('../src/world/chunkRetention');
     const { World } = await import('../src/world/world');
     const { BlockRegistry, registerBuiltinBlocks } = await import('../src/world/blocks');
     const { parseChunkKey } = await import('../src/core/types');
@@ -203,6 +203,34 @@ describe('chunk-retention', () => {
         '解析结果是 [x, z] 数值对',
         parsed.every((p) => p.length === 2 && p.every(Number.isFinite)),
       );
+    }
+
+    // 9) 平台驻留策略默认值与覆盖
+    {
+      const desktop = resolveResidencyPolicy(false);
+      ok(
+        '桌面默认驻留策略为 512/8/10',
+        desktop.maxResident === 512 && desktop.retentionMargin === 8 && desktop.minResidencySec === 10,
+      );
+      const mobile = resolveResidencyPolicy(true);
+      ok(
+        '移动端默认驻留策略为 128/3/4',
+        mobile.maxResident === 128 && mobile.retentionMargin === 3 && mobile.minResidencySec === 4,
+      );
+      ok('显式 maxResident 覆盖生效', resolveResidencyPolicy(true, { maxResident: 64 }).maxResident === 64);
+      const clamped = resolveResidencyPolicy(false, {
+        maxResident: Number.NaN,
+        retentionMargin: 0,
+        minResidencySec: -1,
+      });
+      ok(
+        '非法值回落默认并钳制下限（cap≥1 / margin≥2 / residency≥0）',
+        clamped.maxResident === 512 && clamped.retentionMargin === 2 && clamped.minResidencySec === 0,
+      );
+      const first = resolveResidencyPolicy(true);
+      first.maxResident = 1;
+      ok('返回值不是共享可变对象', resolveResidencyPolicy(true).maxResident === 128);
+      ok('常量本身未被调用方修改', RESIDENCY_POLICY.mobile.maxResident === 128);
     }
 
     console.log(`\nPASS 区块驻留策略回归：${passed} 组断言`);

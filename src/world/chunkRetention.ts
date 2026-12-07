@@ -31,6 +31,44 @@ export interface RetentionOptions {
 
 const compareKey = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** 驻留策略三元组：总上限 / 缓冲外沿 / 最短驻留秒数 */
+export interface ResidencyPolicy {
+  maxResident: number;
+  retentionMargin: number;
+  minResidencySec: number;
+}
+
+/**
+ * 平台默认值。
+ *
+ * 移动端收敛到 128/3/4：实测驻留上限 512 让移动端长期背着数倍于视距的几何与
+ * 区块数据，是 GC 尖峰和长帧的主要来源；桌面保持原值不动。
+ */
+export const RESIDENCY_POLICY: { readonly desktop: ResidencyPolicy; readonly mobile: ResidencyPolicy } = {
+  desktop: { maxResident: 512, retentionMargin: 8, minResidencySec: 10 },
+  mobile: { maxResident: 128, retentionMargin: 3, minResidencySec: 4 },
+};
+
+/**
+ * 平台默认值 + 显式覆盖（覆盖值优先，非有限值回落平台默认）。
+ * 返回值每次新建，调用方修改不会污染 {@link RESIDENCY_POLICY}。
+ */
+export function resolveResidencyPolicy(
+  mobile: boolean,
+  overrides: Partial<Record<keyof ResidencyPolicy, number | undefined>> = {},
+): ResidencyPolicy {
+  const base = mobile ? RESIDENCY_POLICY.mobile : RESIDENCY_POLICY.desktop;
+  const cap = overrides.maxResident;
+  const margin = overrides.retentionMargin;
+  const residency = overrides.minResidencySec;
+  return {
+    maxResident: cap !== undefined && Number.isFinite(cap) ? Math.max(1, Math.floor(cap)) : base.maxResident,
+    retentionMargin: margin !== undefined && Number.isFinite(margin) ? Math.max(2, Math.floor(margin)) : base.retentionMargin,
+    minResidencySec:
+      residency !== undefined && Number.isFinite(residency) ? Math.max(0, residency) : base.minResidencySec,
+  };
+}
+
 /** 返回需要卸载的区块 key（已按淘汰顺序排列：强制卸载在前，LRU 次之） */
 export function selectEvictions(chunks: Iterable<readonly [string, RetentionChunk]>, opts: RetentionOptions): string[] {
   const forced: string[] = [];

@@ -85,6 +85,14 @@ xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop npm run t
 新增检查项时，同时更新 `test/diagnostics-check.cjs`，并在注入异常的快照上断言对应
 `issue.id`，确保检查项本身不会静默失效。
 
+## 真机基准（移动端稳定性）
+
+- `?bench=1&seed=2026`：运行 35 秒固定场景（warmup 5s / idle 5s / walk 20s / look 5s），结束后左上角弹出 JSON 覆盖层，点「复制 JSON」获取结果；结果也挂在 `window.__mcBench.result()`。
+- `?bench=1&seed=2026&perf=off`：同一构建内关闭 D1–D4，作为旧行为对照，与上一项做真机 A/B。
+- `perf=off` 只关闭 D1–D4，不影响 E1 实体模型资源共享。
+- 走动（hold W）阶段是主负载：重点比较 walk 阶段的 p95、>33 ms / >50 ms 帧数、`chunks.apply.peak` 与驻留区块数。
+- 软件渲染 / Xvfb 的绝对 FPS 不可作数，以 p95 / 超时帧数 / 驻留几何为准；结论须在真机 Android 中端机上复现。
+
 ## 内容体系与确定性
 
 - 四个新模块：`core/tuning.ts`（数值中心）、`world/dropLogic.ts`（掉落纯判定）、
