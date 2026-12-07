@@ -6,6 +6,7 @@
  * 所有既有 import 路径（src / test / mesh.worker）保持不变。
  */
 import type { BlockId } from '../core/types';
+import type { WorldDescriptor } from './planet';
 import type { VillageLayout } from './structures';
 import type { TreeSpecies } from './trees';
 import type { TerrainMode, WorldType } from './worldTypes';
@@ -131,6 +132,8 @@ export interface TerrainOptions {
   continents?: number;
   /** 1.7.0 大陆：大陆山体抬升倍率；旧档缺省 1 */
   continentHeight?: number;
+  /** 1.7.0 行星：有限双轴环绕的世界描述；旧档缺省 infinite */
+  planet?: WorldDescriptor;
 }
 
 export const DEFAULT_TERRAIN: TerrainOptions = {

@@ -136,6 +136,24 @@ let NEXT_NET_ID = 1;
 const FISH_TYPES = ['cod', 'salmon', 'tropical_fish', 'pufferfish'] as const;
 type FishType = (typeof FISH_TYPES)[number];
 
+/** 行星拓扑的最小结构视图；world.planet 尚未接入 / 测试缺省时走经典坐标。 */
+interface PlanetView {
+  blockDelta?(from: number, to: number): number;
+  wrapGrid?(gx: number, cell: number): number;
+}
+
+function planetOf(world: World | undefined): PlanetView | undefined {
+  return (world as (World & { planet?: PlanetView }) | undefined)?.planet;
+}
+
+function blockDelta(world: World | undefined, from: number, to: number): number {
+  return planetOf(world)?.blockDelta?.(from, to) ?? to - from;
+}
+
+function wrapGrid(world: World, gx: number, cell: number): number {
+  return planetOf(world)?.wrapGrid?.(gx, cell) ?? gx;
+}
+
 /** 热带风光：专属生物只在热带群系刷新（biomeAt 由组装根注入 generator.columnInfo） */
 const TROPIC_BIOMES: readonly string[] = ['palm_beach', 'mangrove', 'volcano'];
 
@@ -208,6 +226,7 @@ export class Entity implements PhysicsBody {
     z: number,
     private events: EventService,
     netId?: string,
+    private world?: World,
   ) {
     this.netId = netId ?? `m:${type.id}:${NEXT_NET_ID++}`;
     this.width = type.width;
@@ -243,8 +262,8 @@ export class Entity implements PhysicsBody {
     this.hurtCooldown = 0.35;
     this.events.emit('entity:hurt', { type: this.type.id, id: this.id, hp: this.hp, maxHp: this.maxHp });
     if (fromX !== undefined && fromZ !== undefined) {
-      const dx = this.pos.x - fromX;
-      const dz = this.pos.z - fromZ;
+      const dx = blockDelta(this.world, fromX, this.pos.x);
+      const dz = blockDelta(this.world, fromZ, this.pos.z);
       const d = Math.hypot(dx, dz) || 1;
       const k = knockbackStrength(knockback);
       this.vel.x += (dx / d) * k;
@@ -294,9 +313,9 @@ export class Entity implements PhysicsBody {
     }
     // 河豚（深邃之海）：玩家靠近时膨胀并造成接触伤害；远离缓慢回落
     if (this.type.id === 'pufferfish' && ctx && !ctx.playerDead) {
-      const pdx = ctx.playerPos.x - this.pos.x;
+      const pdx = blockDelta(world, this.pos.x, ctx.playerPos.x);
       const pdy = Math.abs(ctx.playerPos.y - this.pos.y);
-      const pdz = ctx.playerPos.z - this.pos.z;
+      const pdz = blockDelta(world, this.pos.z, ctx.playerPos.z);
       const near = pdx * pdx + pdz * pdz < 2.2 * 2.2 && pdy < 1.6;
       const puffStep = Math.min(1, dt * (near ? 4 : 1.5));
       this.puff += ((near ? 1 : 0) - this.puff) * puffStep;
@@ -342,14 +361,17 @@ export class Entity implements PhysicsBody {
       if (typeof flyY === 'number') this.flyTargetY = flyY;
       if (ai.blackboard.get<boolean>('wantAttack') === true && ctx && !ctx.playerDead) {
         const dy = Math.abs(ctx.playerPos.y - this.pos.y);
-        const dist = Math.hypot(ctx.playerPos.x - this.pos.x, ctx.playerPos.z - this.pos.z);
+        const dist = Math.hypot(
+          blockDelta(world, this.pos.x, ctx.playerPos.x),
+          blockDelta(world, this.pos.z, ctx.playerPos.z),
+        );
         if (dist < (this.type.attackRange ?? 1.8) && dy < 1.9) this.strike(ctx);
         ai.blackboard.set('wantAttack', false);
       }
     } else {
       if (this.hostile && ctx && !ctx.playerDead) {
-        const dx = ctx.playerPos.x - this.pos.x;
-        const dz = ctx.playerPos.z - this.pos.z;
+        const dx = blockDelta(world, this.pos.x, ctx.playerPos.x);
+        const dz = blockDelta(world, this.pos.z, ctx.playerPos.z);
         const dist = Math.hypot(dx, dz);
         if (dist < 26) {
           this.yaw = Math.atan2(-dx, -dz);
@@ -372,8 +394,8 @@ export class Entity implements PhysicsBody {
     // 受惊逃跑：覆盖 AI / 漫步决策，背向玩家加速离开。
     // 不走行为树：逃跑必须与受击同帧生效，而 AIService 是分帧预算的。
     if ((this.type.village || this.type.id === 'elk') && this.fleeTimer > 0 && ctx) {
-      const dx = this.pos.x - ctx.playerPos.x;
-      const dz = this.pos.z - ctx.playerPos.z;
+      const dx = blockDelta(world, ctx.playerPos.x, this.pos.x);
+      const dz = blockDelta(world, ctx.playerPos.z, this.pos.z);
       this.yaw = Math.atan2(-dx, -dz) + (this.id % 2 === 0 ? 0.35 : -0.35);
       moving = true;
       speed = this.type.id === 'elk' ? CONTINENT_MOBS.elk.fleeSpeed : this.type.speed * 1.7;
@@ -1026,7 +1048,7 @@ export class EntityManager {
   spawn(typeId: string, x: number, y: number, z: number, netId?: string): Entity | null {
     const type = this.types.get(typeId);
     if (!type) return null;
-    const e = new Entity(type, x, y, z, this.events, netId);
+    const e = new Entity(type, x, y, z, this.events, netId, this.world);
     this.entities.push(e);
     this.scene.add(e.model.group);
     this.aiService?.attach(e, typeId);
@@ -1294,15 +1316,25 @@ export class EntityManager {
     const pgz = Math.floor(playerPos.z / cell);
     for (let gz = pgz - 1; gz <= pgz + 1; gz++) {
       for (let gx = pgx - 1; gx <= pgx + 1; gx++) {
+        const villageGx = wrapGrid(this.world, gx, cell);
+        const villageGz = wrapGrid(this.world, gz, cell);
         const layout = gen.villageAt(gx, gz);
         if (!layout) continue;
-        if (Math.hypot(playerPos.x - layout.cx, playerPos.z - layout.cz) > layout.radius + VILLAGES.spawnRange)
+        if (
+          Math.hypot(blockDelta(this.world, playerPos.x, layout.cx), blockDelta(this.world, playerPos.z, layout.cz)) >
+          layout.radius + VILLAGES.spawnRange
+        )
           continue;
         // 序号取首个空位：村民被击杀 / 清退后新成员不复用旧序号，
         // 否则同村会出现同报价 key、同落点的“双胞胎”
         const used = new Set<number>();
         for (const e of this.entities) {
-          if (e.type.id === 'villager' && e.village?.gx === gx && e.village?.gz === gz) {
+          if (
+            e.type.id === 'villager' &&
+            e.village &&
+            wrapGrid(this.world, e.village.gx, cell) === villageGx &&
+            wrapGrid(this.world, e.village.gz, cell) === villageGz
+          ) {
             used.add(e.village.index);
           }
         }
@@ -1323,7 +1355,7 @@ export class EntityManager {
             if (this.world.getBlock(x, h + 1, z) !== 0 || this.world.registry.get(top).liquid) continue;
             const e = this.spawn('villager', x + 0.5, h + 1.05, z + 0.5);
             if (!e) continue;
-            e.village = { gx, gz, index: i };
+            e.village = { gx: villageGx, gz: villageGz, index: i };
             // AI 需要村中心与村界：写进黑板，VillageWander / GoHome 据此约束
             e.aiComponent?.blackboard.set('home', { x: layout.cx, z: layout.cz, radius: layout.radius });
             break;
@@ -1576,7 +1608,11 @@ export class EntityManager {
     const night = opts.daylight < 0.35;
     const zombies = this.entities.filter((e) => e.type.hostile).length;
     for (const e of [...this.entities]) {
-      const d = e.pos.distanceTo(playerPos);
+      const d = Math.hypot(
+        blockDelta(this.world, e.pos.x, playerPos.x),
+        e.pos.y - playerPos.y,
+        blockDelta(this.world, e.pos.z, playerPos.z),
+      );
       if (d > 88) this.despawn(e);
       else if (e.type.hostile && opts.daylight > 0.7 && d > 24) this.despawn(e);
       // 日行性飞行生物：夜晚 / 雨天回巢（直接清退，下次白天再刷新）

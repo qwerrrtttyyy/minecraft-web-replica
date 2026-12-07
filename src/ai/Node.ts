@@ -20,6 +20,8 @@ export interface TickContext {
     surfaceHeight(x: number, z: number): number;
   }>;
   playerPos: { x: number; y: number; z: number };
+  /** 行星拓扑的最短水平位移；缺省为普通坐标差（旧测试 / 无限世界）。 */
+  deltaXZ?(fromX: number, fromZ: number, toX: number, toZ: number): { dx: number; dz: number };
   /** 0~1 日照强度 */
   daylight: number;
   playerDead: boolean;

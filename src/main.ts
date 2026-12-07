@@ -40,6 +40,7 @@ import {
 } from './core/options';
 import { BREED, GEO, NEW_MOBS } from './core/tuning';
 import { type BlockId, blockKey, clamp, type GameMode, WORLD_HEIGHT } from './core/types';
+import { normalizeWorldDescriptor, type WorldDescriptor } from './world/planet';
 import { RELEASE, VERSION } from './core/version';
 import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from './core/village';
 import { createBench } from './diagnostics/bench';
@@ -2105,7 +2106,7 @@ async function boot() {
   async function newWorld(
     s?: number,
     m?: GameMode,
-    nextWorldType: WorldType = 'default',
+    nextWorldTypeOrDescriptor: WorldType | WorldDescriptor = 'default',
     nextTerrainMode: TerrainMode = 'heightfield',
   ) {
     drops.clear();
@@ -2115,6 +2116,15 @@ async function boot() {
     suppressUnloadSave = true;
     sessionStorage.setItem('mc-ts-new-seed', String(s ?? randomSeed()));
     sessionStorage.setItem('mc-ts-new-mode', m ?? 'survival');
+    const nextWorldType: WorldType = typeof nextWorldTypeOrDescriptor === 'string' ? nextWorldTypeOrDescriptor : 'default';
+    sessionStorage.setItem(
+      'mc-ts-new-world',
+      JSON.stringify(
+        normalizeWorldDescriptor(
+          typeof nextWorldTypeOrDescriptor === 'string' ? { type: 'infinite' } : nextWorldTypeOrDescriptor,
+        ),
+      ),
+    );
     sessionStorage.setItem('mc-ts-new-world-type', nextWorldType);
     sessionStorage.setItem('mc-ts-new-terrain', nextWorldType === 'flat' ? 'heightfield' : nextTerrainMode);
     sessionStorage.setItem('mc-ts-new-autostart', '1');

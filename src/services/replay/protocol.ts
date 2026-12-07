@@ -14,6 +14,7 @@
 import type { BlockId, EditSource } from '../../core/types';
 import { parseBlockKey } from '../../core/types';
 import { decodeFrame, encodeFrame, frameMaxBytes } from '../../wasm/netCodec';
+import type { WorldDescriptor } from '../../world/planet';
 import type { NetEdit } from './editLog';
 
 /**
@@ -171,8 +172,17 @@ export function editsToRecords(edits: readonly NetEdit[]): Int32Array {
   return out;
 }
 
-export const HELLO_BODY = (name: string): { name: string } => ({ name });
-export const WELCOME_BODY = (hostSeq: number): { hostSeq: number } => ({ hostSeq });
+/** 握手时交换的世界身份；旧版本对端会省略整个字段。 */
+export interface WorldIdentity {
+  seed: number;
+  type: WorldDescriptor['type'];
+  size?: number;
+}
+
+export const HELLO_BODY = (name: string, world?: WorldIdentity): { name: string; world?: WorldIdentity } =>
+  world ? { name, world } : { name };
+export const WELCOME_BODY = (hostSeq: number, world?: WorldIdentity): { hostSeq: number; world?: WorldIdentity } =>
+  world ? { hostSeq, world } : { hostSeq };
 
 /** 进度上报：`have` 是访客已回放到的最大 seq */
 export const PROGRESS_BODY = (have: number): { have: number } => ({ have });

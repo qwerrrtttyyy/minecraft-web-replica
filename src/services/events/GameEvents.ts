@@ -82,6 +82,10 @@ export interface GameEvents {
   /** 生存模式：空手右键营火，请求打开营火烤制界面（PR4） */
   'campfire:open': { x: number; y: number; z: number };
   'game:start': { seed: number };
+  /** 进入 / 离开行星星区；visited 表示本次是否为首次访问 */
+  'planet:sector': { index: number; visited: boolean };
+  /** 行星航线完成状态变化 */
+  'planet:journey': { line: string; completed: boolean };
   'game:pause': { paused: boolean };
   'save:done': { bytes: number };
   /** v1.2.0 新增：服务与插件生命周期 */

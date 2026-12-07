@@ -15,9 +15,12 @@ import type { HotbarState, MiningState } from '../player/player';
 import { ITEMS, MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack } from '../player/survival';
 import type { HudAnchor, SlotDecorator } from '../services/ui/PanelHost';
 import type { BlockRegistry } from '../world/blocks';
+import { PLANET_SIZE_PRESETS, type WorldDescriptor, type WorldKind } from '../world/planet';
 import { TERRAIN_MODE_OPTIONS, type TerrainMode, WORLD_TYPE_OPTIONS, type WorldType } from '../world/worldTypes';
 import { CampfirePanel } from './campfire';
 import { type CraftingHost, CraftingPanel } from './crafting';
+
+type PlanetSize = Extract<WorldDescriptor, { type: 'planet' }>['size'];
 
 /**
  * HUD 与全部界面：标题屏 / 加载 / 快捷栏 / 生命饥饿 / 方块库 / 暂停菜单 / 设置页 / 死亡界面。
@@ -30,9 +33,14 @@ export interface HUDOptions {
   registry: BlockRegistry;
   hotbar: HotbarState;
   isMobile: boolean;
-  onStart: (continueGame: boolean, mode: GameMode) => void;
-  /** 创建新世界：种子留空随机；世界类型 / 地形生成方式来自创建页 */
-  onNewWorld: (seed: number | undefined, mode: GameMode, worldType: WorldType, terrainMode: TerrainMode) => void;
+  onStart: (continueGame: boolean, mode: GameMode, world?: WorldDescriptor) => void;
+  /** 创建新世界：种子留空随机；经典世界传 worldType + terrainMode，行星世界传 WorldDescriptor */
+  onNewWorld: (
+    seed: number | undefined,
+    mode: GameMode,
+    world: WorldType | WorldDescriptor,
+    terrainMode?: TerrainMode,
+  ) => void;
   onResume: () => void;
   onQuitToTitle: () => void;
   onSlot: (i: number) => void;
@@ -241,6 +249,7 @@ export class HUD {
   private pluginOnClose: (() => void) | null = null;
   private itemName!: HTMLElement;
   private debugEl!: HTMLElement;
+  private journeyEl!: HTMLElement;
   private hintEl!: HTMLElement;
   private underwater!: HTMLElement;
   private flashEl!: HTMLElement;
@@ -335,6 +344,9 @@ export class HUD {
   private aboutOverlay!: HTMLElement;
   private rotateHint!: HTMLElement;
   private modeBtns: HTMLButtonElement[] = [];
+  private worldBtns: HTMLButtonElement[] = [];
+  private planetSizeBtns: HTMLButtonElement[] = [];
+  private planetSizeRow!: HTMLElement;
   private menuModeBtn!: HTMLButtonElement;
   private crafting!: CraftingPanel;
   private campfire!: CampfirePanel;
@@ -357,6 +369,8 @@ export class HUD {
     waveIntensity: -1,
   };
   private selectedMode: GameMode = 'survival';
+  private selectedWorld: WorldKind = 'infinite';
+  private selectedPlanetSize: number = 26880;
 
   constructor(opts: HUDOptions) {
     this.opts = opts;
@@ -438,6 +452,67 @@ export class HUD {
     inner.appendChild(modeRow);
     this.setSelectedMode('survival');
 
+    // 世界类型：经典无限地形 / 有限行星。尺寸仅对行星世界生效。
+    const worldRow = h('div', 'mode-row world-row');
+    const worlds: [WorldKind, string][] = [
+      ['infinite', '经典无限'],
+      ['planet', '行星式世界'],
+    ];
+    this.worldBtns = [];
+    for (const [kind, label] of worlds) {
+      const b = this.mcButton(label, () => this.setSelectedWorld(kind), 'mode-btn world-btn');
+      b.dataset.world = kind;
+      this.worldBtns.push(b);
+      worldRow.appendChild(b);
+    }
+    inner.appendChild(worldRow);
+
+    this.planetSizeRow = h('div', 'planet-size-row');
+    this.planetSizeRow.style.display = 'none';
+    this.planetSizeBtns = [];
+    for (const preset of PLANET_SIZE_PRESETS) {
+      const size = planetPresetSize(preset) as PlanetSize | null;
+      if (size === null) continue;
+      const presetRecord = planetRecord(preset);
+      const presetLabel = presetRecord?.label ?? presetRecord?.name;
+      const label =
+        typeof presetLabel === 'string' && presetLabel
+          ? presetLabel
+          : size === 26880
+            ? '标准 26880'
+            : `${size < 26880 ? '小型' : '大型'} ${size}`;
+      const b = this.mcButton(
+        label,
+        () => {
+          this.selectedPlanetSize = size;
+          this.syncPlanetSizeButtons();
+        },
+        'planet-size-btn',
+      );
+      b.dataset.size = String(size);
+      this.planetSizeBtns.push(b);
+      this.planetSizeRow.appendChild(b);
+    }
+    inner.appendChild(this.planetSizeRow);
+    this.setSelectedWorld('infinite');
+
+    const seedRow = h('div', 'seed-row');
+    const seedInput = h('input', 'mc-input seed-input') as HTMLInputElement;
+    seedInput.placeholder = '世界种子（留空随机）';
+    seedInput.maxLength = 20;
+    seedInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+    const seedBtn = this.mcButton(
+      '生成新世界',
+      () => {
+        const v = seedInput.value.trim();
+        const seed = v === '' ? undefined : /^\d+$/.test(v) ? Number(v) : hashSeed(v);
+        this.opts.onNewWorld(seed, this.selectedMode, this.worldDescriptor());
+      },
+      'mc-btn-small',
+    );
+    seedRow.append(seedInput, seedBtn);
+    inner.appendChild(seedRow);
+
     const linkRow = h('div', 'title-links');
     const helpLink = h('button', 'link-btn', '操作说明');
     helpLink.addEventListener('click', () => this.showHelp(true));
@@ -460,6 +535,26 @@ export class HUD {
     for (const b of this.modeBtns) b.classList.toggle('active', b.dataset.mode === mode);
   }
 
+  private setSelectedWorld(kind: WorldKind) {
+    this.selectedWorld = kind;
+    for (const b of this.worldBtns) b.classList.toggle('active', b.dataset.world === kind);
+    const showSizes = kind === 'planet';
+    this.planetSizeRow.classList.toggle('show', showSizes);
+    this.planetSizeRow.style.display = showSizes ? 'flex' : 'none';
+    this.syncPlanetSizeButtons();
+  }
+
+  private syncPlanetSizeButtons() {
+    for (const b of this.planetSizeBtns) {
+      b.classList.toggle('active', Number(b.dataset.size) === this.selectedPlanetSize);
+    }
+  }
+
+  private worldDescriptor(): WorldDescriptor {
+    if (this.selectedWorld === 'planet') return { type: 'planet', size: this.selectedPlanetSize };
+    return { type: 'infinite' };
+  }
+
   private continueMode: GameMode | null = null;
 
   /**
@@ -479,9 +574,16 @@ export class HUD {
       );
       this.titleButtons.appendChild(this.mcButton('创建新的世界…', () => this.showCreateWorld()));
     } else {
-      // 首次无存档时只进创建页（选择世界类型 / 地形 / 种子 / 模式），不再直出默认世界；
-      // 程序化入口（?seed 等）仍可直接调用 opts.onStart(false, mode)。
+      // 首次无存档：保留主线的创建页入口（smoke 用 .mc-btn 点击它），
+      // 同时提供行星分支的「进入世界」大按钮（.mc-btn-big，按当前选择的世界描述符直入）。
       this.titleButtons.appendChild(this.mcButton('创建新的世界…', () => this.showCreateWorld()));
+      this.titleButtons.appendChild(
+        this.mcButton(
+          '进入世界',
+          () => this.opts.onStart(false, this.selectedMode, this.worldDescriptor()),
+          'mc-btn-big',
+        ),
+      );
     }
   }
 
@@ -697,6 +799,11 @@ export class HUD {
     this.debugEl = h('pre', 'debug-panel');
     this.debugEl.style.display = 'none';
     this.gameHud.appendChild(this.debugEl);
+
+    // 行星旅程信息：位于左上调试区下方，仅行星世界由组装根填充并显示
+    this.journeyEl = h('pre', 'planet-journey');
+    this.journeyEl.style.display = 'none';
+    this.gameHud.appendChild(this.journeyEl);
 
     // 状态条（生命 / 饥饿 / 氧气）
     this.statsWrap = h('div', 'stats-wrap');
@@ -916,10 +1023,52 @@ export class HUD {
   setDebug(text: string | null) {
     if (text === null) {
       this.debugEl.style.display = 'none';
+      this.journeyEl.style.top = '';
     } else {
       this.debugEl.style.display = '';
       this.debugEl.textContent = text;
+      this.journeyEl.style.top = `${this.debugEl.offsetHeight + 18}px`;
     }
+  }
+
+  /** 行星旅程信息；null（或非行星世界）隐藏。坐标先经行星拓扑规范化。 */
+  setPlanetInfo(info: object | null) {
+    if (!info) {
+      this.journeyEl.style.display = 'none';
+      this.journeyEl.textContent = '';
+      return;
+    }
+    const data = info as Record<string, unknown>;
+    const journey = planetRecord(data.journey);
+    const descriptor = planetRecord(data.descriptor) ?? planetRecord(data.world);
+    if (data.type === 'infinite' || descriptor?.type === 'infinite') {
+      this.journeyEl.style.display = 'none';
+      this.journeyEl.textContent = '';
+      return;
+    }
+    const canonical =
+      planetRecord(data.canonical) ??
+      planetRecord(data.coords) ??
+      planetRecord(data.coordinates) ??
+      planetRecord(data.position) ??
+      planetRecord(data.pos);
+    const x = planetNumber(canonical?.x ?? data.canonicalX ?? data.cx ?? data.x);
+    const z = planetNumber(canonical?.z ?? data.canonicalZ ?? data.cz ?? data.z);
+    const size = planetNumber(data.size ?? data.planetSize ?? descriptor?.size);
+    const climate = planetClimate(data.climate ?? data.biome ?? data.weather);
+    const sectors = planetProgress(
+      data.visitedSectors ?? data.sectorsVisited ?? journey?.sectors ?? data.sectors,
+      'visited',
+    );
+    const lines = planetProgress(
+      data.completedLines ?? data.linesCompleted ?? journey?.lines ?? data.lines,
+      'completed',
+    );
+    this.journeyEl.textContent = [
+      `行星尺寸 ${size ?? '未知'} · 规范坐标 ${x ?? '?'}, ${z ?? '?'}`,
+      `气候 ${climate} · sectors ${sectors}/256 · lines ${lines}/32`,
+    ].join('\n');
+    this.journeyEl.style.display = '';
   }
 
   setSound(on: boolean) {
@@ -2107,6 +2256,47 @@ export class HUD {
   get keybindOpen() {
     return this.keybindOverlay.style.display !== 'none';
   }
+}
+
+function planetPresetSize(preset: unknown): number | null {
+  if (typeof preset === 'number') return Number.isFinite(preset) ? preset : null;
+  const record = planetRecord(preset);
+  return planetNumber(record?.size ?? record?.radius ?? record?.blocks ?? record?.value);
+}
+
+function planetRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function planetNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.floor(value) : null;
+}
+
+function planetClimate(value: unknown): string {
+  if (typeof value === 'string' && value) return value;
+  const record = planetRecord(value);
+  const label = record?.label ?? record?.name ?? record?.id ?? record?.kind;
+  if (typeof label === 'string' && label) return label;
+  const temperature = planetNumber(record?.temperature ?? record?.temp);
+  const humidity = planetNumber(record?.humidity ?? record?.moisture);
+  if (temperature !== null || humidity !== null) {
+    return `温度 ${temperature ?? '?'} / 湿度 ${humidity ?? '?'}`;
+  }
+  return '未知';
+}
+
+function planetProgress(value: unknown, completedKey: string): number {
+  const direct = planetNumber(value);
+  if (direct !== null) return direct;
+  if (Array.isArray(value)) return value.length;
+  if (value instanceof Set) return value.size;
+  const record = planetRecord(value);
+  const count = planetNumber(record?.[completedKey] ?? record?.count ?? record?.completed ?? record?.visited);
+  if (count !== null) return count;
+  if (record) return Object.values(record).filter((v) => v === true).length;
+  return 0;
 }
 
 function hashSeed(s: string): number {

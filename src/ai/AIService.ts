@@ -19,6 +19,9 @@ export class AIService {
       getBlock(x: number, y: number, z: number): number;
       isSolidAt(x: number, y: number, z: number): boolean;
       surfaceHeight(x: number, z: number): number;
+      planet?: {
+        blockDelta(from: number, to: number): number;
+      };
     },
     private readonly events: { emit: (...args: any[]) => void },
     private api: unknown,
@@ -82,6 +85,7 @@ export class AIService {
    * TickContext 按实体缓存复用（原实现每组件每帧新建对象 + rng 闭包）。
    * 行为树节点都在 tick 内即时读取 ctx，无跨帧持有（已核对 actions / conditions /
    * decorators / composites / Perception），因此逐帧只更新会变化的字段即可。
+   * 行星世界的最短环绕位移通过 deltaXZ 注入；闭包首帧创建后同样逐帧复用。
    */
   private ctxFor(comp: AIComponent, dt: number): TickContext {
     const entity = comp.entity;
@@ -92,6 +96,10 @@ export class AIService {
         entity,
         world: this.world,
         playerPos: this.frameCtx.playerPos,
+        deltaXZ: (fromX: number, fromZ: number, toX: number, toZ: number) => ({
+          dx: this.world.planet?.blockDelta(fromX, toX) ?? toX - fromX,
+          dz: this.world.planet?.blockDelta(fromZ, toZ) ?? toZ - fromZ,
+        }),
         daylight: this.frameCtx.daylight,
         playerDead: this.frameCtx.playerDead,
         rng,

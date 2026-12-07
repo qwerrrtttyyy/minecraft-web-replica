@@ -10,6 +10,9 @@ export interface WorldView {
   getBlock(x: number, y: number, z: number): number;
   isSolidAt(x: number, y: number, z: number): boolean;
   surfaceHeight(x: number, z: number): number;
+  planet?: {
+    blockDelta(from: number, to: number): number;
+  };
 }
 
 /** 只读感知视图：封装世界与附近实体查询，供条件/动作节点使用，不修改世界。 */
@@ -19,8 +22,18 @@ export class Perception {
     private readonly entities: ReadonlyArray<{ id: number; pos: Vec3 }> = [],
   ) {}
 
+  /** 水平方向走行星最短位移，竖直方向仍取实际高度差。 */
+  private delta(a: { pos: Vec3 }, b: { pos: Vec3 }) {
+    return {
+      dx: this.world.planet?.blockDelta(a.pos.x, b.pos.x) ?? b.pos.x - a.pos.x,
+      dy: b.pos.y - a.pos.y,
+      dz: this.world.planet?.blockDelta(a.pos.z, b.pos.z) ?? b.pos.z - a.pos.z,
+    };
+  }
+
   distance(a: { pos: Vec3 }, b: { pos: Vec3 }): number {
-    return Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y, a.pos.z - b.pos.z);
+    const { dx, dy, dz } = this.delta(a, b);
+    return Math.hypot(dx, dy, dz);
   }
 
   getNearby(
@@ -37,12 +50,13 @@ export class Perception {
   canSee(entity: { pos: Vec3 }, target: { pos: Vec3 }, maxDist: number): boolean {
     const d = this.distance(entity, target);
     if (d > maxDist) return false;
+    const { dx, dy, dz } = this.delta(entity, target);
     const steps = Math.ceil(d / 0.5);
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
-      const x = entity.pos.x + (target.pos.x - entity.pos.x) * t;
-      const y = entity.pos.y + (target.pos.y - entity.pos.y) * t;
-      const z = entity.pos.z + (target.pos.z - entity.pos.z) * t;
+      const x = entity.pos.x + dx * t;
+      const y = entity.pos.y + dy * t;
+      const z = entity.pos.z + dz * t;
       if (this.world.isSolidAt(Math.floor(x), Math.floor(y), Math.floor(z))) return false;
     }
     return true;
