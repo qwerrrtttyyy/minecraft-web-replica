@@ -2,7 +2,7 @@
  * 「草原生态」内容更新回归（1.6.5-alpha.1）。
  *
  * 纯逻辑、零 DOM，覆盖：
- *   1. 方块 id 预算段 281~284 完整性与属性（银草 / 草甸蓟 / 金菊 / 干草捆）
+ *   1. 方块 id 预算段 291~294 完整性与属性（银草 / 草甸蓟 / 金菊 / 干草捆）
  *   2. 群系配置：plains / savanna 的草原植被权重
  *   3. 地标结构：干草堆 / 废弃畜棚 / 牧场围栏的尺寸、方块与群系白名单
  *   4. 动物数值表 GRASSLAND 与四类型注册（马 / 野牛 / 羊驼 / 狐狸）
@@ -52,11 +52,11 @@ describe('prairie', () => {
     const reg = new BlockRegistry();
     registerBuiltinBlocks(reg);
 
-    // == 1. 方块段 281~284 ==
+    // == 1. 方块段 291~294 ==
     const PRAIRIE_BLOCKS = ['silvergrass', 'meadow_thistle', 'goldenrod', 'hay_bale'] as const;
     ok(
-      '草原生态段 id 281~284 末位追加、连续无空洞',
-      PRAIRIE_BLOCKS.every((name, i) => reg.byNameGet(name)?.id === 281 + i),
+      '草原生态段 id 291~294 末位追加、连续无空洞',
+      PRAIRIE_BLOCKS.every((name, i) => reg.byNameGet(name)?.id === 291 + i),
       PRAIRIE_BLOCKS.map((n) => `${n}=${reg.byNameGet(n)?.id}`).join(' '),
     );
     ok(

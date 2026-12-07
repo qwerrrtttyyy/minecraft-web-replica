@@ -99,7 +99,7 @@ plugins.registerBuiltin + enable  // mod / 内置内容在这里注册（方块�
 | ---- | --------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
 | P0-a | `e5e7ac8` | 存档 v3：palette 命名空间 + 两阶段解析 + 缺 mod 降级                                       | `src/save/save.ts`、`src/world/world.ts`、`src/main.ts`                   |
 | P0-b | `24234d8` | chunk 存储访问器收口：调用方不再直接摸 `chunk.data/sky/block`，为换存储铺路                | `src/world/world.ts`、`src/world/light.ts`、`test/storage-access.test.ts` |
-| P0-c | `f71e0f2` | 方块注册表命名空间解析 + mod 方块 id 自动分配（`MOD_BLOCK_ID_START` 现为 285，容量 65251） | `src/world/blocks.ts`、`test/block-registry-namespace.test.ts`            |
+| P0-c | `f71e0f2` | 方块注册表命名空间解析 + mod 方块 id 自动分配（`MOD_BLOCK_ID_START` 现为 295，容量 65241） | `src/world/blocks.ts`、`test/block-registry-namespace.test.ts`            |
 | P0-d | `71e2c55` | 方块 id 16 位（`Uint16Array`）+ 图集 64×64：天花板从「id 槽位」换成「图集格数」            | `src/world/world.ts`、`src/world/blocks.ts`、`src/gfx/atlas.ts`           |
 | P1a  | `260f853` | 配方 / 熔炼 / 燃料 / 食物 / 可燃表的数据表注册口；`priority` 决定匹配顺序                  | `src/core/registry.ts`、`src/player/crafting.ts`、`src/core/tuning.ts`    |
 | P1b  | `e0cbe59` | 纹理注册口 + `TileSpec` 参数化 DSL；`registerTile` 同时接受 painter 与 spec                | `src/gfx/tileSpec.ts`、`src/gfx/atlas.ts`、`test/texture-spec.test.ts`    |
