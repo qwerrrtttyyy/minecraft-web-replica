@@ -21,9 +21,13 @@ const changelog = read('CHANGELOG.md');
 const suites = read('scripts/test-suites.mjs');
 const architecture = read('docs/ARCHITECTURE.md');
 const generatorSrc = read('src/world/generator.ts');
+/** 1.6.7 起 BiomeId 与群系表拆到 terrainTypes.ts（generator.ts 只做 re-export），两处都认 */
+const terrainTypesSrc = existsSync('src/world/terrainTypes.ts') ? read('src/world/terrainTypes.ts') : '';
 
 /** 群系真源：BiomeId 联合成员数（新增群系只在联合末尾追加，文档计数以它为准） */
-const biomeUnion = generatorSrc.match(/export type BiomeId\s*=\s*([\s\S]*?);/);
+const biomeUnion =
+  terrainTypesSrc.match(/export type BiomeId\s*=\s*([\s\S]*?);/) ??
+  generatorSrc.match(/export type BiomeId\s*=\s*([\s\S]*?);/);
 const BIOME_COUNT = biomeUnion ? [...biomeUnion[1].matchAll(/\|\s*'([a-z_]+)'/g)].length : 0;
 
 /** 提取文档中的群系计数声明（两种句式：「群系…共 N 个」与「N 个群系」） */
@@ -66,7 +70,7 @@ const checks = [
   [
     'BiomeId 真源可解析（群系计数声明的唯一基准）',
     BIOME_COUNT > 0,
-    'src/world/generator.ts 的 BiomeId 联合类型解析失败，check-docs 无法推导群系数量',
+    'src/world/terrainTypes.ts（或 generator.ts）的 BiomeId 联合类型解析失败，check-docs 无法推导群系数量',
   ],
   [
     `README 群系计数声明全部等于真源 ${BIOME_COUNT} 个`,

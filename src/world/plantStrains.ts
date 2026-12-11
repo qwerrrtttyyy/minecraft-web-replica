@@ -12,7 +12,7 @@
  * 纯数据 + 纯函数，不依赖 World / DOM / three.js，可被
  * scripts/build-test-snapshot.mjs 编译进 CommonJS 快照。
  */
-import type { PlantHarvest, PlantTrait } from './plantTraits';
+import type { PlantTrait } from './plantTraits';
 
 /** 品系全局唯一 id；存档按 STRAIN_ORDER 的下标持久化，顺序只能末尾追加 */
 export type StrainId = 'luxuriant_wheat' | 'berry_wheat' | 'vine_berry' | 'frost_grape' | 'golden_wheat';

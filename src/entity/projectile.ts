@@ -26,8 +26,6 @@ export interface ProjectileOpts {
 
 export class ArrowManager {
   private readonly arrows: Arrow[] = [];
-  private readonly geo: THREE.BufferGeometry;
-  private readonly mat: THREE.MeshBasicMaterial;
   private readonly dir = new THREE.Vector3();
   /** 非箭投射物（如雪球）的几何与材质按需懒加载并共享 */
   private readonly projectiles = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.MeshBasicMaterial }>();
@@ -39,11 +37,7 @@ export class ArrowManager {
     private readonly entities: EntityManager,
     private readonly events: EventService,
     private readonly particles: Particles,
-  ) {
-    const arrow = this.projectileFor('arrow');
-    this.geo = arrow.geo;
-    this.mat = arrow.mat;
-  }
+  ) {}
 
   private projectileFor(tile: string): { geo: THREE.BufferGeometry; mat: THREE.MeshBasicMaterial } {
     let p = this.projectiles.get(tile);

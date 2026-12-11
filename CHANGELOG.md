@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+### 架构整理
+
+- **地形声明拆分 + 严格未使用检查**：`src/world/generator.ts` 的纯声明与群系表
+  （`BiomeId` / `BiomeProfile` / `BIOME_PROFILES` / `TerrainOptions` / `TERRAIN_STAGES` 等）
+  拆到新模块 `src/world/terrainTypes.ts`，`generator.ts` 以 `export *` 再导出，
+  既有 import 路径与 Worker 契约不变；`tsconfig.json` 的 `noUnusedLocals` /
+  `noUnusedParameters` 由 `false` 收紧为 `true`，并清掉 20 处未使用的导入 / 参数 / 私有成员
+  （含 `Entity.strike()` 这段从未被调用的死代码——苦力怕自爆逻辑随之失效，属既有问题，
+  后续单独修复）。
+
 ### 实验性特性
 
 - **Rust 插件 V2**：在既有插件体系 V2 下新增 Rust→WASM 插件（宿主运行时不动，B 路线）。

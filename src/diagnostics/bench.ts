@@ -57,7 +57,7 @@ const TOTAL_SEC = 35;
 const KEY_FORWARD = 'KeyW';
 
 export function createBench(deps: BenchDeps): BenchController {
-  const { engine, player, input, chunks, scheduler, version, seed, perfProfile } = deps;
+  const { engine, player, chunks, scheduler, version, seed, perfProfile } = deps;
 
   let raf = 0;
   let observer: PerformanceObserver | null = null;
