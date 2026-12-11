@@ -276,6 +276,47 @@ export class SurvivalState {
     return ids;
   }
 
+  /**
+   * 一键整理：把背包按「方块（id 升序）→ 物品（键名字典序）→ 未知键」重排，
+   * 纯确定性排序（无随机源），用于合成界面「整理」按钮。已按该顺序排列时为无操作。
+   */
+  sortInventory(): void {
+    if (!this.isSurvival) return;
+    const entries = [...this.inventory.entries()];
+    if (entries.length < 2) return;
+    const rankOf = (key: string): { kind: number; num: number; name: string } => {
+      if (key.startsWith('b:')) {
+        const n = Number(key.slice(2));
+        return { kind: 0, num: Number.isInteger(n) ? n : Number.MAX_SAFE_INTEGER, name: '' };
+      }
+      if (key.startsWith('i:')) return { kind: 1, num: 0, name: key.slice(2) };
+      return { kind: 2, num: 0, name: key };
+    };
+    entries.sort((a, b) => {
+      const ra = rankOf(a[0]);
+      const rb = rankOf(b[0]);
+      if (ra.kind !== rb.kind) return ra.kind - rb.kind;
+      if (ra.num !== rb.num) return ra.num - rb.num;
+      return ra.name < rb.name ? -1 : ra.name > rb.name ? 1 : 0;
+    });
+    let changed = false;
+    let i = 0;
+    for (const [key] of this.inventory) {
+      if (entries[i][0] !== key) {
+        changed = true;
+        break;
+      }
+      i++;
+    }
+    if (!changed) return;
+    // Map 的遍历序即插入序，UI 直接按序渲染；整表重插并逐条广播，监听方只需刷新
+    this.inventory.clear();
+    for (const [key, count] of entries) {
+      this.inventory.set(key, count);
+      this.events.emit('inventory:change', { key, count });
+    }
+  }
+
   // ---------- 生命 ----------
 
   damage(amount: number, cause = '未知', useIframes = true, kind: DamageKind = 'other') {

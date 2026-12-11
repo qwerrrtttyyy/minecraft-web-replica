@@ -62,7 +62,7 @@ export interface PhotoAPI {
 }
 
 /**
- * 引擎的只读诊断视图（v1.6.5 治理收口）。
+ * 引擎的只读诊断视图（v1.6.6 治理收口）。
  *
  * 旧契约把整个 Engine 实例暴露给插件（`engine: Engine`），等于零权限即可
  * dispose() / start()、注入 onRawFrame 每帧钩子、拿 scene / renderer / camera /
@@ -125,7 +125,7 @@ export interface CraftAPI {
   /** 替换世界生成器（只影响未生成的区块） */
   setGenerator(gen: IWorldGenerator): void;
   /**
-   * 注册事务：把一批注册调用合并成一次末尾刷新（v1.6.5）。
+   * 注册事务：把一批注册调用合并成一次末尾刷新（v1.6.6）。
    *
    * 默认每次 register* 都会立即触发宿主刷新（Worker 网格配置重建 + HUD 面板 /
    * JEI 索引重建）；批量注册 mod 内容时这是「注册数 × 全量重建」。用本方法包住
@@ -139,7 +139,7 @@ export interface CraftAPI {
    */
   batch<T>(steps: () => T): T;
   /**
-   * 异步注册事务（v1.6.5）：与 `batch` 同语义，但批次覆盖到 Promise settle。
+   * 异步注册事务（v1.6.6）：与 `batch` 同语义，但批次覆盖到 Promise settle。
    *
    * `batch` 的 finally 在 steps 返回 Promise 时就会执行，await 之后的注册不再被合并；
    * async setup / 异步加载 mod 内容请用本方法。resolve / reject / 同步抛错都会在

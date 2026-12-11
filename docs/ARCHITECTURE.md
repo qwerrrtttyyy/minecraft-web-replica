@@ -169,7 +169,7 @@ register ──► registered ──► enable ──► [递归启用依赖] �
 **权限边界**：`api:emit` 同时约束 `ctx.events` 与 `api.events.scope()` 派生的子通道；
 `api.on / off`、`api.events.waitFor / onAny` 都归属插件通道，停用时一并清理。
 manifest 在 `register` 时做防御性拷贝，`list() / get()` 返回的也是副本，插件无法
-改写自己的 `permissions`。`ctx.services` 仍是受信内部对象；`ctx.api.engine` 自 v1.6.5
+改写自己的 `permissions`。`ctx.services` 仍是受信内部对象；`ctx.api.engine` 自 v1.6.6
 起只是只读诊断视图（`isMobile / fps / elapsed / basePixelRatio / aaMode`），引擎句柄
 与写入口不再对插件开放。权限是护栏不是沙箱。
 

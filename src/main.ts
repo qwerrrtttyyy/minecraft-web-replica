@@ -1182,6 +1182,9 @@ async function boot() {
     onClose() {
       closeCrafting();
     },
+    sortMaterials(): void {
+      survival.sortInventory();
+    },
   };
 
   const hud = new HUD({

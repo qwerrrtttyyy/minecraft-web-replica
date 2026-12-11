@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 权限表一致性机械校验（H14，v1.6.5 起全量）：
+ * 权限表一致性机械校验（H14，v1.6.6 起全量）：
  *
  * 1. WRITE_CAPABILITIES 里列出的每个 namespace.method 必须真实存在于
  *    src/api/CraftAPI.ts 的 interface —— 防止改名/删除后表格悄悄过期；
@@ -148,7 +148,7 @@ const NAMESPACE_CLASSES = {
   world: {
     perm: 'world:write',
     write: ['setBlock', 'decorate'],
-    readonly: ['seed', 'getBlock', 'surfaceHeight', 'biomeAt', 'terrain', 'raycast'],
+    readonly: ['seed', 'getBlock', 'getGenPayload', 'surfaceHeight', 'biomeAt', 'terrain', 'raycast'],
   },
   player: {
     perm: 'player:write',
