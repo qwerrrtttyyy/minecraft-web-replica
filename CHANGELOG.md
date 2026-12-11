@@ -179,6 +179,10 @@
 
 - 新增 4 个 Vitest 文件（mesh-apply-queue / quality-governor / entity-model-share / bench-stats）；`verify` / `verify:node` 全绿；真机 A/B 数据待补。
 
+### 修复（集成期）
+
+- **创建世界后无法进入**：`newWorld` 清档 reload 后没有存档，标题页只剩「创建新的世界…」，再次点击会回到创建页，形成回环。新增 `mc-ts-new-autostart` 会话标记，boot 消费后直接进入新世界；`pendingSeed` 与自动进入解耦，固定种子的测试 / 调试路径仍先回标题。浏览器冒烟 / 设置 / 视觉用例同步改为「标题 → 创建页 → 创建」。
+
 ## [1.6.6] 沙漠与绿洲 - 2026-12-06
 
 ### 内容
