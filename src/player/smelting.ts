@@ -170,8 +170,10 @@ const cloneSlot = (s: Slot | null): Slot | null => (s ? { ...s } : null);
 export class Smelting {
   readonly cells = new Map<string, FurnaceCell>();
 
+  constructor(private readonly keyOf: (x: number, y: number, z: number) => string = cellKey) {}
+
   cell(x: number, y: number, z: number): FurnaceCell {
-    const key = cellKey(x, y, z);
+    const key = this.keyOf(x, y, z);
     let c = this.cells.get(key);
     if (!c) {
       c = { input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 };
@@ -182,7 +184,7 @@ export class Smelting {
 
   /** 释放某坐标的熔炉状态（方块被挖掉时调用，返回其三槽内容供掉落） */
   take(x: number, y: number, z: number): (Slot | null)[] {
-    const key = cellKey(x, y, z);
+    const key = this.keyOf(x, y, z);
     const c = this.cells.get(key);
     this.cells.delete(key);
     return c ? [c.input, c.fuel, c.output] : [null, null, null];
@@ -322,7 +324,7 @@ export class Smelting {
 
   restore(list: FurnaceSave[]) {
     for (const f of list) {
-      const key = cellKey(f.pos[0], f.pos[1], f.pos[2]);
+      const key = this.keyOf(f.pos[0], f.pos[1], f.pos[2]);
       const slotOf = (s: [string, number] | null): Slot | null => (s ? { material: s[0], count: s[1] } : null);
       this.cells.set(key, {
         input: slotOf(f.input),
@@ -350,9 +352,10 @@ export function filterFurnaceSaves(
   cells: readonly FurnaceSave[],
   edits: ReadonlyMap<string, number>,
   furnaceId: number | undefined,
+  keyOf: (x: number, y: number, z: number) => string = cellKey,
 ): FurnaceSave[] {
   return cells.filter((f) => {
-    const id = edits.get(`${f.pos[0]},${f.pos[1]},${f.pos[2]}`);
+    const id = edits.get(keyOf(f.pos[0], f.pos[1], f.pos[2]));
     return id === undefined || id === furnaceId;
   });
 }

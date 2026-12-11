@@ -124,6 +124,12 @@ export const SUITES = [
     cmd: 'npm run test:mods',
     label: 'mod 分发层：schema / 生成器幂等 / 端到端注册 / 存档往返 / 图集预检',
   },
+  {
+    id: 'planet',
+    group: 'engine',
+    cmd: 'npm run test:planet',
+    label: '行星拓扑 / 接缝生成与光照 / 环游 / 存档 / DOM 创建',
+  },
   { id: 'retention', group: 'engine', cmd: 'npm run test:retention', label: '区块驻留 / 配置竞态' },
   { id: 'terrain-system', group: 'engine', cmd: 'npm run test:terrain-system', label: '方块表 / 群系 / 矿脉 139 组' },
   { id: 'block-id-budget', group: 'engine', cmd: 'npm run test:ids', label: '方块 id 预算守卫' },

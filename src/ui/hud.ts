@@ -20,7 +20,7 @@ import { TERRAIN_MODE_OPTIONS, type TerrainMode, WORLD_TYPE_OPTIONS, type WorldT
 import { CampfirePanel } from './campfire';
 import { type CraftingHost, CraftingPanel } from './crafting';
 
-type PlanetSize = Extract<WorldDescriptor, { type: 'planet' }>['size'];
+type PlanetSize = NonNullable<Extract<WorldDescriptor, { type: 'planet' }>['size']>;
 
 /**
  * HUD 与全部界面：标题屏 / 加载 / 快捷栏 / 生命饥饿 / 方块库 / 暂停菜单 / 设置页 / 死亡界面。
@@ -1031,43 +1031,18 @@ export class HUD {
     }
   }
 
-  /** 行星旅程信息；null（或非行星世界）隐藏。坐标先经行星拓扑规范化。 */
-  setPlanetInfo(info: object | null) {
+  /** 行星旅程信息；null 隐藏。坐标由组装根传入规范值。 */
+  setPlanetInfo(info: { x: number; z: number; latitude: string; sectors: number; lines: number; size: number } | null) {
     if (!info) {
       this.journeyEl.style.display = 'none';
       this.journeyEl.textContent = '';
       return;
     }
-    const data = info as Record<string, unknown>;
-    const journey = planetRecord(data.journey);
-    const descriptor = planetRecord(data.descriptor) ?? planetRecord(data.world);
-    if (data.type === 'infinite' || descriptor?.type === 'infinite') {
-      this.journeyEl.style.display = 'none';
-      this.journeyEl.textContent = '';
-      return;
-    }
-    const canonical =
-      planetRecord(data.canonical) ??
-      planetRecord(data.coords) ??
-      planetRecord(data.coordinates) ??
-      planetRecord(data.position) ??
-      planetRecord(data.pos);
-    const x = planetNumber(canonical?.x ?? data.canonicalX ?? data.cx ?? data.x);
-    const z = planetNumber(canonical?.z ?? data.canonicalZ ?? data.cz ?? data.z);
-    const size = planetNumber(data.size ?? data.planetSize ?? descriptor?.size);
-    const climate = planetClimate(data.climate ?? data.biome ?? data.weather);
-    const sectors = planetProgress(
-      data.visitedSectors ?? data.sectorsVisited ?? journey?.sectors ?? data.sectors,
-      'visited',
-    );
-    const lines = planetProgress(
-      data.completedLines ?? data.linesCompleted ?? journey?.lines ?? data.lines,
-      'completed',
-    );
     this.journeyEl.textContent = [
-      `行星尺寸 ${size ?? '未知'} · 规范坐标 ${x ?? '?'}, ${z ?? '?'}`,
-      `气候 ${climate} · sectors ${sectors}/256 · lines ${lines}/32`,
+      `行星 ${info.size.toLocaleString()} 格 · 规范坐标 ${Math.floor(info.x)}, ${Math.floor(info.z)}`,
+      `${info.latitude} · 探索 ${info.sectors}/256 扇区 · 环游线 ${info.lines}/32`,
     ].join('\n');
+    this.journeyEl.style.whiteSpace = 'pre-line';
     this.journeyEl.style.display = '';
   }
 
@@ -2272,31 +2247,6 @@ function planetRecord(value: unknown): Record<string, unknown> | null {
 
 function planetNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? Math.floor(value) : null;
-}
-
-function planetClimate(value: unknown): string {
-  if (typeof value === 'string' && value) return value;
-  const record = planetRecord(value);
-  const label = record?.label ?? record?.name ?? record?.id ?? record?.kind;
-  if (typeof label === 'string' && label) return label;
-  const temperature = planetNumber(record?.temperature ?? record?.temp);
-  const humidity = planetNumber(record?.humidity ?? record?.moisture);
-  if (temperature !== null || humidity !== null) {
-    return `温度 ${temperature ?? '?'} / 湿度 ${humidity ?? '?'}`;
-  }
-  return '未知';
-}
-
-function planetProgress(value: unknown, completedKey: string): number {
-  const direct = planetNumber(value);
-  if (direct !== null) return direct;
-  if (Array.isArray(value)) return value.length;
-  if (value instanceof Set) return value.size;
-  const record = planetRecord(value);
-  const count = planetNumber(record?.[completedKey] ?? record?.count ?? record?.completed ?? record?.visited);
-  if (count !== null) return count;
-  if (record) return Object.values(record).filter((v) => v === true).length;
-  return 0;
 }
 
 function hashSeed(s: string): number {
