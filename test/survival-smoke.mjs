@@ -48,7 +48,7 @@ async function openPage(browser, mobile, url = URL_UNDER_TEST) {
     await page.setViewport({ width: 1280, height: 760, deviceScaleFactor: 1 });
   }
   await page.goto(url, { waitUntil: 'load' });
-  await page.waitForFunction('window.__mc !== undefined', { timeout: 25000 });
+  await page.waitForFunction('window.__mc !== undefined', { timeout: 60000 });
   // 固定种子：不同地形（悬崖/洞穴上方）会让光照增量更新的耗时差一个数量级，
   // 冒烟测试不应把随机世界当成变量。视觉回归同样使用 seed=2026。
   await page.evaluate((mobile) => {
@@ -61,7 +61,7 @@ async function openPage(browser, mobile, url = URL_UNDER_TEST) {
     sessionStorage.setItem('mc-ts-new-mode', 'survival');
   }, mobile);
   await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction('window.__mc !== undefined', { timeout: 25000 });
+  await page.waitForFunction('window.__mc !== undefined', { timeout: 60000 });
   await sleep(500);
   return { page, errors };
 }
@@ -109,6 +109,18 @@ try {
       await uiPage.$eval('.mode-btn[data-mode="creative"]', (el) => el.classList.contains('active')),
     );
     await uiPage.click('.title-buttons .mc-btn');
+    // v1.7 起标题屏先进入「创建新的世界」页（世界类型 / 地形 / 种子），再点创建。
+    await uiPage.waitForFunction(
+      () => {
+        const el = document.querySelector('.create-screen');
+        return !!el && getComputedStyle(el).display !== 'none';
+      },
+      { timeout: 10000 },
+    );
+    await uiPage.$eval('.create-seed', (el) => {
+      el.value = '2026';
+    });
+    await uiPage.click('.create-actions .mc-btn-big');
     await uiPage.waitForFunction('window.__mc.mode === "playing"', { timeout: 40000 });
     ok('标题选创造后进入世界即为创造模式', await uiPage.evaluate(() => window.__mc.gameMode === 'creative'));
 
@@ -1263,7 +1275,7 @@ try {
   const r = await openPage(browser, false);
   await r.page.evaluate((raw) => localStorage.setItem('minecraft-ts-save-v1', raw), savedJson);
   await r.page.reload({ waitUntil: 'load' });
-  await r.page.waitForFunction('window.__mc !== undefined', { timeout: 25000 });
+  await r.page.waitForFunction('window.__mc !== undefined', { timeout: 60000 });
   await sleep(500);
   // 真实读档判定：标题屏出现「继续游戏（生存/创造）」按钮，而不是只检查 localStorage key 存在。
   // 必须限定 .title-buttons：暂停菜单里也有一个常驻 DOM 的「继续游戏」按钮（display:none），

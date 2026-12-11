@@ -264,6 +264,10 @@ async function boot() {
   }
   const pendingSeed = sessionStorage.getItem('mc-ts-new-seed');
   const pendingModeRaw = sessionStorage.getItem('mc-ts-new-mode');
+  /** 创建世界页写 autostart 后 reload；消费后必须直接进入，否则会回到标题再开创建页。
+   *  与 pendingSeed 分开：测试会用 pendingSeed 固定世界种子，但不应跳过标题页。 */
+  const pendingAutoStart = sessionStorage.getItem('mc-ts-new-autostart') === '1';
+  sessionStorage.removeItem('mc-ts-new-autostart');
   const pendingWorldTypeRaw = sessionStorage.getItem('mc-ts-new-world-type');
   const pendingTerrainRaw = sessionStorage.getItem('mc-ts-new-terrain');
   // H02：卸载镜像（同步写 localStorage）可能比主后端最后一次自动保存更新
@@ -2094,6 +2098,7 @@ async function boot() {
     sessionStorage.setItem('mc-ts-new-mode', m ?? 'survival');
     sessionStorage.setItem('mc-ts-new-world-type', nextWorldType);
     sessionStorage.setItem('mc-ts-new-terrain', nextWorldType === 'flat' ? 'heightfield' : nextTerrainMode);
+    sessionStorage.setItem('mc-ts-new-autostart', '1');
     location.reload();
   }
 
@@ -3381,7 +3386,13 @@ async function boot() {
   if (!saved) player.spawn();
   for (let i = 0; i < 5; i++) entities.trySpawnNear(player.pos);
   hud.setLoading(null);
-  hud.showTitle(true);
+  if (pendingAutoStart) {
+    // 「创建新的世界」→ 清档 → reload：直接进入刚创建的世界，
+    // 不再回到标题（旧流程没有入口按钮，会形成创建页死循环）。
+    await startGame(false);
+  } else {
+    hud.showTitle(true);
+  }
   if (loadWarning) hud.toast(loadWarning);
   engine.start();
   // 运行时诊断组：每 10 秒采样一次，异常集合变化时才输出（避免刷屏）

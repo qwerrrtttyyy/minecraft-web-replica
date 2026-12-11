@@ -295,7 +295,20 @@ await mob.waitForFunction('window.__mc && window.__mc.mode === "title"', { timeo
 await sleep(1500);
 await mob.screenshot({ path: `${SHOTS}/10-mobile-title.png` });
 await mob.evaluate(() => {
-  [...document.querySelectorAll('.title-buttons .mc-btn')][0]?.click();
+  document.querySelector('.title-buttons .mc-btn')?.click();
+});
+await mob.waitForFunction(
+  () => {
+    const el = document.querySelector('.create-screen');
+    return !!el && getComputedStyle(el).display !== 'none';
+  },
+  { timeout: 10000 },
+);
+await mob.$eval('.create-seed', (el) => {
+  el.value = '2026';
+});
+await mob.evaluate(() => {
+  document.querySelector('.create-actions .mc-btn-big')?.click();
 });
 await mob.waitForFunction('window.__mc.mode === "playing"', { timeout: 90000 });
 await sleep(3500);

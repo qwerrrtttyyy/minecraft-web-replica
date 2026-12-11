@@ -124,7 +124,18 @@ try {
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction('window.__mc !== undefined', { timeout: 30000 });
   await page.click('.mode-btn[data-mode="creative"]');
-  await page.click('.title-buttons .mc-btn-big');
+  await page.click('.title-buttons .mc-btn');
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('.create-screen');
+      return !!el && getComputedStyle(el).display !== 'none';
+    },
+    { timeout: 10000 },
+  );
+  await page.$eval('.create-seed', (el) => {
+    el.value = '2026';
+  });
+  await page.click('.create-actions .mc-btn-big');
   await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 60000 });
   await page.evaluate(() => {
     window.__mc.chunks.setRenderDistance(4);
@@ -461,7 +472,18 @@ try {
   await legacyPage.goto(legacyUrl, { waitUntil: 'load' });
   await legacyPage.waitForFunction('window.__mc !== undefined', { timeout: 30000 });
   await legacyPage.click('.mode-btn[data-mode="creative"]');
-  await legacyPage.click('.title-buttons .mc-btn-big');
+  await legacyPage.click('.title-buttons .mc-btn');
+  await legacyPage.waitForFunction(
+    () => {
+      const el = document.querySelector('.create-screen');
+      return !!el && getComputedStyle(el).display !== 'none';
+    },
+    { timeout: 10000 },
+  );
+  await legacyPage.$eval('.create-seed', (el) => {
+    el.value = '2026';
+  });
+  await legacyPage.click('.create-actions .mc-btn-big');
   await legacyPage.waitForFunction('window.__mc.mode === "playing"', { timeout: 60000 });
   await sleep(2500);
   const legacy = await legacyPage.evaluate(() => ({

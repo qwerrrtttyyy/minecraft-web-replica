@@ -257,7 +257,20 @@ try {
 
   // 进入游戏 → 菜单 → 设置
   await page.evaluate(() => {
-    [...document.querySelectorAll('.title-buttons .mc-btn')][0]?.click();
+    document.querySelector('.title-buttons .mc-btn')?.click();
+  });
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('.create-screen');
+      return !!el && getComputedStyle(el).display !== 'none';
+    },
+    { timeout: 10000 },
+  );
+  await page.$eval('.create-seed', (el) => {
+    el.value = '2026';
+  });
+  await page.evaluate(() => {
+    document.querySelector('.create-actions .mc-btn-big')?.click();
   });
   await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 90000 });
   await sleep(1500);
@@ -859,7 +872,20 @@ try {
 
   // 移动端菜单入口
   await mob.evaluate(() => {
-    [...document.querySelectorAll('.title-buttons .mc-btn')][0]?.click();
+    document.querySelector('.title-buttons .mc-btn')?.click();
+  });
+  await mob.waitForFunction(
+    () => {
+      const el = document.querySelector('.create-screen');
+      return !!el && getComputedStyle(el).display !== 'none';
+    },
+    { timeout: 10000 },
+  );
+  await mob.$eval('.create-seed', (el) => {
+    el.value = '2026';
+  });
+  await mob.evaluate(() => {
+    document.querySelector('.create-actions .mc-btn-big')?.click();
   });
   await mob.waitForFunction('window.__mc.mode === "playing"', { timeout: 90000 });
   await sleep(2500);
