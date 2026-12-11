@@ -77,8 +77,8 @@ describe('wasteland', () => {
       WASTELAND_NAMES.every((n, i) => reg.byNameGet(n)?.id === 256 + i),
     );
     ok(
-      '256~280 用满后 mod 分配器起点后移到 281、容量 65255',
-      MOD_BLOCK_ID_START === 281 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65255,
+      '历次内容用满 256~306 后 mod 分配器起点后移到 315、容量 65221',
+      MOD_BLOCK_ID_START === 315 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65221,
     );
     ok(
       '鬼火火把十字面 12 级光源、鬼火灯笼 14 级、余烬岩 5 级（荒芜冷光体系）',

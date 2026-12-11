@@ -67,36 +67,11 @@
 - 新增联机纯逻辑 / 协议 / 预算 / 房间码 / 实体同步回归；`test:smoke`、`test:mobile`、`test:visual` 全绿。
 - 五段合入后审查修复 7 项（慢 peer 补发豁免、实体源接线、访客门控、资源释放等）均补回归。
 
-### 内容更新：热带群系与高温生存
-
-- **3 个热带群系**：`palm_beach` 棕榈岛滩（暖岸格 `height ≥ SEA_LEVEL && ≤ SEA_LEVEL+1 && t>0.66`，抢占 beach 域）、`mangrove` 红树林湿地（`t>0.68 && m>0.62` 低洼，抢占 jungle 域）、`volcano` 火山岛（`t>0.82 && m<0.5`，抢占 mesa/desert 极端热端域）——遵循「抢占台账」契约，旧谓词一字不改；jungle 已是湿热雨林，不重复建设。
-- **26 种方块 id 230~255 末位追加**（棕榈原木起、红树树苗收尾，内置总数 **227**、最大 id **255**）：棕榈木套件 6（原木 / 木板 / 树叶 / 树苗 / 全皮原木 / 茅草块）、椰子系 3、红树林系 4、火山系 5（黑沙 / 火山岩 / 浮石 / 硫磺 / 熔岩壳）、贝壳与装饰 4（海螺 / 星砂 / 浮木 / 热带草丛）、照明与底座 4（棕榈灯 14 级光 / 喷气口 6 级光 / 提基火把 14 级光 / 红树树苗）。
-- **中暑机制（镜像寒冷侧）**：高温列正午暴晒积累热应激（`environmentHeat` 按温度超出幅度 × 日晒线性缩放），树荫 / 屋檐衰减、泡水清零、椰子系做下游资源；新增 `HeatWaveSystem` 热浪周期事件（镜像寒潮四阶段，seed + 游戏日确定性派生，不新增存档字段），热浪期惩罚叠加、中暑节拍加速。伤害走新 `DamageKind 'overheat'`。设置项 `heatWave` 默认开，随「天气与季节」总闸联动。
-- **2 种热带生物**：沙滩蟹（palm_beach / mangrove / volcano 地表漫步，掉蟹腿 `item:crab_leg`，可熔炼成熟蟹腿）、鹦鹉（热带群系上空飞行日行，掉羽毛）——条件刷挂 `maintainPopulation`，`biomeAt` 由组装根注入。
-- **结构**：棕榈岛滩 / 红树林的村庄房改用棕榈木 + 茅草配色板；新增 `tropical_ruin` 火山岛遗留遗迹（7×7 火山岩残垣 + 熔岩壳发光缝）。
-- **6 种插件热带花卉 id 92~97**（内置 1..158 段历史洞位）：朱槿 / 鸡蛋花 / 天堂鸟 / 红掌 / 火炬姜 / 积水凤梨，均 flower trait + 蜜源，只落在 3 个热带群系。
-- **树种扩展**：`TreeSpecies` 新增 `palm`（裸干 + 顶部羽状散开叶冠）与 `mangrove`（基部支柱根 + 低矮宽冠），自然树与树苗共用同一份 `buildTree`。
-- 图集 28 + 2 张新纹理全部追加在末尾，既有 tile 索引不变。
-
-### 兼容性
-
-- 方块 id 严格末位追加（230~255），旧存档 `edits` 差分不受影响；地形生成随新群系规则变化（暖岸出现棕榈滩、极端热端出现火山岛）。
-- **mod 方块自动分配器起点 230 → 256（容量 65280）**——「id 只追加」是硬规则，230~255 已被本次内置方块占满，mod 起点只能顺延到 256；`MAX_BLOCK_ID` 保持 65535（`Uint16Array`）。
-- 插件花卉进入 92~97 洞位：`botanyContent` 存档差分按方块名持久化，不依赖 id 稳定。
-
-### 验证
-
-- 新增 `test:tropic` 45 项挂入 `verify` / `verify:node` 与 `test-suites.mjs`（gameplay 组）：方块段完整性、群系配置与固定 seed 实证、树形结构、`environmentHeat` / `heatstrokeDue` / `HeatWaveSystem` 纯逻辑、行为树、结构模板账本、插件花卉 spawn 域。
-- `test:terrain-system` 扩为 140 组（**27 群系**，新增棕榈岛滩 / 红树林 / 火山岛）；`test:ids` 账本更新为「内置 227 / 最大 255 / 插件 28 种（新增 92~97 段）/ mod 起点 256 / 容量 65280」。
-- `check-docs` 群系计数口径同步为 27（README / ARCHITECTURE / TESTING / AGENTS）。
-- **`test:perf` 保留 main 版 min-of-5 + 50ms 绝对阈值**，开 / 关比值降级为打印项：比值对「on / off 同步退化」完全失明（`fire.ts` 加全图扫描时两边一起慢，比值不变），且 1.5× 相对实测 1.07× 只有 1.4 倍余量，跨 CI 机器极易 flaky。AGENTS.md / docs/TESTING 口径同步。
-- 地形回归适配新群系：`test:terrain` 矿脉扫描改为多候选区块取含煤样本（火山岛地层不产矿属合法新行为）、跨区块树冠搜索扩至 400 seed 并加镜像根位；`test:structure` / `test:wind` / `test:save-v3-palette` / `test:block-registry-namespace` / `test:botany-rules` 的 id 预算与结构 kinds 断言同步（230~255 被内置占满后 mod 起点后移到 256）。
-
-
 ### 工程改进：存档迁移守卫（取自 #83）
 
 - 新增 `test/save-migration.test.ts` 与 golden 快照 `test/fixtures/save-v3.schema.json`：v3 顶层字段集合增删必须同步快照并在 CHANGELOG 说明兼容性；v1 / v2 / 未知版本 / 非对象输入一律判 `null`；`dayTime` 越界整档拒绝；palette 越界索引不污染载档结果。
 - 挂入 `verify` / `verify:node` / CI 阶段 5 与 `test-suites.mjs` 清单；`#83` 的 `terrainTypes.ts` 拆分与 `noUnused*` 收紧属纯工程重构，留作后续独立 PR，不阻塞本次功能集成。
+
 ### 移动端稳定性（#94）
 
 ### 性能
@@ -248,6 +223,31 @@
 
 > 版本回溯：本条目原以 `1.7.0-alpha.1` 记录（PR #81 → main `ec4d15e`，未打 tag）；
 > 迭代版号不快进、沿 1.6.x 补丁线编号，2026-12-06 改标为 `1.6.4`。
+
+### 内容更新：热带群系与高温生存
+
+- **3 个热带群系**：`palm_beach` 棕榈岛滩（暖岸格 `height ≥ SEA_LEVEL && ≤ SEA_LEVEL+1 && t>0.66`，抢占 beach 域）、`mangrove` 红树林湿地（`t>0.68 && m>0.62` 低洼，抢占 jungle 域）、`volcano` 火山岛（`t>0.82 && m<0.5`，抢占 mesa/desert 极端热端域）——遵循「抢占台账」契约，旧谓词一字不改；jungle 已是湿热雨林，不重复建设。
+- **26 种方块 id 230~255 末位追加**（棕榈原木起、红树树苗收尾，内置总数 **227**、最大 id **255**）：棕榈木套件 6（原木 / 木板 / 树叶 / 树苗 / 全皮原木 / 茅草块）、椰子系 3、红树林系 4、火山系 5（黑沙 / 火山岩 / 浮石 / 硫磺 / 熔岩壳）、贝壳与装饰 4（海螺 / 星砂 / 浮木 / 热带草丛）、照明与底座 4（棕榈灯 14 级光 / 喷气口 6 级光 / 提基火把 14 级光 / 红树树苗）。
+- **中暑机制（镜像寒冷侧）**：高温列正午暴晒积累热应激（`environmentHeat` 按温度超出幅度 × 日晒线性缩放），树荫 / 屋檐衰减、泡水清零、椰子系做下游资源；新增 `HeatWaveSystem` 热浪周期事件（镜像寒潮四阶段，seed + 游戏日确定性派生，不新增存档字段），热浪期惩罚叠加、中暑节拍加速。伤害走新 `DamageKind 'overheat'`。设置项 `heatWave` 默认开，随「天气与季节」总闸联动。
+- **2 种热带生物**：沙滩蟹（palm_beach / mangrove / volcano 地表漫步，掉蟹腿 `item:crab_leg`，可熔炼成熟蟹腿）、鹦鹉（热带群系上空飞行日行，掉羽毛）——条件刷挂 `maintainPopulation`，`biomeAt` 由组装根注入。
+- **结构**：棕榈岛滩 / 红树林的村庄房改用棕榈木 + 茅草配色板；新增 `tropical_ruin` 火山岛遗留遗迹（7×7 火山岩残垣 + 熔岩壳发光缝）。
+- **6 种插件热带花卉 id 92~97**（内置 1..158 段历史洞位）：朱槿 / 鸡蛋花 / 天堂鸟 / 红掌 / 火炬姜 / 积水凤梨，均 flower trait + 蜜源，只落在 3 个热带群系。
+- **树种扩展**：`TreeSpecies` 新增 `palm`（裸干 + 顶部羽状散开叶冠）与 `mangrove`（基部支柱根 + 低矮宽冠），自然树与树苗共用同一份 `buildTree`。
+- 图集 28 + 2 张新纹理全部追加在末尾，既有 tile 索引不变。
+
+### 兼容性
+
+- 方块 id 严格末位追加（230~255），旧存档 `edits` 差分不受影响；地形生成随新群系规则变化（暖岸出现棕榈滩、极端热端出现火山岛）。
+- **mod 方块自动分配器起点 230 → 256（容量 65280）**——「id 只追加」是硬规则，230~255 已被本次内置方块占满，mod 起点只能顺延到 256；`MAX_BLOCK_ID` 保持 65535（`Uint16Array`）。
+- 插件花卉进入 92~97 洞位：`botanyContent` 存档差分按方块名持久化，不依赖 id 稳定。
+
+### 验证
+
+- 新增 `test:tropic` 45 项挂入 `verify` / `verify:node` 与 `test-suites.mjs`（gameplay 组）：方块段完整性、群系配置与固定 seed 实证、树形结构、`environmentHeat` / `heatstrokeDue` / `HeatWaveSystem` 纯逻辑、行为树、结构模板账本、插件花卉 spawn 域。
+- `test:terrain-system` 扩为 140 组（**27 群系**，新增棕榈岛滩 / 红树林 / 火山岛）；`test:ids` 账本更新为「内置 227 / 最大 255 / 插件 28 种（新增 92~97 段）/ mod 起点 256 / 容量 65280」。
+- `check-docs` 群系计数口径同步为 27（README / ARCHITECTURE / TESTING / AGENTS）。
+- **`test:perf` 保留 main 版 min-of-5 + 50ms 绝对阈值**，开 / 关比值降级为打印项：比值对「on / off 同步退化」完全失明（`fire.ts` 加全图扫描时两边一起慢，比值不变），且 1.5× 相对实测 1.07× 只有 1.4 倍余量，跨 CI 机器极易 flaky。AGENTS.md / docs/TESTING 口径同步。
+- 地形回归适配新群系：`test:terrain` 矿脉扫描改为多候选区块取含煤样本（火山岛地层不产矿属合法新行为）、跨区块树冠搜索扩至 400 seed 并加镜像根位；`test:structure` / `test:wind` / `test:save-v3-palette` / `test:block-registry-namespace` / `test:botany-rules` 的 id 预算与结构 kinds 断言同步（230~255 被内置占满后 mod 起点后移到 256）。
 
 ## [1.6.3] 正式版 - 2026-12-05
 

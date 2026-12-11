@@ -1835,6 +1835,8 @@ async function boot() {
     entities.villageEnabled = settings.villageContent;
     heatWave.enabled = settings.weather && settings.heatWave;
     dustStorm.enabled = settings.weather && settings.dustStorm;
+    sandStorm.enabled = settings.weather && settings.sandStorm;
+    geology.enabled = settings.weather && settings.geology;
     chunks.transparentSortEnabled = settings.sortTransparent;
     applyVanillaUI(settings.vanillaUI);
   };
