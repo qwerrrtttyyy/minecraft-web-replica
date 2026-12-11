@@ -66,9 +66,48 @@ async function openPage(browser, mobile, url = URL_UNDER_TEST) {
   return { page, errors };
 }
 
+/**
+ * 等待进入游玩态；失败时把页面真实状态与已收集的控制台错误一起抛出。
+ * 只报「Waiting failed: 40000ms exceeded」时无法区分「没点中创建」「reload 后 WebGL 起不来」
+ * 「还在加载」三种情况，CI 日志里看不到任何线索（曾因此盲猜一轮）。
+ */
+async function waitPlaying(page, label, errors = [], timeout = 40000) {
+  try {
+    await page.waitForFunction('window.__mc.mode === "playing"', { timeout });
+  } catch (e) {
+    const state = await page
+      .evaluate(() => ({
+        hasMc: typeof window.__mc !== 'undefined',
+        mode: window.__mc?.mode ?? null,
+        readyState: document.readyState,
+        url: location.href,
+        autostart: sessionStorage.getItem('mc-ts-new-autostart'),
+        seed: sessionStorage.getItem('mc-ts-new-seed'),
+        createVisible: (() => {
+          const c = document.querySelector('.create-screen');
+          return c ? getComputedStyle(c).display !== 'none' : null;
+        })(),
+        loadingText: document.querySelector('.loading-title')?.textContent ?? null,
+        progress: document.querySelector('.loading-fill')?.style?.width ?? null,
+        webgl: (() => {
+          try {
+            const c = document.createElement('canvas');
+            return !!(c.getContext('webgl2') ?? c.getContext('webgl'));
+          } catch (err) {
+            return 'throw:' + String(err).slice(0, 60);
+          }
+        })(),
+      }))
+      .catch((err) => ({ evalError: String(err).slice(0, 160) }));
+    throw new Error(
+      `${label} 未进入 playing（${e.message}）state=${JSON.stringify(state)} console=${JSON.stringify(errors.slice(-6))}`,
+    );
+  }
+}
+
 async function startGame(page) {
   await page.evaluate(() => window.__mc.startGame(false));
-  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 40000 });
+  await waitPlaying(page, 'startGame');
   await sleep(700);
 }
 
@@ -102,7 +141,7 @@ const browser = await puppeteer.launch({
 try {
   // ============ 回归：标题 UI → 状态机 / 事件 / 流式加载 ============
   {
-    const { page: uiPage } = await openPage(browser, false);
+    const { page: uiPage, errors: uiErrors } = await openPage(browser, false);
     await uiPage.click('.mode-btn[data-mode="creative"]');
     ok(
       '标题页可选择创造模式',
@@ -121,7 +160,7 @@ try {
       el.value = '2026';
     });
     await uiPage.click('.create-actions .mc-btn-big');
-    await uiPage.waitForFunction('window.__mc.mode === "playing"', { timeout: 40000 });
+    await waitPlaying(uiPage, '标题选创造后进入世界', uiErrors);
     ok('标题选创造后进入世界即为创造模式', await uiPage.evaluate(() => window.__mc.gameMode === 'creative'));
 
     await uiPage.evaluate(() => {
