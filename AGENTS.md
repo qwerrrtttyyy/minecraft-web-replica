@@ -81,6 +81,8 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 
 1.7.0-alpha.2「地脉苏醒」更新后：新增 `test:geology` 挂入 verify 与 verify:node（gameplay 组 / CI 阶段 6）；**零新增方块 id / 零新增群系 / 零新增存档字段**，`test:ids` 与 `test:terrain-system` 账本不变；版本按规则从 `1.7.0-alpha.1` 逐级推进到 `1.7.0-alpha.2`（不跨 minor、不跳阶段），`RELEASE` 保持 `v1`。设计契约见 `docs/GEO-UPDATE.md`，调度见 `docs/GEO-UPDATE-PLAN.md`。
 
+最终集成（1.6.7）后：群系 **35**（新增雪峰 / 远山脊 / 礁屿），内置方块 **278**、最大 id **306**；内置插件「飘摇的植物」占 **307~314**，mod 分配器起点后移到 **315**（容量 **65221**）；`test:prairie` / `test:snowpeak` / `test:distant-horizon` / `test:sway-plants` / `test:save-migration` 均已挂入 verify 与 verify:node。
+
 **执行顺序**：纯逻辑测试全部由 Vitest 直吃 `src` TS，无快照前置；`npm run test:vitest` 覆盖全部 `test/*.test.ts`，`verify:node` 为本地 Node 侧门禁。
 
 Linux 无 GPU 环境只跑浏览器组：

@@ -1,8 +1,8 @@
 /**
- * 「飘摇的植物」内容更新回归（插件 id 198~205 末位追加）。
+ * 「飘摇的植物」内容更新回归（插件 id 307~314 末位追加）。
  *
  * 覆盖：
- * - 8 种风摇植物的 id 契约（198~205 无空洞、插件段末位追加、旧 id 不动）
+ * - 8 种风摇植物的 id 契约（307~314 无空洞、插件段末位追加、旧 id 不动）
  * - crossHeight / 群系 spawn / trait 结构
  * - 7 条新规则的纯函数行为（确定性 fake ctx，不依赖概率收敛）
  * - 自然生成选种：群系权重、nearWater 约束、确定性
@@ -16,6 +16,7 @@ import {
 } from '../src/plugins/builtin/botanySway';
 import type { PlantRule, PlantRuleContext } from '../src/world/plantRules';
 import type { WindSample } from '../src/world/wind';
+import { builtinPlugins } from '../src/plugins/builtin';
 
 const planSpawn = planSwaySpawn;
 
@@ -84,6 +85,10 @@ const noWind: WindSample = { dx: 1, dz: 0, strength: 0, gust: 0 };
 const strongWind: WindSample = { dx: 1, dz: 0, strength: 0.6, gust: 0.8 };
 
 describe('sway-plants', () => {
+  it('内置插件已登记到组装根（否则方块与规则永不生效）', () => {
+    expect(builtinPlugins.some((p) => p.manifest.id === 'core:sway-plants')).toBe(true);
+  });
+
   it('8 种风摇植物占用 307~314，无空洞、既有段不动', () => {
     expect(SWAY_PLANTS.length).toBe(8);
     expect(new Set(SWAY_PLANTS.map((p) => p.id)).size).toBe(8);
