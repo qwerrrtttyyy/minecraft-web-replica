@@ -388,9 +388,11 @@
   min-height: 44px;
 }
 
-/* 粗指针设备：所有可点击行保持大命中区 */
+/* 粗指针设备：所有可点击行保持大命中区。
+ * 快捷栏是例外：9 格 × 44px = 396px，在 390px 竖屏上必然横向溢出（冒烟实测
+ * hotbarRight 超出视口）。styles.css 的移动端媒体查询已把它压到 36px，
+ * 这里不再用 min-width 顶回去。 */
 @media (pointer: coarse) {
-  .hotbar-slot,
   .crafting-cell,
   .palette-cell,
   .trade-row {

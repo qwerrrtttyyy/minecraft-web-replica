@@ -1488,7 +1488,11 @@ try {
     };
   });
   ok('页面无横向溢出', layout.scrollW <= layout.innerW + 1, `${layout.scrollW}/${layout.innerW}`);
-  ok('快捷栏在视口内', layout.hotbarLeft >= 0 && layout.hotbarRight <= layout.innerW);
+  ok(
+    '快捷栏在视口内',
+    layout.hotbarLeft >= 0 && layout.hotbarRight <= layout.innerW,
+    `${Math.round(layout.hotbarLeft)}..${Math.round(layout.hotbarRight)} / ${layout.innerW}`,
+  );
   ok(
     '状态条不遮挡快捷栏',
     layout.statsBottom <= layout.hotbarTop + 1,
