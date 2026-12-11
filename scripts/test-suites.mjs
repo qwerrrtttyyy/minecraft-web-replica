@@ -83,6 +83,12 @@ export const SUITES = [
   { id: 'edits', group: 'engine', cmd: 'npm run test:edits', label: '世界编辑差分' },
   { id: 'save-v3', group: 'engine', cmd: 'npm run test:save-v3', label: '存档 v3 palette / 两阶段解析 / 缺 mod 降级' },
   {
+    id: 'save-migration',
+    group: 'engine',
+    cmd: 'npm run test:save-migration',
+    label: '存档迁移守卫（golden schema / 坏档拒绝）',
+  },
+  {
     id: 'storage-access',
     group: 'engine',
     cmd: 'npm run test:storage-access',
@@ -130,6 +136,7 @@ export const SUITES = [
 
   // ---- 5. 内容 / 摄影 / 3D 实验 ----
   { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },
+  { id: 'post-fx-logic', group: 'content', cmd: 'npm run test:post-fx-logic', label: '后处理三档纯逻辑' },
   { id: 'structure', group: 'content', cmd: 'npm run test:structure', label: '静态结构 21 项' },
   { id: 'photo', group: 'content', cmd: 'npm run test:photo', label: '摄影模式 50 项' },
 
@@ -155,11 +162,65 @@ export const SUITES = [
     cmd: 'npm run test:wasteland',
     label: '荒芜的大陆：群系 / 方块段 / 干燥 / 沙尘暴 / 结构',
   },
+  {
+    id: 'desert',
+    group: 'gameplay',
+    cmd: 'npm run test:desert',
+    label: '沙漠与绿洲：2 群系 / 10 方块段 / 芦苇·仙人掌蔓延 / 沙漠热应激 / 沙暴',
+  },
+  {
+    id: 'desert-perf',
+    group: 'gameplay',
+    cmd: 'npm run test:desert-perf',
+    label: '沙漠与绿洲每拍成本守卫（蔓延 + 热应激 + 沙暴，开 / 关对照 min-of-5）',
+  },
+  {
+    id: 'geology',
+    group: 'gameplay',
+    cmd: 'npm run test:geology',
+    label: '地脉苏醒：应力轴 / 三灾害联动 / 改写 record 口径 / 分帧队列 / 版本不快进',
+  },
+  {
+    id: 'sway-plants',
+    group: 'gameplay',
+    cmd: 'npm run test:sway-plants',
+    label: '飘摇的植物：id 段 307~314 / crossHeight / 风场联动规则 / 生成权重',
+  },
+  {
+    id: 'prairie',
+    group: 'gameplay',
+    cmd: 'npm run test:prairie',
+    label: '草原生态：方块段 / 结构 / 生物刷新 / 生成概率',
+  },
+  {
+    id: 'snowpeak',
+    group: 'gameplay',
+    cmd: 'npm run test:snowpeak',
+    label: '山地之王：雪峰群系 / 方块段 295~302 / 生成实证',
+  },
+  {
+    id: 'distant-horizon',
+    group: 'gameplay',
+    cmd: 'npm run test:distant-horizon',
+    label: '遥远的地平线：远山/礁屿群系 / 方块段 303~306 / 超视距 LOD',
+  },
   { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
   { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
   { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归 + A2-6 穿戴闭环' },
   { id: 'tools', group: 'gameplay', cmd: 'npm run test:tools', label: 'A2-7 工具档位 / 采集等级 / 耐久' },
   { id: 'hooks', group: 'gameplay', cmd: 'npm run test:hooks', label: '玩家扩展点' },
+  {
+    id: 'combat',
+    group: 'gameplay',
+    cmd: 'npm run test:combat',
+    label: 'PR-1 战斗核心：蓄力 / 暴击 / 击退 / 横扫系数',
+  },
+  {
+    id: 'ranged',
+    group: 'gameplay',
+    cmd: 'npm run test:ranged',
+    label: 'PR-2 弓蓄力曲线 / 初速伤害映射 / 雪球物品与配方',
+  },
   { id: 'smelting', group: 'gameplay', cmd: 'npm run test:smelting', label: '熔炉烧炼' },
 
   // ---- 7. 浏览器实景（整组必须在同一个 xvfb-run 会话内）----
@@ -201,6 +262,7 @@ export const TOOLS = [
   'test/tuning-baseline.mjs',
   'test/tuning-nodebench.mjs',
   'test/mesher-fixture.ts',
+  'test/experiment-post.mjs',
 ];
 
 export const RESULTS_FILE = 'test/artifacts/verify-results.json';

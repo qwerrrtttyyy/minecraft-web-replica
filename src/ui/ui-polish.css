@@ -1,0 +1,454 @@
+/* ============================================================================
+ * ui-polish.css —— 视觉与体验精修层（原版像素风 · Vanilla Pixel Polish）
+ * ----------------------------------------------------------------------------
+ * 设计目标：在不改变任何 DOM 结构与游戏逻辑的前提下，精修 Java 版像素观感。
+ * 加载顺序：styles.css → vanilla-ui.css → 本文件（最后加载，作为增量覆盖）。
+ *
+ * 分区：
+ *   §0 设计令牌与全局基础
+ *   §1 标题屏与菜单
+ *   §2 游戏内 HUD（准星 / 快捷栏 / 状态条 / 经验条 / Toast）
+ *   §3 动画与微交互
+ *   §4 移动端触控
+ *   §5 无障碍与细节
+ *   §6 减少动效偏好（prefers-reduced-motion）
+ * ============================================================================ */
+
+/* ============================================================================
+ * §0 设计令牌与全局基础
+ * ============================================================================ */
+#ui {
+  /* 原版 GUI 灰阶 */
+  --mc-face: #c6c6c6;
+  --mc-hi: #ffffff;
+  --mc-lo: #555555;
+  --mc-dk: #000000;
+  /* 强调色：草绿 / 选中黄 / 危险红 / 冷蓝 */
+  --mc-accent: #7cc24e;
+  --mc-accent-deep: #4f9228;
+  --mc-sel: #ffffa0;
+  --mc-danger: #e02f27;
+  --mc-cold: #9fe0f2;
+  /* 统一的像素步进与节奏 */
+  --mc-step: 2px;
+  --mc-t-fast: 90ms;
+  --mc-t-med: 180ms;
+}
+
+/* 全局：所有按钮、滑杆、面板统一硬朗的像素聚焦；键盘可达性优先 */
+#ui button:focus-visible,
+#ui input:focus-visible,
+#ui select:focus-visible,
+#ui [role="button"]:focus-visible {
+  outline: var(--mc-step) solid var(--mc-sel);
+  outline-offset: var(--mc-step);
+  box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.75);
+}
+
+/* ============================================================================
+ * §1 标题屏与菜单
+ * ============================================================================ */
+
+/* 标题屏：叠加一层极淡的像素网格 + 上下暗角，让 Logo 更聚焦，纯 CSS 无外部资源 */
+.title-screen::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    radial-gradient(ellipse at 50% 18%, rgba(255, 255, 160, 0.08), transparent 62%);
+  background-size:
+    4px 4px,
+    4px 4px,
+    100% 100%;
+  z-index: 0;
+}
+/* 确保内容浮在网格之上，不被叠加层覆盖 */
+.title-inner {
+  position: relative;
+  z-index: 1;
+}
+
+/* Logo：多层原版立体投影 + 极缓慢的呼吸浮动，营造「像素招牌」质感 */
+.logo-wrap {
+  animation: mc-logo-float 6s ease-in-out infinite;
+  transform-origin: center center;
+}
+@keyframes mc-logo-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+.mc-logo {
+  text-shadow:
+    0 3px 0 #bdbdbd,
+    0 6px 0 #8f8f8f,
+    0 9px 0 #616161,
+    0 12px 0 #3d3d3d,
+    0 16px 22px rgba(0, 0, 0, 0.8);
+}
+
+/* 副标题：轻微字距呼吸，强化首屏层次 */
+.title-sub {
+  animation: mc-sub-breathe 4s ease-in-out infinite;
+}
+@keyframes mc-sub-breathe {
+  0%,
+  100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* 标题主按钮组：进入时逐项滑入（用 delay 制造节奏），不改交互时序 */
+.title-buttons .mc-btn,
+.title-buttons .mode-row {
+  animation: mc-btn-enter 360ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+.title-buttons > :nth-child(1) {
+  animation-delay: 40ms;
+}
+.title-buttons > :nth-child(2) {
+  animation-delay: 90ms;
+}
+.title-buttons > :nth-child(3) {
+  animation-delay: 140ms;
+}
+.title-buttons > :nth-child(4) {
+  animation-delay: 190ms;
+}
+.title-buttons > :nth-child(5) {
+  animation-delay: 240ms;
+}
+@keyframes mc-btn-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 按钮点击：像素下压手感（叠加在原版 hover 之上） */
+.mc-btn:active {
+  transform: translateY(2px);
+  filter: brightness(0.94);
+}
+
+/* 石板面板：进入时短促缩放 + 淡入，保留硬朗边框 */
+.overlay .mc-panel {
+  animation: mc-panel-in 200ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+@keyframes mc-panel-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* 加载进度：像素条纹流动，提示"正在生成世界"的活泼感 */
+.loading-fill {
+  background-image:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.16) 0 6px, transparent 6px 12px),
+    linear-gradient(#7cc24e, #4f9228);
+  background-size:
+    24px 24px,
+    100% 100%;
+  animation: mc-load-stripes 0.7s linear infinite;
+}
+@keyframes mc-load-stripes {
+  from {
+    background-position:
+      0 0,
+      0 0;
+  }
+  to {
+    background-position:
+      24px 0,
+      0 0;
+  }
+}
+
+/* ============================================================================
+ * §2 游戏内 HUD
+ * ============================================================================ */
+
+/* 准星：加一圈极淡的黑色外描边，任何地形上都清晰；交互时由 JS 无需改动 */
+.ch-arm {
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.9),
+    0 0 3px rgba(0, 0, 0, 0.5);
+}
+
+/* 快捷栏：选中槽位的白框轻微呼吸，提示当前手持 */
+.hotbar-slot.selected {
+  animation: mc-slot-breathe 1.8s ease-in-out infinite;
+}
+@keyframes mc-slot-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 3px rgba(0, 0, 0, 0.72),
+      inset 2px 2px 0 rgba(0, 0, 0, 0.5),
+      inset -2px -2px 0 rgba(255, 255, 255, 0.07),
+      0 0 0 4px rgba(255, 255, 255, 0.08);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px rgba(0, 0, 0, 0.72),
+      inset 2px 2px 0 rgba(0, 0, 0, 0.5),
+      inset -2px -2px 0 rgba(255, 255, 255, 0.07),
+      0 0 0 5px rgba(255, 255, 255, 0.28);
+  }
+}
+/* 物品图标：选中格浮起 1px，强化"拿在手上"的错觉 */
+.hotbar-slot.selected .slot-icon {
+  transform: translateY(-1px);
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.5));
+  transition: transform var(--mc-t-fast) ease-out;
+}
+
+/* 快捷栏槽位：所有图标统一像素渲染，杜绝模糊 */
+.hotbar-slot img,
+.hotbar-slot .slot-icon,
+.item-name {
+  image-rendering: pixelated;
+}
+/* 空槽图标进一步降透明度，与原版一致 */
+.hotbar-slot.empty .slot-icon {
+  opacity: 0.25;
+}
+
+/* 经验条：光泽从左到右轻扫，绿色更通透 */
+.xp-fill {
+  background-image:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.16), transparent 60%), linear-gradient(#7cf24b, #38b016);
+  box-shadow:
+    inset 0 -2px 0 rgba(0, 80, 0, 0.35),
+    0 0 6px rgba(124, 242, 75, 0.25);
+}
+
+/* 状态图标：低血量脉动更醒目（原动画之上补一层颜色提亮） */
+.stat-pip.low {
+  filter: drop-shadow(0 0 3px rgba(224, 47, 39, 0.6));
+}
+
+/* Toast：进入更"脆"的像素弹入，退出淡出 */
+.toast {
+  transition:
+    opacity var(--mc-t-med) ease,
+    transform var(--mc-t-med) cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.toast.show {
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+.toast:not(.show) {
+  transform: translateX(-50%) translateY(-8px) scale(0.96);
+}
+
+/* 物品名：切换时的轻微滑入（由 .show 类驱动） */
+.item-name {
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+  transform: translateY(4px);
+}
+.item-name.show {
+  transform: translateY(0);
+}
+
+/* 挖掘进度条：完成前的一抹高亮，反馈更清晰 */
+.mining-fill {
+  box-shadow: 0 0 4px rgba(139, 212, 90, 0.45);
+}
+
+/* ============================================================================
+ * §3 动画与微交互
+ * ============================================================================ */
+
+/* 图标按钮：hover 增加亮度与外发光，active 下压 */
+.icon-btn {
+  transition:
+    filter var(--mc-t-fast) linear,
+    transform var(--mc-t-fast) linear;
+}
+.icon-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.22) drop-shadow(0 2px 0 rgba(0, 0, 0, 0.5));
+}
+.icon-btn:active {
+  transform: translateY(1px);
+}
+
+/* 合成/烹饪格子：hover 时物品图标微抬，选中态加黄晕 */
+.crafting-cell:hover img,
+.cooking-slot:hover img,
+.palette-cell:hover img,
+.crafting-chip:hover img {
+  transform: translateY(-2px);
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.5));
+}
+.crafting-cell img,
+.cooking-slot img,
+.palette-cell img,
+.crafting-chip img {
+  transition:
+    transform var(--mc-t-fast) ease-out,
+    filter var(--mc-t-fast) ease-out;
+}
+
+/* 可合成产出：就绪时柔和脉冲，提示"可点击合成" */
+.crafting-result.ready {
+  animation: mc-ready-pulse 1.4s ease-in-out infinite;
+}
+@keyframes mc-ready-pulse {
+  0%,
+  100% {
+    box-shadow:
+      inset 2px 2px 0 rgba(0, 0, 0, 0.5),
+      0 0 0 0 rgba(255, 255, 160, 0);
+  }
+  50% {
+    box-shadow:
+      inset 2px 2px 0 rgba(0, 0, 0, 0.5),
+      0 0 0 3px rgba(255, 255, 160, 0.35);
+  }
+}
+
+/* 滚动条：原版灰阶硬朗风格，统一 WebKit / Firefox */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-track {
+  background: #2a2a2a;
+  box-shadow:
+    inset 1px 1px 0 #000,
+    inset -1px -1px 0 #4a4a4a;
+}
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(#7a7a7a, #5a5a5a);
+  border: 2px solid #3a3a3a;
+  border-top-color: #8a8a8a;
+  border-left-color: #8a8a8a;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(#9a9a9a, #6a6a6a);
+}
+* {
+  scrollbar-color: #6a6a6a #2a2a2a;
+  scrollbar-width: thin;
+}
+
+/* ============================================================================
+ * §4 移动端触控
+ * ============================================================================ */
+
+/* 虚拟摇杆：底盘加半透明凹槽与内高光，拇指盘按下时"沉入" */
+.joy-base--pe {
+  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.06), transparent 70%), rgba(26, 28, 34, 0.5);
+}
+.joy-knob--pe {
+  transition: transform 80ms linear;
+}
+.joy-zone:active .joy-knob--pe {
+  box-shadow:
+    inset 0 0 0 2px rgba(0, 0, 0, 0.4),
+    0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+/* 动作按钮：按下时下沉更明显，给出确定的触感反馈 */
+.tbtn--pe {
+  transition:
+    transform 70ms linear,
+    filter 70ms linear,
+    box-shadow 70ms linear;
+}
+.tbtn--pe:active {
+  transform: translateY(4px);
+  filter: brightness(1.15);
+}
+/* 触控命中区兜底：确保任何主题下最小 44×44 */
+.tbtn--pe {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* 粗指针设备：所有可点击行保持大命中区。
+ * 快捷栏是例外：9 格 × 44px = 396px，在 390px 竖屏上必然横向溢出（冒烟实测
+ * hotbarRight 超出视口）。styles.css 的移动端媒体查询已把它压到 36px，
+ * 这里不再用 min-width 顶回去。 */
+@media (pointer: coarse) {
+  .crafting-cell,
+  .palette-cell,
+  .trade-row {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* ============================================================================
+ * §5 无障碍与细节
+ * ============================================================================ */
+
+/* 高对比度模式下：强化边框与文字描边，保证可读性 */
+@media (prefers-contrast: more) {
+  .mc-btn,
+  .icon-btn,
+  .mc-panel,
+  .hotbar,
+  .mc-input {
+    border-width: 3px;
+  }
+  .mc-btn,
+  .mc-panel,
+  .panel-title,
+  .item-name {
+    text-shadow:
+      2px 2px 0 #000,
+      -1px -1px 0 #000,
+      1px -1px 0 #000,
+      -1px 1px 0 #000;
+  }
+}
+
+/* 屏幕阅读器专用：仅视觉隐藏，保留可访问性树 */
+.ui-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ============================================================================
+ * §6 减少动效偏好：尊重系统设置，关闭所有装饰性动画与过渡
+ * ============================================================================ */
+@media (prefers-reduced-motion: reduce) {
+  #ui *,
+  #ui *::before,
+  #ui *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

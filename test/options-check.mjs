@@ -171,7 +171,7 @@ try {
   );
   ok(
     '3D 实验分组只保留密度地形与导入动作',
-    exp3dRows.includes('3D 密度场地形（新区块）') &&
+    exp3dRows.includes('3D 密度场地形（创建世界默认）') &&
       !exp3dRows.includes('8 位顶点光照') &&
       !exp3dRows.includes('材质包'),
     exp3dRows.filter((x) => x.includes('密度') || x.includes('材质') || x.includes('顶点光照')).join(','),
@@ -257,9 +257,22 @@ try {
 
   // 进入游戏 → 菜单 → 设置
   await page.evaluate(() => {
-    [...document.querySelectorAll('.title-buttons .mc-btn')][0]?.click();
+    document.querySelector('.title-buttons .mc-btn')?.click();
   });
-  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 90000 });
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('.create-screen');
+      return !!el && getComputedStyle(el).display !== 'none';
+    },
+    { timeout: 10000 },
+  );
+  await page.$eval('.create-seed', (el) => {
+    el.value = '2026';
+  });
+  await page.evaluate(() => {
+    document.querySelector('.create-actions .mc-btn-big')?.click();
+  });
+  await page.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 90000 });
   await sleep(1500);
   await page.keyboard.press('Escape');
   await page.waitForFunction('window.__mc.hud.menuOpen', { timeout: 10000 }).catch(() => {});
@@ -590,7 +603,7 @@ try {
 
   // 「显示调试信息」常显：回到游戏后调试面板应在场
   await clickText(page, '.menu-panel .mc-btn', '继续游戏');
-  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 60000 });
+  await page.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 60000 });
   // 调试面板由渲染循环逐帧刷新，等它真的在场再断言
   const debugShown = await page
     .waitForFunction(
@@ -858,10 +871,31 @@ try {
   ok('移动端完成关闭设置页', await mob.evaluate(() => !window.__mc.hud.optionsOpen));
 
   // 移动端菜单入口
-  await mob.evaluate(() => {
-    [...document.querySelectorAll('.title-buttons .mc-btn')][0]?.click();
+  // v1.7 起标题屏可能有两个按钮（有存档时「继续游戏」在前，「创建新的世界…」在后），
+  // 不能盲点第一个：此前固定点 [0] 再等创建页，有存档时会走「继续游戏」直接进世界，
+  // 创建页永远不出现（CI 实测 10s 超时）。
+  const enterPath = await mob.evaluate(() => {
+    const btns = [...document.querySelectorAll('.title-buttons .mc-btn')];
+    const cont = btns.find((b) => b.textContent.includes('继续'));
+    (cont ?? btns.find((b) => b.textContent.includes('创建')) ?? btns[0])?.click();
+    return cont ? 'continue' : 'create';
   });
-  await mob.waitForFunction('window.__mc.mode === "playing"', { timeout: 90000 });
+  if (enterPath === 'create') {
+    await mob.waitForFunction(
+      () => {
+        const el = document.querySelector('.create-screen');
+        return !!el && getComputedStyle(el).display !== 'none';
+      },
+      { timeout: 10000 },
+    );
+    await mob.$eval('.create-seed', (el) => {
+      el.value = '2026';
+    });
+    await mob.evaluate(() => {
+      document.querySelector('.create-actions .mc-btn-big')?.click();
+    });
+  }
+  await mob.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 90000 });
   await sleep(2500);
   const touchUi = await mob.evaluate(() => ({
     visible: getComputedStyle(document.querySelector('.touch-ui')).display !== 'none',

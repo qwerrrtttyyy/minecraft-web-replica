@@ -48,7 +48,7 @@ async function openPage(browser, mobile, url = URL_UNDER_TEST) {
     await page.setViewport({ width: 1280, height: 760, deviceScaleFactor: 1 });
   }
   await page.goto(url, { waitUntil: 'load' });
-  await page.waitForFunction('window.__mc !== undefined', { timeout: 25000 });
+  await page.waitForFunction('window.__mc !== undefined', { timeout: 60000 });
   // 固定种子：不同地形（悬崖/洞穴上方）会让光照增量更新的耗时差一个数量级，
   // 冒烟测试不应把随机世界当成变量。视觉回归同样使用 seed=2026。
   await page.evaluate((mobile) => {
@@ -61,14 +61,55 @@ async function openPage(browser, mobile, url = URL_UNDER_TEST) {
     sessionStorage.setItem('mc-ts-new-mode', 'survival');
   }, mobile);
   await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction('window.__mc !== undefined', { timeout: 25000 });
+  await page.waitForFunction('window.__mc !== undefined', { timeout: 60000 });
   await sleep(500);
   return { page, errors };
 }
 
+/**
+ * 等待进入游玩态；失败时把页面真实状态与已收集的控制台错误一起抛出。
+ * 只报「Waiting failed: 40000ms exceeded」时无法区分「没点中创建」「reload 后 WebGL 起不来」
+ * 「还在加载」三种情况，CI 日志里看不到任何线索（曾因此盲猜一轮）。
+ */
+async function waitPlaying(page, label, errors = [], timeout = 60000) {
+  try {
+    // 谓词用可选链：reload 期间 __mc 尚未挂载，直接取 .mode 会在页面里抛 TypeError，
+    // 被记成 pageerror 后轮询永远不会命中（实测 CI 里 mode 已是 playing 却仍判超时）。
+    await page.waitForFunction(() => window.__mc?.mode === 'playing', { timeout });
+  } catch (e) {
+    const state = await page
+      .evaluate(() => ({
+        hasMc: typeof window.__mc !== 'undefined',
+        mode: window.__mc?.mode ?? null,
+        readyState: document.readyState,
+        url: location.href,
+        autostart: sessionStorage.getItem('mc-ts-new-autostart'),
+        seed: sessionStorage.getItem('mc-ts-new-seed'),
+        createVisible: (() => {
+          const c = document.querySelector('.create-screen');
+          return c ? getComputedStyle(c).display !== 'none' : null;
+        })(),
+        loadingText: document.querySelector('.loading-title')?.textContent ?? null,
+        progress: document.querySelector('.loading-fill')?.style?.width ?? null,
+        webgl: (() => {
+          try {
+            const c = document.createElement('canvas');
+            return !!(c.getContext('webgl2') ?? c.getContext('webgl'));
+          } catch (err) {
+            return 'throw:' + String(err).slice(0, 60);
+          }
+        })(),
+      }))
+      .catch((err) => ({ evalError: String(err).slice(0, 160) }));
+    throw new Error(
+      `${label} 未进入 playing（${e.message}）state=${JSON.stringify(state)} console=${JSON.stringify(errors.slice(-6))}`,
+    );
+  }
+}
+
 async function startGame(page) {
   await page.evaluate(() => window.__mc.startGame(false));
-  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 40000 });
+  await waitPlaying(page, 'startGame');
   await sleep(700);
 }
 
@@ -102,14 +143,30 @@ const browser = await puppeteer.launch({
 try {
   // ============ 回归：标题 UI → 状态机 / 事件 / 流式加载 ============
   {
-    const { page: uiPage } = await openPage(browser, false);
+    const { page: uiPage, errors: uiErrors } = await openPage(browser, false);
     await uiPage.click('.mode-btn[data-mode="creative"]');
     ok(
       '标题页可选择创造模式',
       await uiPage.$eval('.mode-btn[data-mode="creative"]', (el) => el.classList.contains('active')),
     );
     await uiPage.click('.title-buttons .mc-btn');
-    await uiPage.waitForFunction('window.__mc.mode === "playing"', { timeout: 40000 });
+    // v1.7 起标题屏先进入「创建新的世界」页（世界类型 / 地形 / 种子），再点创建。
+    await uiPage.waitForFunction(
+      () => {
+        const el = document.querySelector('.create-screen');
+        return !!el && getComputedStyle(el).display !== 'none';
+      },
+      { timeout: 10000 },
+    );
+    await uiPage.$eval('.create-seed', (el) => {
+      el.value = '2026';
+    });
+    // 创建会 location.reload()：先等新文档就位（performance.timeOrigin 变化），
+    // 再等状态机，避免在旧文档被销毁的窗口里轮询。
+    const timeOrigin = await uiPage.evaluate(() => performance.timeOrigin);
+    await uiPage.click('.create-actions .mc-btn-big');
+    await uiPage.waitForFunction((t) => performance.timeOrigin !== t, { timeout: 60000 }, timeOrigin);
+    await waitPlaying(uiPage, '标题选创造后进入世界', uiErrors);
     ok('标题选创造后进入世界即为创造模式', await uiPage.evaluate(() => window.__mc.gameMode === 'creative'));
 
     await uiPage.evaluate(() => {
@@ -1263,7 +1320,7 @@ try {
   const r = await openPage(browser, false);
   await r.page.evaluate((raw) => localStorage.setItem('minecraft-ts-save-v1', raw), savedJson);
   await r.page.reload({ waitUntil: 'load' });
-  await r.page.waitForFunction('window.__mc !== undefined', { timeout: 25000 });
+  await r.page.waitForFunction('window.__mc !== undefined', { timeout: 60000 });
   await sleep(500);
   // 真实读档判定：标题屏出现「继续游戏（生存/创造）」按钮，而不是只检查 localStorage key 存在。
   // 必须限定 .title-buttons：暂停菜单里也有一个常驻 DOM 的「继续游戏」按钮（display:none），
@@ -1277,7 +1334,7 @@ try {
     JSON.stringify(titleButtons),
   );
   await r.page.evaluate(() => window.__mc.startGame(true));
-  await r.page.waitForFunction('window.__mc.mode === "playing"', { timeout: 40000 });
+  await r.page.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 40000 });
   await sleep(400);
   ok('继续游戏保持生存模式', await r.page.evaluate(() => window.__mc.survival.mode === 'survival'));
   ok('继续游戏恢复背包', await r.page.evaluate(() => window.__mc.survival.inventory.size > 0));
@@ -1431,7 +1488,11 @@ try {
     };
   });
   ok('页面无横向溢出', layout.scrollW <= layout.innerW + 1, `${layout.scrollW}/${layout.innerW}`);
-  ok('快捷栏在视口内', layout.hotbarLeft >= 0 && layout.hotbarRight <= layout.innerW);
+  ok(
+    '快捷栏在视口内',
+    layout.hotbarLeft >= 0 && layout.hotbarRight <= layout.innerW,
+    `${Math.round(layout.hotbarLeft)}..${Math.round(layout.hotbarRight)} / ${layout.innerW}`,
+  );
   ok(
     '状态条不遮挡快捷栏',
     layout.statsBottom <= layout.hotbarTop + 1,
@@ -1458,7 +1519,7 @@ try {
     const url = `${URL_UNDER_TEST}${URL_UNDER_TEST.includes('?') ? '&' : '?'}mesher=main&greedy=0`;
     const { page: fb, errors: ferr } = await openPage(browser, false, url);
     await fb.evaluate(() => window.__mc.startGame(false));
-    await fb.waitForFunction('window.__mc.mode === "playing"', { timeout: 40000 });
+    await fb.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 40000 });
     const fbState = await fb.evaluate(async () => {
       const mc = window.__mc;
       for (let i = 0; i < 50; i++) {

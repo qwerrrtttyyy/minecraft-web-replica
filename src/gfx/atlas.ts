@@ -4339,6 +4339,411 @@ export class TextureAtlas {
       }
       shadeEdges(p, 0.86);
     });
+    // ---- 沙漠与绿洲（1.6.6）：沙丘 / 风蚀 / 沙玻璃 / 绿洲植物 ----
+    // 沙丘沙：暖沙底 + 风蚀横向沙纹
+    this.painters.set('dune_sand', (p, rng) => {
+      fillNoise(p, rng, 0xcbb88e, 8);
+      blob(p, rng, 0xc2ae80, 5, 5);
+      for (const y of [3, 7, 11, 14]) {
+        for (let x = 0; x < TILE; x++) if (rng() < 0.5) p.set(x, y, jitter(0xbfa87c, rng, 6));
+      }
+      shadeEdges(p, 0.96);
+    });
+    // 风蚀岩：砂岩风蚀层理 + 竖向风蚀沟
+    this.painters.set('wind_carved_rock', (p, rng) => {
+      fillNoise(p, rng, 0xa89878, 7);
+      for (const y of [2, 5, 8, 12]) {
+        for (let x = 0; x < TILE; x++) if (rng() < 0.6) p.set(x, y, jitter(0x9a8a6a, rng, 6));
+      }
+      for (const x of [4, 10, 13]) {
+        for (let y = 0; y < TILE; y++) if (rng() < 0.25) p.set(x, y, jitter(0x8a7c60, rng, 6));
+      }
+      for (let i = 0; i < 6; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0xbfae8e, rng, 5));
+      shadeEdges(p, 0.92);
+    });
+    // 沙玻璃：半透明淡青玻璃，带熔融流动纹（alpha 通道半透）
+    this.painters.set('sand_glass', (p, rng) => {
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0xd8e4e0, rng, 5), 190);
+      }
+      for (const y of [4, 10]) {
+        for (let x = 0; x < TILE; x++) if (rng() < 0.4) p.set(x, y, jitter(0xe8f2ee, rng, 4), 200);
+      }
+      // 边框略深，暗示熔铸边缘
+      for (let x = 0; x < TILE; x++) {
+        p.set(x, 0, jitter(0xc2d2ce, rng, 4), 210);
+        p.set(x, 15, jitter(0xc2d2ce, rng, 4), 210);
+        p.set(0, x, jitter(0xc2d2ce, rng, 4), 210);
+        p.set(15, x, jitter(0xc2d2ce, rng, 4), 210);
+      }
+      p.set(7, 7, 0xf4fcfa, 220);
+    });
+    // 绿洲棕榈树顶：年轮 + 中心芽点
+    this.painters.set('oasis_palm_top', (p, rng) => {
+      fillNoise(p, rng, 0x8f6f42, 6);
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          if (d >= 6.5) p.set(x, y, jitter(0x6f5432, rng, 6));
+          else if ((d | 0) % 3 === 1) p.set(x, y, jitter(0x7a5c38, rng, 5));
+        }
+      }
+      p.set(7, 7, 0xa08258);
+      p.set(8, 8, 0xa08258);
+      shadeEdges(p, 0.94);
+    });
+    // 绿洲棕榈树干：纵纹 + 叶鞘横痕
+    this.painters.set('oasis_palm_side', (p, rng) => {
+      fillNoise(p, rng, 0x8f6f42, 7);
+      for (const x of [0, 5, 10, 15]) {
+        for (let y = 0; y < TILE; y++) if (rng() < 0.7) p.set(x, y, jitter(0x6f5432, rng, 6));
+      }
+      for (const y of [3, 8, 13]) {
+        for (let x = 0; x < TILE; x++) if (rng() < 0.5) p.set(x, y, jitter(0x7a5c38, rng, 5));
+      }
+      shadeEdges(p, 0.93);
+    });
+    // 棕榈苗：一根短茎 + 两片初生叶
+    this.painters.set('oasis_palm_sapling', (p, rng) => {
+      p.clear();
+      stem(p, 8, 9, 15, jitter(0x8f6f42, rng, 6));
+      for (let i = 0; i < 5; i++) {
+        p.set(8 - 1 - i, 9 - i, jitter(0x7a8a3a, rng, 8));
+        p.set(8 + 1 + i, 9 - i, jitter(0x7a8a3a, rng, 8));
+      }
+      p.set(8, 8, 0x8a9a44);
+      p.set(8, 7, 0x8a9a44);
+    });
+    // 芦苇：几根绿秆 + 灰穗
+    this.painters.set('oasis_reed', (p, rng) => {
+      p.clear();
+      for (const [x, top] of [
+        [3, 4],
+        [8, 2],
+        [12, 5],
+      ] as const) {
+        for (let y = top; y < TILE; y++) if (rng() < 0.92) p.set(x, y, jitter(0x5a8a38, rng, 7));
+        for (let y = top; y < top + 3; y++) p.set(x, y, jitter(0x9a9a8a, rng, 6));
+      }
+      for (let i = 0; i < 4; i++) {
+        const x = 4 + ((rng() * 8) | 0);
+        const y = 6 + ((rng() * 8) | 0);
+        p.set(x, y, jitter(0x6a9a44, rng, 7));
+      }
+    });
+    // 椰枣丛顶：叶冠 + 一圈枣果
+    this.painters.set('date_palm_top', (p, rng) => {
+      fillNoise(p, rng, 0x6a9a44, 7);
+      for (let i = 0; i < 9; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x5a8a38, rng, 6));
+      for (const [x, y] of [
+        [4, 4],
+        [11, 5],
+        [7, 11],
+        [5, 12],
+        [12, 11],
+      ] as const) {
+        p.set(x, y, jitter(0xb07a3a, rng, 6));
+      }
+      p.set(8, 8, 0x7a5c38);
+      shadeEdges(p, 0.95);
+    });
+    // 椰枣丛树干：深棕纵纹（比棕榈更粗糙）
+    this.painters.set('date_palm_side', (p, rng) => {
+      fillNoise(p, rng, 0x8f6f42, 8);
+      for (const x of [2, 7, 12]) {
+        for (let y = 0; y < TILE; y++) if (rng() < 0.75) p.set(x, y, jitter(0x6a5030, rng, 6));
+      }
+      for (const y of [2, 6, 10, 14]) {
+        for (let x = 0; x < TILE; x++) if (rng() < 0.55) p.set(x, y, jitter(0x5a4428, rng, 5));
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 绿洲花：染色块画灰度（shader 按群系色乘），亮瓣深蕊
+    this.painters.set('oasis_flower', (p, rng) => {
+      p.clear();
+      stem(p, 8, 9, 15, gray(0x5a8a38));
+      p.set(7, 11, gray(0x5a8a38));
+      for (const [x, y] of [
+        [8, 5],
+        [8, 7],
+        [6, 6],
+        [10, 6],
+        [7, 5],
+        [9, 5],
+      ] as const) {
+        p.set(x, y, jitter(gray(0xe8e8e8), rng, 6));
+      }
+      p.set(8, 6, gray(0xd8d040));
+    });
+    // 沙漠仙人掌：高株柱茎 + 竖棱 + 亮刺
+    this.painters.set('desert_cactus', (p, rng) => {
+      p.clear();
+      for (let y = 1; y < TILE; y++) {
+        for (let x = 5; x <= 10; x++) p.set(x, y, jitter(0x4a7a3a, rng, 7));
+      }
+      for (const x of [6, 9]) {
+        for (let y = 1; y < TILE; y++) p.set(x, y, jitter(0x5a8a44, rng, 6));
+      }
+      for (let i = 0; i < 8; i++) {
+        const y = 2 + ((rng() * 13) | 0);
+        p.set(rng() < 0.5 ? 4 : 11, y, jitter(0xd8d0b0, rng, 6));
+      }
+      p.set(7, 0, jitter(0x5a8a44, rng, 5));
+      p.set(8, 0, jitter(0x5a8a44, rng, 5));
+    });
+    // 夜开仙人掌：矮株 + 顶部冷光花（冷青花瓣 + 亮白花蕊，发光走 lightEmission）
+    this.painters.set('night_blooming_cactus', (p, rng) => {
+      p.clear();
+      for (let y = 6; y < TILE; y++) {
+        for (let x = 6; x <= 9; x++) p.set(x, y, jitter(0x4a7a3a, rng, 7));
+      }
+      for (let y = 6; y < TILE; y++) p.set(7, y, jitter(0x5a8a44, rng, 6));
+      // 顶部花冠
+      for (const [x, y] of [
+        [7, 2],
+        [8, 2],
+        [6, 3],
+        [9, 3],
+        [7, 4],
+        [8, 4],
+      ] as const) {
+        p.set(x, y, jitter(0xaef2ee, rng, 5));
+      }
+      p.set(7, 3, 0xe4fcfa);
+      p.set(8, 3, 0xe4fcfa);
+    });
+    // 椰枣（物品）：一小把椭圆枣果
+    this.painters.set('date_palm_item', (p, rng) => {
+      p.clear();
+      for (const [cx, cy] of [
+        [6, 7],
+        [10, 6],
+        [8, 10],
+        [5, 11],
+        [11, 10],
+      ] as const) {
+        p.set(cx, cy, jitter(0xb07a3a, rng, 6));
+        p.set(cx, cy + 1, jitter(0x9a6430, rng, 6));
+        p.set(cx, cy - 1, 0xd8a464);
+      }
+      stem(p, 8, 3, 5, jitter(0x8f6f42, rng, 5));
+      shadeEdges(p, 0.9);
+    });
+    // 仙人掌刺（物品）：几根细刺
+    this.painters.set('cactus_spine', (p, rng) => {
+      p.clear();
+      for (const [x0, y0, x1, y1] of [
+        [4, 12, 7, 5],
+        [8, 13, 9, 6],
+        [11, 12, 8, 4],
+      ] as const) {
+        const n = 8;
+        for (let i = 0; i <= n; i++) {
+          p.set(Math.round(x0 + ((x1 - x0) * i) / n), Math.round(y0 + ((y1 - y0) * i) / n), jitter(0xd8d0b0, rng, 6));
+        }
+      }
+      shadeEdges(p, 0.9);
+    });
+    // 月光花（物品）：冷青花瓣 + 亮白花蕊
+    this.painters.set('moonlight_flower', (p, rng) => {
+      p.clear();
+      stem(p, 8, 10, 15, gray(0x4a7a3a));
+      for (const [x, y] of [
+        [8, 4],
+        [8, 8],
+        [5, 6],
+        [11, 6],
+        [6, 4],
+        [10, 4],
+        [6, 8],
+        [10, 8],
+      ] as const) {
+        p.set(x, y, jitter(0xaef2ee, rng, 5));
+      }
+      p.set(8, 6, 0xe4fcfa);
+      p.set(7, 6, 0xd8f4f0);
+      p.set(9, 6, 0xd8f4f0);
+    });
+    // ---- 草原生态（1.6.7）：银草 / 草甸蓟 / 金菊 / 干草捆（追加在末尾，保持既有 tile 索引不变） ----
+    // 注：`thistle` 是插件蓟的既有 tile（botanyContent 自带 paint，注册时覆盖本格）；
+    // 内置草甸蓟与插件 `thistle` 同名会撞注册，故另起 meadow_thistle 之名各占一格。
+    this.painters.set('silvergrass', (p, rng) => {
+      p.clear();
+      // 银草：偏灰绿的高草束，比 tall_grass 更疏更高，营造草原因风起伏的层次
+      for (let i = 0; i < 7; i++) {
+        const x0 = 1 + i * 2 + (((rng() * 2) | 0) - 1);
+        const h = 7 + ((rng() * 6) | 0);
+        for (let k = 0; k < h; k++) p.set(x0, 15 - k, jitter(0xb6b4a2, rng, 9));
+      }
+      shadeEdges(p, 0.88);
+    });
+    this.painters.set('thistle', flowerPainter(0x8a5ab8, 0xc4a4e8, 0x543a78, 'sphere', 0x4f6a35, 4));
+    // 内置草甸蓟：与插件蓟同科但色相略偏亮、花球更多，便于玩家区分两个来源
+    this.painters.set('meadow_thistle', flowerPainter(0x9a6ac0, 0xd2b4f0, 0x5e4482, 'sphere', 0x4a7040, 5));
+    this.painters.set('goldenrod', flowerPainter(0xe0b020, 0xf6dc68, 0xa87818, 'cluster', 0x4a6a2a, 3));
+    this.painters.set('hay_bale', (p, rng) => {
+      fillNoise(p, rng, 0xd8b860, 10);
+      // 横向草茎纹理
+      for (const y of [3, 7, 11]) {
+        for (let x = 0; x < TILE; x++) if (rng() < 0.8) p.set(x, y, jitter(0xb89848, rng, 7));
+      }
+      // 两道捆绳
+      for (const x of [3, 11]) {
+        for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x8a6a3a, rng, 6));
+      }
+      shadeEdges(p, 0.92);
+    });
+    // ---- 1.6.5 山地之王：雪峰山岩 / 冰晶 / 高山植物，追加在末尾保持既有 tile 索引不变 ----
+    // 片麻岩：交替明暗条带模拟变质岩片麻纹理
+    this.painters.set('gneiss', (p, rng) => {
+      fillNoise(p, rng, 0x8a8a90, 8);
+      for (let y = 0; y < TILE; y++) {
+        const band = Math.sin(y * 0.9) * 0.5 + 0.5;
+        if (band > 0.66) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0xa8a6ac, rng, 6));
+        else if (band < 0.3) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x6e6d74, rng, 6));
+      }
+      blob(p, rng, 0xb8b6bc, 5, 3);
+      shadeEdges(p, 0.9);
+    });
+    // 片岩：深灰绿片理层理
+    this.painters.set('schist', (p, rng) => {
+      fillNoise(p, rng, 0x6a7370, 7);
+      for (const y of [1, 4, 8, 12]) {
+        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x515a58, rng, 5));
+      }
+      blob(p, rng, 0x86908a, 5, 3);
+      shadeEdges(p, 0.9);
+    });
+    // 霜岩：冷灰蓝岩体 + 白色霜斑
+    this.painters.set('frost_stone', (p, rng) => {
+      fillNoise(p, rng, 0x8fa2b4, 7);
+      blob(p, rng, 0x6f8296, 6, 4);
+      blob(p, rng, 0xeaf2ff, 7, 2);
+      shadeEdges(p, 0.9);
+    });
+    // 霜岩砖：交错砖缝
+    this.painters.set('frost_bricks', (p, rng) => {
+      fillNoise(p, rng, 0x9aacbe, 6);
+      for (const y of [4, 8, 12]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x6d7f91, rng, 5));
+      for (const [x0, y0] of [
+        [8, 0],
+        [0, 4],
+        [8, 8],
+        [0, 12],
+      ] as const) {
+        for (let y = y0; y < y0 + 4; y++) p.set(x0, y, jitter(0x6d7f91, rng, 5));
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 冰晶块：半透明冰蓝 + 明亮晶棱
+    this.painters.set('ice_crystal_block', (p, rng) => {
+      p.clear();
+      for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x9fd8ef, rng, 8), 210);
+      for (let k = 0; k < 6; k++) {
+        const x = 1 + ((rng() * 14) | 0);
+        const y = 1 + ((rng() * 14) | 0);
+        p.set(x, y, 0xeafaff);
+        p.set(Math.min(15, x + 1), y, 0xd0f0ff);
+        p.set(x, Math.min(15, y + 1), 0xd0f0ff);
+      }
+      shadeEdges(p, 0.9);
+    });
+    // 冰晶灯：明亮蓝白晶核
+    this.painters.set('ice_crystal_lamp', (p, rng) => {
+      fillNoise(p, rng, 0xbfeaff, 6);
+      for (let y = 4; y <= 11; y++) for (let x = 4; x <= 11; x++) p.set(x, y, jitter(0xeafaff, rng, 6));
+      for (const [x, y] of [
+        [7, 7],
+        [8, 8],
+        [7, 8],
+        [8, 7],
+      ] as const) {
+        p.set(x, y, 0xffffff);
+      }
+      for (const [x, y] of [
+        [2, 3],
+        [13, 4],
+        [3, 12],
+        [12, 11],
+      ] as const) {
+        p.set(x, y, jitter(0xd8f4ff, rng, 5));
+      }
+      shadeEdges(p, 0.94);
+    });
+    // 雪峰花：淡蓝白五瓣花
+    this.painters.set('snowpeak_flower', (p, rng) => {
+      p.clear();
+      for (let y = 8; y < TILE; y++) p.set(7, y, jitter(0x3e7a22, rng, 6));
+      p.set(6, 12, 0x4c8f2b);
+      p.set(5, 13, 0x4c8f2b);
+      p.set(8, 11, 0x4c8f2b);
+      const cx = 7.5;
+      const cy = 6;
+      for (let y = 2; y <= 10; y++) {
+        for (let x = 3; x <= 12; x++) {
+          const dx = (x - cx) / 3.2;
+          const dy = (y - cy) / 3.2;
+          const d = dx * dx + dy * dy;
+          if (d > 1) continue;
+          const ang = Math.atan2(dy, dx);
+          const lobe = 0.62 + 0.38 * Math.cos(ang * 5);
+          if (d > 0.32 && lobe < 0.62) continue;
+          let hex = 0xdfeaf7;
+          if (d > 0.72) hex = 0x9fc0e0;
+          else if (-dx * 0.7 - dy > 0.32) hex = 0xffffff;
+          p.set(x, y, jitter(hex, rng, 6));
+        }
+      }
+      p.set(7, 6, jitter(0xf2d24a, rng, 5));
+      p.set(8, 6, jitter(0xf2d24a, rng, 5));
+    });
+    // 霜茅：带霜尖的草叶
+    this.painters.set('frost_grass', (p, rng) => {
+      p.clear();
+      for (let b = 0; b < 5; b++) {
+        const bx = 2 + b * 3;
+        const top = 6 + ((rng() * 4) | 0);
+        for (let y = top; y < TILE; y++) p.set(bx, y, jitter(0x8fae6a, rng, 8));
+        p.set(bx, top, 0xeaf4ff);
+        p.set(bx, top + 1, jitter(0xbcd2e6, rng, 6));
+      }
+      for (let x = 2; x < 14; x++) p.set(x, 15, jitter(0x5c7048, rng, 6));
+      shadeEdges(p, 0.9);
+    });
+    // ---- 1.6.6 遥远的地平线：远山脊岩 / 石南 / 礁砂 / 礁珊瑚，追加在末尾保持既有 tile 索引不变 ----
+    this.painters.set('ridge_stone', (p, rng) => {
+      fillNoise(p, rng, 0x8b8378, 8);
+      for (let y = 0; y < TILE; y++) {
+        if (y % 4 === 0) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x6f675c, rng, 5));
+      }
+      blob(p, rng, 0xa39a8c, 5, 3);
+      blob(p, rng, 0x594f45, 4, 3);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('ridge_heather', (p, rng) => {
+      p.clear();
+      for (let b = 0; b < 4; b++) {
+        const bx = 3 + b * 3;
+        const top = 8 + ((rng() * 3) | 0);
+        for (let y = top; y < 15; y++) p.set(bx, y, jitter(0x4c6a34, rng, 7));
+        for (let k = 0; k < 4; k++) p.set(bx - 1 + (k % 2), top - 1 + (k >> 1), jitter(0x9a5fb0, rng, 8));
+        p.set(bx, top, jitter(0xc98fd8, rng, 6));
+      }
+      for (let x = 2; x < 14; x++) p.set(x, 15, jitter(0x3e5a2a, rng, 6));
+    });
+    this.painters.set('skerry_sand', (p, rng) => {
+      fillNoise(p, rng, 0xe8dcc0, 7);
+      blob(p, rng, 0xd8c9a4, 6, 3);
+      for (let i = 0; i < 10; i++) p.set((rng() * 16) | 0, (rng() * 16) | 0, jitter(0xfff6e6, rng, 6));
+      shadeEdges(p, 0.94);
+    });
+    this.painters.set('skerry_coral', (p, rng) => {
+      fillNoise(p, rng, 0xd9726a, 8);
+      blob(p, rng, 0xe88a7a, 6, 4);
+      blob(p, rng, 0xb64f4a, 5, 3);
+      for (let i = 0; i < 8; i++) p.set((rng() * 16) | 0, (rng() * 16) | 0, 0x7a2f2c);
+      shadeEdges(p, 0.9);
+    });
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

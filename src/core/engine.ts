@@ -20,10 +20,21 @@ export const AA_MODES: readonly AAMode[] = ['off', 'msaa', 'ssaa'];
 export const SSAA_SCALE = 1.5;
 /** 像素比硬上限：避免 ssaa 在高 DPI 屏上把填充率放大到不可玩 */
 export const MAX_PIXEL_RATIO = 2.5;
+/** 移动端基础像素比上限：1.25 在保持清晰度的同时把填充率压到 1.5 的约 70% */
+export const MOBILE_MAX_PIXEL_RATIO = 1.25;
+/** 桌面基础像素比上限 */
+export const DESKTOP_MAX_PIXEL_RATIO = 2;
 /** 动态分辨率下限： governor 最低降到 25%（移动端保命档），更低会糊到无法辨认 */
 export const MIN_QUALITY_SCALE = 0.25;
 /** 动态分辨率上限：固定档最高 100%，ssaa 的额外像素由 aaMode 自己乘 */
 export const MAX_QUALITY_SCALE = 1.5;
+
+/** 引擎构造选项 */
+export interface EngineOptions {
+  aa?: AAMode;
+  /** 基础像素比上限覆盖（?perf=off 用 1.5 恢复移动端旧行为） */
+  maxPixelRatio?: number;
+}
 
 /**
  * 引擎主循环：渲染器、场景、相机、系统调度、尺寸自适应。
@@ -79,7 +90,7 @@ export class Engine {
   private contextLost = false;
   private orientationTimer = 0;
 
-  constructor(container: HTMLElement, options: { aa?: AAMode } = {}) {
+  constructor(container: HTMLElement, options: EngineOptions = {}) {
     // 粗指针优先；触摸设备再要求「无悬停」，避免触摸屏笔记本被当成手机
     this.isMobile =
       matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && matchMedia('(hover: none)').matches);
@@ -90,7 +101,10 @@ export class Engine {
       powerPreference: 'high-performance',
     });
     this.container = container;
-    this.basePixelRatio = Math.min(devicePixelRatio || 1, this.isMobile ? 1.5 : 2);
+    this.basePixelRatio = Math.min(
+      devicePixelRatio || 1,
+      options.maxPixelRatio ?? (this.isMobile ? MOBILE_MAX_PIXEL_RATIO : DESKTOP_MAX_PIXEL_RATIO),
+    );
     this.applyPixelRatio();
     this.renderer.setSize(container.clientWidth || innerWidth, container.clientHeight || innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;

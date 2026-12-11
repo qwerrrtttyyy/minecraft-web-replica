@@ -4,6 +4,7 @@ import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } fro
 import { isPlainRecord } from '../services/plugins/saveBag';
 import { MAX_BLOCK_ID } from '../world/blocks';
 import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
+import { isTerrainMode, isWorldType, type TerrainMode, type WorldType } from '../world/worldTypes';
 
 /**
  * 存档系统（扩展点：CraftAPI.setSaveProvider 可替换为云端/IndexedDB 实现）。
@@ -20,6 +21,10 @@ export interface SaveData {
   palette: string[];
   seed: number;
   mode: GameMode;
+  /** 世界类型：默认 / 超平坦（v1.7 起；旧档缺省 default） */
+  worldType?: WorldType;
+  /** 地形生成方式：经典高度场 / 3D 密度场（v1.7 起；旧档缺省 heightfield） */
+  terrainMode?: TerrainMode;
   /** [坐标, palette 索引] */
   edits: [string, number][];
   player: { x: number; y: number; z: number; yaw: number; pitch: number; fly: boolean };
@@ -211,6 +216,9 @@ export function validateSave(data: unknown): data is SaveData {
   // v3 是唯一接受的格式：v1 / v2 存档的 edits 是数字 id，无法与 palette 混用
   if (d.version !== 3 || !finite(d.seed)) return false;
   if (d.mode !== 'survival' && d.mode !== 'creative') return false;
+  // v1.7 世界创建选项为可选字段：旧档缺省按默认世界 / 高度场处理
+  if (d.worldType !== undefined && !isWorldType(d.worldType)) return false;
+  if (d.terrainMode !== undefined && !isTerrainMode(d.terrainMode)) return false;
   // palette：索引 → 方块名。名字必须是非空字符串（解析不到的 mod 方块也合法，
   // 由 World 的两阶段解析降级处理），索引必须在数组范围内，否则 edits 会指向 undefined。
   if (!Array.isArray(d.palette)) return false;
@@ -357,6 +365,10 @@ export function normalizeSave(raw: unknown): SaveData | null {
   // v1.6：旧档缺生态字段时补默认值，不影响既有存档
   if (parsed.dayCount === undefined) parsed.dayCount = 0;
   if (parsed.playTime === undefined) parsed.playTime = 0;
+  // v1.7：旧档没有世界创建选项，按默认世界 / 经典高度场补齐；
+  // terrainMode 保留存档值（undefined 时由生成器默认 heightfield），避免把
+  // 已载入存档的显式设置（如 density）静默覆盖回 heightfield。
+  if (parsed.worldType === undefined) parsed.worldType = 'default';
   return parsed;
 }
 

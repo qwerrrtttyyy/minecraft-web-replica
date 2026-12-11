@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { SoundEngine } from '../audio/sound';
-import { RANGED } from '../core/tuning';
+import { COMBAT, RANGED } from '../core/tuning';
 import { type BlockId, clamp, lerp, SEA_LEVEL, type System, WORLD_HEIGHT } from '../core/types';
 import { BALL } from '../entity/basketball';
 import { isBreedFood } from '../entity/breeding';
@@ -17,9 +17,11 @@ import type { Botany } from '../world/botany';
 import { COMPOST_VALUES, COMPOSTER_ID, harvestOf as composterHarvest, nextId as composterNext } from '../world/compost';
 import { rollDrops } from '../world/drops';
 import type { RayHit, World } from '../world/world';
+import { attackTimeOf, isCritical, knockbackOf } from './combatRules';
 import { INTERACTIVE_BLOCK } from './crafting';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
 import { heldToolId, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
+import { arrowDamageAt, arrowSpeedAt, drawScale } from './rangedRules';
 import { ITEMS, MAX_HUNGER, type Stack, type SurvivalState } from './survival';
 import { isStuck, resolvePenetration, type SolidPredicate } from './unstuck';
 
@@ -81,6 +83,22 @@ export class Player implements System, PhysicsBody {
   miningProgress: number | null = null;
   miningBlock: BlockDefinition | null = null;
 
+  /** 攻击蓄力完成度（0~1），由 HUD 每帧读取画蓄力条；满值才能打出全额伤害 */
+  get attackCharge(): number {
+    if (this.attackCooldown <= 0) return 1;
+    return Math.max(0, Math.min(1, this.attackTimer / this.attackCooldown));
+  }
+
+  /** 是否正在拉弓：HUD 据此把蓄力条切成弓进度 */
+  get isDrawingBow(): boolean {
+    return this.drawing;
+  }
+
+  /** 拉弦进度（0~1）；未拉弦时返回 0 */
+  get bowCharge(): number {
+    return this.drawing ? drawScale(this.drawTimer) : 0;
+  }
+
   private heldGroup = new THREE.Group();
   private heldMesh: THREE.Mesh | null = null;
   private heldStackKey = '';
@@ -89,9 +107,17 @@ export class Player implements System, PhysicsBody {
   private swingT = 1;
   private breakTimer = 0;
   private placeTimer = 0;
+  /** 距上次攻击经过的秒数（蓄力充能）；攻击后清零并重新开始 */
   private attackTimer = 0;
-  /** 弓射击冷却，防止按住右键连发 */
+  /** 当前武器的完整攻击冷却（秒）：蓄满才造成全额伤害 */
+  private attackCooldown: number = COMBAT.baseAttackTime;
+  /** 弓射击冷却：松开发射后的硬直，防止立刻再拉弦 */
   private bowTimer = 0;
+  /** 正在拉弦（按住右键）；drawTimer 记录已拉秒数 */
+  private drawing = false;
+  private drawTimer = 0;
+  /** 上一帧的 placing 状态，用于识别按下 / 松开边沿 */
+  private prevPlacing = false;
   /** 篮球拍打节流，避免按住左键连拍到失控 */
   private patTimer = 0;
   private mineKey = '';
@@ -118,8 +144,24 @@ export class Player implements System, PhysicsBody {
   daylight = 1;
   /** 掉落管理器由组装根注入；未注入时 collectDrops 不生成可见掉落物 */
   dropManager: DropManager | null = null;
-  /** 箭矢管理器由组装根注入；弓射击时调用 */
-  arrowManager: { shoot(origin: THREE.Vector3, dir: THREE.Vector3, damage?: number): void } | null = null;
+  /**
+   * 箭矢 / 投射物管理器由组装根注入。opts 供弓蓄力（初速）与投掷物（重力 / 击退 / 贴图）使用；
+   * 未传时保持原有满蓄弓箭口径。
+   */
+  arrowManager: {
+    shoot(
+      origin: THREE.Vector3,
+      dir: THREE.Vector3,
+      damage?: number,
+      opts?: {
+        speed?: number;
+        gravity?: number;
+        knockback?: number;
+        tile?: string;
+        color?: [number, number, number];
+      },
+    ): void;
+  } | null = null;
   /** 沙类重力系统在组装根创建后注入（失支撑沙块下落 + 上方植物连带） */
   private falling: { triggerColumn(x: number, y: number, z: number): void } | null = null;
   private tmpDir = new THREE.Vector3();
@@ -234,7 +276,9 @@ export class Player implements System, PhysicsBody {
           const above = this.world.getBlock(x, h + 1, z);
           const above2 = this.world.getBlock(x, h + 2, z);
           const clear = (id: number) => !this.registry.isSolid(id);
-          if (h <= SEA_LEVEL || !this.registry.isSolid(top) || !clear(above) || !clear(above2)) continue;
+          // 超平坦世界的地表固定在海平面以下，不能套用“必须高于海平面”的陆地筛选
+          if (this.world.generator.worldType !== 'flat' && h <= SEA_LEVEL) continue;
+          if (!this.registry.isSolid(top) || !clear(above) || !clear(above2)) continue;
           // 第一轮只接受正上方能看到天空、且不是沙滩/沙漠/海洋的位置
           if (preferOpenSky) {
             if (this.world.getSkyLight(x, h + 1, z) < 15) continue;
@@ -492,10 +536,11 @@ export class Player implements System, PhysicsBody {
     // 交互
     this.breakTimer -= dt;
     this.placeTimer -= dt;
-    this.attackTimer -= dt;
+    this.attackTimer += dt;
     this.bowTimer -= dt;
     this.patTimer -= dt;
     this.eatTimer -= dt;
+    if (this.drawing) this.drawTimer += dt;
 
     if (this.entityTarget && input.breaking) {
       // 命中篮球优先拍打（主理人拍板）：拍球覆盖攻击，且绝不破坏准星后的方块
@@ -517,7 +562,12 @@ export class Player implements System, PhysicsBody {
       this.breakTimer = Math.min(this.breakTimer, 0);
     }
 
-    if (input.placing && this.placeTimer <= 0) {
+    // 弓是「按住拉弦、松开发射」：用 placing 边沿驱动，不参与下方每 0.24s 的放置 / 使用节流
+    if (input.placing && !this.prevPlacing) this.beginDraw();
+    if (!input.placing && this.prevPlacing) this.releaseBow();
+    this.prevPlacing = input.placing;
+
+    if (input.placing && this.placeTimer <= 0 && !this.drawing) {
       this.placeTimer = 0.24;
       this.useSelected();
     }
@@ -758,14 +808,26 @@ export class Player implements System, PhysicsBody {
       return;
     }
     if (stack.kind === 'item') {
-      // 手持弓右键 = 射箭，优先级高于投掷 / 进食（内容更新：弓箭）
-      if (stack.id === 'bow') {
-        this.shootBow();
-        return;
-      }
       // 手持篮球右键 = 投掷，优先级高于默认放置 / 进食（R6）
       if (stack.id === 'basketball') {
         this.throwBasketball(stack);
+        return;
+      }
+      // 雪球：0 伤害但强击退，生存消耗一个
+      if (stack.id === 'snowball') {
+        if (this.survival.isSurvival && !this.survival.consume(stack, 1)) return;
+        this.eyePosition(this.tmpEye);
+        this.viewDirection(this.tmpDir);
+        this.arrowManager?.shoot(this.tmpEye, this.tmpDir, 0, {
+          speed: RANGED.snowballSpeed,
+          gravity: RANGED.snowballGravity,
+          knockback: RANGED.snowballKnockback,
+          tile: 'snow',
+          color: [0.92, 0.95, 1],
+        });
+        this.swing();
+        this.sound.click(960);
+        this.events.emit('snowball:throw', { x: this.tmpEye.x, y: this.tmpEye.y, z: this.tmpEye.z });
         return;
       }
       const item = this.selectedItem();
@@ -788,19 +850,37 @@ export class Player implements System, PhysicsBody {
     this.doPlace();
   }
 
+  /** 按下右键：手持弓则开始拉弦；冷却中 / 无箭 / 未注入管理器时不进入 */
+  private beginDraw(): void {
+    const stack = this.selectedStack();
+    if (!stack || stack.kind !== 'item' || stack.id !== 'bow') return;
+    if (this.bowTimer > 0 || !this.arrowManager) return;
+    if (!this.survival.has({ kind: 'item', id: 'arrow' }, 1)) return;
+    this.drawing = true;
+    this.drawTimer = 0;
+  }
+
+  /** 松开右键：处于拉弦则按当前蓄力发射 */
+  private releaseBow(): void {
+    if (!this.drawing) return;
+    this.drawing = false;
+    this.fireBow();
+  }
+
   /**
-   * 射出一支箭（内容更新：弓箭）。
+   * 射出一支箭（内容更新：弓箭；PR-2 起伤害 / 初速随拉弦时长缩放）。
    * 生存模式必须有箭并消耗一支；创造模式由 consume 恒 true 天然无限取用。
    * 未注入 ArrowManager 时静默失败，不凭空消耗箭。
    */
-  private shootBow(): void {
+  private fireBow(): void {
     if (this.bowTimer > 0 || !this.arrowManager) return;
     if (!this.survival.has({ kind: 'item', id: 'arrow' }, 1)) return;
     if (!this.survival.consume({ kind: 'item', id: 'arrow' }, 1)) return;
+    const scale = drawScale(this.drawTimer);
     this.bowTimer = RANGED.bowCooldown;
     this.eyePosition(this.tmpEye);
     this.viewDirection(this.tmpDir);
-    this.arrowManager.shoot(this.tmpEye, this.tmpDir, RANGED.arrowDamage);
+    this.arrowManager.shoot(this.tmpEye, this.tmpDir, arrowDamageAt(scale), { speed: arrowSpeedAt(scale) });
     this.swing();
     this.sound.click(880);
     this.survival.exhaust(RANGED.bowExhaust);
@@ -1052,19 +1132,42 @@ export class Player implements System, PhysicsBody {
   }
 
   attack(target: { entity: Entity; dist: number }) {
-    if (this.attackTimer > 0) return;
-    this.attackTimer = 0.55;
+    // 允许提前出手，但保留最小间隔防连点刷帧；伤害按蓄力完成度缩放
+    if (this.attackTimer < COMBAT.minInterval) return;
     this.swing();
     const toolId = this.survival.isSurvival ? heldToolId(this.selectedStack()) : null;
-    const dmg = this.survival.isSurvival ? resolveAttack(this.extensions, toolId, target.entity.type.id) : 999;
-    target.entity.hurt(dmg, this.pos.x, this.pos.z);
+    const charge = this.attackCharge;
+    let dmg = this.survival.isSurvival ? resolveAttack(this.extensions, toolId, target.entity.type.id, charge) : 999;
+    // 暴击（会心一击）：仅生存模式参与蓄力 / 暴击；创造保持秒杀口径
+    const crit =
+      this.survival.isSurvival &&
+      isCritical({
+        onGround: this.onGround,
+        velY: this.vel.y,
+        inWater: this.inWater,
+        sneaking: this.sneaking,
+        flying: this.fly,
+      });
+    if (crit) dmg *= COMBAT.critMultiplier;
+    this.attackCooldown = this.survival.isSurvival ? attackTimeOf(toolId) : COMBAT.baseAttackTime;
+    this.attackTimer = 0;
+    target.entity.hurt(dmg, this.pos.x, this.pos.z, this.survival.isSurvival ? knockbackOf(toolId) : 1);
     notifyUsedTool(this.extensions, toolId, 'attack');
     this.survival.exhaust(0.1);
     this.sound.hit();
-    // 命中确认：碎屑贴在被击者身上（世界空间生成），小幅度屏震不抢操作
+    // 命中确认：碎屑贴在被击者身上（世界空间生成），小幅度屏震不抢操作；
+    // 暴击用亮色 + 更大范围区分
     const e = target.entity;
-    this.particles.burst(e.pos.x, e.pos.y + e.height * 0.65, e.pos.z, [0.92, 0.18, 0.16], 9, 0.16, 2.2);
-    this.shake(0.07);
+    this.particles.burst(
+      e.pos.x,
+      e.pos.y + e.height * 0.65,
+      e.pos.z,
+      crit ? [1, 0.85, 0.25] : [0.92, 0.18, 0.16],
+      crit ? 14 : 9,
+      0.16,
+      crit ? 2.8 : 2.2,
+    );
+    this.shake(crit ? 0.1 : 0.07);
   }
 
   pickBlock() {

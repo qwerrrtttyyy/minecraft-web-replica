@@ -83,6 +83,10 @@ export interface Options {
   heatWave: boolean;
   /** 实验性玩法：沙尘暴（荒芜大陆周期性灾害，关闭后平滑回平静，停干燥加剧；荒芜白日消耗随「天气与季节」走） */
   dustStorm: boolean;
+  /** 实验性玩法：沙暴（沙漠与绿洲周期性灾害，镜像沙尘暴；关闭后停沙漠热加剧，随「天气与季节」走） */
+  sandStorm: boolean;
+  /** 实验性玩法：地质活动（地震 / 火山 / 海啸总闸；关闭后平滑回平静，已落盘地形不回滚） */
+  geology: boolean;
   /** 实验性玩法：透明通道按距离排序（关闭后玻璃/水偶有叠加穿帮） */
   sortTransparent: boolean;
   /** 实验性玩法：JEI 物品管理器（J 键打开物品 / 配方 / 用途索引面板） */
@@ -138,6 +142,8 @@ export const DEFAULT_OPTIONS: Options = {
   villageContent: true,
   heatWave: true,
   dustStorm: true,
+  sandStorm: true,
+  geology: true,
   sortTransparent: true,
   jei: false,
   dynamicResolution: true,
@@ -231,6 +237,8 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
       villageContent: bool(o.villageContent, base.villageContent),
       heatWave: bool(o.heatWave, base.heatWave),
       dustStorm: bool(o.dustStorm, base.dustStorm),
+      sandStorm: bool(o.sandStorm, base.sandStorm),
+      geology: bool(o.geology, base.geology),
       sortTransparent: bool(o.sortTransparent, base.sortTransparent),
       jei: bool(o.jei, base.jei),
       dynamicResolution: bool(o.dynamicResolution, base.dynamicResolution),
@@ -288,6 +296,8 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
     villageContent: bool(base.villageContent, DEFAULT_OPTIONS.villageContent),
     heatWave: bool(base.heatWave, DEFAULT_OPTIONS.heatWave),
     dustStorm: bool(base.dustStorm, DEFAULT_OPTIONS.dustStorm),
+    sandStorm: bool(base.sandStorm, DEFAULT_OPTIONS.sandStorm),
+    geology: bool(base.geology, DEFAULT_OPTIONS.geology),
     sortTransparent: bool(base.sortTransparent, DEFAULT_OPTIONS.sortTransparent),
     jei: bool(base.jei, DEFAULT_OPTIONS.jei),
     dynamicResolution: bool(base.dynamicResolution, DEFAULT_OPTIONS.dynamicResolution),

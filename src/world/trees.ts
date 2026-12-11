@@ -6,7 +6,16 @@
  * - 树苗随机刻后直接用同一份形状写入世界。
  * 两条路径因此不会出现「自然树」和「树苗长出的树」两种树形。
  */
-export type TreeSpecies = 'oak' | 'birch' | 'spruce' | 'acacia' | 'cherry' | 'palm' | 'mangrove' | 'dead';
+export type TreeSpecies =
+  | 'oak'
+  | 'birch'
+  | 'spruce'
+  | 'acacia'
+  | 'cherry'
+  | 'palm'
+  | 'mangrove'
+  | 'dead'
+  | 'oasis_palm';
 
 export interface TreeBlock {
   dx: number;
@@ -29,6 +38,8 @@ export const TREE_TRUNK: Readonly<Record<TreeSpecies, readonly [number, number]>
   mangrove: [4, 6],
   // 枯木（荒芜的大陆）：短扭曲主干，仅枝端挂稀疏枯叶
   dead: [3, 5],
+  // 绿洲棕榈（沙漠与绿洲）：比棕榈更矮壮，冠层密一档（临水绿洲的标志性树）
+  oasis_palm: [5, 8],
 };
 
 export function treeTrunkHeight(species: TreeSpecies, rng: () => number): number {
@@ -182,6 +193,32 @@ export function buildTree(species: TreeSpecies, rng: () => number, trunk = treeT
     }
     // 主干顶端的残叶
     if (rng() < 0.6) out.push({ dx: 0, dy: trunk, dz: 0, kind: 'leaves' });
+    return out;
+  }
+
+  if (species === 'oasis_palm') {
+    // 绿洲棕榈（沙漠与绿洲）：比棕榈更壮的主干 + 更密的羽状冠（临水绿洲标志树）。
+    // 主干 5~8 格；顶端 1 片 + 四条主臂 + 二级臂 + 对角叶，冠层密一档，伞骨更饱满。
+    out.push({ dx: 0, dy: trunk + 1, dz: 0, kind: 'leaves' });
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      out.push({ dx, dy: trunk, dz, kind: 'leaves' });
+      out.push({ dx: dx * 2, dy: trunk, dz: dz * 2, kind: 'leaves' });
+      out.push({ dx: dx * 2, dy: trunk + 1, dz: dz * 2, kind: 'leaves' });
+    }
+    for (const [dx, dz] of [
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
+    ] as const) {
+      out.push({ dx, dy: trunk, dz, kind: 'leaves' });
+      if (rng() < 0.5) out.push({ dx: dx * 2, dy: trunk, dz: dz * 2, kind: 'leaves' });
+    }
     return out;
   }
 

@@ -132,6 +132,7 @@ interface BotanyIds {
   cherrySapling: BlockId;
   palmSapling: BlockId;
   mangroveSapling: BlockId;
+  oasisPalmSapling: BlockId;
   redMushroom: BlockId;
   brownMushroom: BlockId;
   tallGrass: BlockId;
@@ -260,6 +261,7 @@ export class Botany {
       cherrySapling: byName('cherry_sapling'),
       palmSapling: byName('palm_sapling'),
       mangroveSapling: byName('mangrove_sapling'),
+      oasisPalmSapling: byName('oasis_palm_sapling'),
       redMushroom: byName('red_mushroom'),
       brownMushroom: byName('brown_mushroom'),
       tallGrass: byName('tall_grass'),
@@ -311,6 +313,10 @@ export class Botany {
     for (const id of [this.id.tallGrass, this.id.fern, this.id.tallFern, byName('beach_grass')]) {
       if (id) this.spreadable.add(id);
     }
+    // 1.6.6 沙漠与绿洲：芦苇临水 / 沙面成片蔓延、绿洲花成片（走 tickSpread 沙面路径）
+    for (const id of [byName('oasis_reed'), byName('oasis_flower')]) {
+      if (id) this.spreadable.add(id);
+    }
     // 花与草都能由草方块自然长出；雪线 / 沙漠 / 海岸花卉只走群系配置，不混入温带草甸
     const meadowFlowerNames = [
       'poppy',
@@ -360,6 +366,8 @@ export class Botany {
     // 热带风光：棕榈 / 红树树苗共用同一份 buildTree，自然树 = 树苗树
     if (this.id.palmSapling) this.saplings.set(this.id.palmSapling, 'palm');
     if (this.id.mangroveSapling) this.saplings.set(this.id.mangroveSapling, 'mangrove');
+    // 1.6.6 沙漠与绿洲：绿洲棕榈树苗长绿洲棕榈树
+    if (this.id.oasisPalmSapling) this.saplings.set(this.id.oasisPalmSapling, 'oasis_palm');
     for (const id of [this.id.kelp, this.id.seagrass, this.id.seaAnemone, this.id.redAlgae]) {
       if (id) this.aquatic.add(id);
     }

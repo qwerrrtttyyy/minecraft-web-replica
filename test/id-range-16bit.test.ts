@@ -7,7 +7,7 @@
  * **静默丢弃**。本文件守住这条链路的每一环：
  *   编辑日志回放 → 联机协议往返 → 存档 palette 往返 → 植物生态存档 / 整档校验
  *
- * 关键样本是注册表实际分配出来的 id=300（mod 分配器从 256 起，第 45 个正好跨过 255），
+ * 关键样本是注册表实际分配出来的 id=400（mod 分配器从 315 起，跨过 255），
  * 不是硬编码的假 id——它同时证明分配器本身越过了 8 位边界。
  */
 import { describe, expect, it } from 'vitest';
@@ -20,7 +20,7 @@ import { Botany } from '../src/world/botany';
 import { World } from '../src/world/world';
 
 /** 目标 id：跨过 8 位边界，且落在 mod 分配器区间内 */
-const HIGH_ID = 300;
+const HIGH_ID = 400;
 
 function modBlock(name: string) {
   return {
@@ -38,7 +38,7 @@ function modBlock(name: string) {
   };
 }
 
-/** 注册表：内置方块 + 足够多的 mod 方块，让分配器跨过 255 落到 300 */
+/** 注册表：内置方块 + 足够多的 mod 方块，让分配器跨过 255 落到 400 */
 function makeRegistry(): { reg: BlockRegistry; highName: string } {
   const reg = new BlockRegistry();
   registerBuiltinBlocks(reg);
@@ -64,7 +64,7 @@ function makeWorld(registry: BlockRegistry): World {
 }
 
 describe('16 位 id：编辑日志 / 联机同步', () => {
-  it('分配器分配出的 id=300 经 EditLog 回放后落到世界里（旧 8 位校验会丢弃）', () => {
+  it('分配器分配出的 id=400 经 EditLog 回放后落到世界里（旧 8 位校验会丢弃）', () => {
     const { reg } = makeRegistry();
     const world = makeWorld(reg);
     const log = new EditLog();
@@ -85,7 +85,7 @@ describe('16 位 id：编辑日志 / 联机同步', () => {
     expect(world.getBlock(3, 40, 3)).toBe(0);
   });
 
-  it('联机帧往返保留 id=300 / 65535 与 system 标志（bit16 不与高 id 重叠）', () => {
+  it('联机帧往返保留 id=400 / 65535 与 system 标志（bit16 不与高 id 重叠）', () => {
     const edits: NetEdit[] = [
       { seq: 1, k: '1,2,3', id: HIGH_ID, source: 'persist' },
       { seq: 2, k: '4,5,6', id: MAX_BLOCK_ID, source: 'system' },
@@ -101,7 +101,7 @@ describe('16 位 id：编辑日志 / 联机同步', () => {
 });
 
 describe('16 位 id：存档往返', () => {
-  it('id=300 的方块经 palette 序列化 → 两阶段解析后原样读回', () => {
+  it('id=400 的方块经 palette 序列化 → 两阶段解析后原样读回', () => {
     const { reg, highName } = makeRegistry();
     const src = makeWorld(reg);
     src.setBlock(7, 40, 7, HIGH_ID, true);
@@ -119,7 +119,7 @@ describe('16 位 id：存档往返', () => {
     expect(dst.getBlock(7, 40, 7)).toBe(HIGH_ID);
   });
 
-  it('含 id=300 植物的整档通过 validateSave（旧 1..255 校验会判坏档）', () => {
+  it('含 id=400 植物的整档通过 validateSave（旧 1..255 校验会判坏档）', () => {
     const { reg, highName } = makeRegistry();
     const world = makeWorld(reg);
     world.setBlock(5, 21, 5, HIGH_ID, true);
@@ -148,7 +148,7 @@ describe('16 位 id：存档往返', () => {
     expect(validateSave(save)).toBe(true);
   });
 
-  it('植物生态存档：id=300 的能量在 restoreEcology 后保留（旧 8 位过滤会跳过该条）', () => {
+  it('植物生态存档：id=400 的能量在 restoreEcology 后保留（旧 8 位过滤会跳过该条）', () => {
     const { reg, highName } = makeRegistry();
     const src = makeWorld(reg);
     src.setBlock(5, 21, 5, HIGH_ID, true);

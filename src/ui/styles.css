@@ -612,6 +612,112 @@ img {
   line-height: 1.7;
 }
 
+/* ============ 世界创建页（v1.7 地形生成更新） ============ */
+.create-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 5vh 16px 26px;
+  background:
+    linear-gradient(rgba(8, 8, 10, 0.78), rgba(8, 8, 10, 0.88)),
+    var(--dirt-url) repeat;
+  background-size:
+    auto,
+    64px 64px;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+.create-panel {
+  width: min(580px, 94vw);
+}
+.create-sub {
+  margin: -8px 0 18px;
+  text-align: center;
+  color: #b9b9b9;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.create-section {
+  margin-bottom: 16px;
+}
+.create-label {
+  margin-bottom: 8px;
+  color: #e6e6e6;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.create-cards {
+  display: flex;
+  gap: 10px;
+}
+.create-card {
+  flex: 1;
+  width: auto;
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+.create-card-title {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+.create-card-desc {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.45;
+  opacity: 0.82;
+}
+.create-card.active {
+  background: linear-gradient(#93a94f, #6d8136);
+  border-color: #d3ea8a #37401a #37401a #d3ea8a;
+}
+.create-card.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.create-hint {
+  margin-top: 7px;
+  color: #a8c070;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.create-seed-row {
+  display: flex;
+  gap: 8px;
+}
+.create-seed-row .mc-input {
+  flex: 1;
+  min-width: 0;
+}
+.create-mode-row {
+  display: flex;
+  gap: 10px;
+}
+.create-mode-btn {
+  flex: 1;
+  width: auto;
+  padding: 10px 8px;
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.create-mode-btn.active {
+  background: linear-gradient(#93a94f, #6d8136);
+  border-color: #d3ea8a #37401a #37401a #d3ea8a;
+}
+.create-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+}
+
 /* ============ 加载 ============ */
 .loading-screen {
   position: absolute;
@@ -2261,4 +2367,59 @@ img {
 }
 .trade-chip:hover {
   border-color: #4a4a4a;
+}
+
+/* 世界创建页：窄屏卡片改为纵向，避免文字被压成两三个字一行 */
+@media (max-width: 560px) {
+  .create-screen {
+    padding: 3vh 10px 20px;
+  }
+  .create-panel {
+    width: 96vw;
+    padding: 16px;
+  }
+  .create-cards {
+    flex-direction: column;
+  }
+  .create-card {
+    padding: 9px 11px;
+  }
+  .create-mode-row {
+    flex-direction: column;
+  }
+}
+/* 联机面板：多访客时每位访客一份待发信令 */
+.mp-peers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mp-peer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mp-peer .mc-btn {
+  align-self: flex-start;
+}
+.mp-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #d8d8d8;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mp-cap .mc-input {
+  width: 56px;
+}
+/* 房间二维码容器：canvas 由 qr-creator 动态创建；白描边当静区提升扫码识别率 */
+.mp-qr {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
+}
+.mp-qr canvas {
+  outline: 4px solid #f0f0f0;
+  image-rendering: pixelated;
 }

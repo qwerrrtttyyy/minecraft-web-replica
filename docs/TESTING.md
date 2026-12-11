@@ -45,7 +45,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 14  | `npm run test:review-fixes`       | 代码审查修复回归（M/L 项，纯逻辑）                                                                                                                                                                                                                            | ✓      |
 | 15  | `npm run test:logic`              | 纯逻辑主干：生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                                                                                                          | ✓      |
 | 16  | `npm run test:logic:vitest`       | 生存状态机 + 地形基础 Vitest                                                                                                                                                                                                                                  | —      |
-| 17  | `npm run test:vitest`             | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting（173 项）                                                                                                                                                       | —      |
+| 17  | `npm run test:vitest`             | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / mesh-apply-queue / quality-governor / entity-model-share / bench-stats（498 项）                                                                              | —      |
 | 17a | `npm run test:coverage`           | test:vitest 的覆盖率变体（vitest run --coverage）：CI 阶段 5 同集执行并上传 coverage/lcov.info，本地全量仍走 test:vitest；现阶段只上报不设阈，阈值门禁待基线稳定后分目录引入（先上报、后设阈）                                                                | —      |
 | 18  | `npm run test:light`              | 天空光 / 方块光 23 项                                                                                                                                                                                                                                         | ✓      |
 | 19  | `npm run test:mesher`             | 网格快照保真、Greedy 等价与收益、slab / candle 盒几何、N4 未知来源液面                                                                                                                                                                                        | ✓      |
@@ -62,6 +62,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 27  | `npm run test:botany`             | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 34 组                                                                                                                                                                                                               | ✓      |
 | 28  | `npm run test:plant-energy`       | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 / 季节天气 / 土壤养分 54 组                                                                                                                                                                                | ✓      |
 | 24a | `npm run test:save-v3`            | 存档 v3：palette 命名空间往返 / 两阶段解析（stage → commit）/ 缺 mod 降级与恢复 / 覆盖清理 / 旧档 legacy 与坏档 corrupt 分流                                                                                                                                  | ✓      |
+| 24b | `npm run test:save-migration`     | 存档迁移守卫：v3 顶层字段 golden schema 快照、v1 / v2 / 未知版本 / 非对象一律拒绝、dayTime 越界整档拒绝、palette 越界索引不污染载档结果                                                                                                                       | ✓      |
 | 24b | `npm run test:storage-access`     | 存储访问器守卫：TS 编译器 API 按类型判定 `Chunk` 的 `data` / `sky` / `block` 访问（别名 / 非空断言 / 中括号 / 方法形式全覆盖）+ 逃逸口清单固定                                                                                                                | ✓      |
 | 24c | `npm run test:registry-namespace` | 方块命名空间解析：mod 名（含 `:`）禁止显式 id / 从 201 起按注册顺序确定性分配 / 格式校验（空段、多冒号、非法字符）/ 55 槽位耗尽 / 重名 / 内置裸名路径不变                                                                                                     | ✓      |
 | 24d | `npm run test:content-registries` | 内容注册表：配方 / 熔炼 / 燃料 / 食物 / 可燃表 `register` 重复报错与显式 override、配方 priority 生效、JEI 索引重建、五个注册口的权限裁剪、熔炉载档时序（差分过滤 → restore → 注册 → 降级，mod 材料不被清空）与真未知材料降级、食物缺键不抛错、注册顺序确定性 | ✓      |
@@ -73,10 +74,14 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 29a | `npm run test:litter`             | 凋落物循环：沉积合并与上限 / 按拍分解 / 定向推进 / `enrichSoil` 回田 / 不可变性                                                                                                                                                                               | ✓      |
 | 29b | `npm run test:wind`               | 风场 / 授粉 / 花卉标记：方向季节方位、强度与阵风范围、WindSystem、Botany 注入、规则上下文 28 项                                                                                                                                                               | ✓      |
 | 29c | `npm run test:bee`                | 蜜蜂：模型 / 飞行物理 / 访花授粉 / 行为树 / 种群上限与夜晚清退 23 项                                                                                                                                                                                          | ✓      |
-| 29d | `npm run test:ids`                | 方块 id 预算守卫：内置 252 / 最大 280、插件 28 / 最大 197、mod 槽位 65255（281~65535）                                                                                                                                                                        | ✓      |
+| 29d | `npm run test:ids`                | 方块 id 预算守卫：内置 278 / 最大 306、插件 36 / 最大 314、mod 槽位 65221（315~65535）                                                                                                                                                                        | ✓      |
 | 29e | `npm run test:ocean`              | 深邃之海：id 段 201~229 完整性与光源 / 水生属性、4 海洋群系 / 浮冰 / 珊瑚 / 海带实证、鱼群数值与食物链、海底结构与气泡柱供氧 30 项                                                                                                                            | —      |
 | 29f | `npm run test:tropic`             | 热带风光：方块段 230~255 完整性、3 群系配置与固定 seed 实证、棕榈 / 红树树形、`environmentHeat` / `heatstrokeDue` / `HeatWaveSystem` 纯逻辑、蟹 / 鹦鹉行为树、结构模板账本、插件花卉 spawn 域 45 项                                                           | ✓      |
 | 29g | `npm run test:wasteland`          | 荒芜的大陆：方块段 256~280 完整性、3 群系配置与固定 seed 实证、枯木树形、`environmentAridity` / `AriditySystem` / `DustStormSystem` 纯逻辑与端到端、秃鹫 / 蝎子行为树、荒芜遗迹模板、合成 / 烧炼闭环 60 项                                                    | ✓      |
+| 29h | `npm run test:desert`             | 沙漠与绿洲：方块段 281~290 完整性、2 群系配置与固定 seed 实证、芦苇·仙人掌 spreadable 蔓延、`environmentDesertHeat` / `DesertHeatSystem` / `SandStormSystem` 纯逻辑、结构模板 60+ 项                                                                          | ✓      |
+| 29i | `npm run test:desert-perf`        | 沙漠与绿洲每拍成本守卫：蔓延 + 热应激 + 沙暴开 / 关对照，min-of-5 取最小值，阈值 50ms                                                                                                                                                                         | ✓      |
+| 29j | `npm run test:geology`            | 地脉苏醒：应力轴确定性 / 四阶段曲线 / 周期边界、联动阈值与地带映射、事件边沿与总闸 / 强制钩子、断层场、三类灾害改写 `record` 口径、分帧队列预算、火山 / 波前状态派生、版本不快进守卫                                                                          | ✓      |
+| 29k | `npm run test:sway-plants`        | 飘摇的植物：8 种风摇植物 id 段 307~314、crossHeight / spawn 域、7 条风场联动规则确定性行为（静风 / 阵风播种 / 背风落种 / 遮荫窗口 / 风雨叠加）、生成权重与临水约束 8 组                                                                                       | ✓      |
 | 30  | `npm run test:crafting:vitest`    | 合成系统 Vitest                                                                                                                                                                                                                                               | —      |
 | 31  | `npm run test:equipment`          | 装备（武器 / 工具 / 护甲）回归 + A2-6 穿戴闭环（右键穿戴互换 / 伤害类型过滤 / 死亡清甲 / 袋存档与旧档迁移 / 停用零残留）                                                                                                                                      | ✓      |
 | 31a | `npm run test:tools`              | A2-7 core:tools：规则表覆盖全部内置方块 / 采集等级门槛（开关与关闭口径）/ 剑加伤 / 手持耐久与坏损移除 / 袋存档 / 停用零残留                                                                                                                                   | ✓      |
@@ -89,6 +94,8 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 16a | `npm run test:content`            | 生物 / 弓箭 / 砂岩家族内容回归                                                                                                                                                                                                                                | ✓      |
 | 37  | `npm run test:crossbreed`         | 植物杂交品系 17 项                                                                                                                                                                                                                                            | ✓      |
 | 38  | `npm run test:hooks`              | A2-5 玩家扩展点回归                                                                                                                                                                                                                                           | ✓      |
+| 42  | `npm run test:combat`             | PR-1 战斗核心：蓄力曲线 / 武器冷却与击退表 / 暴击条件 / 横扫系数 / 结算缩放 8 项                                                                                                                                                                              | ✓      |
+| 43  | `npm run test:ranged`             | PR-2 弓蓄力曲线 / 初速·伤害映射边界 / 雪球物品与合成登记 8 项                                                                                                                                                                                                 | ✓      |
 | 39  | `npm run test:structure`          | 静态结构：模板纯度 / 确定性 / 跨区块连续 / 群系与出生点守卫 / Worker 一致性 21 项                                                                                                                                                                             | ✓      |
 | 40  | `npm run test:photo`              | 摄影模式纯逻辑：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 真实 Esc 与伪 pause 边沿区分 50 项                                                                                                                                                                    | ✓      |
 | 41  | `npm run test:experiments3d`      | 3D 实验：密度地形确定性 / 8 位光照打包往返 / 材质包路径·首帧·ZIP 过滤后条目上限 23 项（`verify` / CI 同一入口，Vitest 直吃 TS 源码）                                                                                                                          | ✓      |
@@ -106,13 +113,13 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | `gameplay` | 手感 / 植物 / 能量 / 杂交 / 合成 / 装备 / 扩展点 / 熔炉                            | Node（Vitest + 少量 CJS） |
 | `browser`  | 冒烟（桌面 + 移动端）/ 设置页 / 移动组合 / 像素视觉                                | Chromium + Xvfb           |
 
-| 项目         | 当前值                                                                                                                                                                                                                                                                                                                                                                             | 断言出处                                                       |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| 内置方块总数 | 252（141 基线 + 内容植物扩充 11 + 铜 / 树种方块 5 + 砂岩家族 4 + 火光地基 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25）                                                                                                                                                                                                                         | `test:terrain-system` / `test:ids`                             |
-| 方块 id 上限 | 16 位：`Chunk.data` 是 `Uint16Array`，全表 0~65535。内置最大 280（189 簇花、198~200 极寒冰、201~229 深邃之海、230~255 热带风光、256~280 荒芜的大陆），插件 92~97 / 190~197；**281~65535 是 mod 方块自动分配器的槽位**（`MOD_BLOCK_ID_START=281`、`MOD_BLOCK_ID_CAPACITY=65255`，按注册顺序确定性分配，用尽抛错）。真天花板是图集（64×64 = 4096 tile，按每方块 3 面约 1365 种方块） | `test:ids` / `test:registry-namespace` / `test:storage-access` |
-| 合成配方     | 58（新增 9 条：铜工具模板 4 + 铜锄 1 + 铜块⇄铜锭 2 + 金合欢/樱花木板 2）                                                                                                                                                                                                                                                                                                           | `test:crafting`                                                |
-| 装备配方     | 41（新增 copper 档 5 件，攻击 5 / 挖掘 5 / 耐久 190，介于石与铁之间）                                                                                                                                                                                                                                                                                                              | `test:crafting`                                                |
-| 熔炼配方     | 16（含 `cobblestone → stone`、矿产扩充 `raw_silver → silver_ingot` / `raw_tin → tin_ingot`；`clay → brick` / 熟鸡肉因物品 id 不存在未实现）                                                                                                                                                                                                                                        | `test:smelting`                                                |
+| 项目         | 当前值                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 断言出处                                                       |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 内置方块总数 | 278（141 基线 + 内容植物扩充 11 + 铜 / 树种方块 5 + 砂岩家族 4 + 火光地基 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25 + 沙漠与绿洲 10 + 草原生态 4 + 山地之王 8 + 遥远的地平线 4）                                                                                                                                                                                                                                                                       | `test:terrain-system` / `test:ids`                             |
+| 方块 id 上限 | 16 位：`Chunk.data` 是 `Uint16Array`，全表 0~65535。内置最大 306（189 簇花、198~200 极寒冰、201~229 深邃之海、230~255 热带风光、256~280 荒芜的大陆、281~290 沙漠与绿洲、291~294 草原生态、295~306 山地之王 / 遥远的地平线），插件 92~97 / 190~197；内置插件「飘摇的植物」占 307~314；**315~65535 是 mod 方块自动分配器的槽位**（`MOD_BLOCK_ID_START=315`、`MOD_BLOCK_ID_CAPACITY=65221`，按注册顺序确定性分配，用尽抛错）。真天花板是图集（64×64 = 4096 tile，按每方块 3 面约 1365 种方块） | `test:ids` / `test:registry-namespace` / `test:storage-access` |
+| 合成配方     | 58（新增 9 条：铜工具模板 4 + 铜锄 1 + 铜块⇄铜锭 2 + 金合欢/樱花木板 2）                                                                                                                                                                                                                                                                                                                                                                                                                    | `test:crafting`                                                |
+| 装备配方     | 41（新增 copper 档 5 件，攻击 5 / 挖掘 5 / 耐久 190，介于石与铁之间）                                                                                                                                                                                                                                                                                                                                                                                                                       | `test:crafting`                                                |
+| 熔炼配方     | 16（含 `cobblestone → stone`、矿产扩充 `raw_silver → silver_ingot` / `raw_tin → tin_ingot`；`clay → brick` / 熟鸡肉因物品 id 不存在未实现）                                                                                                                                                                                                                                                                                                                                                 | `test:smelting`                                                |
 
 花之森林（第 19 群系）落地后，`test:terrain-system` 扩为 128 组（19 群系 + 花丘）；新增簇花 `bloom_cluster` 末位 id **189**（181~188 为插件植物）。1.6.1-alpha.1 极寒更新追加冰川（第 20 群系）与极寒冰 `frost_ice` / `packed_ice` / `blue_ice`（id **198~200**），内置方块总数 172、最大 id 200。
 
@@ -125,13 +132,18 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 
 「荒芜的大陆」（1.6.5）落地后：`test:terrain-system` 扩为 **143 组**（**30 群系**，新增荒原 / 枯木林 / 盐碱滩）；末位追加荒芜段 id **256~280**（荒芜土 8 / 盐与骨 2 / 枯木 5 / 遗迹 3 / 植物 4 / 照明 3，内置方块首次进入 16 位区段），内置方块总数 **252**、最大 id **280**；因 256~280 已被内置占满，**mod 分配器起点后移到 281、容量 65255**（`MAX_BLOCK_ID` 仍为 65535）；新增 `test:wasteland`（60 项）挂入 `verify` 与 `verify:node`；新增 `aridity.ts`（干燥应激）与 `dustStorm.ts`（沙尘暴）两套纯逻辑系统及其回归。
 
+「沙漠与绿洲」（1.6.6）落地后：`test:terrain-system` 扩为 **143 组**（**32 群系**，新增沙丘 / 绿洲）；末位追加沙漠与绿洲段 id **281~290**（10 方块，`dune_sand` 起、夜开仙人掌 `night_blooming_cactus` 收尾），内置方块总数 **262**、最大 id **290**；**mod 分配器起点后移到 291、容量 65245**；新增 `test:desert`（60+ 项）与 `test:desert-perf`（每拍成本守卫，min-of-5、阈值 50ms）挂入 `verify` 与 `verify:node`；芦苇 / 绿洲花 spreadable 蔓延 + 沙漠仙人掌丛化 + 夜开仙人掌夜间绽放（plantRules 扩展通道）、`desertHeat.ts`（沙漠热应激）与 `sandStorm.ts`（沙暴）纯逻辑系统。
+
+「地脉苏醒」（#90，集成版 1.6.7）落地后：**零新增方块 id / 零新增群系 / 零新增存档字段**，`test:ids` 与 `test:terrain-system` 账本不变；新增 `test:geology`（纯 Vitest 直吃 `src/world/geology.ts` 与 `src/world/geoHazards.ts`）挂入 `verify` / `verify:node` / `scripts/test-suites.mjs`（gameplay 组）/ CI 阶段 6。用例内含「版本不快进」守卫：动态读 `version.ts` / `package.json` / `CHANGELOG.md`，断言 `RELEASE` 保持 `v1`、`VERSION` 仍在本轮 1.6.x 迭代轨道。
+
 1.6.1-alpha.1 机制深化：`PlantTrait.beeAttract` 蜜蜂引力、花田条带聚类（`planFlowerCluster`，flower_forest 显式装饰）、蜜蜂-花正循环（授粉蓄满 → 邻格扩散）、雨雪随风斜飘。
 
 ## 测试机制（Vitest 直吃 src TS）
 
 #54 已删除 `scripts/build-test-snapshot.mjs` 与 `test/logic/`、`test/terrain-logic/`。
 全部纯逻辑测试位于 `test/*.test.ts`，由 Vitest 直接消费 `src` TS（含原先依赖快照的
-light / mesher / section / services / diagnostics / terrain-system / botany 等 34 组）。
+light / mesher / section / services / diagnostics / terrain-system / botany 等 34 组，以及
+1.6.5 新增的 mesh-apply-queue / quality-governor / entity-model-share / bench-stats 四个主题）。
 `npm run test:vitest` 全量收集；`npm run test:snapshot-retired` 机械守卫快照机制不再回归。
 `vitest.config.ts` 关闭文件级并行，避免计时守卫在多文件并发下被宿主负载放大成假失败。
 覆盖率（R4 第一阶段）：`npm run test:coverage` 同集执行并采集 src 覆盖率（provider v8、
@@ -152,7 +164,7 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   入水终端下沉 `-waterSink` 与水平 `exp(-8*dt)` 衰减、出水恢复重力，以及
   `DropManager.update(dt, pos, false)` 不推进 age（暂停期间掉落物不过期）。
 - **terrain-system**：方块是否末位追加（id 45~147，92~97 保留给插件；火光地基
-  174~177）、`TERRAIN_STAGES` 顺序契约、`BIOME_PROFILES` 是否覆盖 30 个群系
+  174~177）、`TERRAIN_STAGES` 顺序契约、`BIOME_PROFILES` 是否覆盖 35 个群系
   （含花丘 / 冰川与 4 个深邃之海海洋群系）并驱动地表 / 装饰 / 树种 / 水下植物，
   以及黏土（浅海床，深邃之海起海洋群系共享）、灰化土（针叶林地表）、仙人掌（沙漠 / 恶地）、甘蔗（临水浅岸）、
   新花卉（草甸 / 森林 / 针叶林）、白桦 / 云杉 / 金合欢 / 樱花（对应群系）、
@@ -204,6 +216,17 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
 - **vitest**：直接消费 `src` TS 源码的 Vitest 全量（`fire` / `warmth` / `campfire` /
   `survival-saturation` / `ai` / `logic` / `terrain` / `crafting`），不依赖 CJS 快照，
   已挂入 `verify`。
+- **multiplayer（v1.7.1「独乐不如众乐」PR-1~5，Vitest 全量内联）**：联机协议帧编解码 /
+  多访客房间（满房拒收、成员快照、水位补发）/ 位置与实体帧 / 出站预算
+  （critical 豁免、窗口滚动、per-peer 计量、慢 peer 只收关键帧）/ 内存核对
+  （编辑史单份、预算跟踪随 removePeer 收缩）/ 房间短码指纹与局域网面板
+  （`test/multiplayer-roomcode.test.ts`，jsdom：按钮流程、投递路径、QR 降级）。
+  审查修复回归：慢 peer 定向补发豁免降级（防新加入者水位死锁）、syncHostEntities
+  生产顺序（未开房静默 / 开房接线 / 幂等 / 反接线还原）、非 ASCII netId despawn
+  往返、镜像池朝向持续趋近与离场 dispose 契约（实体池 + 远端玩家渲染器）。
+  带宽对照为确定性合成基准（`test/multiplayer-experiment.test.ts`：1 宿主 + N 访客
+  回环星型，四档 arm），数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §14；真实帧率 /
+  内存与扫码识别仍需真机复测。
 - **test:mesher-hotspot**（`npm run test:mesher-hotspot`，已挂入 `verify`）：生产路径输出护栏。
   脚本用 seed 2026 的 24 区块（`SnapshotMeshSource` + Greedy 默认配置）打包四通道几何，
   硬断言是**逐通道顶点总数**（`opaque 133020 / emissive 0 / transparent 552 / water 7832`）——
@@ -327,4 +350,4 @@ CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
    `Math.random()`；确定性硬规则只管掉落判定，既有 AI 游荡 / 生成坐标的 `Math.random()`
    不在本轮范围。新增掉落规则同时更新 `test:drop`。
 8. 图集新增纹理（含新物品 tile）必须追加在全部既有 painter 之后，既有 tile 索引不变；
-   方块 id 只追加；当前内置方块总数 252（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 火光地基 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25），最大 id 280（189 为簇花、190~197 为春风插件花卉、198~200 为极寒冰、201~229 为深邃之海段、230~255 为热带风光段、256~280 为荒芜的大陆段）。新增方块 / 纹理后同步更新 `test:terrain-system` 的 id / tile 断言与本文。
+   方块 id 只追加；当前内置方块总数 262（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 火光地基 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25 + 沙漠与绿洲 10），最大 id 290（189 为簇花、190~197 为春风插件花卉、198~200 为极寒冰、201~229 为深邃之海段、230~255 为热带风光段、256~280 为荒芜的大陆段、281~290 为沙漠与绿洲段）。新增方块 / 纹理后同步更新 `test:terrain-system` 的 id / tile 断言与本文。

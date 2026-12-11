@@ -253,6 +253,13 @@ export const CRAFTING_RECIPES: Recipe[] = [
     result: { material: 'item:arrow', count: 4 },
   },
   {
+    // 雪球：1 个雪块出 4 个，2×2 个人格即可合成（PR-2 投掷物）
+    id: 'snowball',
+    label: '雪球',
+    shapeless: ['snow'],
+    result: { material: 'item:snowball', count: 4 },
+  },
+  {
     // 堆肥桶：2×2 个人合成格即可制作，保证生存模式能进入堆肥→施肥闭环
     id: 'composter',
     label: '堆肥桶',
@@ -341,6 +348,27 @@ export const CRAFTING_RECIPES: Recipe[] = [
     label: '营火',
     shapeless: ['cobblestone', 'cobblestone', 'cobblestone', '#log', '#log', '#log', 'item:coal'],
     result: { material: 'campfire', count: 1 },
+  },
+  // 沙漠与绿洲：椰枣蜜饯（椰枣 + 蜂蜜的无序小配方，2×2 个人格可做）
+  {
+    id: 'date_preserve',
+    label: '椰枣蜜饯',
+    shapeless: ['item:date_palm', 'item:date_palm', 'item:honey'],
+    result: { material: 'item:date_preserve', count: 1 },
+  },
+  // 沙玻璃：4 沙丘沙熔铸一块半透明建材（与熔炉 1:1 烧炼并行的手工口）
+  {
+    id: 'sand_glass',
+    label: '沙玻璃',
+    shapeless: ['dune_sand', 'dune_sand', 'dune_sand', 'dune_sand'],
+    result: { material: 'sand_glass', count: 4 },
+  },
+  // 风蚀岩磨制成砖：荒漠建材闭环（2×2 → 4 石砖）
+  {
+    id: 'wind_carved_bricks',
+    label: '石砖',
+    shapeless: ['wind_carved_rock', 'wind_carved_rock', 'wind_carved_rock', 'wind_carved_rock'],
+    result: { material: 'stone_bricks', count: 4 },
   },
 ];
 

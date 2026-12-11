@@ -1,5 +1,6 @@
 import './ui/styles.css';
 import './ui/vanilla-ui.css';
+import './ui/ui-polish.css';
 import * as THREE from 'three';
 import { AIService } from './ai/AIService';
 import {
@@ -21,6 +22,7 @@ import {
 } from './ai/behaviors';
 import { createCraftAPI } from './api';
 import { SoundEngine } from './audio/sound';
+import { DESERT_BIOMES } from './core/desertTuning';
 import { Engine } from './core/engine';
 import {
   isPostFxPreset,
@@ -34,15 +36,17 @@ import {
   qualityScale,
   type RandomTickSpeed,
 } from './core/options';
-import { NEW_MOBS } from './core/tuning';
+import { BREED, GEO, NEW_MOBS } from './core/tuning';
 import { type BlockId, blockKey, clamp, type GameMode } from './core/types';
 import { RELEASE, VERSION } from './core/version';
 import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from './core/village';
+import { createBench } from './diagnostics/bench';
 import { type DiagnosticReport, type DiagnosticSnapshot, DiagnosticsRunner } from './diagnostics/RuntimeDiagnostics';
 import { canPickup, registerBasketball } from './entity/basketball';
 import { DropManager } from './entity/droppedItem';
-import { EntityManager } from './entity/entity';
+import { disposeModel, EntityManager } from './entity/entity';
 import { FallingSystem } from './entity/falling';
+import { clearModelResourceCache } from './entity/modelResources';
 import { buildBasketball } from './entity/models';
 import { ArrowManager } from './entity/projectile';
 import { PrimedTnt } from './entity/tnt';
@@ -82,7 +86,8 @@ import {
 } from './save/save';
 import { createServices, TOKENS } from './services';
 import { PluginSaveBag } from './services/plugins/saveBag';
-// 联机（v1.6.0-beta.3）：火焰 / 作物 / 下落 / TNT 只在宿主侧推进，访客只接收权威变化
+// 联机：实体帧类型常量（PR-3）；火焰 / 作物 / 下落 / TNT 等确定性系统只在宿主侧推进（v1.6.0-beta.3）
+import { ENTITY_KIND } from './services/replay/entitySync';
 import { worldSimulationPolicy } from './services/replay/policy';
 import { PanelHost } from './services/ui/PanelHost';
 import type { CraftingHost, CraftingMaterial } from './ui/crafting';
@@ -98,17 +103,34 @@ import { Botany } from './world/botany';
 import { ChunkManager } from './world/chunkManager';
 import { ColdSystem, environmentPenalty } from './world/cold';
 import { type ColdWavePhase, ColdWaveSystem } from './world/coldWave';
+import { DesertHeatSystem } from './world/desertHeat';
+import { DESERT_PLANT_RULES } from './world/desertPlantRules';
+import { DISTANT_LOD_PRESETS, sampleDistantProfile } from './world/distantLod';
 import { DustStormSystem } from './world/dustStorm';
 import { seasonAt, weatherAt } from './world/ecology';
 import { FireSystem, isHeatBlock } from './world/fire';
 import { DefaultGenerator } from './world/generator';
+import {
+  classifyZone,
+  clearTransientWrites,
+  eruptionWrites,
+  type GeoWrite,
+  GeoWriteQueue,
+  quakeWrites,
+  tsunamiProgressFor,
+  tsunamiWrites,
+  volcanoPhaseFor,
+} from './world/geoHazards';
+import { GeologySystem, type GeoPhase } from './world/geology';
 import { HeatSystem } from './world/heat';
 import { HeatWaveSystem } from './world/heatWave';
+import { SandStormSystem } from './world/sandStorm';
 import { WarmthSystem } from './world/warmth';
 import { type WeatherKind, weatherFactor } from './world/weather';
 import { WeatherSystem } from './world/weatherSystem';
 import { WindSystem } from './world/wind';
 import { World } from './world/world';
+import type { TerrainMode, WorldType } from './world/worldTypes';
 
 /**
  * 组装根（composition root）。
@@ -130,10 +152,18 @@ async function boot() {
 
   // 调试 / 基准参数必须在创建渲染器之前解析：MSAA 只能在上下文创建时决定
   const qs = new URLSearchParams(location.search);
+  /** 性能对照开关：?perf=off 在同一构建内恢复 D1–D4 的旧行为（真机 A/B 用） */
+  const perfProfile = qs.get('perf') === 'off' ? 'off' : 'on';
+  /** D5 真机基准：?bench=1 运行 35 秒固定场景并输出 JSON */
+  const benchMode = qs.get('bench') === '1';
   const aaParam = qs.get('aa');
   let engine: Engine;
   try {
-    engine = new Engine(app, { aa: aaParam === 'msaa' || aaParam === 'ssaa' ? aaParam : 'off' });
+    engine = new Engine(app, {
+      aa: aaParam === 'msaa' || aaParam === 'ssaa' ? aaParam : 'off',
+      // ?perf=off 恢复移动端旧的 DPR 1.5 上限做真机 A/B
+      maxPixelRatio: perfProfile === 'off' ? 1.5 : undefined,
+    });
   } catch {
     uiRoot.innerHTML =
       '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e8e8e8;font-size:15px;background:#1a1a22;padding:24px;text-align:center">当前浏览器不支持 WebGL，无法运行本演示。请更换现代浏览器（Chrome / Edge / Safari / Firefox）。</div>';
@@ -159,10 +189,12 @@ async function boot() {
 
   // ---- 帧预算 governor：跨端动态分辨率的大脑（桌面 / 移动同一套，仅起点与下限不同）----
   const qualityGovernor = new QualityGovernor({
-    // targetFps 为「设置档」；effective 取 min(它, 屏幕实测刷新率)
+    // targetFps 为「设置档」；effective 取 min(它, 屏幕实测刷新率, maxTargetFps)
     targetFps: 120,
+    maxTargetFps: isMobile ? 60 : 240,
     minScale: isMobile ? 0.4 : 0.5,
     maxScale: 1,
+    stepMode: perfProfile === 'off' ? 'fine' : 'coarse',
   });
   let rawFrameMs = 16.7;
   engine.onRawFrame = (dtSeconds) => {
@@ -232,6 +264,12 @@ async function boot() {
   }
   const pendingSeed = sessionStorage.getItem('mc-ts-new-seed');
   const pendingModeRaw = sessionStorage.getItem('mc-ts-new-mode');
+  /** 创建世界页写 autostart 后 reload；消费后必须直接进入，否则会回到标题再开创建页。
+   *  与 pendingSeed 分开：测试会用 pendingSeed 固定世界种子，但不应跳过标题页。 */
+  const pendingAutoStart = sessionStorage.getItem('mc-ts-new-autostart') === '1';
+  sessionStorage.removeItem('mc-ts-new-autostart');
+  const pendingWorldTypeRaw = sessionStorage.getItem('mc-ts-new-world-type');
+  const pendingTerrainRaw = sessionStorage.getItem('mc-ts-new-terrain');
   // H02：卸载镜像（同步写 localStorage）可能比主后端最后一次自动保存更新
   if (saved && pendingSeed === null) {
     try {
@@ -250,13 +288,24 @@ async function boot() {
   let seed: number;
   let gameMode: GameMode = saved?.mode ?? 'survival';
   if (pendingSeed !== null) {
-    seed = Number(pendingSeed) || randomSeed();
+    // 允许种子 0：只有无法解析成有限数字时才回退随机种子
+    const parsedSeed = Number(pendingSeed);
+    seed = Number.isFinite(parsedSeed) ? parsedSeed : randomSeed();
     sessionStorage.removeItem('mc-ts-new-seed');
     sessionStorage.removeItem('mc-ts-new-mode');
+    sessionStorage.removeItem('mc-ts-new-world-type');
+    sessionStorage.removeItem('mc-ts-new-terrain');
     saved = null;
     gameMode = pendingModeRaw === 'creative' ? 'creative' : 'survival';
   } else {
     seed = saved?.seed ?? randomSeed();
+  }
+  // D5 基准：固定种子、创造模式、禁止存档，避免干扰采样
+  if (benchMode) {
+    saved = null;
+    saveBlocked = true;
+    gameMode = 'creative';
+    seed = Number(qs.get('seed')) || 2026;
   }
   // 插件方块要到 plugins.enable 之后才进 registry：热键栏这里先解析一次，
   // 载入完成后再用完整注册表复解析（见下方 plugins.enable 之后），
@@ -307,6 +356,24 @@ async function boot() {
   // 水面升级跟随灵动视效档；?water=legacy 强制旧水面（对照用）
   const legacyWater = qs.get('water') === 'legacy';
 
+  // v1.7 地形生成更新：世界类型 / 地形生成方式随世界创建页选择，并写入存档；
+  // 旧档缺省「默认世界 + 经典高度场」，实验性密度开关只作为未指定时的默认值。
+  let worldType: WorldType;
+  let terrainMode: TerrainMode;
+  if (pendingSeed !== null) {
+    worldType = pendingWorldTypeRaw === 'flat' ? 'flat' : 'default';
+    terrainMode =
+      pendingTerrainRaw === 'density'
+        ? 'density'
+        : pendingTerrainRaw === 'heightfield'
+          ? 'heightfield'
+          : settings.densityTerrain
+            ? 'density'
+            : 'heightfield';
+  } else {
+    worldType = saved?.worldType ?? 'default';
+    terrainMode = saved?.terrainMode ?? (settings.densityTerrain ? 'density' : 'heightfield');
+  }
   const packedLighting = qs.get('lighting') !== 'float2';
   let activeTexturePackName = '经典（程序化）';
   let texturePackImportSeq = 0;
@@ -376,7 +443,11 @@ async function boot() {
   };
 
   // ---- 世界 ----
-  const generator = new DefaultGenerator(seed, registry, { densityTerrain: settings.densityTerrain });
+  const generator = new DefaultGenerator(seed, registry, {
+    worldType,
+    terrainMode,
+    densityTerrain: terrainMode === 'density',
+  });
   const world = new World(registry, generator, events, extensions);
   // 联机（v1.6.0-beta.3）经 TOKENS.World 取用世界实例：宿主侧挂 editHook 广播本机编辑，
   // 访客侧用 applyRemoteEdit 回放。核心本身不感知联机是否存在。
@@ -406,7 +477,11 @@ async function boot() {
         : settings.genThreads === 'auto'
           ? undefined
           : settings.genThreads,
-    maxChunks: maxChunksParam != null ? Number(maxChunksParam) : undefined,
+    maxChunks: maxChunksParam != null ? Number(maxChunksParam) : perfProfile === 'off' ? 512 : undefined,
+    retentionMargin: perfProfile === 'off' ? 8 : undefined,
+    minResidencySec: perfProfile === 'off' ? 10 : undefined,
+    applyBudgetMs: perfProfile === 'off' ? 0 : undefined,
+    transparentSortIntervalSec: perfProfile === 'off' ? 0.1 : undefined,
     camera: engine.camera,
   });
   // 开发者设置：网格化线程（URL 调试参数优先，其次才看设置页）
@@ -498,6 +573,8 @@ async function boot() {
   player.extensions = extensions;
   const botany = new Botany(world, registry, seed, events, { isMobile });
   player.setBotany(botany);
+  // 1.6.6 沙漠与绿洲：注入沙漠植物规则（夜开仙人掌夜间绽放 + 沙漠仙人掌丛化）
+  for (const rule of DESERT_PLANT_RULES) botany.registerRule(rule);
   // 花粉 / 花瓣粒子：只读 Botany 的花卉标记 + 图集平均色，不参与生态逻辑
   const flowerParticles = new FlowerParticles({
     scene: engine.scene,
@@ -584,6 +661,46 @@ async function boot() {
   dustStorm.enabled = settings.weather && settings.dustStorm;
   const dustStormIntensity = () => (dustStorm.enabled ? dustStorm.current.intensity : 0);
 
+  // 地质活动（地脉苏醒）：地震 / 火山 / 海啸共用一份应力真源，镜像寒潮的确定性周期骨架。
+  // 震中地带由 generator.biomeAt 注入，系统本身不 import 生成器内部实现。
+  const geology = new GeologySystem({
+    seed,
+    getTime: () => ({ dayCount: sky.dayCount }),
+    getFocus: () => ({ x: player.pos.x, z: player.pos.z }),
+    classify: (x, z) => classifyZone(generator.biomeAt?.(x, z) ?? 'ocean'),
+    // 读档只恢复阶段表现，不重发 start 事件 → 不重复排入地形破坏
+    restoreFromSave: saved !== null,
+    events,
+  });
+  geology.enabled = settings.weather && settings.geology;
+  /** 分帧写入队列：灾害集中改写不会一次性拉爆脏区块 / Greedy 重网格 */
+  const geoQueue = new GeoWriteQueue();
+  /** 瞬时水面坐标：消退时写回 air（record=false），读档后不重放、不残留 */
+  let geoTransient: GeoWrite[] = [];
+  /** 主震伤害节拍：只在 playing 且总闸开启时累积 */
+  let geoDamageAcc = 0;
+  const geoMaterialId = (m: GeoWrite['material']): number | undefined =>
+    m === 'air' ? AIR : registry.byNameGet(m)?.id;
+  const applyGeoWrite = (w: GeoWrite): void => {
+    // 关键守卫：未生成区块直接跳过。否则 world.setBlock → ensureChunk 会在主线程
+    // 同步跑一遍完整地形生成，绕过 Worker 流式管线与背压，一帧内拉爆。
+    const cx = Math.floor(w.x / 16);
+    const cz = Math.floor(w.z / 16);
+    if (!world.getChunk(cx, cz)?.generated) return;
+    const id = geoMaterialId(w.material);
+    if (id === undefined) return;
+    world.setBlock(w.x, w.y, w.z, id, w.record);
+  };
+  /** 单次灾害事件总入队上限：三类改写共用，避免叠加突破预算 */
+  const enqueueGeoWrites = (...groups: readonly GeoWrite[][]): void => {
+    let left = GEO.maxWritesPerEvent;
+    for (const group of groups) {
+      if (left <= 0) break;
+      geoQueue.enqueue(group.slice(0, left));
+      left -= Math.min(group.length, left);
+    }
+  };
+
   // 温暖系统（PR5）：靠近热源积累温暖，提供轻量回血增益与视觉表现。
   // 热源判定在此集中：火 / 营火 / 灯笼 / 蜡烛，或燃烧中的熔炉（不写回 warmth.ts）。
   const warmth = new WarmthSystem({
@@ -661,6 +778,29 @@ async function boot() {
       storm: dustStormIntensity(),
     }),
   });
+  // 沙暴系统（沙漠与绿洲）：镜像沙尘暴的确定性周期灾害，沙漠热应激节拍 / HUD 共用同一份强度
+  const sandStorm = new SandStormSystem({
+    seed,
+    getTime: () => ({ dayCount: sky.dayCount }),
+    events,
+  });
+  sandStorm.enabled = settings.weather && settings.sandStorm;
+  const sandStormIntensity = () => (sandStorm.enabled ? sandStorm.current.intensity : 0);
+  // 沙漠热应激系统（沙漠与绿洲）：沙漠群系白日暴晒持续抽干水分（走 exhaustion 池），
+  // 树荫 / 泡水缓解，沙暴期叠加。镜像干燥 / 中暑侧的观测口径。
+  const desertHeat = new DesertHeatSystem({
+    survival,
+    observe: () => ({
+      desert: DESERT_BIOMES.includes(generator.biomeAt?.(Math.floor(player.pos.x), Math.floor(player.pos.z)) ?? ''),
+      daylight: sky.daylight,
+      sheltered: isSheltered(),
+      inWater: registry.get(
+        world.getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 1), Math.floor(player.pos.z)),
+      ).liquid,
+      enabled: settings.weather,
+      storm: sandStormIntensity(),
+    }),
+  });
   // 风场系统（愿春风永续）：方向 / 强度 / 阵风的唯一运行时真源。
   // 区块 shader、花粉粒子、生态规则都读同一份 current，避免「花往东摆、花粉往西飘」。
   const wind = new WindSystem({
@@ -724,6 +864,10 @@ async function boot() {
     qualityGovernor.configure({
       maxScale: 1,
       targetFps: settings.frameTarget === 'auto' ? 120 : settings.frameTarget,
+      // 移动端 auto 档封顶 60：高刷屏上跑 120 只会把分辨率压得更低，得不偿失；
+      // 用户显式选 120 时尊重设置，不强制封顶。
+      maxTargetFps: isMobile && settings.frameTarget === 'auto' ? 60 : 240,
+      stepMode: perfProfile === 'off' ? 'fine' : 'coarse',
     });
     qualityGovernor.reset();
     engine.setQualityScale(qualityGovernor.scale);
@@ -755,6 +899,8 @@ async function boot() {
   coldWave.enabled = settings.weather && settings.coldWave;
   heatWave.enabled = settings.weather && settings.heatWave;
   dustStorm.enabled = settings.weather && settings.dustStorm;
+  sandStorm.enabled = settings.weather && settings.sandStorm;
+  geology.enabled = settings.weather && settings.geology;
   chunks.transparentSortEnabled = settings.sortTransparent;
 
   const tntList: PrimedTnt[] = [];
@@ -780,6 +926,13 @@ async function boot() {
   let saveAcc = 0;
   let debugAcc = 0;
   let wasUnderwater = false;
+  // D4：HUD 生存条 / 挖掘裂纹降频；?perf=off 用 0 恢复每帧更新
+  let hudStatsAcc = 0;
+  let hudMiningAcc = 0;
+  let lastMiningStage = -1;
+  let lastCrackKey = '';
+  const hudStatsInterval = perfProfile === 'off' ? 0 : 1 / 15;
+  const hudMiningInterval = perfProfile === 'off' ? 0 : 1 / 20;
   let paletteReturn: 'game' | 'menu' = 'game';
   /** 合成界面的来源：关闭后回到菜单还是直接恢复游戏 */
   let craftingReturn: 'game' | 'menu' = 'game';
@@ -816,6 +969,8 @@ async function boot() {
       version: 3,
       seed,
       mode: survival.mode,
+      worldType,
+      terrainMode,
       palette,
       edits: entries,
       player: {
@@ -1058,7 +1213,7 @@ async function boot() {
       syncUseMode();
       void startGame(false);
     },
-    onNewWorld: (s, m) => void newWorld(s, m),
+    onNewWorld: (s, m, worldType, terrainMode) => void newWorld(s, m, worldType, terrainMode),
     onResume: () => resumeGame(),
     onQuitToTitle: () => quitToTitle(),
     onSlot: (i) => {
@@ -1143,7 +1298,10 @@ async function boot() {
     },
     onFrameTarget: (v) => {
       settings.frameTarget = v;
-      qualityGovernor.configure({ targetFps: v === 'auto' ? 120 : v });
+      qualityGovernor.configure({
+        targetFps: v === 'auto' ? 120 : v,
+        maxTargetFps: isMobile && v === 'auto' ? 60 : 240,
+      });
       persistOptions(settings);
       markDirty();
     },
@@ -1289,6 +1447,8 @@ async function boot() {
       coldWave.enabled = settings.weather && settings.coldWave;
       heatWave.enabled = settings.weather && settings.heatWave;
       dustStorm.enabled = settings.weather && settings.dustStorm;
+      sandStorm.enabled = settings.weather && settings.sandStorm;
+      geology.enabled = settings.weather && settings.geology;
       hud.toast(v ? '天气与季节：开启' : '天气与季节：关闭（天气将转晴，寒潮一并停止）');
       persistOptions(settings);
       markDirty();
@@ -1318,6 +1478,20 @@ async function boot() {
       settings.dustStorm = v;
       dustStorm.enabled = settings.weather && settings.dustStorm;
       hud.toast(v ? '沙尘暴：开启' : '沙尘暴：关闭（沙尘将平息）');
+      persistOptions(settings);
+      markDirty();
+    },
+    onSandStorm: (v) => {
+      settings.sandStorm = v;
+      sandStorm.enabled = settings.weather && settings.sandStorm;
+      hud.toast(v ? '沙暴：开启' : '沙暴：关闭（沙暴将平息）');
+      persistOptions(settings);
+      markDirty();
+    },
+    onGeology: (v) => {
+      settings.geology = v;
+      geology.enabled = settings.weather && settings.geology;
+      hud.toast(v ? '地质活动：开启' : '地质活动：关闭（已落盘地形不回滚）');
       persistOptions(settings);
       markDirty();
     },
@@ -1395,6 +1569,83 @@ async function boot() {
     onResetBindings: () => input.resetBindings(),
     isSurvival: () => survival.isSurvival,
     getCount: (s) => survival.countStack(s),
+  });
+
+  // ---- 地质活动：事件 → 分帧改写队列 / 表现 ----
+  // 持久破坏 record=true 写进 edits 差分；波前水面 record=false，消退时再写回 air。
+  // 用 world.surfaceHeight 而非 generator.surfaceHeight：前者会考虑 edits 差分与玩家搭建的平台，
+  // 否则灾害裂缝会挖在「自然地形高度」上，对已被玩家改造过的地表错位。
+  const geoSurfaceAt = (x: number, z: number) => world.surfaceHeight(x, z);
+  events.on('geo:quake:warning', ({ epicenter, magnitude }) => {
+    sound.thunder();
+    particles.burst(
+      epicenter.x,
+      geoSurfaceAt(epicenter.x, epicenter.z) + 2,
+      epicenter.z,
+      [0.55, 0.5, 0.46],
+      isMobile ? 8 : 16,
+      3,
+      1.2,
+      1.8,
+    );
+    hud.toast(`地动预警 · 震级 ${Math.round(magnitude * 100)}%`);
+  });
+  events.on('geo:tsunami:warning', () => hud.toast('海啸预警 · 海水正在退去'));
+  events.on('geo:eruption:start', ({ center }) => {
+    particles.burst(
+      center.x,
+      geoSurfaceAt(center.x, center.z) + 2,
+      center.z,
+      [1, 0.42, 0.12],
+      isMobile ? 10 : 20,
+      2.5,
+      2.2,
+      2.2,
+    );
+    hud.toast('火山苏醒 · 远离火山口');
+  });
+  events.on('geo:quake:start', ({ epicenter, intensity, kind }) => {
+    const quake = quakeWrites(seed ^ 0x51f3, epicenter, intensity, geoSurfaceAt);
+    if (kind === 'eruption') {
+      const eruption = eruptionWrites(seed ^ 0x7a2c, epicenter, intensity, geoSurfaceAt);
+      enqueueGeoWrites(quake, eruption);
+    } else if (kind === 'tsunami') {
+      const { persistent, transient } = tsunamiWrites(seed ^ 0x3d91, epicenter, 1, intensity, geoSurfaceAt);
+      enqueueGeoWrites(quake, persistent, transient);
+      // 只记录真正入队的波前条目，消退时精确写回 air
+      geoTransient = transient.slice(0, Math.max(0, GEO.maxWritesPerEvent - quake.length - persistent.length));
+    } else {
+      enqueueGeoWrites(quake);
+    }
+    particles.burst(
+      epicenter.x,
+      geoSurfaceAt(epicenter.x, epicenter.z) + 1,
+      epicenter.z,
+      [0.45, 0.42, 0.4],
+      isMobile ? 12 : 24,
+      4,
+      2.4,
+      1.6,
+    );
+  });
+  events.on('geo:tsunami:landfall', ({ front, intensity }) => {
+    particles.burst(
+      front.x,
+      geoSurfaceAt(front.x, front.z) + 2,
+      front.z,
+      [0.6, 0.78, 0.9],
+      isMobile ? 14 : Math.round(28 * intensity),
+      6,
+      2.6,
+      1.8,
+    );
+  });
+  events.on('geo:quake:end', () => {
+    if (geoTransient.length > 0) {
+      geoQueue.enqueue(clearTransientWrites(geoTransient));
+      geoTransient = [];
+    }
+    geoDamageAcc = 0;
   });
 
   // 极寒寒潮：预警 / 来袭 / 消退给明确文字反馈；插件也能通过 ctx.events 订阅这三个事件
@@ -1588,6 +1839,8 @@ async function boot() {
     entities.villageEnabled = settings.villageContent;
     heatWave.enabled = settings.weather && settings.heatWave;
     dustStorm.enabled = settings.weather && settings.dustStorm;
+    sandStorm.enabled = settings.weather && settings.sandStorm;
+    geology.enabled = settings.weather && settings.geology;
     chunks.transparentSortEnabled = settings.sortTransparent;
     applyVanillaUI(settings.vanillaUI);
   };
@@ -1830,7 +2083,12 @@ async function boot() {
     markDirty();
   }
 
-  async function newWorld(s?: number, m?: GameMode) {
+  async function newWorld(
+    s?: number,
+    m?: GameMode,
+    nextWorldType: WorldType = 'default',
+    nextTerrainMode: TerrainMode = 'heightfield',
+  ) {
     drops.clear();
     sound.unlock();
     await provider.clear();
@@ -1838,6 +2096,9 @@ async function boot() {
     suppressUnloadSave = true;
     sessionStorage.setItem('mc-ts-new-seed', String(s ?? randomSeed()));
     sessionStorage.setItem('mc-ts-new-mode', m ?? 'survival');
+    sessionStorage.setItem('mc-ts-new-world-type', nextWorldType);
+    sessionStorage.setItem('mc-ts-new-terrain', nextWorldType === 'flat' ? 'heightfield' : nextTerrainMode);
+    sessionStorage.setItem('mc-ts-new-autostart', '1');
     location.reload();
   }
 
@@ -2244,6 +2505,29 @@ async function boot() {
     player,
     survival,
     registry,
+    scene: engine.scene,
+    // 联机实体镜像（PR-3）：宿主侧数据源与访客侧建模工厂
+    entities,
+    drops,
+    createRemoteEntityObject: (event) => {
+      // 掉落物网格是缓存共享的，只借不还（不能 dispose）；生物每实例独立建模，离场要释放
+      if (event.kind === ENTITY_KIND.DROP) return { object: drops.createItemMesh(event.typeId) };
+      const model = entities.getType(event.typeId)?.build() ?? null;
+      if (!model) return null;
+      if (event.baby) model.group.scale.setScalar(BREED.babyScale);
+      return {
+        object: model.group,
+        animate: (phase, moving) => model.animate(phase, moving),
+        dispose: () => disposeModel(model.group),
+      };
+    },
+    // 插件自有的逐帧能力（如联机远端玩家插值）经此复用主调度器；返回注销函数
+    addFrameSystem: (spec) => {
+      scheduler.add(spec);
+      return () => {
+        scheduler.remove(spec.name);
+      };
+    },
     get panelHost() {
       return panelHost;
     },
@@ -2573,6 +2857,8 @@ async function boot() {
   let diagCacheAt = -1e9;
   let plantStatsCache: ReturnType<typeof botany.stats> | null = null;
   let plantStatsAt = -1e9;
+  let distantCache: ReturnType<typeof sampleDistantProfile> | null = null;
+  let distantAt = -1e9;
   let diagCache: ReturnType<DiagnosticsRunner['run']> | null = null;
   function cachedDiagnostics(): ReturnType<DiagnosticsRunner['run']> {
     const now = performance.now();
@@ -2601,6 +2887,13 @@ async function boot() {
       plantStatsCache = plants;
       plantStatsAt = performance.now();
     }
+    // 超视距远景 LOD 采样：1s 缓存，F3 打开时显示「遥远的地平线」轮廓统计
+    let distant = distantCache;
+    if (!distant || performance.now() - distantAt > 1000) {
+      distant = sampleDistantProfile(world.generator, p.x, p.z, DISTANT_LOD_PRESETS.medium);
+      distantCache = distant;
+      distantAt = performance.now();
+    }
     const qstats = qualityGovernor.stats();
     return [
       `Minecraft TS ${RELEASE} (${VERSION}) · three.js r170`,
@@ -2615,6 +2908,7 @@ async function boot() {
       `植物能量: ${plants.tracked} 株 / 开花 ${plants.charged} / 均值 ${plants.avgEnergy} / 土壤 ${plants.soilAvg}`,
       `季节: ${seasonAt(sky.dayCount)} / 天气: ${weather.current.kind} / 形态: ${weather.current.form} / 亮度: ${weather.current.darkness.toFixed(2)} / 第 ${sky.dayCount} 天`,
       `极寒: ${coldWave.current.phase} / 强度 ${Math.round(coldWaveIntensity() * 100)}% / 第 ${coldWave.current.cycle + 1} 轮`,
+      `地质: ${geology.current.phase} / ${geology.current.kind} / 应力 ${Math.round(geology.current.stress * 100)}% / 火山 ${volcanoPhaseFor(geology.current)} / 波前 ${Math.round(tsunamiProgressFor(geology.current) * 100)}% / 队列 ${geoQueue.length} / 第 ${geology.current.cycle + 1} 轮`,
       `风: ${wind.current.dz === 1 ? '南' : wind.current.dz === -1 ? '北' : wind.current.dx === 1 ? '东' : '西'}  强度 ${wind.current.strength.toFixed(2)}  阵风 ${wind.current.gust.toFixed(2)}  蜜蜂 ${entities.entities.filter((e) => e.type.id === 'bee').length}`,
       `运行时诊断: ${diagStr}`,
       `性能: ${perf.format(3)}${scheduler.budget > 0 ? ` · 软预算 ${scheduler.budget}ms` : ' · 软预算关'}`,
@@ -2623,8 +2917,9 @@ async function boot() {
         ? `模式: 生存  生命 ${Math.ceil(survival.health)}/${MAX_HEALTH}  饥饿 ${Math.ceil(survival.hunger)}/${MAX_HUNGER}  饱和度 ${Math.ceil(survival.saturation)}/${MAX_HUNGER}  温暖 ${Math.round(survival.warmth)}/100  背包 ${survival.inventory.size} 种`
         : `模式: 创造${player.fly ? '（飞行）' : ''}`,
       `渲染距离: ${chunks.renderDistance}${isMobile ? '（移动端）' : ''}`,
+      `远景: 最高脊 ${distant.maxRidge} 格 · 群系 ${distant.biomes.length} 种 · LOD ${distant.segments}×${distant.rings}`,
       `脱困次数: ${player.unstuckCount}  透明排序条目: ${chunks.transparentOrderCount}`,
-      `实验: 地形 ${settings.densityTerrain ? 'density' : 'classic'} · 光照 ${chunks.lightingMode} (${chunks.vertexLightBytes} B/顶点) · 材质 ${activeTexturePackName}`,
+      `实验: 地形 ${worldType === 'flat' ? 'flat' : terrainMode === 'density' ? 'density' : 'classic'} · 光照 ${chunks.lightingMode} (${chunks.vertexLightBytes} B/顶点) · 材质 ${activeTexturePackName}`,
     ].join('\n');
   }
 
@@ -2679,6 +2974,41 @@ async function boot() {
       coldWave.update(dt);
       heatWave.update(dt);
       dustStorm.update(dt);
+      // 1.6.6 沙漠与绿洲：沙暴与沙尘暴同一灾害调度阶段推进（确定性周期，seed + 游戏日派生）
+      sandStorm.update(dt);
+    },
+  });
+  scheduler.add({
+    name: 'geology',
+    phase: 'simulate',
+    priority: 6,
+    update: (dt) => {
+      // 暂停 / 死亡 / 加载时不推进地质活动，避免恢复瞬间阶段跳变
+      if (mode !== 'playing') return;
+      geology.update(dt);
+      // 总闸关闭：尚未落盘的持久改写不再执行，避免「关了开关地形还在变」；
+      // 只保留瞬时水面的 air 写回（update 刚发的 end 事件会排入），防止残留水块。
+      if (!geology.enabled && geoQueue.length > 0) {
+        const cleanup = geoQueue.peek().filter((w) => !w.record && w.material === 'air');
+        geoQueue.clear();
+        geoQueue.enqueue(cleanup);
+      }
+      // 分帧消费写入队列：事件同帧排入大量条目也只按预算改写
+      geoQueue.step(GEO.writesPerFrame, applyGeoWrite);
+      // 生存挑战：主震范围内按节拍掉血（走 survival.damage 的无敌帧）
+      const snap = geology.current;
+      if (snap.phase !== 'active' || snap.kind === 'none') {
+        geoDamageAcc = 0;
+        return;
+      }
+      const dx = player.pos.x - snap.epicenter.x;
+      const dz = player.pos.z - snap.epicenter.z;
+      if (Math.hypot(dx, dz) > GEO.damageRadius) return;
+      geoDamageAcc += dt;
+      if (geoDamageAcc >= GEO.damageInterval) {
+        geoDamageAcc = 0;
+        survival.damage(GEO.damage, '地震', true, 'quake');
+      }
     },
   });
   scheduler.add({
@@ -2700,13 +3030,21 @@ async function boot() {
     update: (dt, t) => {
       // 手柄每帧轮询：暂停时也要读 Start 键（processEdges 处理恢复）
       input.pollGamepad(dt);
-      // 掉落物只在 playing 推进 age / 物理 / 拾取；暂停时调用会直接返回
-      drops.update(dt, player.pos, mode === 'playing');
-      arrows.update(dt, mode === 'playing');
+      // 联机访客不本地推进生物 / 掉落物 / AI：生成、移动与死亡一律由宿主结算后经
+      // 实体帧下发；与下方世界系统共用同一策略开关，占用 / 归还语义一致。
+      if (worldSimulationPolicy.simulateWorldSystems) {
+        // 箭矢命中同样只在宿主侧结算：否则访客会把冻结实体的 hp 打空，
+        // 产生只有本地可见的幽灵掉血 / 受击闪光（审查 F3）
+        arrows.update(dt, mode === 'playing');
+        drops.update(dt, player.pos, mode === 'playing');
+      }
       if (mode === 'playing') {
         // 冻结玩家而不是世界：摄影模式只跳过玩家更新（含玩家侧相机写入），
         // 天气 / 实体 / 火焰 / 植物 / AI 继续推进，区块中心仍跟着玩家。
         if (!photo?.active && canWritePlayerCamera(engine.cameraOwner)) player.update(dt);
+        // 攻击蓄力条每帧同步（只读玩家蓄力值，暂停 / 摄影模式同样安全）
+        // 蓄力条复用：拉弓时显示弓蓄力，否则显示近战攻击蓄力
+        hud.setAttackCharge(player.isDrawingBow ? player.bowCharge : player.attackCharge);
         aiService.update(dt, { playerPos: player.pos, daylight: sky.daylight, playerDead: survival.dead });
         entities.update(dt, {
           playerPos: player.pos,
@@ -2744,6 +3082,42 @@ async function boot() {
         });
         // 以下系统会改世界：联机访客跳过本地推进，避免两端各跑一条时间线而分歧
         if (worldSimulationPolicy.simulateWorldSystems) {
+          aiService.update(dt, { playerPos: player.pos, daylight: sky.daylight, playerDead: survival.dead });
+          entities.update(dt, {
+            playerPos: player.pos,
+            daylight: sky.daylight,
+            playerDead: survival.dead,
+            playing: mode === 'playing',
+            hurtPlayer: (amount, cause, kind) => survival.damage(amount, cause, true, kind),
+            explode: (x, y, z, radius) => explode(x, y, z, radius),
+          });
+          // 篮球走近自动拾取（无地面掉落物系统的降级方案，Q3）
+          // 倒序原地遍历：despawn 会从数组里删除元素，倒序不会被索引位移带偏，
+          // 也省掉每帧一次整个实体数组的浅拷贝。
+          const entityList = entities.entities;
+          for (let ei = entityList.length - 1; ei >= 0; ei--) {
+            const e = entityList[ei];
+            if (!e || e.type.id !== 'basketball') continue;
+            const dx = e.pos.x - player.pos.x;
+            const dz = e.pos.z - player.pos.z;
+            const dy = e.pos.y - player.pos.y;
+            const speed = Math.hypot(e.vel.x, e.vel.y, e.vel.z);
+            if (!canPickup(Math.hypot(dx, dz), dy, speed, e.pickupCooldown)) continue;
+            const { x, y, z } = e.pos;
+            entities.despawn(e);
+            const picked = survival.addItem('basketball', 1);
+            sound.pickup();
+            if (picked) hud.toast('篮球已收回');
+            events.emit('basketball:pickup', { x, y, z });
+          }
+          entities.maintainPopulation(dt, player.pos, {
+            survival: survival.isSurvival,
+            daylight: sky.daylight,
+            flowerAt: (x, y, z) => botany.isFlowerAt(x, y, z),
+            wet: weather.current.form !== 'none',
+            biomeAt: (x, z) => generator.columnInfo?.(x, z)?.biome ?? 'ocean',
+          });
+          // 以下系统会改世界：同样只在宿主侧推进
           for (let ti = tntList.length - 1; ti >= 0; ti--) {
             const tnt = tntList[ti];
             tnt.update(dt);
@@ -2756,14 +3130,16 @@ async function boot() {
         furnacePanel.refresh();
       } else if (mode === 'title') {
         cinematic(t);
-        entities.update(dt, {
-          playerPos: player.pos,
-          daylight: sky.daylight,
-          playerDead: true,
-          playing: false,
-          hurtPlayer: () => false,
-          explode: () => {},
-        });
+        if (worldSimulationPolicy.simulateWorldSystems) {
+          entities.update(dt, {
+            playerPos: player.pos,
+            daylight: sky.daylight,
+            playerDead: true,
+            playing: false,
+            hurtPlayer: () => false,
+            explode: () => {},
+          });
+        }
       }
     },
   });
@@ -2853,6 +3229,7 @@ async function boot() {
       cold.update(dt);
       heat.update(dt);
       aridity.update(dt);
+      desertHeat.update(dt);
     },
   });
   scheduler.add({
@@ -2896,11 +3273,16 @@ async function boot() {
       // 天空的水下大气：暂停时保持入水状态（sky.update 暂停期间不推进），回档后不闪烁
       sky.setUnderwater(player.eyeInWater && (mode === 'playing' || mode === 'paused'));
       if (mode === 'playing' || mode === 'paused' || mode === 'dead') {
-        hud.setSurvival({
-          ...survival,
-          weather: weather.current.kind,
-          wave: { phase: coldWave.current.phase, intensity: coldWaveIntensity() },
-        });
+        // HUD 生存条：数值变化慢，15Hz 足够；?perf=off 每帧更新
+        hudStatsAcc += dt;
+        if (hudStatsInterval === 0 || hudStatsAcc >= hudStatsInterval) {
+          hudStatsAcc = 0;
+          hud.setSurvival({
+            ...survival,
+            weather: weather.current.kind,
+            wave: { phase: coldWave.current.phase, intensity: coldWaveIntensity() },
+          });
+        }
         const mining =
           mode === 'playing' && player.miningProgress !== null && player.miningBlock
             ? {
@@ -2910,10 +3292,23 @@ async function boot() {
                 targetKey: blockKey(hlTarget?.x ?? 0, hlTarget?.y ?? 0, hlTarget?.z ?? 0),
               }
             : null;
-        hud.setMining(mining);
-        // 目标丢失 / 换块 / 松开挖掘时当帧清除，阶段变化才换 UV
-        crackOverlay.set(mining && hlTarget ? hlTarget : null, mining?.stage ?? 0);
+        // 挖掘 HUD：阶段切换 / 目标变化立即更新（不能延迟），其余按 20Hz 节流
+        const miningStage = mining?.stage ?? -1;
+        hudMiningAcc += dt;
+        if (hudMiningInterval === 0 || miningStage !== lastMiningStage || hudMiningAcc >= hudMiningInterval) {
+          hudMiningAcc = 0;
+          lastMiningStage = miningStage;
+          hud.setMining(mining);
+        }
+        // 裂纹贴片：只在「无→有 / 阶段变化 / 有→无」时重设，同阶段内不重复
+        const crackKey = mining && hlTarget ? `${mining.targetKey}:${mining.stage}` : '';
+        if (crackKey !== lastCrackKey || hudMiningInterval === 0) {
+          lastCrackKey = crackKey;
+          crackOverlay.set(mining && hlTarget ? hlTarget : null, mining?.stage ?? 0);
+        }
       } else {
+        lastMiningStage = -1;
+        lastCrackKey = '';
         crackOverlay.set(null, 0);
       }
       if (mode === 'playing') {
@@ -2991,11 +3386,34 @@ async function boot() {
   if (!saved) player.spawn();
   for (let i = 0; i < 5; i++) entities.trySpawnNear(player.pos);
   hud.setLoading(null);
-  hud.showTitle(true);
+  if (pendingAutoStart) {
+    // 「创建新的世界」→ 清档 → reload：直接进入刚创建的世界，
+    // 不再回到标题（旧流程没有入口按钮，会形成创建页死循环）。
+    await startGame(false);
+  } else {
+    hud.showTitle(true);
+  }
   if (loadWarning) hud.toast(loadWarning);
   engine.start();
   // 运行时诊断组：每 10 秒采样一次，异常集合变化时才输出（避免刷屏）
   diagnostics.start();
+
+  // D5 真机基准：进入世界后启动 35 秒采样环，结果挂到 __mcBench 与覆盖层
+  if (benchMode) {
+    await startGame(false);
+    const bench = createBench({
+      engine,
+      player,
+      input,
+      chunks,
+      scheduler,
+      version: VERSION,
+      seed,
+      perfProfile,
+    });
+    (window as unknown as Record<string, unknown>).__mcBench = bench;
+    bench.start();
+  }
 
   // H02：beforeunload 阶段浏览器不等待异步 IndexedDB 事务提交，大概率丢档。
   // 改为 pagehide（关页/刷新/杀进程都会触发）+ visibilitychange（切后台）双触发，
@@ -3023,6 +3441,9 @@ async function boot() {
     photo?.dispose(); // 先归还相机 / 渲染钩子并移除摄影模式的全局监听
     diagnostics.dispose();
     chunks.dispose();
+    // 实体共享模型资源（geometry / material / texture）由 modelResources 缓存，
+    // 页面卸载时统一释放，避免每个实例离场重复 dispose 共享引用。
+    clearModelResourceCache();
     engine.dispose();
   };
   addEventListener('pagehide', (e) => {
@@ -3067,6 +3488,9 @@ async function boot() {
     coldWave,
     weatherParticles,
     photo,
+    /** 当前世界创建选项（测试 / 调试可读） */
+    worldType,
+    terrainMode,
     /** 测试钩子：强制天气（null 恢复历法推导） */
     weatherSetForced: (kind: WeatherKind | null) => {
       weather.forced = kind;
@@ -3075,6 +3499,14 @@ async function boot() {
     coldWaveSetForced: (phase: ColdWavePhase | null) => {
       coldWave.forced = phase;
     },
+    /** 地质活动真源：阶段 / 震中 / 灾害类型，供 F3 与插件只读观测 */
+    geology,
+    /** 测试钩子：强制地质阶段（null 恢复按 seed + 天数推导） */
+    geologySetForced: (phase: GeoPhase | null) => {
+      geology.forced = phase;
+    },
+    /** 测试钩子：当前分帧写入队列剩余条目 */
+    geoQueueLength: () => geoQueue.length,
     services: container,
     events,
     plugins,
@@ -3092,6 +3524,7 @@ async function boot() {
       regenerated: world.regeneratedCount,
       resident: chunks.residentCount,
       maxResident: chunks.maxResident,
+      apply: chunks.meshApplyStats,
       time: world.time,
     }),
     startGame,

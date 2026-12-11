@@ -2,6 +2,7 @@ import type { PluginDefinition } from '../../services/plugins';
 import { armorPlugin } from './armor';
 import { autosavePlugin } from './autosave';
 import { botanyExpansionPlugin } from './botanyExpansion';
+import { swayPlantsPlugin } from './botanySway';
 import { hudFeedbackPlugin } from './hudFeedback';
 import { multiplayerPlugin } from './multiplayer';
 import { toolsPlugin } from './tools';
@@ -14,6 +15,7 @@ export const builtinPlugins: PluginDefinition[] = [
   armorPlugin,
   toolsPlugin,
   botanyExpansionPlugin,
+  swayPlantsPlugin,
   wasmMonitorPlugin,
   multiplayerPlugin,
 ];

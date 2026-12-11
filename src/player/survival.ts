@@ -76,6 +76,8 @@ export const ITEMS: Record<string, ItemDefinition> = {
   flint: { name: 'flint', label: '燧石', tile: 'flint', food: NEW_ITEMS.flint.food },
   bow: { name: 'bow', label: '弓', tile: 'bow', food: NEW_ITEMS.bow.food },
   arrow: { name: 'arrow', label: '箭', tile: 'arrow', food: NEW_ITEMS.arrow.food },
+  /** 雪球：0 伤害但击退拉满的投掷物（PR-2；复用雪块贴图，不新增图集） */
+  snowball: { name: 'snowball', label: '雪球', tile: 'snow' },
   /** 堆肥 / 动物掉落的有机肥：给土壤补 35 养分 */
   fertilizer: { name: 'fertilizer', label: '肥料', tile: 'fertilizer' },
   /** 骷髅掉落的骨粉：补 55 养分并给目标植物 15 能量 */
@@ -107,6 +109,11 @@ export const ITEMS: Record<string, ItemDefinition> = {
   honey: foodDef('honey', { label: '蜂蜜', tile: 'honey' }),
   // 荒芜的大陆：盐碱滩的盐壳破坏后掉落的盐粒（合成盐块的材料）
   salt: { name: 'salt', label: '盐粒', tile: 'salt' },
+  // 沙漠与绿洲：椰枣丛掉落的椰枣（可食）；仙人掌刺 / 月光花走材料与装饰闭环
+  date_palm: foodDef('date_palm', { label: '椰枣', tile: 'date_palm_item' }),
+  date_preserve: foodDef('date_preserve', { label: '椰枣蜜饯', tile: 'date_palm_item' }),
+  cactus_spine: { name: 'cactus_spine', label: '仙人掌刺', tile: 'cactus_spine' },
+  moonlight_flower: { name: 'moonlight_flower', label: '月光花', tile: 'moonlight_flower' },
   // ---- 矿物→材料→熔炼闭环（远端新增）：原矿 / 锭 / 矿物材料 ----
   raw_iron: { name: 'raw_iron', label: '粗铁', tile: 'raw_iron' },
   raw_gold: { name: 'raw_gold', label: '粗金', tile: 'raw_gold' },

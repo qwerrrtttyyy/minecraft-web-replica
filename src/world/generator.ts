@@ -11,6 +11,7 @@ import {
   paletteFor,
   rotateStructure,
   SHIPWRECK_PALETTE,
+  STRUCTURE_BIOMES,
   STRUCTURE_BLOCK_NAMES,
   STRUCTURE_CELL,
   STRUCTURE_CHANCE,
@@ -25,6 +26,7 @@ import {
   WASTELAND_RUIN_PALETTE,
 } from './structures';
 import { buildTree, type TreeSpecies } from './trees';
+import { FLAT_GROUND, type TerrainMode, type WorldType } from './worldTypes';
 
 /**
  * 生成器构造所需的「按名查 id」能力（BlockRegistry 的结构子集）。
@@ -50,6 +52,8 @@ export function blockIdSource(ids: Record<string, BlockId>): BlockIdSource {
  */
 export interface IWorldGenerator {
   readonly seed: number;
+  /** 世界类型（可选能力；超平坦世界出生点与地形高度有特殊处理） */
+  readonly worldType?: WorldType;
   generateChunk(cx: number, cz: number, data: Uint16Array): void;
   surfaceHeight(x: number, z: number): number;
   biomeAt?(x: number, z: number): BiomeId;
@@ -93,7 +97,15 @@ export type BiomeId =
   | 'volcano'
   | 'wasteland'
   | 'dead_forest'
-  | 'salt_flat';
+  | 'salt_flat'
+  // 1.6.6 沙漠与绿洲：2 个沙漠群系（末尾追加，既有 30 项顺序不动；存档 / 诊断按字符串记录 biome 名）
+  | 'desert_dunes'
+  | 'oasis'
+  // 山地之王：雪峰群系（末尾追加，既有 32 项顺序不动；存档 / 诊断按字符串记录 biome 名）
+  | 'snowpeak'
+  // 遥远的地平线：远山脊 / 礁屿群岛（末尾追加，既有 33 项顺序不动）
+  | 'distant_ridge'
+  | 'skerry';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -127,8 +139,12 @@ export interface TerrainOptions {
   treeDensity: Partial<Record<BiomeId, number>>;
   /** 矿脉数量倍率，0 可关闭矿物 */
   oreRichness: number;
-  /** 3D 密度场地形：在近地表叠加体积雕刻与陡坡岩檐（默认关闭） */
+  /** 3D 密度场地形：在近地表叠加体积雕刻与陡坡岩檐（densityTerrain 为旧版别名） */
   densityTerrain?: boolean;
+  /** 世界类型：默认 / 超平坦（旧档缺省 default） */
+  worldType?: WorldType;
+  /** 地形生成方式：经典高度场 / 3D 密度场（仅默认世界生效） */
+  terrainMode?: TerrainMode;
 }
 
 export const DEFAULT_TERRAIN: TerrainOptions = {
@@ -173,9 +189,19 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     wasteland: 0,
     dead_forest: 0.22,
     salt_flat: 0,
+    // 沙漠与绿洲：沙丘无乔木，绿洲疏植绿洲棕榈
+    desert_dunes: 0,
+    oasis: 0.14,
+    // 山地之王：雪峰无乔木（山巅只有霜岩与冰晶）
+    snowpeak: 0,
+    // 遥远的地平线：远山脊稀疏云杉、礁屿无乔木
+    distant_ridge: 0.15,
+    skerry: 0,
   },
   oreRichness: 1,
   densityTerrain: false,
+  worldType: 'default',
+  terrainMode: 'heightfield',
 };
 
 /**
@@ -185,6 +211,9 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
  */
 export const TERRAIN_STAGES = ['columns', 'ores', 'trees', 'decorate', 'structures'] as const;
 export type TerrainStage = (typeof TERRAIN_STAGES)[number];
+
+/** 单个生成阶段的执行器：改写列数据，runStage 只负责按世界类型查表调度，无 per-type if。 */
+export type StageRunner = (this: DefaultGenerator, ctx: GenContext, data: Uint16Array) => void;
 
 /**
  * 群系配置表：地表 / 填充 / 装饰 / 浅滩黏土 / 仙人掌 / 甘蔗收进一张表，
@@ -385,6 +414,10 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     filler: 'dirt',
     plants: [
       { name: 'tall_grass', weight: 0.05 },
+      // v1.6.5 草原生态：银草铺底、草甸蓟与金菊点缀
+      { name: 'silvergrass', weight: 0.06 },
+      { name: 'meadow_thistle', weight: 0.01 },
+      { name: 'goldenrod', weight: 0.012 },
       { name: 'poppy', weight: 0.012 },
       { name: 'dandelion', weight: 0.012 },
       { name: 'fern', weight: 0.006 },
@@ -596,6 +629,10 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     filler: 'dirt',
     plants: [
       { name: 'tall_grass', weight: 0.05 },
+      // v1.6.5 草原生态：干热草地上的银草 / 草甸蓟 / 金菊
+      { name: 'silvergrass', weight: 0.04 },
+      { name: 'meadow_thistle', weight: 0.008 },
+      { name: 'goldenrod', weight: 0.008 },
       { name: 'dead_bush', weight: 0.004 },
       // v1.7.0：辣椒丛适应干热气候
       { name: 'chili_bush', weight: 0.0045 },
@@ -913,6 +950,104 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     caneChance: 0,
     strata: ['salt_crust', 'barren_clay', 'coarse_stone'],
   },
+  // 1.6.6 沙漠与绿洲：2 个沙漠群系（末位追加，既有 30 群系配置一字不改）
+  // 沙丘：极热干燥沙海，砂岩层理 + 高株仙人掌 / 夜开花点缀
+  desert_dunes: {
+    surface: 'dune_sand',
+    filler: 'dune_sand',
+    plants: [
+      { name: 'desert_cactus', weight: 0.004 },
+      { name: 'night_blooming_cactus', weight: 0.0012 },
+      { name: 'desert_marigold', weight: 0.003 },
+      { name: 'oasis_flower', weight: 0.0015 },
+    ],
+    clayChance: 0,
+    cactusChance: 0.004,
+    caneChance: 0,
+    strata: ['dune_sand', 'sandstone', 'dune_sand', 'sand', 'cut_sandstone', 'dune_sand', 'smooth_sandstone'],
+  },
+  // 绿洲：沙漠里的湿谷——沙面 + 芦苇 / 椰枣 / 绿洲花 + 棕榈树，临水甘蔗
+  oasis: {
+    surface: 'sand',
+    filler: 'dirt',
+    plants: [
+      { name: 'oasis_reed', weight: 0.05 },
+      { name: 'oasis_flower', weight: 0.01 },
+      { name: 'date_palm', weight: 0.004 },
+      { name: 'oasis_palm_sapling', weight: 0.004 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0.02,
+    trees: [{ species: 'oasis_palm', weight: 1 }],
+    waterPlants: [
+      { name: 'oasis_reed', weight: 0.6 },
+      { name: 'lily_pad', weight: 0.4 },
+    ],
+    waterPlantChance: 0.12,
+  },
+  // ---- 山地之王 / 遥远的地平线（1.6.7 集成，第 33~35 群系，末位追加） ----
+  snowpeak: {
+    surface: 'snow',
+    filler: 'frost_stone',
+    plants: [
+      { name: 'snowpeak_flower', weight: 0.02 },
+      { name: 'frost_grass', weight: 0.03 },
+      { name: 'edelweiss', weight: 0.006 },
+      { name: 'snow_lily', weight: 0.005 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    cavePlants: [
+      { name: 'glow_moss', weight: 0.37 },
+      { name: 'glow_fern', weight: 0.22 },
+      { name: 'moonflower', weight: 0.15 },
+      { name: 'glow_cordyceps', weight: 0.26 },
+    ],
+    caveChance: 0.055,
+  },
+  distant_ridge: {
+    surface: 'ridge_stone',
+    filler: 'stone',
+    plants: [
+      { name: 'ridge_heather', weight: 0.02 },
+      { name: 'moss_carpet', weight: 0.015 },
+      { name: 'sage', weight: 0.008 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [{ species: 'spruce', weight: 1 }],
+    cavePlants: [
+      { name: 'glow_moss', weight: 0.37 },
+      { name: 'glow_fern', weight: 0.22 },
+      { name: 'moonflower', weight: 0.15 },
+      { name: 'glow_cordyceps', weight: 0.26 },
+    ],
+    caveChance: 0.055,
+  },
+  skerry: {
+    surface: 'skerry_sand',
+    filler: 'sand',
+    plants: [],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    waterPlants: [
+      { name: 'seagrass', weight: 0.4 },
+      { name: 'kelp', weight: 0.2 },
+      { name: 'tube_coral_fan', weight: 0.2 },
+      { name: 'brain_coral_fan', weight: 0.2 },
+    ],
+    waterPlantChance: 0.3,
+    coralPatch: {
+      chance: 0.3,
+      blocks: ['tube_coral', 'brain_coral', 'bubble_coral', 'fire_coral', 'horn_coral', 'skerry_coral'],
+    },
+    floaters: [{ name: 'lily_pad', weight: 1 }],
+    lilyChance: 0.05,
+  },
 };
 
 interface ColumnBase {
@@ -1036,6 +1171,18 @@ export class DefaultGenerator implements IWorldGenerator {
   readonly stageNames: readonly TerrainStage[] = TERRAIN_STAGES;
   /** 群系配置表（测试 / 调试可读；方块 id 在构造时解析） */
   readonly biomeProfiles = BIOME_PROFILES;
+  /** 按世界类型声明各生成阶段的执行器；缺省阶段即跳过。runStage 仅查表调度，无 per-type if。 */
+  readonly stageRunners: ReadonlyMap<TerrainStage, StageRunner>;
+
+  /** 当前世界类型（超平坦世界会跳过矿脉 / 树木 / 结构，地表固定为草方块） */
+  readonly worldType: WorldType;
+  /** 当前地形生成方式（超平坦世界固定为高度场，不参与生成） */
+  readonly terrainMode: TerrainMode;
+
+  /** 是否超平坦世界（生成阶段与公开高度 / 群系查询共用） */
+  get isFlat(): boolean {
+    return this.worldType === 'flat';
+  }
 
   /**
    * Worker 侧复刻同一份生成器所需的全部输入（种子 / 方块名→id / 地形参数）。
@@ -1061,9 +1208,16 @@ export class DefaultGenerator implements IWorldGenerator {
     ids: BlockIdSource,
     options: Partial<TerrainOptions> = {},
   ) {
+    // 兼容旧调用：densityTerrain=true 等价于 terrainMode='density'；显式 terrainMode 优先。
+    const legacyDensity = options.densityTerrain === true && options.terrainMode === undefined;
+    this.worldType = options.worldType ?? 'default';
+    this.terrainMode = legacyDensity ? 'density' : (options.terrainMode ?? 'heightfield');
     this.opt = {
       ...DEFAULT_TERRAIN,
       ...options,
+      worldType: this.worldType,
+      terrainMode: this.terrainMode,
+      densityTerrain: this.terrainMode === 'density',
       treeDensity: { ...DEFAULT_TERRAIN.treeDensity, ...options.treeDensity },
     };
     const n = (salt: number) => new Noise(seed ^ salt);
@@ -1092,6 +1246,9 @@ export class DefaultGenerator implements IWorldGenerator {
       stone: id('stone'),
       water: id('water'),
       bedrock: id('bedrock'),
+      dirt: id('dirt'),
+      grass: id('grass'),
+      tallGrass: id('tall_grass'),
       log: id('oak_log'),
       leaves: id('oak_leaves'),
       birchLog: id('birch_log'),
@@ -1133,6 +1290,9 @@ export class DefaultGenerator implements IWorldGenerator {
       deadLog: id('dead_log'),
       deadLeaves: id('dead_leaves'),
       bloom_cluster: id('bloom_cluster'),
+      // 沙漠与绿洲：绿洲棕榈（树干 / 树苗共用同一纹理名）
+      oasisPalm: id('oasis_palm'),
+      oasisPalmSapling: id('oasis_palm_sapling'),
     };
     // 结构模板按方块名解析；Worker 用同一份全量 id 表复刻，缺方块时该方块静默跳过
     for (const name of STRUCTURE_BLOCK_NAMES) this.ids[name] = id(name);
@@ -1181,6 +1341,26 @@ export class DefaultGenerator implements IWorldGenerator {
       };
     }
     this.profiles = resolved;
+    // 声明式阶段调度表：superflat 只执行 columns/decorate，其余跳过；default 全执行。
+    this.stageRunners =
+      this.worldType === 'flat'
+        ? new Map<TerrainStage, StageRunner>([
+            ['columns', this.stageFlatColumns],
+            ['decorate', this.stageFlatDecorate],
+          ])
+        : new Map<TerrainStage, StageRunner>([
+            ['columns', this.stageColumns],
+            [
+              'ores',
+              (ctx, data) => {
+                this.stageOres(ctx, data);
+                this.stageGeodes(ctx, data);
+              },
+            ],
+            ['trees', this.stageTrees],
+            ['decorate', this.stageDecorate],
+            ['structures', this.stageStructures],
+          ]);
   }
 
   // ---------- 确定性哈希 ----------
@@ -1269,10 +1449,15 @@ export class DefaultGenerator implements IWorldGenerator {
 
   /** 公开的地形高度（供水面/出生点/实体生成使用，含花丘抬升与海洋深度场，不受树冠影响） */
   surfaceHeight(x: number, z: number): number {
+    if (this.isFlat) return FLAT_GROUND;
     return Math.min(H - 2, this.base(x, z).height + this.flowerLift(x, z, this.biomeAt(x, z)));
   }
 
   private base(x: number, z: number): ColumnBase {
+    // 超平坦世界：整张地图都是平原，地表固定在 FLAT_GROUND，不受气候 / 海洋影响。
+    if (this.isFlat) {
+      return { height: FLAT_GROUND, biome: 'plains', temperature: 0.5, humidity: 0.5 };
+    }
     const key = `${x},${z}`;
     const cached = this.baseCache.get(key);
     if (cached) return cached;
@@ -1321,6 +1506,10 @@ export class DefaultGenerator implements IWorldGenerator {
     else if (m > 0.62 && t >= 0.3 && t <= 0.62 && height <= SEA_LEVEL + 8) biome = 'swamp';
     // 热带风光：红树林湿地（抢占 jungle 的最暖低洼格，旧 jungle 谓词不动）
     else if (t > 0.68 && m > 0.62 && height <= SEA_LEVEL + 4) biome = 'mangrove';
+    // 山地之王：雪峰（抢占 alpine 的极冷山巅格；旧 alpine 谓词一字不改，新规则插在其前）
+    else if (height >= 58 && t < 0.35) biome = 'snowpeak';
+    // 遥远的地平线：远山脊（抢占 alpine 的极高暖脊格；旧 alpine 谓词一字不改，条件收窄保留充足 alpine）
+    else if (alt > 0.74 && t >= 0.45) biome = 'distant_ridge';
     else if (alt > 0.55 || (t < 0.2 && height > 50)) biome = 'alpine';
     // 1.6.1-alpha.1 极寒：冰川（抢占最冷域，条件收窄）
     else if (t < 0.08 && height > SEA_LEVEL + 6) biome = 'glacier';
@@ -1355,6 +1544,9 @@ export class DefaultGenerator implements IWorldGenerator {
     else if (height > SEA_LEVEL + 1 && height <= SEA_LEVEL + 4 && m < 0.2 && t >= 0.35) biome = 'salt_flat';
     else if (t >= 0.35 && t <= 0.68 && m < 0.24) biome = 'wasteland';
     else if (t >= 0.3 && t <= 0.55 && m > 0.24 && m <= 0.42 && height <= SEA_LEVEL + 24) biome = 'dead_forest';
+    // 1.6.6 沙漠与绿洲：oasis 沙漠里的湿谷——暖且高湿（t>0.55 且 m>0.5）+ 列哈希 <0.08 的「绿洲岛」，
+    // 只从 plains 兜底域取格，避免全图泛化。
+    else if (t > 0.55 && m > 0.5 && this.hash2i(x, z, 0x0a51) < 0.08) biome = 'oasis';
     else biome = 'plains';
 
     // 深邃之海：海洋内部分层细化（1.6.2-alpha.1）。
@@ -1366,9 +1558,16 @@ export class DefaultGenerator implements IWorldGenerator {
     if (biome === 'ocean') {
       if (t < 0.14) biome = 'frozen_ocean';
       else if (seabed <= 18) biome = 'deep_ocean';
+      // 遥远的地平线：礁屿群岛——最浅（海平面下 1~2 格）的暖海独立成礁屿浅滩
+      else if (SEA_LEVEL - seabed <= 2 && t > 0.55) biome = 'skerry';
       else if (t > 0.66 && SEA_LEVEL - seabed <= 8) biome = 'coral_reef';
       else if (m > 0.62) biome = 'kelp_forest';
     }
+
+    // 沙漠与绿洲（1.6.6）：desert_dunes 极热沙海——刻意不进上面的抢占级联（与海洋分层同口径）：
+    // 泛化 desert 落格之后，只把 desert 窗口里按列哈希 <0.06 抽出的干燥端改写为沙丘，
+    // 其余群系零扰动。desert 仍是 94%，dunes 是 desert 的 6% 子集（旧 11 条谓词文本逐字保留）。
+    if (biome === 'desert' && this.hash2i(x, z, 0x0d33) < 0.06) biome = 'desert_dunes';
 
     const info: ColumnBase = { height: seabed, biome, temperature, humidity };
     evictOldest(this.baseCache);
@@ -1381,6 +1580,7 @@ export class DefaultGenerator implements IWorldGenerator {
   }
 
   private slopeAt(x: number, z: number): number {
+    if (this.isFlat) return 0;
     const d = 2;
     const hx = this.height(x + d, z) - this.height(x - d, z);
     const hz = this.height(x, z + d) - this.height(x, z - d);
@@ -1401,24 +1601,9 @@ export class DefaultGenerator implements IWorldGenerator {
   }
 
   private runStage(stage: TerrainStage, ctx: GenContext, data: Uint16Array): void {
-    switch (stage) {
-      case 'columns':
-        this.stageColumns(ctx, data);
-        break;
-      case 'ores':
-        this.stageOres(ctx, data);
-        this.stageGeodes(ctx, data);
-        break;
-      case 'trees':
-        this.stageTrees(ctx, data);
-        break;
-      case 'decorate':
-        this.stageDecorate(ctx, data);
-        break;
-      case 'structures':
-        this.stageStructures(ctx, data);
-        break;
-    }
+    const runner = this.stageRunners.get(stage);
+    if (!runner) return; // 该世界类型跳过此阶段（如超平坦不生成矿脉 / 树木 / 结构）
+    runner.call(this, ctx, data);
   }
 
   /** 一次算出 (16+2×PAD)² 列的地形信息；坡度由高度网格差分，避免逐列重算高度 */
@@ -1464,6 +1649,56 @@ export class DefaultGenerator implements IWorldGenerator {
     };
   }
 
+  // ---------- 阶段 1（超平坦）：固定地层 ----------
+
+  /**
+   * 超平坦地层：基岩 → 2 层泥土 → 草方块。
+   * 不生成水、洞穴、矿脉、树木与结构；地表装饰见 stageFlatDecorate。
+   */
+  private stageFlatColumns(ctx: GenContext, data: Uint16Array): void {
+    const I = this.ids;
+    const { idx } = ctx;
+    for (let lz = 0; lz < CS; lz++) {
+      for (let lx = 0; lx < CS; lx++) {
+        data[idx(lx, 0, lz)] = I.bedrock;
+        for (let y = 1; y < FLAT_GROUND; y++) data[idx(lx, y, lz)] = I.dirt;
+        data[idx(lx, FLAT_GROUND, lz)] = I.grass;
+      }
+    }
+  }
+
+  /** 超平坦地表装饰：只铺草 / 花 / 偶发南瓜，不触发任何水生或洞穴分支。 */
+  private stageFlatDecorate(ctx: GenContext, data: Uint16Array): void {
+    const I = this.ids;
+    const { x0, z0, idx } = ctx;
+    const profile = this.profiles.plains;
+    for (let lz = 0; lz < CS; lz++) {
+      for (let lx = 0; lx < CS; lx++) {
+        if (data[idx(lx, FLAT_GROUND, lz)] !== profile.surface) continue;
+        if (data[idx(lx, FLAT_GROUND + 1, lz)] !== 0) continue;
+        const wx = x0 + lx;
+        const wz = z0 + lz;
+        const r = this.hash2i(wx, wz, 0x51ed);
+        // 超平坦以草丛为主、极少量野花 / 南瓜：默认 0.3% 的列有装饰。
+        // 直接复用 plains 的花卉权重会铺成花海，不像“平整地皮”。
+        if (r < 0.003 && profile.plantTotal > 0) {
+          const pick = this.hash2i(wx, wz, 0x51ee);
+          if (pick < 0.8 && I.tallGrass) {
+            data[idx(lx, FLAT_GROUND + 1, lz)] = I.tallGrass;
+          } else {
+            let acc = 0;
+            const flowerPick = this.hash2i(wx, wz, 0x51ef) * profile.plantTotal;
+            for (const pl of profile.plants) {
+              acc += pl.weight;
+              if (flowerPick >= acc) continue;
+              data[idx(lx, FLAT_GROUND + 1, lz)] = pl.id;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
   // ---------- 阶段 1：地形柱 + 水 + 洞穴 ----------
 
   private stageColumns(ctx: GenContext, data: Uint16Array): void {
@@ -1478,8 +1713,13 @@ export class DefaultGenerator implements IWorldGenerator {
         const profile = this.profiles[c.biome];
         // sandy：沙质海床 / 沙漠地表，陡坡不露石头。deep_ocean 计入，
         // 让海沟沟壁保持海沟石 / 深海泥材质而不是普通石头。
-        const sandy = c.biome === 'ocean' || c.biome === 'beach' || c.biome === 'desert' || c.biome === 'deep_ocean';
-        const snowy = c.biome === 'alpine';
+        const sandy =
+          c.biome === 'ocean' ||
+          c.biome === 'beach' ||
+          c.biome === 'desert' ||
+          c.biome === 'deep_ocean' ||
+          c.biome === 'skerry';
+        const snowy = c.biome === 'alpine' || c.biome === 'snowpeak';
         const steep = c.slope > 0.58;
 
         // 陡坡露石只作用于非沙质 / 非雪线群系（与旧行为一致）
@@ -1551,40 +1791,70 @@ export class DefaultGenerator implements IWorldGenerator {
           data[idx(lx, y, lz)] = id;
         }
 
-        if (this.opt.densityTerrain && h >= SEA_LEVEL) {
-          // 3D 密度场：只改近地表，保留 h 顶面作为树木 / 花草的稳定落脚点。
-          // 下方形成透镜状空洞与悬挑，陡坡上方堆出岩檐 / 岩桥，轮廓不再局限于高度场。
-          for (let y = Math.max(4, h - 14); y < h - 2; y++) {
-            const d = this.densityA.fbm3(wx / 18, y / 13, wz / 18, 2);
-            const v = this.densityB.noise3(wx / 7.5 + y * 0.07, y / 5, wz / 7.5 - y * 0.05);
-            if (d * 0.72 + v * 0.28 > 0.23) data[idx(lx, y, lz)] = 0;
-          }
-          if (c.slope > 0.16 && h < H - 16) {
-            const hill = smoothstep(0.16, 0.58, c.slope);
-            const broad = this.densityA.fbm3(wx / 15 + 70, (h + 5) / 11, wz / 15 - 30, 2);
-            const detail = this.densityB.noise3(wx / 9, (h + 3) / 7, wz / 9);
-            const extra = Math.max(0, Math.floor((broad * 0.6 + detail * 0.4 + 0.24) * 7 * hill));
-            const topY = Math.min(H - 2, h + extra);
-            for (let y = h + 3; y <= topY; y++) {
-              data[idx(lx, y, lz)] = y === h + 3 ? top : I.stone;
-            }
-          }
-          if (h > SEA_LEVEL + 5) {
-            const island = this.densityA.fbm3(wx / 27 + 140, (h + 16) / 19, wz / 27 - 90, 3);
-            if (island > 0.47) {
-              const lift = 5 + Math.floor((island - 0.47) * 18);
-              const thick = 1 + Math.floor(this.densityB.noise3(wx / 8, (h + lift) / 6, wz / 8) * 2.2 + 2);
-              const baseY = Math.min(H - 4, h + lift);
-              const topY = Math.min(H - 2, baseY + thick);
-              for (let y = baseY; y <= topY; y++) {
-                data[idx(lx, y, lz)] = y === topY ? top : I.stone;
-              }
-            }
-          }
+        if (this.terrainMode === 'density' && h >= SEA_LEVEL) {
+          this.applyDensityTerrain(ctx, data, lx, lz, c, wx, wz, top);
         }
 
         if (h < SEA_LEVEL) {
           for (let y = h + 1; y <= SEA_LEVEL; y++) data[idx(lx, y, lz)] = I.water;
+        }
+      }
+    }
+  }
+
+  /**
+   * 3D 密度场地形（v1.7 地形生成更新）。
+   *
+   * 设计约束（与 test/3d-experiments 的既有契约一致）：
+   * - 保留 h 顶面作为树木 / 花草的稳定落脚点，h+1 / h+2 必须留空；
+   * - 只在 h-3 以下挖三维洞穴，避免把地表挖成悬空薄片；
+   * - 陡坡在 h+3 以上堆岩檐 / 岩桥，平地偶发浮空岩块，轮廓不再受高度场限制。
+   */
+  private applyDensityTerrain(
+    ctx: GenContext,
+    data: Uint16Array,
+    lx: number,
+    lz: number,
+    c: ColumnInfo,
+    wx: number,
+    wz: number,
+    top: number,
+  ): void {
+    const I = this.ids;
+    const h = c.height;
+    const idx = ctx.idx;
+
+    // 1) 三维洞穴：在近地表以下用两组 3D 噪声掏出透镜状空腔，保留地表结壳；
+    // 海洋列额外保留 5 格海床封顶，避免被海水压出的空气袋。
+    const caveBottom = h < SEA_LEVEL ? h - 5 : h - 2;
+    for (let y = Math.max(4, h - 18); y < caveBottom; y++) {
+      const d = this.densityA.fbm3(wx / 18, y / 13, wz / 18, 2);
+      const v = this.densityB.noise3(wx / 7.5 + y * 0.07, y / 5, wz / 7.5 - y * 0.05);
+      if (d * 0.72 + v * 0.28 > 0.23) data[idx(lx, y, lz)] = 0;
+    }
+
+    // 2) 陡坡岩檐：坡度越大，向上方堆出的岩体越厚；顶面铺草，形成可站立的岩台。
+    if (c.slope > 0.16 && h < H - 18) {
+      const hill = smoothstep(0.16, 0.58, c.slope);
+      const broad = this.densityA.fbm3(wx / 15 + 70, (h + 5) / 11, wz / 15 - 30, 2);
+      const detail = this.densityB.noise3(wx / 9, (h + 3) / 7, wz / 9);
+      const extra = Math.max(0, Math.floor((broad * 0.6 + detail * 0.4 + 0.24) * 7 * hill));
+      const topY = Math.min(H - 2, h + extra);
+      for (let y = h + 3; y <= topY; y++) {
+        data[idx(lx, y, lz)] = y === topY ? top : I.stone;
+      }
+    }
+
+    // 3) 浮空岩块：平地上方偶发的小岛，顶面铺草；概率低，避免遮天蔽日。
+    if (h > SEA_LEVEL + 5) {
+      const island = this.densityA.fbm3(wx / 27 + 140, (h + 16) / 19, wz / 27 - 90, 3);
+      if (island > 0.47) {
+        const lift = 5 + Math.floor((island - 0.47) * 18);
+        const thick = 1 + Math.floor(this.densityB.noise3(wx / 8, (h + lift) / 6, wz / 8) * 2.2 + 2);
+        const baseY = Math.min(H - 4, h + lift);
+        const topY = Math.min(H - 2, baseY + thick);
+        for (let y = baseY; y <= topY; y++) {
+          data[idx(lx, y, lz)] = y === topY ? top : I.stone;
         }
       }
     }
@@ -1726,7 +1996,9 @@ export class DefaultGenerator implements IWorldGenerator {
                   ? I.mangroveLog
                   : s === 'dead'
                     ? I.deadLog
-                    : I.log;
+                    : s === 'oasis_palm'
+                      ? I.oasisPalm
+                      : I.log;
     const leafOf = (s: TreeSpecies) =>
       s === 'birch'
         ? I.birchLeaves
@@ -1742,7 +2014,9 @@ export class DefaultGenerator implements IWorldGenerator {
                   ? I.mangroveLeaves
                   : s === 'dead'
                     ? I.deadLeaves
-                    : I.leaves;
+                    : s === 'oasis_palm'
+                      ? I.oasisPalm
+                      : I.leaves;
 
     for (let gz = gz0; gz <= gz1; gz++) {
       for (let gx = gx0; gx <= gx1; gx++) {
@@ -2057,6 +2331,9 @@ export class DefaultGenerator implements IWorldGenerator {
           }
           const originBiome = this.biomeAt(wx, wz);
           if (originBiome === 'ocean' || originBiome === 'beach') continue;
+          // v1.6.5 草原生态：列于 STRUCTURE_BIOMES 的结构只在指定群系出现
+          const allowedBiomes = STRUCTURE_BIOMES[kind];
+          if (allowedBiomes && !allowedBiomes.includes(originBiome)) continue;
           const originHeight = this.height(wx, wz);
           if (kind === 'village_house' || kind === 'tropical_ruin' || kind === 'wasteland_ruin') {
             if (originHeight <= SEA_LEVEL || this.slopeAt(wx, wz) > 0.35) continue;
@@ -2064,7 +2341,7 @@ export class DefaultGenerator implements IWorldGenerator {
             continue;
           }
           const palette =
-            kind === 'village_house'
+            kind === 'village_house' || kind === 'haystack' || kind === 'abandoned_barn' || kind === 'ranch_paddock'
               ? paletteFor(originBiome)
               : kind === 'tropical_ruin'
                 ? TROPIC_RUIN_PALETTE
@@ -2187,6 +2464,7 @@ export class DefaultGenerator implements IWorldGenerator {
    * 实体侧（村民生成）与 Worker 区块生成都走这里，保证两边看到同一批村庄。
    */
   villageAt(gx: number, gz: number): VillageLayout | null {
+    if (this.isFlat) return null;
     const key = `${gx},${gz}`;
     const cached = this.villageCache.get(key);
     if (cached !== undefined) return cached;
@@ -2322,7 +2600,7 @@ export class DefaultGenerator implements IWorldGenerator {
     }
     if (kind === 'ocean_ruins') {
       // 中央供氧柱：模板里已有 baseY+1/+2 两格，这里接到海面下沿
-      const colId = this.ids['bubble_column'];
+      const colId = this.ids.bubble_column;
       const clx = wx + 4 - x0;
       const clz = wz + 4 - z0;
       if (!colId || clx < 0 || clx >= CS || clz < 0 || clz >= CS) return;

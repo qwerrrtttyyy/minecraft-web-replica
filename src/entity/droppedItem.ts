@@ -18,6 +18,9 @@ import type { World } from '../world/world';
 /** 掉落物碰撞盒：小方块，脚底中心为 pos */
 const BODY_SIZE = 0.25;
 
+/** 网络句柄序号：与本地对象主键解耦（PR-3） */
+let NEXT_DROP_NET_ID = 1;
+
 export interface DropManagerOptions {
   scene: THREE.Scene;
   atlas: TextureAtlas;
@@ -30,6 +33,8 @@ export interface DropManagerOptions {
 }
 
 export class DroppedItem implements PhysicsBody {
+  /** 网络稳定句柄（PR-3）：由 DropManager 在生成时分配，协议帧只用它 */
+  readonly netId: string;
   pos = new THREE.Vector3();
   vel = new THREE.Vector3();
   width = BODY_SIZE;
@@ -50,7 +55,9 @@ export class DroppedItem implements PhysicsBody {
     geometry: THREE.BufferGeometry,
     material: THREE.Material,
     bobPhase: number,
+    netId?: string,
   ) {
+    this.netId = netId ?? `d:${NEXT_DROP_NET_ID++}`;
     this.pos.set(x, y, z);
     this.bobPhase = bobPhase;
     this.mesh = new THREE.Mesh(geometry, material);
@@ -68,6 +75,9 @@ export class DroppedItem implements PhysicsBody {
 export class DropManager {
   readonly items: DroppedItem[] = [];
   private spawnSerial = 0;
+  /** 生成 / 移除广播钩子（PR-3）：宿主联机同步器订阅；访客镜像池不依赖它 */
+  onItemSpawned: ((item: DroppedItem) => void) | null = null;
+  onItemRemoved: ((item: DroppedItem) => void) | null = null;
   private readonly material: THREE.MeshBasicMaterial;
   private readonly geometryCache = new Map<string, THREE.BufferGeometry>();
 
@@ -81,7 +91,7 @@ export class DropManager {
   }
 
   /** 生成一个掉落物；0.8 格内同类先合并（上限 999），剩余另起一个实体 */
-  spawn(name: string, count: number, x: number, y: number, z: number, source?: string) {
+  spawn(name: string, count: number, x: number, y: number, z: number, source?: string, netId?: string) {
     if (!(count > 0)) return;
     const src = source || `d:${x},${y},${z}`;
     const index = this.spawnSerial++;
@@ -105,10 +115,21 @@ export class DropManager {
     }
     if (remaining <= 0) return;
 
-    const item = new DroppedItem(name, remaining, px, py, pz, this.geometryFor(name), this.material, index * 0.7);
+    const item = new DroppedItem(
+      name,
+      remaining,
+      px,
+      py,
+      pz,
+      this.geometryFor(name),
+      this.material,
+      index * 0.7,
+      netId,
+    );
     item.vel.set(scatter.vx * DROPS.popSpeed, scatter.vy * DROPS.popSpeed, scatter.vz * DROPS.popSpeed);
     this.opts.scene.add(item.mesh);
     this.items.push(item);
+    this.onItemSpawned?.(item);
   }
 
   /**
@@ -149,19 +170,34 @@ export class DropManager {
         this.opts.sound?.click(880);
         this.opts.scene.remove(item.mesh);
         this.items.splice(i, 1);
+        this.onItemRemoved?.(item);
         continue;
       }
       if (shouldDespawn({ age: item.age, y: item.pos.y })) {
         this.opts.scene.remove(item.mesh);
         this.items.splice(i, 1);
+        this.onItemRemoved?.(item);
       }
     }
   }
 
   /** 清空全部掉落物（newWorld / 返回标题 / 重生）；不 dispose 共享几何与材质 */
   clear() {
-    for (const item of this.items) this.opts.scene.remove(item.mesh);
+    for (const item of this.items) {
+      this.opts.scene.remove(item.mesh);
+      this.onItemRemoved?.(item);
+    }
     this.items.length = 0;
+  }
+
+  /**
+   * 只建网格（供联机访客侧镜像用，v1.7.1-alpha.1 PR-3）；本端不加入 items，
+   * 几何 / 材质与本地同源（共享缓存），调用方自行摆位与移除。
+   */
+  createItemMesh(name: string): THREE.Mesh {
+    const mesh = new THREE.Mesh(this.geometryFor(name), this.material);
+    mesh.scale.setScalar(DROPS.scale);
+    return mesh;
   }
 
   private geometryFor(name: string): THREE.BufferGeometry {

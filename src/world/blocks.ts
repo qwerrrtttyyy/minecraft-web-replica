@@ -77,7 +77,7 @@ export interface BlockDefinition {
 /**
  * 注册入参。两种路径按 `name` 是否含 `:` 分流：
  * - 内置方块（裸名 `stone`）：可显式传 `id`，不传则用注册表自增位；
- * - mod 方块（`<modid>:<name>`）：**禁止传 `id`**，由注册表从 256 起按调用顺序分配。
+ * - mod 方块（`<modid>:<name>`）：**禁止传 `id`**，由注册表从 MOD_BLOCK_ID_START 起按调用顺序分配。
  */
 export type BlockInput = Omit<BlockDefinition, 'id' | 'drops'> & {
   id?: BlockId;
@@ -88,18 +88,20 @@ export const AIR: BlockId = 0;
 
 /**
  * mod 方块自动分配的起始 id。
- * 230~255 已被「热带风光」内置方块占满，256~280 又被「荒芜的大陆」占用
- * （`cracked_dirt` 256 … `ember_rock` 280），「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 281（容量 65255）。
+ * 230~255 已被「热带风光」内置方块占满，256~280 为「荒芜的大陆」，
+ * 281~290 为「沙漠与绿洲」，291~294 为「草原生态」，295~306 为「山地之王 + 遥远的地平线」
+ * （`gneiss` 295 … `skerry_coral` 306），307~314 留给内置插件 `core:sway-plants`
+ * （风苇 307 … 风郁金香 314）——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 315（容量 65221）。
  */
-export const MOD_BLOCK_ID_START = 281;
+export const MOD_BLOCK_ID_START = 315;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（281~65535，共 65255 个） */
+/** mod 方块槽位总数（315~65535，共 65221 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -176,7 +178,7 @@ export class BlockRegistry {
 
   /**
    * 注册方块。按名字分流：
-   * - 含 `:` → mod 方块，id 由 `allocateModId` 从 256 起按注册顺序分配（传 id 直接抛错）；
+   * - 含 `:` → mod 方块，id 由 `allocateModId` 从 MOD_BLOCK_ID_START 起按注册顺序分配（传 id 直接抛错）；
    * - 不含 `:` → 内置方块，沿用显式 id / `nextId` 自增的旧语义。
    */
   register(input: BlockInput): BlockDefinition {
@@ -207,13 +209,13 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 256 起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 315）起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
-   * 16 位 id 把槽位扩到 65280 个（256~65535），若每次都从 256 重扫就是 O(n²)（批量注册
+   * 16 位 id 把槽位扩到 65221 个（315~65535）；若每次都从 mod 起点重扫就是 O(n²)（批量注册
    * 上万方块会卡住）。注册表没有反注册，id 只增不减，因此用游标记住扫描位置即可，
-   * 结果与「每次从 256 重扫第一个空位」完全一致。
+   * 结果与「每次从 mod 起点重扫第一个空位」完全一致。
    */
   private allocateModId(name: string): BlockId {
     for (let id = this.nextModId; id <= MAX_BLOCK_ID; id++) {
@@ -432,6 +434,15 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     wither_rose: 0.55,
     pale_lily: 0.6,
     wisp_torch: 1,
+    // v1.6.7 草原生态（重编号到 291~294，避让沙漠与绿洲 281~290）
+    silvergrass: 0.86,
+    meadow_thistle: 0.7,
+    goldenrod: 0.8,
+    // 1.6.5 山地之王·雪峰植物
+    snowpeak_flower: 0.55,
+    frost_grass: 0.82,
+    // 1.6.6 遥远的地平线·远山脊石南
+    ridge_heather: 0.6,
   };
 
   const plant = (name: string, label: string, drops?: DropSpec[], extra: Partial<BlockInput> = {}) =>
@@ -1182,8 +1193,9 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   seaDeco('starfish', '海星', 228);
   seaDeco('sea_urchin', '海胆', 229);
   // ---- 热带风光（id 230~255 末位追加，旧存档 edits 差分保持有效） ----
-  // 230~255 共 26 个内置 id 被本次更新用满（mod 分配器起点随之后移到 256）：
-  // 之后新增内置方块只能从 256 起，与 mod 分配器共用 16 位 id 空间。
+  // 230~255 共 26 个内置 id 被本次更新用满；之后新增内置仍末位追加
+  // （沙漠与绿洲 281~290、草原生态 291~294、山地之王 / 遥远的地平线 295~306、
+  //   内置插件「飘摇的植物」307~314），mod 分配器起点顺延到 315。
   // 棕榈木套件：棕榈树的树干 / 板材 / 叶冠 / 树苗 / 全皮原木，茅草块是海滩小屋顶材
   cube(
     'palm_log',
@@ -1330,4 +1342,96 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   plant('wisp_torch', '鬼火火把', undefined, { lightEmission: 12, hardness: 0.1 });
   cube('wisp_lantern', '鬼火灯笼', {}, { sound: 'glass', hardness: 0.5, lightEmission: 14 });
   cube('ember_rock', '余烬岩', {}, { sound: 'stone', hardness: 1.6, lightEmission: 5 });
+  // ---- 沙漠与绿洲（1.6.6，id 281~290 末位追加，旧存档 edits 差分保持有效） ----
+  // 荒芜的大陆用满 256~280，本段从 281 起、夜开仙人掌收尾于 290；
+  // mod 分配器起点随之后移到 291（容量 65245）。
+  // 沙丘 3：沙丘沙（下落）/ 风蚀岩（砂岩风蚀纹理）/ 沙玻璃（半透明透光建材）
+  cube('dune_sand', '沙丘沙', {}, { sound: 'sand', hardness: 0.35, falling: true });
+  cube('wind_carved_rock', '风蚀岩', {}, { sound: 'stone', hardness: 1.8, drops: [{ name: 'sand' }] });
+  cube(
+    'sand_glass',
+    '沙玻璃',
+    {},
+    {
+      opaque: false,
+      transparentPass: true,
+      cullSame: true,
+      sound: 'glass',
+      hardness: 0.4,
+      drops: [{ name: 'item:glass', chance: 0.15 }],
+    },
+  );
+  // 绿洲 5：绿洲棕榈（树）/ 棕榈苗 / 芦苇（十字面，蔓延主体）/ 椰枣丛 / 绿洲花（染色）
+  cube(
+    'oasis_palm',
+    '绿洲棕榈',
+    { top: 'oasis_palm_top', bottom: 'oasis_palm_top', side: 'oasis_palm_side' },
+    { sound: 'wood', hardness: 1.4 },
+  );
+  plant('oasis_palm_sapling', '棕榈苗');
+  plant(
+    'oasis_reed',
+    '芦苇',
+    [
+      { name: 'item:wheat_seeds', chance: 0.1 },
+      { name: 'item:stick', chance: 0.2 },
+    ],
+    { crossHeight: 0.95 },
+  );
+  cube(
+    'date_palm',
+    '椰枣丛',
+    { top: 'date_palm_top', bottom: 'date_palm_top', side: 'date_palm_side' },
+    {
+      opaque: false,
+      cullSame: true,
+      sound: 'plant',
+      hardness: 0.4,
+      drops: [{ name: 'item:date_palm', min: 1, max: 3 }],
+    },
+  );
+  plant('oasis_flower', '绿洲花', undefined, { tint: true, crossHeight: 0.6 });
+  // 沙漠植物 2：沙漠仙人掌（高株）/ 夜开仙人掌（夜间发光花，签名块）
+  plant(
+    'desert_cactus',
+    '沙漠仙人掌',
+    [
+      { name: 'desert_cactus', chance: 0.3 },
+      { name: 'item:cactus_spine', chance: 0.2 },
+    ],
+    { crossHeight: 1, hardness: 0.4 },
+  );
+  plant('night_blooming_cactus', '夜开仙人掌', [{ name: 'item:moonlight_flower', chance: 0.5 }], {
+    lightEmission: 9,
+    crossHeight: 0.8,
+    hardness: 0.2,
+  });
+  // ---- 草原生态（1.6.7，id 291~294 末位追加，避让沙漠与绿洲 281~290）----
+  // 银草 / 草甸蓟 / 金菊：纯装饰花被，自然生成由 BIOME_PROFILES 驱动（本批不接随机刻）
+  // （蓟与插件植物 `thistle` 同名会撞注册，故内置侧加 meadow_ 前缀区分）
+  plant('silvergrass', '银草');
+  plant('meadow_thistle', '草甸蓟');
+  plant('goldenrod', '金菊');
+  // 干草捆：牧草打成的方块，硬度和音色取植物类，供后续批次接入燃料 / 饲料闭环
+  cube('hay_bale', '干草捆', {}, { sound: 'plant', hardness: 0.5, drops: [{ name: 'self' }] });
+  // ---- 山地之王 / 遥远的地平线（1.6.7 集成，id 295~306 末位追加） ----
+  // 山岩建材：片麻岩 / 片岩 / 霜岩 / 霜岩砖
+  cube('gneiss', '片麻岩', {}, { id: 295, sound: 'stone', hardness: 1.8 });
+  cube('schist', '片岩', {}, { id: 296, sound: 'stone', hardness: 1.6 });
+  cube('frost_stone', '霜岩', {}, { id: 297, sound: 'stone', hardness: 1.8 });
+  cube('frost_bricks', '霜岩砖', {}, { id: 298, sound: 'stone', hardness: 2 });
+  cube(
+    'ice_crystal_block',
+    '冰晶块',
+    {},
+    { id: 299, opaque: false, cullSame: true, transparentPass: true, sound: 'glass', hardness: 0.6 },
+  );
+  cube('ice_crystal_lamp', '冰晶灯', {}, { id: 300, lightEmission: 15, sound: 'glass', hardness: 0.5 });
+  plant('snowpeak_flower', '雪峰花', undefined, { id: 301 });
+  plant('frost_grass', '霜茅', [{ name: 'self' }], { id: 302, tint: true });
+  // 远山脊露岩建材 / 石南 / 礁屿浅滩砂与珊瑚
+  cube('ridge_stone', '脊岩', {}, { id: 303, sound: 'stone', hardness: 1.9 });
+  plant('ridge_heather', '脊石南', undefined, { id: 304 });
+  cube('skerry_sand', '礁砂', {}, { id: 305, sound: 'sand', hardness: 0.5, falling: true });
+  cube('skerry_coral', '礁珊瑚', {}, { id: 306, sound: 'stone', hardness: 1.2 });
 }

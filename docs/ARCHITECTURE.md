@@ -520,9 +520,18 @@ Worker 都确认当前 `revision` 后才为 true。运行时注册方块 / 纹�
 | `structures` | 村庄小屋 / 废弃矿井 / 地牢（按世界网格哈希放置）                              | 跨区块裁剪与树木同样确定；模板按世界网格哈希固定   |
 
 地表 / 填充 / 装饰 / 浅滩黏土 / 仙人掌 / 甘蔗 / 树种 / 水下植物 / 睡莲 / 南瓜由
-`BIOME_PROFILES`（30 个群系）统一描述，构造时解析为方块 id；`TERRAIN_STAGES` 与实例
+`BIOME_PROFILES`（35 个群系）统一描述，构造时解析为方块 id；`TERRAIN_STAGES` 与实例
 `stageNames` 是对外可读的契约，`test/terrain-system.test.ts` 直接断言阶段顺序与
 配置表驱动的自然生成位置。
+
+**世界类型与地形方式（地形生成更新）**：`TerrainOptions.worldType` 取 `default` / `flat`，
+`terrainMode` 取 `heightfield` / `density`，取值与展示文案统一收在
+`src/world/worldTypes.ts`。超平坦世界在 `runStage` 中改走固定地层（基岩 + 2 层泥土 +
+草方块）与独立的平坦地表装饰，并跳过矿脉 / 晶洞 / 树木 / 结构；`biomeAt` 恒为 `plains`、
+`surfaceHeight` 恒为 3。3D 密度场在经典高度场之上叠加 `applyDensityTerrain()`：近地表以下
+用两组 3D 噪声掏立体洞穴，陡坡在 h+3 以上堆岩檐，平地偶发悬空岩块；h 顶面与 h+1 / h+2
+保持可站立 / 净空契约。两项选择随存档 `worldType` / `terrainMode` 保存，Worker 通过
+`workerConfig.options` 复刻同一份生成器。
 
 ### 8.7 植物生态与能量体系（v1.4.1）
 
@@ -663,8 +672,8 @@ RenderPass → UnrealBloomPass → OutputPass → GradePass(自写 shader)
 ```
 
 - `OutputPass` 是色彩空间收口：renderer 全程 `NoToneMapping + SRGBColorSpace`，
-  tone mapping / sRGB 转换只在 composer 里做一次；调色（饱和 / 对比 / 染色 / 暗角）
-  在 OutputPass 之后的 sRGB 空间进行，不做二次色彩空间变换。
+  tone mapping / sRGB 转换只在 composer 里做一次；调色（饱和 / 对比 / 染色 / 暗角 /
+  入水扭曲）在 OutputPass 之后的 sRGB 空间进行，不做二次色彩空间变换。
 - **预设三档**：`off`（默认，惰性初始化，切回即释放全部 RT）/ `vanilla`（仅微饱和对比，
   bloom 关闭）/ `vivid`（泛光 + 调色 + 暗角）。参数集中在 `POST_FX_PRESET_PARAMS`，
   实例侧保留 `params` 快照供昼夜调制与测试微调。
@@ -756,6 +765,11 @@ id 字典序），`list()` 暴露 priority。内置扩展包现含 16 条生态�
 | `PanelHost`（`TOKENS.PanelHost`）               | 服务 | `register` 暂停菜单面板（与合成面板同一暂停态，关闭回来源）、`anchor` 取快捷栏上方锚点、`decorateSlot` 装饰快捷栏格                            |
 
 纯逻辑适配层在 `src/player/playerHooks.ts`，Player 只调用其中函数，玩法全部留给插件。
+
+**联机插件**（`core:multiplayer`，1.7.1-alpha.1）：经 `PanelHost.register` 挂暂停菜单
+「联机」面板，协议与会话在 `src/services/replay/`（传输 / 信令 / 会话 / 宿主聚合 /
+出站预算 / 房间码），渲染镜像在 `src/entity/remoteEntities.ts` / `remotePlayers.ts`。面板不新增核心接口，只经
+PanelHost、帧系统与插件事件接入；房间短码 / 二维码为纯前端展示（qrCode 动态 import）。
 
 **确定性掉落接缝**：`rollDrops(specs, ctx)` 是掉落判定的唯一接缝——测试直接对纯函数
 断言概率 / 区间 / 条件，玩家与实体只是两个 adapter（分别以 `b:x,y,z` 与 `e:id:serial`

@@ -1,14 +1,25 @@
 import * as THREE from 'three';
 import { BALL } from './basketball';
+import {
+  sharedBasic,
+  sharedBoxGeometry,
+  sharedCanvasTexture,
+  sharedLambert,
+  sharedMappedLambert,
+  sharedSphereGeometry,
+} from './modelResources';
 
 /**
  * 角色与生物模型：原版风格的盒装模型 + 程序化皮肤纹理。
+ *
+ * 几何 / 材质 / 纹理通过 modelResources 进程级共享，多个实例复用同一引用；
+ * Group / Mesh 本身仍每实例新建，动画闭包与变换不受影响。
  */
 
-const lambert = (color: number) => new THREE.MeshLambertMaterial({ color });
+const lambert = (color: number) => sharedLambert(color);
 
 function box(w: number, h: number, d: number, mat: THREE.Material | THREE.Material[]): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  const m = new THREE.Mesh(sharedBoxGeometry(w, h, d), mat);
   return m;
 }
 
@@ -21,17 +32,8 @@ function limb(w: number, h: number, d: number, mat: THREE.Material | THREE.Mater
   return g;
 }
 
-function faceTexture(draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 8;
-  c.height = 8;
-  const ctx = c.getContext('2d')!;
-  draw(ctx);
-  const t = new THREE.CanvasTexture(c);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestFilter;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+function faceTexture(key: string, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+  return sharedCanvasTexture(key, draw);
 }
 
 const SKIN = 0xb9855c;
@@ -44,7 +46,7 @@ function steveHeadMaterials(): THREE.Material[] {
     ctx.fillStyle = c;
     ctx.fillRect(x, y, 1, 1);
   };
-  const front = faceTexture((ctx) => {
+  const front = faceTexture('steve:front', (ctx) => {
     ctx.fillStyle = '#b9855c';
     ctx.fillRect(0, 0, 8, 8);
     ctx.fillStyle = '#3c2e1e';
@@ -62,24 +64,31 @@ function steveHeadMaterials(): THREE.Material[] {
     px(ctx, 3, 5, '#6e4a32');
     px(ctx, 4, 5, '#6e4a32');
   });
-  const side = faceTexture((ctx) => {
+  const side = faceTexture('steve:side', (ctx) => {
     ctx.fillStyle = '#b9855c';
     ctx.fillRect(0, 0, 8, 8);
     ctx.fillStyle = '#3c2e1e';
     ctx.fillRect(0, 0, 8, 2);
     ctx.fillRect(0, 2, 1, 2);
   });
-  const top = faceTexture((ctx) => {
+  const top = faceTexture('steve:top', (ctx) => {
     ctx.fillStyle = '#3c2e1e';
     ctx.fillRect(0, 0, 8, 8);
   });
-  const skin = faceTexture((ctx) => {
+  const skin = faceTexture('steve:skin', (ctx) => {
     ctx.fillStyle = '#b9855c';
     ctx.fillRect(0, 0, 8, 8);
   });
-  const mk = (t: THREE.Texture) => new THREE.MeshLambertMaterial({ map: t });
+  const mk = (key: string, t: THREE.Texture) => sharedMappedLambert(key, t);
   // BoxGeometry 材质顺序: +x -x +y -y +z -z；正面朝 +z
-  return [mk(side), mk(side), mk(top), mk(skin), mk(front), mk(top)];
+  return [
+    mk('steve:side', side),
+    mk('steve:side', side),
+    mk('steve:top', top),
+    mk('steve:skin', skin),
+    mk('steve:front', front),
+    mk('steve:top', top),
+  ];
 }
 
 export class PlayerModel {
@@ -324,6 +333,205 @@ export function buildZombie(): MobModel {
       legs[1].rotation.x = -s;
       arms[0].rotation.x = -Math.PI / 2.1 + Math.sin(phase * 0.5) * 0.12;
       arms[1].rotation.x = -Math.PI / 2.1 - Math.sin(phase * 0.5) * 0.12;
+    },
+  };
+}
+
+/** 马：长身长颈、鬃毛与长尾，草原上最高大的动物 */
+export function buildHorse(): MobModel {
+  const group = new THREE.Group();
+  const coat = lambert(0x8a5a32);
+  const dark = lambert(0x4a2f1c);
+  const mane = lambert(0x2f1d10);
+  const body = box(0.8, 0.62, 1.45, coat);
+  body.position.y = 1.12;
+  const neck = box(0.32, 0.6, 0.32, coat);
+  neck.position.set(0, 1.62, 0.62);
+  const head = box(0.34, 0.34, 0.62, coat);
+  head.position.set(0, 1.92, 0.86);
+  const muzzle = box(0.24, 0.22, 0.2, dark);
+  muzzle.position.set(0, 1.84, 1.2);
+  const maneBox = box(0.12, 0.62, 0.16, mane);
+  maneBox.position.set(0, 1.66, 0.44);
+  const tail = box(0.12, 0.5, 0.12, dark);
+  tail.position.set(0, 1.18, -0.82);
+  const earL = box(0.08, 0.16, 0.06, coat);
+  earL.position.set(-0.12, 2.14, 0.8);
+  const earR = earL.clone();
+  earR.position.x = 0.12;
+  const eyeM = lambert(0x1a1a1a);
+  const eyeL = box(0.07, 0.07, 0.02, eyeM);
+  eyeL.position.set(-0.14, 1.98, 1.12);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.14;
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.24, 0.5],
+    [0.24, 0.5],
+    [-0.24, -0.5],
+    [0.24, -0.5],
+  ] as const) {
+    const leg = limb(0.16, 0.82, 0.16, dark);
+    leg.position.set(x, 0.82, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, neck, head, muzzle, maneBox, tail, earL, earR, eyeL, eyeR);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.55 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      legs[2].rotation.x = -s;
+      legs[3].rotation.x = s;
+    },
+  };
+}
+
+/** 野牛：厚重躯干 + 肩峰 + 弯角，草原上最壮实的动物 */
+export function buildBison(): MobModel {
+  const group = new THREE.Group();
+  const fur = lambert(0x4a3524);
+  const dark = lambert(0x33241a);
+  const horn = lambert(0xd8cfc0);
+  const body = box(1.0, 0.78, 1.4, fur);
+  body.position.y = 1.05;
+  const hump = box(0.9, 0.42, 0.6, dark);
+  hump.position.set(0, 1.5, 0.32);
+  const head = box(0.55, 0.5, 0.5, dark);
+  head.position.set(0, 1.18, 0.86);
+  const beard = box(0.34, 0.26, 0.12, dark);
+  beard.position.set(0, 0.86, 0.98);
+  const hornL = box(0.24, 0.08, 0.08, horn);
+  hornL.position.set(-0.36, 1.44, 0.86);
+  const hornR = hornL.clone();
+  hornR.position.x = 0.36;
+  const eyeM = lambert(0x101010);
+  const eyeL = box(0.07, 0.07, 0.02, eyeM);
+  eyeL.position.set(-0.2, 1.24, 1.1);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.2;
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.3, 0.48],
+    [0.3, 0.48],
+    [-0.3, -0.48],
+    [0.3, -0.48],
+  ] as const) {
+    const leg = limb(0.2, 0.72, 0.2, dark);
+    leg.position.set(x, 0.72, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, hump, head, beard, hornL, hornR, eyeL, eyeR);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.45 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      legs[2].rotation.x = -s;
+      legs[3].rotation.x = s;
+    },
+  };
+}
+
+/** 羊驼：蓬松身 + 长颈小耳，温顺的产毛动物 */
+export function buildAlpaca(): MobModel {
+  const group = new THREE.Group();
+  const wool = lambert(0xe8dcc8);
+  const face = lambert(0xc9b8a0);
+  const body = box(0.72, 0.62, 1.0, wool);
+  body.position.y = 1.05;
+  const neck = box(0.26, 0.72, 0.26, wool);
+  neck.position.set(0, 1.75, 0.4);
+  const head = box(0.34, 0.32, 0.34, wool);
+  head.position.set(0, 2.14, 0.4);
+  const muzzle = box(0.28, 0.22, 0.08, face);
+  muzzle.position.set(0, 2.08, 0.58);
+  const earL = box(0.08, 0.14, 0.06, face);
+  earL.position.set(-0.14, 2.36, 0.36);
+  const earR = earL.clone();
+  earR.position.x = 0.14;
+  const eyeM = lambert(0x1a1a1a);
+  const eyeL = box(0.07, 0.07, 0.02, eyeM);
+  eyeL.position.set(-0.12, 2.2, 0.6);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.12;
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.22, 0.34],
+    [0.22, 0.34],
+    [-0.22, -0.34],
+    [0.22, -0.34],
+  ] as const) {
+    const leg = limb(0.14, 0.68, 0.14, face);
+    leg.position.set(x, 0.68, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, neck, head, muzzle, earL, earR, eyeL, eyeR);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.6 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      legs[2].rotation.x = -s;
+      legs[3].rotation.x = s;
+    },
+  };
+}
+
+/** 狐狸：小体型、尖吻大尾，轻快敏捷 */
+export function buildFox(): MobModel {
+  const group = new THREE.Group();
+  const orange = lambert(0xd8722c);
+  const cream = lambert(0xf2ece0);
+  const dark = lambert(0x2a1c14);
+  const body = box(0.42, 0.34, 0.72, orange);
+  body.position.y = 0.5;
+  const head = box(0.34, 0.32, 0.34, orange);
+  head.position.set(0, 0.74, 0.44);
+  const snout = box(0.18, 0.14, 0.2, cream);
+  snout.position.set(0, 0.66, 0.64);
+  const nose = box(0.07, 0.07, 0.04, dark);
+  nose.position.set(0, 0.68, 0.75);
+  const earL = box(0.08, 0.16, 0.06, orange);
+  earL.position.set(-0.12, 0.98, 0.4);
+  const earR = earL.clone();
+  earR.position.x = 0.12;
+  const tail = box(0.18, 0.18, 0.44, cream);
+  tail.position.set(0, 0.56, -0.5);
+  const tailBase = box(0.18, 0.18, 0.16, orange);
+  tailBase.position.set(0, 0.52, -0.32);
+  const eyeM = lambert(0x1a1a1a);
+  const eyeL = box(0.06, 0.06, 0.02, eyeM);
+  eyeL.position.set(-0.12, 0.8, 0.6);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.12;
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [-0.14, 0.24],
+    [0.14, 0.24],
+    [-0.14, -0.24],
+    [0.14, -0.24],
+  ] as const) {
+    const leg = limb(0.1, 0.42, 0.1, dark);
+    leg.position.set(x, 0.42, z);
+    legs.push(leg);
+    group.add(leg);
+  }
+  group.add(body, head, snout, nose, earL, earR, tail, tailBase, eyeL, eyeR);
+  return {
+    group,
+    animate(phase, moving) {
+      const s = moving ? Math.sin(phase) * 0.8 : 0;
+      legs[0].rotation.x = s;
+      legs[1].rotation.x = -s;
+      legs[2].rotation.x = -s;
+      legs[3].rotation.x = s;
     },
   };
 }
@@ -590,13 +798,17 @@ export function buildBee(): MobModel {
   const furLight = lambert(0xf6d25a);
   const stripe = lambert(0x2a2418);
   const eyeM = lambert(0x141414);
-  const wingMat = new THREE.MeshBasicMaterial({
-    color: 0xdff4ff,
-    transparent: true,
-    opacity: 0.55,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
+  const wingMat = sharedBasic(
+    'bee:wing',
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: 0xdff4ff,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+  );
   // 身体：略呈椭圆的盒装，长度沿 z 轴
   const body = box(0.46, 0.36, 0.6, fur);
   body.position.y = 0.58;
@@ -720,13 +932,17 @@ export function buildParrot(): MobModel {
   const red = lambert(0xd43a3a);
   const beakM = lambert(0xe8b83a);
   const eyeM = lambert(0x141414);
-  const wingMat = new THREE.MeshBasicMaterial({
-    color: 0xd43a3a,
-    transparent: true,
-    opacity: 0.85,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
+  const wingMat = sharedBasic(
+    'parrot:wing',
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: 0xd43a3a,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+  );
   // 身体：略瘦长的盒装，头在前上
   const body = box(0.3, 0.3, 0.44, feather);
   body.position.y = 0.5;
@@ -895,7 +1111,7 @@ export function buildScorpion(): MobModel {
 /** 篮球：橙色低多边形球体 + 程序化像素分格线，零外部资源 */
 export function buildBasketball(): MobModel {
   const group = new THREE.Group();
-  const tex = faceTexture((ctx) => {
+  const tex = faceTexture('basketball', (ctx) => {
     ctx.fillStyle = '#d2691e';
     ctx.fillRect(0, 0, 8, 8);
     // 明暗斑块保留像素颗粒感
@@ -919,9 +1135,9 @@ export function buildBasketball(): MobModel {
     ctx.fillRect(1, 6, 1, 1);
     ctx.fillRect(2, 5, 1, 1);
   });
-  const mat = new THREE.MeshLambertMaterial({ map: tex });
+  const mat = sharedMappedLambert('basketball', tex);
   // 球体位于 group 原点；group 渲染时整体上移一个半径（见 Entity.updateBounce）
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(BALL.RADIUS, 12, 8), mat);
+  const ball = new THREE.Mesh(sharedSphereGeometry(BALL.RADIUS, 12, 8), mat);
   group.add(ball);
   return {
     group,
