@@ -50,10 +50,10 @@ import type { RayHit, World } from '../world/world';
  */
 interface PlanetAPI {
   readonly descriptor?: WorldDescriptor;
-  info?(): WorldDescriptor;
-  canonical?(x: number, z: number): { x: number; z: number };
-  distance?(x1: number, z1: number, x2: number, z2: number): number;
-  latitude?(z: number): number;
+  readonly info?: () => WorldDescriptor;
+  readonly canonical?: (x: number, z: number) => { x: number; z: number };
+  readonly distance?: (x1: number, z1: number, x2: number, z2: number) => number;
+  readonly latitude?: (z: number) => number;
 }
 
 function planetOf(world: World): PlanetAPI | undefined {

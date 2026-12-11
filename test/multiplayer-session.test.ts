@@ -169,6 +169,43 @@ describe('宿主 / 访客会话', () => {
     expect(cells.get('3,41,3')).toBe(DIRT);
   });
 
+  it('只拒绝世界不一致的访客，不广播 BYE 误伤其他玩家', async () => {
+    const bus = new LoopbackBus();
+    const { host: hostT, peers } = bus.star('host', ['good', 'bad']);
+    const host = new HostSession({
+      transport: hostT,
+      world: { generator: { seed: 42 }, planet: { descriptor: { type: 'planet', size: 13_440 } } },
+    });
+    const goodWorld = makeStubWorld();
+    const badWorld = makeStubWorld();
+    const good = new GuestSession({
+      transport: peers[0],
+      world: {
+        ...goodWorld.world,
+        generator: { seed: 42 },
+        planet: { descriptor: { type: 'planet', size: 13_440 } },
+      },
+      name: 'good',
+    });
+    const bad = new GuestSession({
+      transport: peers[1],
+      world: { ...badWorld.world, generator: { seed: 42 }, planet: { descriptor: { type: 'infinite' } } },
+      name: 'bad',
+    });
+    good.start();
+    bad.start();
+    await tick();
+
+    expect(bad.mismatch).toBe(true);
+    expect(good.isClosed).toBe(false);
+    expect(good.mismatch).toBe(false);
+
+    host.publish('1,40,1', STONE, 'persist');
+    await tick();
+    expect(goodWorld.cells.get('1,40,1')).toBe(STONE);
+    expect(badWorld.cells.size).toBe(0);
+  });
+
   it('两个访客彼此隔离，宿主广播一次两边都收到', async () => {
     const bus = new LoopbackBus();
     const { host: hostT, peers } = bus.star('host', ['g1', 'g2']);
