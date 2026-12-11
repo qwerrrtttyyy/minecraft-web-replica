@@ -27,6 +27,8 @@ export interface RetentionOptions {
   maxResident: number;
   minResidencySec: number;
   now: number;
+  /** 可选拓扑距离（切比雪夫）；缺省为规范坐标与连续中心的逐轴绝对差。 */
+  distance?: (cx: number, cz: number) => number;
 }
 
 const compareKey = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -38,7 +40,9 @@ export function selectEvictions(chunks: Iterable<readonly [string, RetentionChun
   let kept = 0;
 
   for (const [key, c] of chunks) {
-    const d = Math.max(Math.abs(c.cx - opts.centerX), Math.abs(c.cz - opts.centerZ));
+    const d = opts.distance
+      ? opts.distance(c.cx, c.cz)
+      : Math.max(Math.abs(c.cx - opts.centerX), Math.abs(c.cz - opts.centerZ));
     if (d <= opts.keepRadius) {
       kept++;
       continue;

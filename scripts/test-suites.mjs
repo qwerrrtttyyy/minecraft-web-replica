@@ -107,7 +107,13 @@ export const SUITES = [
     label: '纹理 spec 校验 / 参数化 painter 确定性 / 图集容量守卫',
   },
   { id: 'retention', group: 'engine', cmd: 'npm run test:retention', label: '区块驻留 / 配置竞态' },
-  { id: 'terrain-system', group: 'engine', cmd: 'npm run test:terrain-system', label: '方块表 / 群系 / 矿脉 139 组' },
+  { id: 'terrain-system', group: 'engine', cmd: 'npm run test:terrain-system', label: '方块表 / 群系 / 矿脉 143 组' },
+  {
+    id: 'planet',
+    group: 'engine',
+    cmd: 'npm run test:planet',
+    label: '行星拓扑 / 接缝生成与光照 / 环游 / 存档 / DOM 创建',
+  },
   { id: 'block-id-budget', group: 'engine', cmd: 'npm run test:ids', label: '方块 id 预算守卫' },
   {
     id: 'atlas-equivalence',
@@ -190,6 +196,7 @@ export const MANUAL = {
   'test:experiment-light': '手动光照实验（会重新构建），非回归断言',
   'test:experiments3d': 'Vitest 直吃 TS 源码；verify / CI / 清单同一入口',
   'test:experiment-perf': '同页 A/B/A′ 受控实验，非回归断言，不挂 verify',
+  'test:post-fx-logic': '已由 test:vitest 全量收集，不重复挂链',
   'test:smoke:xvfb': 'Xvfb 变体；CI 由 browser 组外层 xvfb-run 提供',
 };
 
@@ -201,6 +208,7 @@ export const TOOLS = [
   'test/tuning-baseline.mjs',
   'test/tuning-nodebench.mjs',
   'test/mesher-fixture.ts',
+  'test/experiment-post.mjs',
 ];
 
 export const RESULTS_FILE = 'test/artifacts/verify-results.json';

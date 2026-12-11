@@ -104,6 +104,7 @@ import { FireSystem, isHeatBlock } from './world/fire';
 import { DefaultGenerator } from './world/generator';
 import { HeatSystem } from './world/heat';
 import { HeatWaveSystem } from './world/heatWave';
+import { normalizeWorldDescriptor, PlanetJourney, type WorldDescriptor } from './world/planet';
 import { WarmthSystem } from './world/warmth';
 import { type WeatherKind, weatherFactor } from './world/weather';
 import { WeatherSystem } from './world/weatherSystem';
@@ -232,6 +233,7 @@ async function boot() {
   }
   const pendingSeed = sessionStorage.getItem('mc-ts-new-seed');
   const pendingModeRaw = sessionStorage.getItem('mc-ts-new-mode');
+  const pendingWorldRaw = sessionStorage.getItem('mc-ts-new-world');
   // H02：卸载镜像（同步写 localStorage）可能比主后端最后一次自动保存更新
   if (saved && pendingSeed === null) {
     try {
@@ -249,12 +251,21 @@ async function boot() {
   }
   let seed: number;
   let gameMode: GameMode = saved?.mode ?? 'survival';
+  let worldDescriptor: WorldDescriptor = normalizeWorldDescriptor(saved?.world);
   if (pendingSeed !== null) {
     seed = Number(pendingSeed) || randomSeed();
     sessionStorage.removeItem('mc-ts-new-seed');
     sessionStorage.removeItem('mc-ts-new-mode');
+    sessionStorage.removeItem('mc-ts-new-world');
     saved = null;
     gameMode = pendingModeRaw === 'creative' ? 'creative' : 'survival';
+    let pendingWorld: unknown;
+    try {
+      pendingWorld = pendingWorldRaw ? JSON.parse(pendingWorldRaw) : undefined;
+    } catch {
+      pendingWorld = undefined;
+    }
+    worldDescriptor = normalizeWorldDescriptor(pendingWorld);
   } else {
     seed = saved?.seed ?? randomSeed();
   }
@@ -376,8 +387,12 @@ async function boot() {
   };
 
   // ---- 世界 ----
-  const generator = new DefaultGenerator(seed, registry, { densityTerrain: settings.densityTerrain });
-  const world = new World(registry, generator, events, extensions);
+  const generator = new DefaultGenerator(seed, registry, {
+    densityTerrain: settings.densityTerrain,
+    planet: worldDescriptor,
+  });
+  const world = new World(registry, generator, events, extensions, worldDescriptor);
+  const journey = new PlanetJourney(world.planet, saved?.journey);
   // 联机（v1.6.0-beta.3）经 TOKENS.World 取用世界实例：宿主侧挂 editHook 广播本机编辑，
   // 访客侧用 applyRemoteEdit 回放。核心本身不感知联机是否存在。
   container.provide(TOKENS.World, world);
@@ -385,7 +400,7 @@ async function boot() {
   // 插件方块要到下面 `plugins.enable` 之后才进 registry，现在解析必然全落空。
   if (saved) world.stageEdits(saved.palette, saved.edits);
   // 熔炉方块实体：实例在这里建，内容恢复推迟到 commitStagedEdits 之后（见下）。
-  const smelting = new Smelting();
+  const smelting = new Smelting((x, y, z) => world.canonicalBlockKey(x, y, z));
   // 调试/基准开关：?mesher=main 强制同步路径，?greedy=0 关闭合并，?workers=N 覆盖 Worker 池大小
   // ?aa=off|msaa|ssaa 选抗锯齿档位（msaa 需重启上下文，故在 boot 开头解析）
   const workersParam = qs.get('workers');
@@ -450,7 +465,14 @@ async function boot() {
   // ---- 生存状态 ----
   const survival = new SurvivalState(events, registry, extensions);
   survival.mode = gameMode;
-  if (saved?.survival) survival.restore(saved.survival);
+  if (saved?.survival) {
+    survival.restore(saved.survival);
+    survival.spawn = {
+      ...survival.spawn,
+      x: world.planet.wrapCoord(survival.spawn.x),
+      z: world.planet.wrapCoord(survival.spawn.z),
+    };
+  }
   if (!saved) {
     if (gameMode === 'survival') {
       // 新手补给：2 个苹果垫饥饿，8 支火把用于洞穴照明
@@ -556,6 +578,11 @@ async function boot() {
     const by = Math.floor(p.y + 2);
     return by < 80 && registry.get(world.getBlock(Math.floor(p.x), by, Math.floor(p.z))).solid;
   };
+  const climateAtPlayer = () =>
+    generator.columnInfo?.(Math.floor(player.pos.x), Math.floor(player.pos.z)) ?? {
+      temperature: 0.5,
+      humidity: 0.5,
+    };
   // 极寒寒潮（1.6.1-alpha.1）：seed + 游戏日确定性派生，预警 → 极寒 → 消退 → 平静。
   // 不新增存档字段：回档后由已入档的 seed + dayCount 自然复现。
   const coldWave = new ColdWaveSystem({
@@ -631,7 +658,7 @@ async function boot() {
   const heat = new HeatSystem({
     survival,
     observe: () => ({
-      temperature: generator.columnInfo?.(Math.floor(player.pos.x), Math.floor(player.pos.z))?.temperature ?? 0,
+      temperature: climateAtPlayer().temperature,
       daylight: sky.daylight,
       sheltered: isSheltered(),
       inWater: registry.get(
@@ -693,7 +720,7 @@ async function boot() {
     particles.burst(x + 0.5, y + 0.85, z + 0.5, [1, 0.85, 0.35], 3, 0.15, 0.8);
   });
   if (saved) {
-    player.teleport(saved.player.x, saved.player.y, saved.player.z);
+    player.teleport(world.planet.wrapCoord(saved.player.x), saved.player.y, world.planet.wrapCoord(saved.player.z));
     player.yaw = saved.player.yaw;
     player.pitch = saved.player.pitch;
     player.fly = saved.player.fly && gameMode === 'creative';
@@ -779,6 +806,7 @@ async function boot() {
   };
   let saveAcc = 0;
   let debugAcc = 0;
+  let journeyAcc = 0;
   let wasUnderwater = false;
   let paletteReturn: 'game' | 'menu' = 'game';
   /** 合成界面的来源：关闭后回到菜单还是直接恢复游戏 */
@@ -819,9 +847,9 @@ async function boot() {
       palette,
       edits: entries,
       player: {
-        x: player.pos.x,
+        x: world.planet.wrapCoord(player.pos.x),
         y: player.pos.y,
-        z: player.pos.z,
+        z: world.planet.wrapCoord(player.pos.z),
         yaw: player.yaw,
         pitch: player.pitch,
         fly: player.fly,
@@ -835,6 +863,8 @@ async function boot() {
       // sky.update 即使冻结 dayTime 也会推进 localTime；跨日时存档天数同样取进入前快照
       dayCount: photo?.active && photo.savedDayCount !== null ? photo.savedDayCount : sky.dayCount,
       playTime: world.playTime,
+      world: world.planet.descriptor,
+      journey: journey.serialize(),
       botany: botany.serializeEcology(),
       furnaces: { v: 1, cells: smelting.serialize() },
       // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
@@ -1037,11 +1067,19 @@ async function boot() {
     isMobile,
     craftingHost,
     onCampfireClose: () => closeCampfire(),
-    onStart: (cont, chosen) => {
+    onStart: (cont, chosen, descriptor) => {
       if (cont) {
         void startGame(true);
         return;
       } // 继续游戏保留存档模式
+      if (
+        descriptor &&
+        (descriptor.type !== world.planet.kind ||
+          (descriptor.type === 'planet' && descriptor.size !== world.planet.sizeBlocks))
+      ) {
+        void newWorld(seed, chosen, descriptor);
+        return;
+      }
       // 标题页选的模式必须真正写回状态机，否则选「创造」仍会进入生存
       survival.mode = chosen;
       gameMode = chosen;
@@ -1058,7 +1096,7 @@ async function boot() {
       syncUseMode();
       void startGame(false);
     },
-    onNewWorld: (s, m) => void newWorld(s, m),
+    onNewWorld: (s, m, descriptor) => void newWorld(s, m, descriptor),
     onResume: () => resumeGame(),
     onQuitToTitle: () => quitToTitle(),
     onSlot: (i) => {
@@ -1767,7 +1805,7 @@ async function boot() {
     hud.showTitle(false);
     hud.setLoading(0, '扩展世界…');
     if (cont && saved) {
-      player.teleport(saved.player.x, saved.player.y, saved.player.z);
+      player.teleport(world.planet.wrapCoord(saved.player.x), saved.player.y, world.planet.wrapCoord(saved.player.z));
       player.yaw = saved.player.yaw;
       player.pitch = saved.player.pitch;
       player.fly = saved.player.fly && survival.mode === 'creative';
@@ -1830,7 +1868,7 @@ async function boot() {
     markDirty();
   }
 
-  async function newWorld(s?: number, m?: GameMode) {
+  async function newWorld(s?: number, m?: GameMode, descriptor?: WorldDescriptor) {
     drops.clear();
     sound.unlock();
     await provider.clear();
@@ -1838,6 +1876,10 @@ async function boot() {
     suppressUnloadSave = true;
     sessionStorage.setItem('mc-ts-new-seed', String(s ?? randomSeed()));
     sessionStorage.setItem('mc-ts-new-mode', m ?? 'survival');
+    sessionStorage.setItem(
+      'mc-ts-new-world',
+      JSON.stringify(normalizeWorldDescriptor(descriptor ?? { type: 'infinite' })),
+    );
     location.reload();
   }
 
@@ -2027,7 +2069,12 @@ async function boot() {
 
   /** 死亡 → 重生（物品保留） */
   function respawn() {
-    const sp = survival.spawn;
+    const sp = {
+      ...survival.spawn,
+      x: world.planet.wrapCoord(survival.spawn.x),
+      z: world.planet.wrapCoord(survival.spawn.z),
+    };
+    survival.spawn = sp;
     drops.clear();
     survival.respawn(sp);
     player.teleport(sp.x, sp.y + 0.2, sp.z);
@@ -2115,7 +2162,11 @@ async function boot() {
       if (!chunk.generated) continue;
       generated++;
       if (!chunk.lit) unlitChunks++;
-      if (Math.abs(chunk.cx - pcx) > margin || Math.abs(chunk.cz - pcz) > margin) continue;
+      if (
+        Math.abs(world.planet.chunkDelta(pcx, chunk.cx)) > margin ||
+        Math.abs(world.planet.chunkDelta(pcz, chunk.cz)) > margin
+      )
+        continue;
       if (!chunks.hasMesh(chunk.cx, chunk.cz) && !chunks.hasInFlight(chunk.cx, chunk.cz)) {
         missingMeshes++;
       }
@@ -2452,7 +2503,11 @@ async function boot() {
   // 过滤判据读存档差分（world.edits），必须等阶段二提交完才有数据；
   // 也不能用 world.getBlock——此刻区块尚未生成，getBlock 一律返回 air，会把炉子全丢掉。
   if (saved?.furnaces) {
-    smelting.restore(filterFurnaceSaves(saved.furnaces.cells, world.edits, registry.byNameGet('furnace')?.id));
+    smelting.restore(
+      filterFurnaceSaves(saved.furnaces.cells, world.edits, registry.byNameGet('furnace')?.id, (x, y, z) =>
+        world.canonicalBlockKey(x, y, z),
+      ),
+    );
   }
 
   // 熔炉槽的材料合法性校验同样必须推迟到这里：载档时 registry 里还没有 mod 条目，
@@ -2608,8 +2663,10 @@ async function boot() {
         (settings.quality === 'auto'
           ? `  动态: ${Math.round(qstats.scale * 100)}%/${qstats.effectiveTargetFps}fps 目标 (p75 ${qstats.p75.toFixed(1)}ms, 屏幕${qstats.displayHz || '?'}Hz)`
           : ''),
-      `XYZ: ${p.x.toFixed(2)} / ${p.y.toFixed(2)} / ${p.z.toFixed(2)}`,
-      `区块: ${Math.floor(p.x / 16)}, ${Math.floor(p.z / 16)}  朝向: ${facing}`,
+      `XYZ: ${p.x.toFixed(2)} / ${p.y.toFixed(2)} / ${p.z.toFixed(2)}` +
+        (world.planet.enabled ? `  规范: ${world.planet.wrapBlock(p.x)}, ${world.planet.wrapBlock(p.z)}` : ''),
+      `区块: ${world.planet.wrapChunk(Math.floor(p.x / 16))}, ${world.planet.wrapChunk(Math.floor(p.z / 16))}  朝向: ${facing}` +
+        (world.planet.enabled ? `  纬度: ${(world.planet.latitude(p.z) * 90).toFixed(0)}°` : ''),
       `准星: ${targetStr}`,
       `已网格化区块: ${chunks.meshCount}  实体: ${entities.entities.length}  火焰: ${fire.trackedCount}`,
       `植物能量: ${plants.tracked} 株 / 开花 ${plants.charged} / 均值 ${plants.avgEnergy} / 土壤 ${plants.soilAvg}`,
@@ -2917,6 +2974,36 @@ async function boot() {
         crackOverlay.set(null, 0);
       }
       if (mode === 'playing') {
+        if (world.planet.enabled) {
+          journeyAcc += dt;
+          if (journeyAcc >= 0.25) {
+            journeyAcc = 0;
+            const result = journey.update(player.pos.x, player.pos.z);
+            if (result.entered !== null) {
+              events.emit('planet:sector', { index: result.entered, visited: journey.visitedSectors });
+              markDirty();
+            }
+            for (const line of result.completed) {
+              events.emit('planet:journey', { line, completed: journey.completedLines });
+              hud.toast(
+                line.startsWith('lat:') ? '纬线环游完成！你已绕行星一周' : '经线环游完成！你已跨越所有经度扇区',
+              );
+              sound.ding();
+              markDirty();
+            }
+            const lat = world.planet.latitude(player.pos.z);
+            hud.setPlanetInfo({
+              x: world.planet.wrapBlock(player.pos.x),
+              z: world.planet.wrapBlock(player.pos.z),
+              latitude: lat < 0.28 ? '赤道热带' : lat < 0.72 ? '温带' : '极地寒带',
+              sectors: journey.visitedSectors,
+              lines: journey.completedLines,
+              size: world.planet.sizeBlocks,
+            });
+          }
+        } else {
+          hud.setPlanetInfo(null);
+        }
         saveAcc += dt;
         // 自动保存间隔由设置页控制，0 = 关闭自动保存（手动存档仍可用）
         if (settings.autosaveInterval > 0 && saveAcc > settings.autosaveInterval && dirtySave) saveNow();

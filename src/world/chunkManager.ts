@@ -3,13 +3,11 @@ import type { GenThreads } from '../core/options';
 import {
   CHUNK_SIZE,
   chunkKey,
-  parseChunkKey,
   parseSectionKey,
   SECTION_HEIGHT,
   SECTIONS,
   type System,
   sectionKey,
-  WORLD_HEIGHT,
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { EventService } from '../services/events';
@@ -858,9 +856,11 @@ export class ChunkManager implements System {
   }
   /** 运行时诊断：该区块是否已有网格 / 是否在途 */
   hasMesh(cx: number, cz: number): boolean {
-    return this.meshedColumns.has(chunkKey(cx, cz));
+    return this.meshedColumns.has(chunkKey(this.wrapChunkX(cx), this.wrapChunkZ(cz)));
   }
   hasInFlight(cx: number, cz: number): boolean {
+    cx = this.wrapChunkX(cx);
+    cz = this.wrapChunkZ(cz);
     for (let sy = 0; sy < SECTIONS; sy++) {
       if (this.inFlight.has(sectionKey(cx, sy, cz))) return true;
     }
@@ -966,8 +966,63 @@ export class ChunkManager implements System {
   }
 
   setCenter(x: number, z: number) {
-    this.centerX = Math.floor(x / CHUNK_SIZE);
-    this.centerZ = Math.floor(z / CHUNK_SIZE);
+    const nextX = Math.floor(x / CHUNK_SIZE);
+    const nextZ = Math.floor(z / CHUNK_SIZE);
+    const changed = nextX !== this.centerX || nextZ !== this.centerZ;
+    this.centerX = nextX;
+    this.centerZ = nextZ;
+    // 行星上的 centerX/Z 是连续坐标；跨规范区块接缝时，已有网格要换到离玩家最近的副本。
+    if (changed && this.world.planet?.enabled) this.repositionMeshes();
+  }
+
+  /** 规范区块坐标 -> 当前连续中心附近的渲染副本区块坐标。 */
+  private nearestChunkCopy(cx: number, center: number): number {
+    return this.world.planet?.enabled ? this.world.planet.nearestChunkCopy(cx, center) : cx;
+  }
+
+  /** 规范区块坐标 -> 当前中心附近的渲染原点（格）。 */
+  private renderChunkX(cx: number): number {
+    return this.nearestChunkCopy(cx, this.centerX) * CHUNK_SIZE;
+  }
+
+  private renderChunkZ(cz: number): number {
+    return this.nearestChunkCopy(cz, this.centerZ) * CHUNK_SIZE;
+  }
+
+  /** 连续中心到规范区块的拓扑距离；经典无限世界等价于逐轴绝对差。 */
+  private chunkDist(cx: number, cz: number): { dx: number; dz: number; d2: number } {
+    if (this.world.planet?.enabled) {
+      const dx = Math.abs(this.world.planet.chunkDelta(this.centerX, cx));
+      const dz = Math.abs(this.world.planet.chunkDelta(this.centerZ, cz));
+      return { dx, dz, d2: dx * dx + dz * dz };
+    }
+    const dx = Math.abs(cx - this.centerX);
+    const dz = Math.abs(cz - this.centerZ);
+    return { dx, dz, d2: dx * dx + dz * dz };
+  }
+
+  private wrapChunkX(cx: number): number {
+    return this.world.planet?.enabled ? this.world.planet.wrapChunk(cx) : cx;
+  }
+
+  private wrapChunkZ(cz: number): number {
+    return this.world.planet?.enabled ? this.world.planet.wrapChunk(cz) : cz;
+  }
+
+  /** 中心区块变化后，把所有 section 网格平移到最近的周期副本。 */
+  private repositionMeshes(): void {
+    for (const [key, entry] of this.meshes) {
+      const [cx, , cz] = parseSectionKey(key);
+      const x = this.renderChunkX(cx);
+      const z = this.renderChunkZ(cz);
+      for (const mesh of [entry.opaque, entry.emissive, entry.transparent, entry.water]) {
+        if (!mesh) continue;
+        mesh.position.x = x;
+        mesh.position.z = z;
+        mesh.updateMatrix();
+      }
+    }
+    this.sortDirty = true;
   }
 
   /** 生成螺旋顺序（由近及远） */
@@ -990,6 +1045,9 @@ export class ChunkManager implements System {
    * wantPromise=false（流式调度的常态）时不分配 Promise，只有预载等待才要。
    */
   private requestMesh(cx: number, cz: number, sy: number, wantPromise = false): Promise<void> | null {
+    // 连续副本坐标先归一到规范区块，保证 inFlight / dirty / meshes 使用同一把 key。
+    cx = this.wrapChunkX(cx);
+    cz = this.wrapChunkZ(cz);
     const key = sectionKey(cx, sy, cz);
     const existing = this.inFlight.get(key);
     if (existing) return wantPromise ? (existing.promise ?? this.adoptInFlight(existing)) : null;
@@ -1053,6 +1111,8 @@ export class ChunkManager implements System {
    * 未生成 / 已在途的保留脏标记等下一帧；返回是否真正发出。
    */
   private tryDispatch(cx: number, sy: number, cz: number): boolean {
+    cx = this.wrapChunkX(cx);
+    cz = this.wrapChunkZ(cz);
     const key = sectionKey(cx, sy, cz);
     // 未生成的区块保留脏标记等下一帧
     if (!this.world.getChunk(cx, cz)?.generated) return false;
@@ -1067,6 +1127,8 @@ export class ChunkManager implements System {
    * 同一 key 在途时复用 Promise（代次去重）。
    */
   private requestGenerate(cx: number, cz: number): Promise<void> {
+    cx = this.wrapChunkX(cx);
+    cz = this.wrapChunkZ(cz);
     const key = chunkKey(cx, cz);
     const existing = this.pendingGen.get(key);
     if (existing) return existing.promise;
@@ -1103,7 +1165,9 @@ export class ChunkManager implements System {
    */
   private drainGen(msg: GenResponse): void {
     if (msg.wid != null && this.genBusy[msg.wid] > 0) this.genBusy[msg.wid]--;
-    const key = chunkKey(msg.cx, msg.cz);
+    const cx = this.wrapChunkX(msg.cx);
+    const cz = this.wrapChunkZ(msg.cz);
+    const key = chunkKey(cx, cz);
     const rec = this.pendingGen.get(key);
     if (!rec || rec.generation !== msg.generation) {
       // genConfig 初始化失败的广播错误（合成坐标 0,0）：整体回退主线程生成
@@ -1118,11 +1182,11 @@ export class ChunkManager implements System {
         return;
       }
       try {
-        this.world.acceptGeneratedChunk(msg.cx, msg.cz, msg.data);
+        this.world.acceptGeneratedChunk(cx, cz, msg.data);
       } catch (e) {
-        console.error(`[worldgen] 生成结果落地失败 (${msg.cx}, ${msg.cz})，主线程补算：`, e);
+        console.error(`[worldgen] 生成结果落地失败 (${cx}, ${cz})，主线程补算：`, e);
         try {
-          this.world.ensureChunk(msg.cx, msg.cz);
+          this.world.ensureChunk(cx, cz);
         } catch {
           /* 已记录，跳过该区块 */
         }
@@ -1130,7 +1194,7 @@ export class ChunkManager implements System {
     } else {
       console.error('[worldgen] 区块生成失败，主线程补算：', msg.message);
       try {
-        this.world.ensureChunk(msg.cx, msg.cz);
+        this.world.ensureChunk(cx, cz);
       } catch {
         /* 已记录，跳过该区块 */
       }
@@ -1160,7 +1224,10 @@ export class ChunkManager implements System {
       // 每条回传消息都对应一次派发计数：无论结果是否过期都要回退，
       // 否则「区块卸载后旧结果晚到」会让 busy 计数永久偏高（v1.3.2 修复）。
       if (msg.wid != null && this.busy[msg.wid] > 0) this.busy[msg.wid]--;
-      const key = sectionKey(msg.cx, msg.sy ?? 0, msg.cz);
+      const cx = this.wrapChunkX(msg.cx);
+      const cz = this.wrapChunkZ(msg.cz);
+      const sy = msg.sy ?? 0;
+      const key = sectionKey(cx, sy, cz);
       const rec = this.inFlight.get(key);
       if (!rec || rec.generation !== msg.generation) continue;
       this.inFlight.delete(key);
@@ -1172,17 +1239,17 @@ export class ChunkManager implements System {
         continue;
       }
       if (msg.type === 'result') {
-        if (this.world.getChunk(msg.cx, msg.cz)?.generated) {
-          const firstOfColumn = !this.meshedColumns.has(chunkKey(msg.cx, msg.cz));
-          this.applyPacked(key, msg.cx, msg.sy, msg.cz, msg.mesh);
+        if (this.world.getChunk(cx, cz)?.generated) {
+          const firstOfColumn = !this.meshedColumns.has(chunkKey(cx, cz));
+          this.applyPacked(key, cx, sy, cz, msg.mesh);
           this.accumulate(msg.stats, firstOfColumn);
         }
       } else {
         console.error('[mesher] 区块网格化失败，主线程补算：', msg.message);
         try {
-          this.applySync(msg.cx, msg.sy ?? 0, msg.cz);
+          this.applySync(cx, sy, cz);
         } catch (e) {
-          console.error(`[m[m[mesher] 主线程补算失败 (${msg.cx}, ${msg.cz})，跳过该区块：`, e);
+          console.error(`[m[m[mesher] 主线程补算失败 (${cx}, ${cz})，跳过该区块：`, e);
         }
       }
       rec.resolve();
@@ -1200,6 +1267,8 @@ export class ChunkManager implements System {
 
   /** 主线程同步网格化（降级路径 / Worker 单区块失败兜底 / 基准对照） */
   private applySync(cx: number, sy: number, cz: number): void {
+    cx = this.wrapChunkX(cx);
+    cz = this.wrapChunkZ(cz);
     const src = new WorldMeshSource(this.world, cx * CHUNK_SIZE, cz * CHUNK_SIZE, this.getConfig());
     const out = meshChunk(src, sy * SECTION_HEIGHT, SECTION_HEIGHT);
     const { mesh } = packMesh(out);
@@ -1218,8 +1287,8 @@ export class ChunkManager implements System {
     const make = (geo: PackedGeo | null, mat: THREE.Material, order: number): THREE.Mesh | undefined => {
       if (!geo || geo.indices.length === 0) return undefined;
       const mesh = new THREE.Mesh(buildGeo(geo, this.packedLightingOption), mat);
-      // 顶点 y 已归一到 section 内 0..16，这里只负责抬到世界高度
-      mesh.position.set(cx * CHUNK_SIZE, sy * SECTION_HEIGHT, cz * CHUNK_SIZE);
+      // 顶点 y 已归一到 section 内 0..16；XZ 放到当前中心最近的周期副本。
+      mesh.position.set(this.renderChunkX(cx), sy * SECTION_HEIGHT, this.renderChunkZ(cz));
       mesh.renderOrder = order;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
@@ -1327,10 +1396,14 @@ export class ChunkManager implements System {
     const margin = R + 1;
 
     // 0) 远处脏标记回队：之前 discard 会让驻留网格永久保留旧配置 / 旧方块数据
-    for (const key of this.deferredDirty) {
-      const [x, , z] = parseSectionKey(key);
-      if (Math.abs(x - cx) <= margin && Math.abs(z - cz) <= margin) {
-        this.deferredDirty.delete(key);
+    for (const rawKey of this.deferredDirty) {
+      const [rawX, sy, rawZ] = parseSectionKey(rawKey);
+      const x = this.wrapChunkX(rawX);
+      const z = this.wrapChunkZ(rawZ);
+      const key = sectionKey(x, sy, z);
+      const d = this.chunkDist(x, z);
+      if (d.dx <= margin && d.dz <= margin) {
+        this.deferredDirty.delete(rawKey);
         this.world.dirty.add(key);
       }
     }
@@ -1343,7 +1416,8 @@ export class ChunkManager implements System {
       const genKey = (x: number, z: number) => chunkKey(x, z);
       for (const chunk of this.world.chunks.values()) {
         if (!chunk.generated) continue;
-        if (Math.abs(chunk.cx - cx) > margin || Math.abs(chunk.cz - cz) > margin) continue;
+        const d = this.chunkDist(chunk.cx, chunk.cz);
+        if (d.dx > margin || d.dz > margin) continue;
         // 生成在途时结果落地会自己标脏，不必在这里重复入队
         if (this.pendingGen.has(genKey(chunk.cx, chunk.cz))) continue;
         for (let sy = 0; sy < SECTIONS; sy++) {
@@ -1368,13 +1442,16 @@ export class ChunkManager implements System {
       const genStart = performance.now();
       let genDispatched = 0;
       for (const [dx, dz] of this.spiral(R)) {
-        const key = chunkKey(cx + dx, cz + dz);
-        const chunk = this.world.getChunk(cx + dx, cz + dz);
+        // spiral 始终以连续玩家区块为中心；存取 / 去重则统一使用规范区块坐标。
+        const targetX = this.wrapChunkX(cx + dx);
+        const targetZ = this.wrapChunkZ(cz + dz);
+        const key = chunkKey(targetX, targetZ);
+        const chunk = this.world.getChunk(targetX, targetZ);
         if (chunk?.generated) continue;
         if (this.pendingGen.has(key)) continue; // 异步在途，等回传
         if (genDispatched >= MAX_GEN_DISPATCH_PER_FRAME) break;
         if (this.pendingGen.size >= MAX_PENDING_GEN) break;
-        this.requestGenerate(cx + dx, cz + dz);
+        this.requestGenerate(targetX, targetZ);
         genDispatched++;
         // Worker 路径只发消息不吃主线程预算；同步回退仍守时间预算
         if (this.genMode !== 'worker' && performance.now() - genStart > GEN_BUDGET_MS) break;
@@ -1413,25 +1490,34 @@ export class ChunkManager implements System {
         out: boolean;
       }
       const list: DirtyEntry[] = [];
-      for (const key of this.world.dirty) {
-        const [x, sy, z] = parseSectionKey(key);
-        if (Math.abs(x - cx) > margin || Math.abs(z - cz) > margin) {
+      for (const rawKey of this.world.dirty) {
+        const [rawX, sy, rawZ] = parseSectionKey(rawKey);
+        const x = this.wrapChunkX(rawX);
+        const z = this.wrapChunkZ(rawZ);
+        const key = sectionKey(x, sy, z);
+        // 世界编辑可能用连续邻居坐标标脏（如 -1）；统一改成规范 key 再查 meshes/inFlight。
+        if (key !== rawKey) {
+          this.world.dirty.delete(rawKey);
+          this.world.dirty.add(key);
+        }
+        const chunkDistance = this.chunkDist(x, z);
+        if (chunkDistance.dx > margin || chunkDistance.dz > margin) {
           // 远处脏标记暂存而非丢弃：invalidateConfig / 光照 flush 会标记缓冲区里的驻留
           // 网格，直接丢弃会让它们一直用旧几何，走近也不会修复（已有网格不触发自愈）。
           this.world.dirty.delete(key);
           this.deferredDirty.add(key);
           continue;
         }
-        // 视野判定：区块中心（+8 偏移指块中心）与视线方向的点积
-        const dx = x * CHUNK_SIZE + 8 - camX;
-        const dz = z * CHUNK_SIZE + 8 - camZ;
+        // 视野判定：当前中心最近的渲染副本中心（+8 为块中心）与视线方向的点积。
+        const dx = this.renderChunkX(x) + 8 - camX;
+        const dz = this.renderChunkZ(z) + 8 - camZ;
         const dist = Math.hypot(dx, dz);
         const dot = dist > 1e-6 ? (dx * fwdX + dz * fwdZ) / dist : 1;
         list.push({
           x,
           sy,
           z,
-          d2: (x - cx) ** 2 + (z - cz) ** 2,
+          d2: chunkDistance.d2,
           refresh: this.meshes.has(key),
           out: dot < VIEW_DOT_THRESHOLD,
         });
@@ -1496,6 +1582,10 @@ export class ChunkManager implements System {
       maxResident: this.maxResident,
       minResidencySec: this.minResidencySec,
       now: this.world.time,
+      distance: (x, z) => {
+        const d = this.chunkDist(x, z);
+        return Math.max(d.dx, d.dz);
+      },
     });
     for (const key of keys) {
       const chunk = this.world.chunks.get(key);
@@ -1581,7 +1671,9 @@ export class ChunkManager implements System {
       const genPromises: Promise<void>[] = [];
       for (let i = 0; i < list.length; i++) {
         const [dx, dz] = list[i];
-        genPromises.push(this.requestGenerate(cx + dx, cz + dz));
+        const targetX = this.wrapChunkX(cx + dx);
+        const targetZ = this.wrapChunkZ(cz + dz);
+        genPromises.push(this.requestGenerate(targetX, targetZ));
         if (i % 3 === 2) {
           onProgress?.(((i + 1) / list.length) * 0.5);
           await new Promise((r) => setTimeout(r, 0));
@@ -1600,8 +1692,8 @@ export class ChunkManager implements System {
 
       const promises: Promise<void>[] = [];
       for (const [dx, dz] of list) {
-        const colX = cx + dx;
-        const colZ = cz + dz;
+        const colX = this.wrapChunkX(cx + dx);
+        const colZ = this.wrapChunkZ(cz + dz);
         for (let sy = 0; sy < SECTIONS; sy++) this.world.dirty.delete(sectionKey(colX, sy, colZ));
         // 一列 5 个 section 都完成才算这一列预载完成，进度按列走
         const parts: Promise<void>[] = [];

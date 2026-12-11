@@ -1,5 +1,4 @@
 import { WORLD_HEIGHT } from '../core/types';
-import { TickContext } from './Node';
 
 export interface Vec3 {
   x: number;

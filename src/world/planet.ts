@@ -9,11 +9,13 @@ import { CHUNK_SIZE, clamp } from '../core/types';
 
 export type WorldKind = 'infinite' | 'planet';
 
-export interface WorldDescriptor {
-  type: WorldKind;
-  /** 仅 planet 存在；单位为格，必须是 CHUNK_SIZE 与内容网格周期的整数倍 */
-  size?: number;
-}
+export type WorldDescriptor =
+  | { type: 'infinite'; size?: undefined }
+  | {
+      type: 'planet';
+      /** 单位为格，必须是 CHUNK_SIZE 与内容网格周期的整数倍 */
+      size?: number;
+    };
 
 export interface PlanetSizePreset {
   readonly id: 'small' | 'standard' | 'large';

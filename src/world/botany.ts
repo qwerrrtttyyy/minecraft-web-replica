@@ -18,6 +18,7 @@ import {
   evictIfNeeded as evictSoil,
   MAX_SOIL_NUTRIENT,
   returnToSoil,
+  type SoilKey,
   type SoilMap,
   nutrientAt as soilNutrientAt,
 } from './soil';
@@ -208,6 +209,10 @@ export class Botany {
   private readonly rules: PlantRuleRegistry;
   /** 风场采样提供者：运行中由 WindSystem 注入，纯逻辑测试缺省为中性微风 */
   private windProvider: (() => WindSample) | null = null;
+
+  /** 生态 Map 的规范坐标键；旧测试的轻量 World 没有 canonicalBlockKey。 */
+  private keyOf: SoilKey = (x, y, z) =>
+    typeof this.world.canonicalBlockKey === 'function' ? this.world.canonicalBlockKey(x, y, z) : blockKey(x, y, z);
 
   constructor(
     private readonly world: World,
@@ -547,7 +552,7 @@ export class Botany {
 
   /** 坐标处品系 id；无品系返回 undefined */
   strainAt(x: number, y: number, z: number): StrainId | undefined {
-    const index = this.strains.get(blockKey(x, y, z));
+    const index = this.strains.get(this.keyOf(x, y, z));
     if (index === undefined) return undefined;
     return strainAt(index);
   }
@@ -555,7 +560,7 @@ export class Botany {
   /** 写入品系（杂交 tick 内部使用）；品系名未知时静默忽略 */
   private setStrain(x: number, y: number, z: number, strain: StrainId): void {
     const index = strainIndexOf(strain);
-    if (index >= 0) this.strains.set(blockKey(x, y, z), index);
+    if (index >= 0) this.strains.set(this.keyOf(x, y, z), index);
   }
 
   /**
@@ -579,23 +584,23 @@ export class Botany {
 
   /** 读取土壤养分（支撑格 y-1）；未跟踪返回 100 */
   nutrientAt(x: number, y: number, z: number): number {
-    return soilNutrientAt(this.soil, x, y, z);
+    return soilNutrientAt(this.soil, x, y, z, this.keyOf);
   }
 
   /** 调试 / 测试钩子：直接写入土壤养分 */
   setNutrient(x: number, y: number, z: number, value: number): void {
-    this.soil.set(blockKey(x, y, z), clamp(value, 0, MAX_SOIL_NUTRIENT));
+    this.soil.set(this.keyOf(x, y, z), clamp(value, 0, MAX_SOIL_NUTRIENT));
   }
 
   /** 自然归还养分：季节 / 天气的 soil 倍率在此生效（雨天回肥更快、冬季更慢） */
   private returnNutrient(x: number, y: number, z: number, amount: number): void {
     const scaled = Math.max(1, Math.round(amount * modifiers(this.env).soil));
-    returnToSoil(this.soil, x, y - 1, z, scaled);
+    returnToSoil(this.soil, x, y - 1, z, scaled, this.keyOf);
   }
 
   /** 施肥：给支撑格土壤补充养分，并发出 plant:soil 事件 */
   enrichSoil(x: number, y: number, z: number, delta: number): void {
-    enrichNutrient(this.soil, x, y, z, delta);
+    enrichNutrient(this.soil, x, y, z, delta, this.keyOf);
     evictSoil(this.soil);
     this.events?.emit('plant:soil', { x, y, z, delta });
   }
@@ -661,7 +666,7 @@ export class Botany {
       if (bloomed !== 0 && bloomed !== 1) continue;
       if (this.world.getBlock(x, y, z) !== id) continue;
       if (!this.traits.has(id)) continue;
-      seenPlants.set(blockKey(x, y, z), [x, y, z, id, energy, bloomed]);
+      seenPlants.set(this.keyOf(x, y, z), [x, y, z, id, energy, bloomed]);
     }
     let restored = 0;
     for (const [key, entry] of seenPlants) {
@@ -677,7 +682,7 @@ export class Botany {
       const [x, y, z, value] = entry;
       if (![x, y, z].every(Number.isInteger)) continue;
       if (!Number.isFinite(value) || value < 0 || value > MAX_SOIL_NUTRIENT) continue;
-      seenSoil.set(blockKey(x, y, z), value);
+      seenSoil.set(this.keyOf(x, y, z), value);
     }
     let soilRestored = 0;
     for (const [key, value] of seenSoil) {
@@ -698,7 +703,7 @@ export class Botany {
         if (y < 1 || y >= H) continue;
         if (index < 0 || index >= STRAIN_ORDER.length) continue;
         if (!this.traits.has(this.world.getBlock(x, y, z))) continue;
-        this.strains.set(blockKey(x, y, z), index);
+        this.strains.set(this.keyOf(x, y, z), index);
         strainRestored++;
       }
     }
@@ -717,12 +722,16 @@ export class Botany {
       soilCount = 0;
     for (const [key, value] of this.soil) {
       const [sx, , sz] = key.split(',').map(Number);
-      if (Math.abs(sx - focusX) > radius || Math.abs(sz - focusZ) > radius) continue;
+      const dx = this.world.planet?.blockDelta?.(focusX, sx) ?? sx - focusX;
+      const dz = this.world.planet?.blockDelta?.(focusZ, sz) ?? sz - focusZ;
+      if (Math.abs(dx) > radius || Math.abs(dz) > radius) continue;
       soilTotal += value;
       soilCount++;
     }
     for (const st of this.energy.values()) {
-      if (Math.abs(st.x - focusX) > radius || Math.abs(st.z - focusZ) > radius) continue;
+      const dx = this.world.planet?.blockDelta?.(focusX, st.x) ?? st.x - focusX;
+      const dz = this.world.planet?.blockDelta?.(focusZ, st.z) ?? st.z - focusZ;
+      if (Math.abs(dx) > radius || Math.abs(dz) > radius) continue;
       if (this.world.getBlock(st.x, st.y, st.z) !== st.id) continue;
       const trait = this.traits.get(st.id);
       if (!trait) continue;
@@ -763,7 +772,7 @@ export class Botany {
       // 从 START_PLANT_ENERGY 重建，刚扣的能量等于白扣。
       if (this.set(x, y, z, this.id.berryBush, 'harvest')) {
         st.id = this.id.berryBush;
-        this.remember(blockKey(x, y, z), st);
+        this.remember(this.keyOf(x, y, z), st);
       }
     }
     // 破坏结算把一半生长养分归还土壤（季节 / 雨天 modifier 生效）
@@ -792,7 +801,9 @@ export class Botany {
   }
 
   private stateAt(x: number, y: number, z: number, id: BlockId): PlantEnergyState {
-    const [ax, ay, az] = this.anchorOf(x, y, z, id);
+    let [ax, ay, az] = this.anchorOf(x, y, z, id);
+    ax = this.world.planet?.wrapBlock?.(ax) ?? ax;
+    az = this.world.planet?.wrapBlock?.(az) ?? az;
     const key = blockKey(ax, ay, az);
     let state = this.energy.get(key);
     if (!state || state.id !== id) {
@@ -808,8 +819,8 @@ export class Botany {
    * 因此除精确 key 外还要清掉同 x,z 且同 id 的所有锚点记录。
    */
   private forgetAnchor(x: number, y: number, z: number, id: BlockId): void {
-    this.energy.delete(blockKey(x, y, z));
-    this.strains.delete(blockKey(x, y, z));
+    this.energy.delete(this.keyOf(x, y, z));
+    this.strains.delete(this.keyOf(x, y, z));
     for (const [key, state] of this.energy) {
       if (state.x === x && state.z === z && state.id === id) this.energy.delete(key);
     }
@@ -845,7 +856,9 @@ export class Botany {
     st.energy = next;
 
     if (hostile && next <= 0) {
-      this.energy.delete(blockKey(st.x, st.y, st.z));
+      const ex = this.world.planet?.wrapBlock?.(st.x) ?? st.x;
+      const ez = this.world.planet?.wrapBlock?.(st.z) ?? st.z;
+      this.energy.delete(blockKey(ex, st.y, ez));
       this.decay(st.x, st.y, st.z, id);
       return false;
     }
@@ -853,8 +866,8 @@ export class Botany {
     if (!st.bloomed && prev < trait.bloom && next >= trait.bloom) this.emitBloom(st);
     // 蓄能中的植物会周期性闪一下，让玩家不用 F3 也能看出「这株可以采」
     if (next >= trait.bloom && this.rng() < 0.02) {
-      const dx = st.x - this.focusX;
-      const dz = st.z - this.focusZ;
+      const dx = this.world.planet?.blockDelta?.(this.focusX, st.x) ?? st.x - this.focusX;
+      const dz = this.world.planet?.blockDelta?.(this.focusZ, st.z) ?? st.z - this.focusZ;
       if (dx * dx + dz * dz <= 32 * 32) {
         this.events?.emit('plant:bloom', {
           x: st.x,
@@ -946,7 +959,9 @@ export class Botany {
       const nid = this.world.getBlock(nx, ny, nz);
       const ntrait = this.traits.get(nid);
       if (!ntrait || ntrait.metabolism !== trait.metabolism) continue;
-      const [ax, ay, az] = this.anchorOf(nx, ny, nz, nid);
+      let [ax, ay, az] = this.anchorOf(nx, ny, nz, nid);
+      ax = this.world.planet?.wrapBlock?.(ax) ?? ax;
+      az = this.world.planet?.wrapBlock?.(az) ?? az;
       if (ax === source.x && ay === source.y && az === source.z) continue;
       const key = blockKey(ax, ay, az);
       let target = this.energy.get(key);
@@ -997,7 +1012,7 @@ export class Botany {
       if (costId !== id && sx === tx && sy === ty && sz === tz) state.id = id;
     }
     if (nutrientCost > 0) {
-      consumeNutrient(this.soil, sx, sy - 1, sz, nutrientCost);
+      consumeNutrient(this.soil, sx, sy - 1, sz, nutrientCost, this.keyOf);
       evictSoil(this.soil);
     }
     return true;
@@ -1126,7 +1141,9 @@ export class Botany {
     // 整列枯萎：甘蔗 / 竹子 / 仙人掌 / 海带被拆掉底格后不应留下一段悬空
     for (let yy = y; yy < H; yy++) {
       if (this.world.getBlock(x, yy, z) !== id) break;
-      this.energy.delete(blockKey(x, yy, z));
+      const ex = this.world.planet?.wrapBlock?.(x) ?? x;
+      const ez = this.world.planet?.wrapBlock?.(z) ?? z;
+      this.energy.delete(blockKey(ex, yy, ez));
       if (this.world.setBlock(x, yy, z, AIR)) {
         this.events?.emit('plant:grow', { x, y: yy, z, block: id, kind: 'decay' });
         changed = true;
@@ -1373,7 +1390,7 @@ export class Botany {
 
     this.world.setBlock(x, y, z, AIR);
     // 树苗的能量已转化为整棵树，不再保留单株储能
-    this.energy.delete(blockKey(x, y, z));
+    this.energy.delete(this.keyOf(x, y, z));
     let changed = false;
     for (const b of shape) {
       const tx = x + b.dx;
