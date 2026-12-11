@@ -117,7 +117,7 @@ const isBotanySave = (v: unknown): boolean => {
     if (!Array.isArray(p) || p.length !== 6) return false;
     // x / z 支持负数（世界允许负坐标），y 限定在有效高度内，id 1..MAX_BLOCK_ID（16 位）
     if (!p.slice(0, 4).every((n) => Number.isInteger(n))) return false;
-    if ((p[1] as number) < 1 || (p[1] as number) > 79) return false;
+    if ((p[1] as number) < 1 || (p[1] as number) >= WORLD_HEIGHT) return false;
     if ((p[3] as number) <= 0 || (p[3] as number) > MAX_BLOCK_ID) return false;
     if (!finite(p[4]) || (p[4] as number) < 0 || (p[4] as number) > 100) return false;
     if (p[5] !== 0 && p[5] !== 1) return false;
@@ -125,7 +125,7 @@ const isBotanySave = (v: unknown): boolean => {
   for (const s of b.soil) {
     if (!Array.isArray(s) || s.length !== 4) return false;
     if (!s.slice(0, 3).every((n) => Number.isInteger(n))) return false;
-    if ((s[1] as number) < 0 || (s[1] as number) > 79) return false;
+    if ((s[1] as number) < 0 || (s[1] as number) >= WORLD_HEIGHT) return false;
     if (!finite(s[3]) || (s[3] as number) < 0 || (s[3] as number) > 100) return false;
   }
   // 品系表：[锚点x, 锚点y, 锚点z, STRAIN_ORDER 下标]，坐标 / 下标必须是整数。
@@ -136,7 +136,7 @@ const isBotanySave = (v: unknown): boolean => {
     for (const e of b.strains) {
       if (!Array.isArray(e) || e.length !== 4) return false;
       if (!e.every((n) => Number.isInteger(n))) return false;
-      if ((e[1] as number) < 1 || (e[1] as number) > 79) return false;
+      if ((e[1] as number) < 1 || (e[1] as number) >= WORLD_HEIGHT) return false;
       if ((e[3] as number) < 0) return false;
     }
   }

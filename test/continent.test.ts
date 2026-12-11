@@ -5,7 +5,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { BehaviorTree } from '../src/ai/BehaviorTree';
+import { Blackboard } from '../src/ai/Blackboard';
 import { goldenEagleBehavior, snowLeopardBehavior } from '../src/ai/behaviors';
+import { NodeStatus, type TickContext } from '../src/ai/Node';
 import { CONTINENT_MOBS } from '../src/core/tuning';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../src/core/types';
 import { EntityManager } from '../src/entity/entity';
@@ -168,8 +170,46 @@ describe('大陆：section 流式加载', () => {
     chunks.renderDistance = 0;
     chunks.update(0.3);
     expect(world.dirty.has('0,15,0')).toBe(false);
+    const meshesAfterUpdate = chunks.sectionMeshCount;
+
+    // 已记为空的 section 因邻列生成 / 光照再次标脏时，也必须就地消化，
+    // 不能重新进入 Worker 队列；这是 256 格高度下避免无效刷新积压的关键。
+    world.dirty.add('0,15,0');
+    expect(request(15)).toBeNull();
+    expect(chunks.inFlightCount).toBe(0);
+    expect(chunks.sectionMeshCount).toBe(meshesAfterUpdate);
     chunks.dispose();
   });
+
+  it('25 列 × 16 段的初始脏队列可收敛且不自激', () => {
+    const reg = new BlockRegistry();
+    registerBuiltinBlocks(reg);
+    const events = new EventService();
+    const world = new World(reg, new DefaultGenerator(2026, reg), events);
+    for (let cx = -2; cx <= 2; cx++) {
+      for (let cz = -2; cz <= 2; cz++) world.ensureChunk(cx, cz);
+    }
+    world.light.settle();
+    expect(world.dirty.size).toBe((25 * WORLD_HEIGHT) / 16);
+    const atlas = {
+      texture: new THREE.Texture(),
+      uv: () => [0, 0, 1 / 16, 1 / 16],
+      tile: () => [0, 0],
+    };
+    const chunks = new ChunkManager(world, new THREE.Scene(), atlas as never, events, 2, {
+      forceMainThread: true,
+      genWorkers: 0,
+    });
+    chunks.setCenter(0, 0);
+    chunks.renderDistance = 2;
+    for (let i = 0; i < 40 && world.dirty.size > 0; i++) chunks.update(0.016);
+    expect(world.dirty.size).toBe(0);
+    expect(chunks.inFlightCount).toBe(0);
+    expect(chunks.sectionMeshCount).toBe(25 * 16);
+    for (let i = 0; i < 10; i++) chunks.update(0.016);
+    expect(world.dirty.size).toBe(0);
+    chunks.dispose();
+  }, 30000);
 });
 
 describe('大陆：高原限制', () => {
@@ -212,7 +252,7 @@ describe('大陆：高原限制', () => {
 });
 
 describe('大陆：生物与资源', () => {
-  function makeWorld() {
+  function makeWorld(generatedRadius = 2) {
     const reg = new BlockRegistry();
     registerBuiltinBlocks(reg);
     const generator = {
@@ -231,7 +271,9 @@ describe('大陆：生物与资源', () => {
     };
     const events = new EventService();
     const world = new World(reg, generator, events);
-    world.ensureChunk(0, 0);
+    for (let cx = -generatedRadius; cx <= generatedRadius; cx++) {
+      for (let cz = -generatedRadius; cz <= generatedRadius; cz++) world.ensureChunk(cx, cz);
+    }
     const mobs = new EntityManager(world, new THREE.Scene(), events, 2026);
     return { world, mobs };
   }
@@ -305,6 +347,80 @@ describe('大陆：生物与资源', () => {
     expect(hits).toBe(1);
     expect(bison.attackCooldown).toBeGreaterThan(0);
     expect(bison.angerTimer).toBeGreaterThan(0);
+  });
+
+  it('雪豹 / 金雕在超距时保持追击，脱战后可重新接敌', () => {
+    for (const [behavior, speed] of [
+      [snowLeopardBehavior, 1.85],
+      [goldenEagleBehavior, 1.9],
+    ] as const) {
+      const tree = BehaviorTree.fromJSON(behavior);
+      const blackboard = new Blackboard();
+      const playerPos = { x: 0, y: 41, z: -13 };
+      const ctx: TickContext = {
+        entity: { id: 1, pos: { x: 0, y: 41, z: 0 }, type: { id: 'predator' } },
+        world: { getBlock: () => 0, isSolidAt: () => true, surfaceHeight: () => 40 },
+        playerPos,
+        daylight: 1,
+        playerDead: false,
+        rng: () => 0.5,
+        events: { emit: () => {} },
+        api: undefined,
+        blackboard,
+        dt: 0.016,
+      };
+      // 超距：攻击节点失败、追击 Running，parallel 不能因一次攻击失败就退出。
+      expect(tree.tick(ctx)).toBe(NodeStatus.Running);
+      expect(blackboard.get('moving')).toBe(true);
+      expect(blackboard.get('moveSpeed')).toBe(speed);
+
+      // 玩家脱离感知范围后进入漫游；重新靠近时必须重新评估高优先级接敌分支。
+      playerPos.z = -100;
+      expect(tree.tick(ctx)).toBe(NodeStatus.Running);
+      playerPos.z = -13;
+      expect(tree.tick(ctx)).toBe(NodeStatus.Running);
+      expect(blackboard.get('moving')).toBe(true);
+      expect(blackboard.get('moveSpeed')).toBe(speed);
+    }
+  });
+
+  it('未生成的大陆列不会刷怪，已生成列仍可刷新', () => {
+    const { mobs } = makeWorld(0);
+    const pos = new THREE.Vector3(8, 41, 8);
+    // 所有随机落点都落在未生成列；旧实现会被 isSolidAt 的“防掉出世界”兜底骗过。
+    for (let i = 0; i < 80; i++) {
+      mobs.maintainPopulation(3, pos, { survival: false, daylight: 1, biomeAt: () => 'continental_forest' });
+    }
+    expect(mobs.entities.filter((e) => ['elk', 'bison'].includes(e.type.id))).toHaveLength(0);
+
+    const generated = makeWorld(2);
+    const continentMobs = () => generated.mobs.entities.filter((e) => ['elk', 'bison'].includes(e.type.id)).length;
+    for (let i = 0; i < 80 && continentMobs() === 0; i++) {
+      generated.mobs.maintainPopulation(3, pos, {
+        survival: false,
+        daylight: 1,
+        biomeAt: () => 'continental_forest',
+      });
+    }
+    expect(continentMobs()).toBeGreaterThan(0);
+  });
+
+  it('野牛不会把远处箭矢命中点当成玩家位置进行近战反击', () => {
+    const { world, mobs } = makeWorld();
+    const bison = mobs.spawn('bison', 8.5, 41, 8.5)!;
+    // 玩家在 20 格外射箭，命中点在野牛脚边；旧实现会立即对玩家造成近战伤害。
+    bison.hurt(1, 8.5, 8.5);
+    let hits = 0;
+    bison.update(0.1, world, {
+      playerPos: new THREE.Vector3(28.5, 41, 8.5),
+      hurtPlayer: () => {
+        hits++;
+        return true;
+      },
+      daylight: 1,
+      playerDead: false,
+    });
+    expect(hits).toBe(0);
   });
 
   it('鹿肉 / 野牛肉有食物与烧炼配方，毛皮 / 牛角 / 雕爪可合成', () => {

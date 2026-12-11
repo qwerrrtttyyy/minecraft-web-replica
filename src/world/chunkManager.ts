@@ -1041,6 +1041,12 @@ export class ChunkManager implements System {
 
   /** 记录一个无几何空段，保持自愈扫描 / 卸载 / 诊断的既有记账语义。 */
   private rememberEmptySection(key: string, cx: number, cz: number): void {
+    const old = this.meshes.get(key);
+    if (old) {
+      this.residentQuads -= old.quads;
+      this.residentVertices -= old.quads * 4;
+      this.disposeMeshes(old);
+    }
     this.meshes.set(key, { quads: 0 });
     const firstOfColumn = !this.meshedColumns.has(chunkKey(cx, cz));
     this.meshedColumns.add(chunkKey(cx, cz));
@@ -1055,9 +1061,10 @@ export class ChunkManager implements System {
     const key = sectionKey(cx, sy, cz);
     const existing = this.inFlight.get(key);
     if (existing) return wantPromise ? (existing.promise ?? this.adoptInFlight(existing)) : null;
-    // 高度扩到 256 后，地表以上绝大多数 section 全是空气。首次请求直接记账，
-    // 避免为每列多发送 10+ 份快照；已有旧网格的刷新不能走这条捷径。
-    if (!this.meshes.has(key) && this.isEmptySection(cx, cz, sy)) {
+    // 高度扩到 256 后，地表以上绝大多数 section 全是空气。邻列生成 / 光照传播
+    // 会反复把这些段标脏；只要本段仍无方块，就不可能产生属于本段的面，
+    // 直接清掉可能存在的旧空记录并记账，不再发送快照或空 Worker 任务。
+    if (this.isEmptySection(cx, cz, sy)) {
       this.rememberEmptySection(key, cx, cz);
       return wantPromise ? Promise.resolve() : null;
     }

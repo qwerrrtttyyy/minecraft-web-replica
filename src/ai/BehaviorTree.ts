@@ -86,11 +86,18 @@ function build(config: NodeConfig | undefined, registry: NodeRegistry): Node {
   const children = (config.children ?? []) as NodeConfig[];
   switch (type) {
     case 'selector':
-      return new Selector(children.map((c) => build(c, registry)));
+      return new Selector(
+        children.map((c) => build(c, registry)),
+        config.recheck === true,
+      );
     case 'sequence':
       return new Sequence(children.map((c) => build(c, registry)));
     case 'parallel':
-      return new Parallel(children.map((c) => build(c, registry)));
+      return new Parallel(
+        children.map((c) => build(c, registry)),
+        typeof config.successCount === 'number' ? config.successCount : undefined,
+        typeof config.failureCount === 'number' ? config.failureCount : undefined,
+      );
     case 'randomSelector':
       return new RandomSelector(children.map((c) => build(c, registry)));
     case 'inverter':
