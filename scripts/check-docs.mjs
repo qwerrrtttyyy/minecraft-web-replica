@@ -114,7 +114,11 @@ const checks = [
   ['CHANGELOG 已记录深邃之海', changelog.includes('深邃之海'), 'CHANGELOG 应记录「深邃之海」'],
   ['CHANGELOG 已记录荒芜的大陆', changelog.includes('荒芜的大陆'), 'CHANGELOG 应记录「荒芜的大陆」'],
   ['CHANGELOG 已记录当前版本', !!VERSION && changelog.includes(`[${VERSION}]`), `CHANGELOG 应包含 [${VERSION}]`],
-  ['CHANGELOG 已记录大陆更新', changelog.includes('[1.7.0] 大陆'), 'CHANGELOG 应包含 [1.7.0] 大陆'],
+  [
+    'CHANGELOG 已记录大陆更新',
+    /\[(?:1\.7\.0|Unreleased)\][^\n]*大陆/.test(changelog),
+    'CHANGELOG 应包含 [1.7.0] 大陆或 [Unreleased] 大陆（拟 1.7.0）',
+  ],
   ['verify 链包含 test:wind', pkg.scripts.verify.includes('test:wind'), 'package.json verify 应包含 test:wind'],
   ['verify 链包含 test:bee', pkg.scripts.verify.includes('test:bee'), 'package.json verify 应包含 test:bee'],
   ['verify 链包含 test:ids', pkg.scripts.verify.includes('test:ids'), 'package.json verify 应包含 test:ids'],

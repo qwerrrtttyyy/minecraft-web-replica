@@ -787,6 +787,34 @@ describe('存档校验', () => {
     expect(validateSave(d)).toBe(true);
   });
 
+  it('生态存档接受 256 格高度内的高原坐标，拒绝 y=256', () => {
+    const high = validSave();
+    high.botany = {
+      v: 2,
+      plants: [[3, 180, 4, 60, 88, 1]],
+      soil: [[3, 179, 4, 64]],
+      strains: [[3, 181, 4, 0]],
+    };
+    expect(validateSave(high)).toBe(true);
+
+    for (const mutate of [
+      (d: any) => {
+        d.botany.plants[0][1] = 256;
+      },
+      (d: any) => {
+        d.botany.soil[0][1] = 256;
+      },
+      (d: any) => {
+        d.botany.strains[0][1] = 256;
+      },
+    ]) {
+      const bad = validSave();
+      bad.botany = structuredClone(high.botany);
+      mutate(bad);
+      expect(validateSave(bad)).toBe(false);
+    }
+  });
+
   it('validateSave 拒绝损坏的生态字段', () => {
     const bad: ((d: any) => void)[] = [
       (d) => {

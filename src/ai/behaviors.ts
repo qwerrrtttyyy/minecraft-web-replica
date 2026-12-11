@@ -142,6 +142,7 @@ export const snowLeopardBehavior = {
   root: {
     type: 'selector',
     name: 'snow_leopard_root',
+    recheck: true,
     children: [
       {
         type: 'sequence',
@@ -171,6 +172,8 @@ export const snowLeopardBehavior = {
               },
               { type: 'action', name: 'attack', nodeType: 'AttackPlayer', damage: 4, cooldown: 1.2, attackRange: 1.9 },
             ],
+            // 追击仍在 Running 时，攻击够不到只是暂时失败；两个都失败才退出伏击。
+            failureCount: 2,
           },
         ],
       },
@@ -193,6 +196,7 @@ export const goldenEagleBehavior = {
   root: {
     type: 'selector',
     name: 'golden_eagle_root',
+    recheck: true,
     children: [
       {
         type: 'sequence',
@@ -222,6 +226,7 @@ export const goldenEagleBehavior = {
               },
               { type: 'action', name: 'attack', nodeType: 'AttackPlayer', damage: 2, cooldown: 1.4, attackRange: 1.7 },
             ],
+            failureCount: 2,
           },
         ],
       },

@@ -2,12 +2,20 @@ import { Node, NodeStatus, type TickContext } from './Node';
 
 /** 遇到第一个成功的子节点即返回 Success；全部失败返回 Failure。 */
 export class Selector extends Node {
-  constructor(public readonly children: Node[]) {
+  private readonly recheck: boolean;
+  constructor(
+    public readonly children: Node[],
+    recheck = false,
+  ) {
     super();
+    // recheck=true 供需要每帧重新评估高优先级条件的追击树使用；
+    // 默认保持旧行为，避免改变既有生物的状态记忆。
+    this.recheck = recheck;
   }
   private runningIndex = 0;
   tick(ctx: TickContext): NodeStatus {
-    for (let i = this.runningIndex; i < this.children.length; i++) {
+    const start = this.recheck ? 0 : this.runningIndex;
+    for (let i = start; i < this.children.length; i++) {
       const s = this.children[i].tick(ctx);
       if (s === NodeStatus.Success) {
         this.runningIndex = 0;

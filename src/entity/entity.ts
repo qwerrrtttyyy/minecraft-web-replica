@@ -163,11 +163,8 @@ export class Entity implements PhysicsBody {
   village?: { gx: number; gz: number; index: number };
   /** 受惊剩余秒数：村庄成员与麋鹿被攻击后背向玩家逃跑，覆盖 AI 决策 */
   fleeTimer = 0;
-  /** 1.7.0 大陆：反击标记。野牛受击后进入短时愤怒，主动追击攻击来源。 */
+  /** 1.7.0 大陆：反击标记。野牛受击后进入短时愤怒，主动追击玩家。 */
   angerTimer = 0;
-  /** 1.7.0 大陆：攻击来源的水平位置，供无 AI 组件的反击路径使用。 */
-  private attackerX: number | undefined;
-  private attackerZ: number | undefined;
   /** 到访序号（仅流浪商人）：报价按它确定性派生，同一次到访内报价不变 */
   trader?: { serial: number };
   /** 篮球自旋角速度（仅 bounce 物理使用），投掷 / 拍打注入，受空气阻力与摩擦衰减 */
@@ -231,12 +228,10 @@ export class Entity implements PhysicsBody {
     // 闪光目标按体型基准缩放：写死 1 会让幼崽挨一下就长成成体尺寸
     this.hurtFlash = this.hurtCooldown;
     this.model.group.scale.setScalar(this.scaleBase * 1.14);
-    // 村民 / 商人被攻击后受惊逃跑；麋鹿同样逃跑。野牛记住攻击来源并反击。
+    // 村民 / 商人与麋鹿受击后逃跑；野牛进入短时愤怒并追踪玩家。
     if (this.type.village || this.type.id === 'elk') this.fleeTimer = VILLAGER.fleeSeconds;
     if (this.type.id === 'bison' && fromX !== undefined && fromZ !== undefined) {
       this.angerTimer = 8;
-      this.attackerX = fromX;
-      this.attackerZ = fromZ;
     }
   }
 
@@ -369,8 +364,10 @@ export class Entity implements PhysicsBody {
 
     // 野牛反击：覆盖漫游，但不覆盖雪豹等已有行为树的主动攻击。
     if (this.type.id === 'bison' && this.angerTimer > 0 && ctx && !ctx.playerDead) {
-      const tx = this.attackerX ?? ctx.playerPos.x;
-      const tz = this.attackerZ ?? ctx.playerPos.z;
+      // 始终追踪玩家当前位置：箭矢传入的是命中点而不是射手位置，
+      // 不能把它当作近战距离，否则远处射箭也会触发野牛冲撞伤害。
+      const tx = ctx.playerPos.x;
+      const tz = ctx.playerPos.z;
       const dx = tx - this.pos.x;
       const dz = tz - this.pos.z;
       const dist = Math.hypot(dx, dz);
@@ -1425,6 +1422,10 @@ export class EntityManager {
         const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
         const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
         if (!candidate.biomes.includes(biomeAt(x, z))) continue;
+        // isSolidAt 对未生成区块返回 true（物理防掉出世界），不能用来验证刷怪地面；
+        // getBlock 在那里又恒为 AIR，会让净空检查假通过。只在已落地的真实地形上刷新。
+        const chunk = this.world.getChunk(x >> 4, z >> 4);
+        if (!chunk?.generated) continue;
         const h = this.world.surfaceHeight(x, z);
         if (h <= SEA_LEVEL + 1 || h >= WORLD_HEIGHT - 8) continue;
         if (candidate.id === 'golden_eagle') {

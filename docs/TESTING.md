@@ -77,7 +77,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 29e | `npm run test:ocean`              | 深邃之海：id 段 201~229 完整性与光源 / 水生属性、4 海洋群系 / 浮冰 / 珊瑚 / 海带实证、鱼群数值与食物链、海底结构与气泡柱供氧 30 项                                                                                                                            | —      |
 | 29f | `npm run test:tropic`             | 热带风光：方块段 230~255 完整性、3 群系配置与固定 seed 实证、棕榈 / 红树树形、`environmentHeat` / `heatstrokeDue` / `HeatWaveSystem` 纯逻辑、蟹 / 鹦鹉行为树、结构模板账本、插件花卉 spawn 域 45 项                                                           | ✓      |
 | 29g | `npm run test:wasteland`          | 荒芜的大陆：方块段 256~280 完整性、3 群系配置与固定 seed 实证、枯木树形、`environmentAridity` / `AriditySystem` / `DustStormSystem` 纯逻辑与端到端、秃鹫 / 蝎子行为树、荒芜遗迹模板、合成 / 烧炼闭环 60 项                                                    | ✓      |
-| 29h | `npm run test:continent`          | 大陆：256 格硬边界、出生保护、稀有大陆 / 高原 / 云峰采样、大陆区块生成、高原疲劳 / 寒冷 / 疾跑限制、麋鹿 / 野牛 / 雪豹 / 金雕模型与行为树、刷新域、逃跑反击、食物与合成闭环 12 项                                                                             | ✓      |
+| 29h | `npm run test:continent`          | 大陆：256 格硬边界、出生保护、稀有大陆 / 高原 / 云峰采样、大陆区块生成、高原疲劳 / 寒冷 / 疾跑限制、麋鹿 / 野牛 / 雪豹 / 金雕模型与行为树、刷新域、逃跑反击、远程命中与未加载列、食物与合成闭环、高空 section 记账与队列收敛 16 项                            | ✓      |
 | 30  | `npm run test:crafting:vitest`    | 合成系统 Vitest                                                                                                                                                                                                                                               | —      |
 | 31  | `npm run test:equipment`          | 装备（武器 / 工具 / 护甲）回归 + A2-6 穿戴闭环（右键穿戴互换 / 伤害类型过滤 / 死亡清甲 / 袋存档与旧档迁移 / 停用零残留）                                                                                                                                      | ✓      |
 | 31a | `npm run test:tools`              | A2-7 core:tools：规则表覆盖全部内置方块 / 采集等级门槛（开关与关闭口径）/ 剑加伤 / 手持耐久与坏损移除 / 袋存档 / 停用零残留                                                                                                                                   | ✓      |
@@ -126,7 +126,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 
 「荒芜的大陆」（1.6.5）落地后：`test:terrain-system` 扩为 **143 组**（**30 群系**，新增荒原 / 枯木林 / 盐碱滩）；末位追加荒芜段 id **256~280**（荒芜土 8 / 盐与骨 2 / 枯木 5 / 遗迹 3 / 植物 4 / 照明 3，内置方块首次进入 16 位区段），内置方块总数 **252**、最大 id **280**；因 256~280 已被内置占满，**mod 分配器起点后移到 281、容量 65255**（`MAX_BLOCK_ID` 仍为 65535）；新增 `test:wasteland`（60 项）挂入 `verify` 与 `verify:node`；新增 `aridity.ts`（干燥应激）与 `dustStorm.ts`（沙尘暴）两套纯逻辑系统及其回归。
 
-1.7.0「大陆」落地后：世界高度常量改为 **256** / 16 sections；`test:continent` 新增 12 项并挂入 `verify` / `verify:node` / CI gameplay 组。旧光照替身、section 末段与存档越界断言改为从 `WORLD_HEIGHT` 推导；群系总数由 30 增至 **33**，方块 id 账本保持 252 / 最大 280。
+1.7.0「大陆」落地后：世界高度常量改为 **256** / 16 sections；`test:continent` 新增 16 项并挂入 `verify` / `verify:node` / CI gameplay 组。旧光照替身、section 末段与存档越界断言改为从 `WORLD_HEIGHT` 推导；群系总数由 30 增至 **33**，方块 id 账本保持 252 / 最大 280。
 
 1.6.1-alpha.1 机制深化：`PlantTrait.beeAttract` 蜜蜂引力、花田条带聚类（`planFlowerCluster`，flower_forest 显式装饰）、蜜蜂-花正循环（授粉蓄满 → 邻格扩散）、雨雪随风斜飘。
 

@@ -15,7 +15,7 @@
  *
  * 明确不做（留待后续里程碑）：断线重连续传、玩家位置与实体同步、冲突解决。
  */
-import { type BlockId, type EditSource, parseBlockKey } from '../../core/types';
+import { type BlockId, type EditSource, parseBlockKey, WORLD_HEIGHT } from '../../core/types';
 import { MAX_BLOCK_ID } from '../../world/blocks';
 import { EditLog, type NetEdit } from './editLog';
 import {
@@ -159,7 +159,7 @@ export class HostSession {
     const xyz = typeof k === 'string' ? parseBlockKey(k) : null;
     if (!xyz || Math.abs(xyz[0]) > 1_000_000 || Math.abs(xyz[2]) > 1_000_000) return;
     // y=0 是基岩层：协议把非法坐标串编码成 (0,0,0)，这里一并拒绝
-    if (xyz[1] < 1 || xyz[1] > 79) return;
+    if (xyz[1] < 1 || xyz[1] >= WORLD_HEIGHT) return;
     const edit = this.remember(this.log.pushLocal(k, id, source));
     // 写入失败不抛给对端：本地存档照常处理，广播仍要发出去让访客拿到同一份序号
     try {

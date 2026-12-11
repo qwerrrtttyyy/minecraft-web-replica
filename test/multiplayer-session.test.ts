@@ -109,6 +109,25 @@ describe('协议信封', () => {
 });
 
 describe('宿主 / 访客会话', () => {
+  it('接受 256 格以内的高层编辑并拒绝 y=256', async () => {
+    const bus = new LoopbackBus();
+    const [hostT, guestT] = pair(bus);
+    const host = new HostSession({ transport: hostT });
+    const { world } = makeStubWorld();
+    const guest = new GuestSession({ transport: guestT, world });
+    guest.start();
+    await tick();
+
+    guest.publish('3,180,4', STONE, 'persist');
+    await tick();
+    expect(host.head).toBe(1);
+    guest.publish('3,256,4', STONE, 'persist');
+    await tick();
+    expect(host.head).toBe(1);
+    guest.close();
+    host.close();
+  });
+
   it('加入后由 PROGRESS 心跳补齐历史编辑，世界与宿主一致', async () => {
     const bus = new LoopbackBus();
     const [hostT, guestT] = pair(bus);
