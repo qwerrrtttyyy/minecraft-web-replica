@@ -121,6 +121,17 @@ export class PlanetTopology {
     return center + this.chunkDelta(center, canonical);
   }
 
+  /** 插件 / 联机使用的规范连续坐标；无限世界保持原值。 */
+  canonical(x: number, z: number): { x: number; z: number } {
+    return { x: this.wrapCoord(x), z: this.wrapCoord(z) };
+  }
+
+  /** 两点沿双轴环面的最短欧氏距离；无限世界即普通欧氏距离。 */
+  distance(x1: number, z1: number, x2: number, z2: number): number {
+    if (!this.enabled) return Math.hypot(x2 - x1, z2 - z1);
+    return Math.hypot(this.blockDelta(x1, x2), this.blockDelta(z1, z2));
+  }
+
   /** z=0/L 为极地，z=L/2 为赤道；气候带也随拓扑闭合。 */
   latitude(z: number): number {
     if (!this.enabled) return 0;

@@ -499,6 +499,8 @@ export class World {
    * 网格粒度是 16³，所以改一格最多影响 3 个 section，而不是整列 80 格。
    */
   markDirtyAt(cx: number, cz: number, y: number): void {
+    cx = this.planet.wrapChunk(cx);
+    cz = this.planet.wrapChunk(cz);
     const sy = sectionOfY(y);
     this.dirty.add(sectionKey(cx, sy, cz));
     if (y % SECTION_HEIGHT === 0 && sy > 0) this.dirty.add(sectionKey(cx, sy - 1, cz));
@@ -509,6 +511,8 @@ export class World {
 
   /** 整列标脏：区块生成 / 光照整体失效等「整列都变」的场景使用 */
   markDirtyColumn(cx: number, cz: number): void {
+    cx = this.planet.wrapChunk(cx);
+    cz = this.planet.wrapChunk(cz);
     for (let sy = 0; sy < SECTIONS; sy++) this.dirty.add(sectionKey(cx, sy, cz));
   }
 

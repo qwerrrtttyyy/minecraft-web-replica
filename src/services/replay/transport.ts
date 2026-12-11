@@ -25,6 +25,11 @@ export interface NetTransport {
   readonly selfId: string;
   /** 交给对端一条已编码好的消息（字节内容由协议层决定） */
   send(data: Uint8Array): void;
+  /**
+   * 可选：只投递给指定访客。宿主 send 是广播，拒绝单个访客时必须走这里；
+   * 旧传输可以不实现，会话层将只忽略被拒访客而不发送广播 BYE。
+   */
+  sendTo?(peerId: string, data: Uint8Array): void;
   onMessage(handler: MessageHandler): void;
   close(): void;
   /** 可选：连接状态快照（真实 RTC 与回环都实现，测试假传输可不实现） */
@@ -48,16 +53,24 @@ class LoopbackEndpoint implements NetTransport {
 
   send(data: Uint8Array): void {
     if (this.closed) return;
-    for (const peer of this.peers) {
-      const payload = data.slice();
-      queueMicrotask(() => {
-        // 只看「发送那一刻是否已关闭」（send 入口已判），close 之后已在途的消息照常投递
-        if (this.bus.shouldDrop()) return;
-        const target = peer.ep;
-        if (!target || target.closed) return;
-        target.handler?.(this.selfId, payload);
-      });
-    }
+    for (const peer of this.peers) this.deliver(peer, data);
+  }
+
+  sendTo(peerId: string, data: Uint8Array): void {
+    if (this.closed) return;
+    const peer = this.peers.find((candidate) => candidate.id === peerId);
+    if (peer) this.deliver(peer, data);
+  }
+
+  private deliver(peer: PeerRef, data: Uint8Array): void {
+    const payload = data.slice();
+    queueMicrotask(() => {
+      // 只看「发送那一刻是否已关闭」（send 入口已判），close 之后已在途的消息照常投递
+      if (this.bus.shouldDrop()) return;
+      const target = peer.ep;
+      if (!target || target.closed) return;
+      target.handler?.(this.selfId, payload);
+    });
   }
 
   onMessage(handler: MessageHandler): void {

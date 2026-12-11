@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'vitest';
-import { CHUNK_SIZE } from '../src/core/types';
+import { createCraftAPI, type APIDeps } from '../src/api/CraftAPI';
+import { CHUNK_SIZE, sectionKey } from '../src/core/types';
 import { normalizeSave } from '../src/save/save';
 import { EventService } from '../src/services/events';
 import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
 import { DefaultGenerator } from '../src/world/generator';
+import { Noise } from '../src/world/noise';
 import { PLANET_SIZE_PRESETS, PlanetJourney, PlanetTopology } from '../src/world/planet';
 import { World } from '../src/world/world';
 
@@ -100,6 +102,16 @@ describe('planet world storage', () => {
     assert.equal(world.edits.size, 1);
   });
 
+  it('normalizes neighbor section keys at the seam', () => {
+    const { world } = makePlanetWorld();
+    world.dirty.clear();
+    world.markDirtyAt(-1, 0, 20);
+    world.markDirtyColumn(-1, -1);
+    assert.ok(world.dirty.has(sectionKey(839, 1, 0)));
+    for (let sy = 0; sy < 5; sy++) assert.ok(world.dirty.has(sectionKey(839, sy, 839)));
+    assert.equal([...world.dirty].some((key) => key.startsWith('-1,')), false);
+  });
+
   it('lights across the seam', () => {
     const { world, registry } = makePlanetWorld();
     for (const cx of [0, 839]) for (const cz of [0, 839]) world.ensureChunk(cx, cz);
@@ -146,6 +158,16 @@ describe('planet generation', () => {
     const polar = planet.temperature(0.7, 10, 0);
     const equator = planet.temperature(0.7, 10, 13_440 / 2);
     assert.ok(polar < equator);
+  });
+
+  it('periodic fBm closes exactly on the planet grid', () => {
+    const size = 13_440;
+    const noise = new Noise(20261206, size, size);
+    for (const z of [-31, 0, 17, 101]) {
+      const a = noise.planetFbm2(0, z / 11 + 333, 2, 2, 0.5, 11);
+      const b = noise.planetFbm2(size / 11, z / 11 + 333, 2, 2, 0.5, 11);
+      assert.equal(a, b);
+    }
   });
 });
 
@@ -313,6 +335,29 @@ describe('planet creation wiring', () => {
     ]) {
       assert.ok(main.includes(needle), `main missing ${needle}`);
     }
+  });
+});
+
+describe('planet plugin API', () => {
+  it('forwards canonical coordinates, shortest distance and latitude', () => {
+    const size = 13_440;
+    const planet = new PlanetTopology({ type: 'planet', size });
+    const world = { generator: { seed: 2026 }, planet };
+    const api = createCraftAPI({ world } as unknown as APIDeps);
+    assert.deepEqual(api.world.info(), { type: 'planet', size });
+    assert.deepEqual(api.world.canonical(-1.25, size + 2.5), { x: size - 1.25, z: 2.5 });
+    assert.equal(api.world.distance(0, 0, size - 1, 0), 1);
+    assert.equal(api.world.distance(0, 0, 0, size / 2), size / 2);
+    assert.equal(api.world.latitude(0), 1);
+  });
+
+  it('keeps classic world API identity fallbacks', () => {
+    const world = { generator: { seed: 2026 } };
+    const api = createCraftAPI({ world } as unknown as APIDeps);
+    assert.deepEqual(api.world.info(), { type: 'infinite' });
+    assert.deepEqual(api.world.canonical(-10, 20), { x: -10, z: 20 });
+    assert.equal(api.world.distance(0, 0, 3, 4), 5);
+    assert.equal(api.world.latitude(123), 0);
   });
 });
 

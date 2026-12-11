@@ -1277,7 +1277,7 @@ export class DefaultGenerator implements IWorldGenerator {
     if (biome !== 'flower_forest') return 0;
     wx = this.planet.wrapBlock(wx);
     wz = this.planet.wrapBlock(wz);
-    const n = this.biomeJitter.fbm2(wx / 11 + 333, wz / 11 - 77, 2);
+    const n = this.biomeJitter.planetFbm2(wx / 11 + 333, wz / 11 - 77, 2, 2, 0.5, 11);
     if (n <= 0.18) return 0;
     return Math.min(3, 1 + Math.floor((n - 0.18) * 6));
   }

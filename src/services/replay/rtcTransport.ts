@@ -217,6 +217,11 @@ export class RtcTransport implements NetTransport {
     }
   }
 
+  sendTo(peerId: string, data: Uint8Array): void {
+    // 每条 RTC 传输只连接一个对端；id 不匹配时不能把拒绝帧误发给其他人。
+    if (peerId === this.peerId) this.send(data);
+  }
+
   private buffer(data: Uint8Array): void {
     const copy = data.slice();
     this.outbound.push(copy);

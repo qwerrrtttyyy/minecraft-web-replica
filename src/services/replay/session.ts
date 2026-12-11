@@ -116,6 +116,8 @@ export class HostSession {
   private readonly transport: NetTransport;
   private readonly applyLocal: HostSessionOptions['applyLocal'];
   private readonly worldIdentity: WorldIdentity | undefined;
+  /** 因世界身份不符被拒绝的访客：忽略其后续消息，但不能影响其他正常访客。 */
+  private readonly rejectedGuests = new Set<string>();
   /** 补发冷却：防止每个心跳都重发同一批，又保证丢帧后能重试 */
   private resyncCooldown = 0;
   private closed = false;
@@ -168,8 +170,8 @@ export class HostSession {
     this.transport.close();
   }
 
-  private onMessage(_from: string, data: Uint8Array): void {
-    if (this.closed) return;
+  private onMessage(from: string, data: Uint8Array): void {
+    if (this.closed || this.rejectedGuests.has(from)) return;
     const msg = decodeMessage(data);
     if (!msg) {
       this.rejectFrame('无法解析的信令帧');
@@ -179,16 +181,15 @@ export class HostSession {
       const body = decodeControl<{ world?: unknown }>(msg);
       const remoteWorld = parseRemoteIdentity(body?.world);
       if (remoteWorld === null) {
-        this.onNotice?.('拒绝世界信息无效的访客');
-        this.transport.send(encodeMessage(MESSAGE_TYPE.BYE));
+        this.rejectGuest(from, '拒绝世界信息无效的访客');
         return;
       }
       // 任一端缺少身份字段都按旧版本兼容；两端都提供时必须完全一致。
       if (this.worldIdentity && remoteWorld && !sameWorldIdentity(this.worldIdentity, remoteWorld)) {
-        this.onNotice?.(
+        this.rejectGuest(
+          from,
           `拒绝世界身份不一致的访客：host=${identityText(this.worldIdentity)} guest=${identityText(remoteWorld)}`,
         );
-        this.transport.send(encodeMessage(MESSAGE_TYPE.BYE));
         return;
       }
       // 新加入者默认什么都没拿到：reported 归零，等它的 PROGRESS 心跳把缺口报上来
@@ -209,6 +210,13 @@ export class HostSession {
       }
       if (edits) for (const e of edits) this.commitRemote(e.k, e.id, e.source);
     }
+  }
+
+  /** 只拒绝来源访客；广播 BYE 会误伤同一宿主上的其他正常连接。 */
+  private rejectGuest(from: string, reason: string): void {
+    this.rejectedGuests.add(from);
+    this.onNotice?.(reason);
+    this.transport.sendTo?.(from, encodeMessage(MESSAGE_TYPE.BYE));
   }
 
   /** 访客提交一条编辑：分配 seq → 写进宿主世界 → 广播给所有人（含提交者） */
