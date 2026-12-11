@@ -136,6 +136,7 @@ export const SUITES = [
 
   // ---- 5. 内容 / 摄影 / 3D 实验 ----
   { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },
+  { id: 'post-fx-logic', group: 'content', cmd: 'npm run test:post-fx-logic', label: '后处理三档纯逻辑' },
   { id: 'structure', group: 'content', cmd: 'npm run test:structure', label: '静态结构 21 项' },
   { id: 'photo', group: 'content', cmd: 'npm run test:photo', label: '摄影模式 50 项' },
 
@@ -261,6 +262,7 @@ export const TOOLS = [
   'test/tuning-baseline.mjs',
   'test/tuning-nodebench.mjs',
   'test/mesher-fixture.ts',
+  'test/experiment-post.mjs',
 ];
 
 export const RESULTS_FILE = 'test/artifacts/verify-results.json';

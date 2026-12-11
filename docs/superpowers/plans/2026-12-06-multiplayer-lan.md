@@ -49,44 +49,47 @@
 **Files:** 无（分支操作 + `origin/main`）
 
 - [ ] **Step 1: 核对分支差距**
-  Run: `git rev-list --left-right --count origin/main...origin/feat/post-fx`（预期 main 独有 1 / 分支独有 3）；`...feat/water-vivid`（预期 main 独有 1 / 分支独有 5）。
-  Expected: 与实测一致；改动面无重叠（热带风光动 world/block，流光盘动 gfx/render），冲突集中在 `version.ts` / `CHANGELOG.md` / `README.md` / `package.json`。
+      Run: `git rev-list --left-right --count origin/main...origin/feat/post-fx`（预期 main 独有 1 / 分支独有 3）；`...feat/water-vivid`（预期 main 独有 1 / 分支独有 5）。
+      Expected: 与实测一致；改动面无重叠（热带风光动 world/block，流光盘动 gfx/render），冲突集中在 `version.ts` / `CHANGELOG.md` / `README.md` / `package.json`。
 - [ ] **Step 2: rebase 与合入**
-  `feat/post-fx` rebase 到 `origin/main`（解版本类冲突）→ PR-A 合入；再 `feat/water-vivid` rebase 到新 main → PR-B 合入。**合并由用户执行**。
+      `feat/post-fx` rebase 到 `origin/main`（解版本类冲突）→ PR-A 合入；再 `feat/water-vivid` rebase 到新 main → PR-B 合入。**合并由用户执行**。
 - [ ] **Step 3: 确立基线**
-  记录合入后的 `origin/main` HEAD，作为本轮所有分支起点；VERSION 推进到 `1.7.1-alpha.1`。
+      记录合入后的 `origin/main` HEAD，作为本轮所有分支起点；VERSION 推进到 `1.7.1-alpha.1`。
 
 ---
 
 ### PR-1: 多访客 + 房间（传输聚合 / per-peer 会话 / 协议 v4 / 房间模型与面板）
 
 **Files:**
+
 - Create: `src/services/replay/hostTransport.ts`
 - Modify: `src/services/replay/session.ts`、`linkup.ts`、`rtcTransport.ts`、`protocol.ts`、`transport.ts`（语义说明）
 - Modify: `src/ui/multiplayerPanel.ts`、`src/plugins/builtin/multiplayer.ts`
 - Test: `test/multiplayer-session.test.ts`、`test/multiplayer-linkup.test.ts`、`test/multiplayer-rtc.test.ts`
 
 **Interfaces:**
+
 - Produces: `HostTransport implements NetTransport`（内部 `Map<peerId, RtcTransport>`）；`HostSession` 支持 per-peer 状态；房间对象 `{ id, members, capacity }`；面板房间视图。
 - Consumes: 既有 `NetTransport` 契约、`ManualSignaling`、完美协商（每条 PC 独立 impolite=false）。
 
 - [x] **Step 1: 宿主传输聚合器**
-  每个 peer 一条 `RtcTransport`（`selfId='host'`、`polite=false`）；`send` 广播给全部 open 的 peer；`onMessage` 透传 `(peerId, data)`；`close()` 关闭全部。
+      每个 peer 一条 `RtcTransport`（`selfId='host'`、`polite=false`）；`send` 广播给全部 open 的 peer；`onMessage` 透传 `(peerId, data)`；`close()` 关闭全部。
 - [x] **Step 2: `HostSession` per-peer 水位**
-  `reported` / `resyncCooldown` 改 `Map<peerId, number>`；HELLO 只重置对应 from；PROGRESS 按 from 更新与补发；`collectMissing(have)` 不变；编辑史单份共享。
+      `reported` / `resyncCooldown` 改 `Map<peerId, number>`；HELLO 只重置对应 from；PROGRESS 按 from 更新与补发；`collectMissing(have)` 不变；编辑史单份共享。
 - [x] **Step 3: 信令按 peer 分组**
-  `SignalMessage` 增可选 `peer` 标签；编解码兼容无标签旧文本（向后兼容）；多访客房间码 = 带标签数组，投递按标签路由，无标签落默认 peer。
+      `SignalMessage` 增可选 `peer` 标签；编解码兼容无标签旧文本（向后兼容）；多访客房间码 = 带标签数组，投递按标签路由，无标签落默认 peer。
 - [x] **Step 4: 协议 v4**
-  `PROTOCOL_VERSION = 4`；新增成员 / 房间关闭类型常量（取值在本任务内定并写入 docs）；信封与帧结构不变。
+      `PROTOCOL_VERSION = 4`；新增成员 / 房间关闭类型常量（取值在本任务内定并写入 docs）；信封与帧结构不变。
 - [x] **Step 5: 房间模型**
-  宿主 `{ id, members: Map<peerId,name>, capacity }`；上限默认 8（待定，可设置）；离开广播 `MEMBER_LEFT`；关房广播 `ROOM_CLOSED`；超限拒绝加入。
+      宿主 `{ id, members: Map<peerId,name>, capacity }`；上限默认 8（待定，可设置）；离开广播 `MEMBER_LEFT`；关房广播 `ROOM_CLOSED`；超限拒绝加入。
 - [x] **Step 6: 面板房间视图**
-  保留「创建 / 加入」底层动作；新增成员列表与连接状态、人数显示；宿主显示房间码区域（二维码在 PR-5 加）。
+      保留「创建 / 加入」底层动作；新增成员列表与连接状态、人数显示；宿主显示房间码区域（二维码在 PR-5 加）。
 - [x] **Step 7: 验证**
-  用例：`LoopbackBus.star(host,[a,b])` 双访客不同水位分别补发；一人 HELLO 不影响另一人；三人房间成员增删；一人断开不影响他人回放；关房全员 BYE。
-  Run: `npx vitest run test/multiplayer-*.test.ts test/net-codec.test.ts && npm run typecheck && npm run lint`
+      用例：`LoopbackBus.star(host,[a,b])` 双访客不同水位分别补发；一人 HELLO 不影响另一人；三人房间成员增删；一人断开不影响他人回放；关房全员 BYE。
+      Run: `npx vitest run test/multiplayer-*.test.ts test/net-codec.test.ts && npm run typecheck && npm run lint`
 
 **实施记录（本地已提交 `41197d9`）：**
+
 - Step 3/5 形态微调：离开不复用独立 `MEMBER_LEFT` 帧，统一由 `MEMBERS` 全量快照表达（少一帧类型、名单不会自相矛盾）；满房定向发 `ROOM_CLOSED`，与关房同帧型。
 - Step 6 落地为「成员行 + 人数/上限 + 多访客分槽信令」；人数上限在面板可调（默认 8，上限 32）。
 - Step 7 用例落在新建 `test/multiplayer-room.test.ts`（16 项），既有三个联机测试文件同步通过；`npm run typecheck` 与 Biome 均通过。
@@ -97,34 +100,40 @@
 ### PR-2: 玩家位置同步
 
 **Files:**
+
 - Create: `src/services/replay/position.ts`
 - Modify: `src/services/replay/protocol.ts`、`session.ts` / `linkup.ts`、`src/player/player.ts`（或主循环注入点）、`src/main.ts`
 - Test: `test/multiplayer-position.test.ts`
 
 **Interfaces:**
+
 - Produces: `POSITION` 紧凑二进制帧（短 id + float32 ×5：x,y,z,yaw,pitch，约 24B）；远端玩家渲染入口。
 - Consumes: `Player.pos` / `eyePosition()` / `viewDirection()`；既有 `events`（`player:move`）。
 
 - [x] **Step 1: 位置帧** 独立于整数 netCodec；默认 15Hz（可配置），停顿超阈值停发；key 用 `peerId`，不用 entity.id。
 - [x] **Step 2: 收发与表现** 访客发自身位置 → 宿主转发给其他访客（携带来源）；两端渲染远端玩家（最简模型，先不做装备 / 皮肤），插值平滑、丢帧外推限幅。
 - [x] **Step 3: 验证** 帧往返编解码；多人位置不串台；断线清理远端表现；位置同步不触碰世界系统。
-  Run: `npx vitest run test/multiplayer-*.test.ts`
+      Run: `npx vitest run test/multiplayer-*.test.ts`
 
 **实施记录（本地已提交 `a10b852`）：**
+
 - Step 1 布局比原计划更省：id(len+utf8) + x/z 定点 i16(1/16 格) + y u8(格) + yaw/pitch u8 + flags u8，单人约 13~35B（原 float32×5 约 24B 起）；15Hz 由 `positionIntervalMs` 控制，位移/角度低于门限不发。
 - Step 2 渲染复用 `PlayerModel`（与本地玩家同一模型），指数平滑趋近 + yaw 圆周最短路径；未做丢帧外推（15Hz 连续采样下趋近已足够，外推会在卡顿时造假动作）。宿主/访客共用同一张远端位置表。
 - 装配面：`BuiltinDeps` 新增 `scene` 与 `addFrameSystem()`，远端玩家渲染经主调度器随帧驱动；面板开关不影响位置同步。
 - Step 3 用例落在新建 `test/multiplayer-position.test.ts`（16 项）：编解码往返与坏帧拒绝、星型转发不串台、采样过滤、渲染器增删/趋近/yaw（渲染器经注入替身模型，规避 Node 无 DOM）。`npm run typecheck` / Biome / `npm run build` 均通过。
+
 ---
 
 ### PR-3: 实体同步（生物 + 掉落物）
 
 **Files:**
+
 - Create: `src/services/replay/entitySync.ts`
 - Modify: `src/entity/entity.ts`、`src/entity/droppedItem.ts`、`src/services/replay/linkup.ts`
 - Test: `test/multiplayer-entity.test.ts`
 
 **Interfaces:**
+
 - Produces: `ENTITY` 消息（生成 / 移除 / 位置与状态增量）；访客侧镜像实体池。
 - Consumes: 既有 `EntitySystem` 与 `CraftAPI.registerEntity` 扩展点；确定性 tuning。
 
@@ -139,6 +148,7 @@
   - 浏览器端到端（真实刷怪、伤害与掉落一致性）由用户执行。
 
 **实施记录（本地已提交 `adf5316`）：**
+
 - 新增 `src/services/replay/entitySync.ts`（ENTITY_SPAWN/DESPAWN/MOVE 编解码 + `HostEntityBroadcaster`）与 `src/entity/remoteEntities.ts`（`RemoteEntityPool`）；`entity.ts` / `droppedItem.ts` 仅加 `netId` 与四个生成 / 移除钩子，行为对单机零变化。
 - 装配面：`BuiltinDeps` 新增 `entities` / `drops` / `createRemoteEntityObject()`（mob 复用同款 MobModel 构建器 + `BREED.babyScale` 幼崽缩放，drop 复用共享网格），插件不感知建模细节。
 - 遗留：实体移动端增量里 baby 成长（age 跨 growTime）暂按生成时的 baby 标记定死，后续如需可在移动帧加 flags；访客射箭等本地表现层行为仍本地推进（不在本轮实体权威范围）。
@@ -148,6 +158,7 @@
 ### PR-4: 多访客性能与稳定性
 
 **Files:**
+
 - Add: `src/services/replay/outboundBudget.ts`、`test/multiplayer-budget.test.ts`、`test/multiplayer-experiment.test.ts`
 - Modify: `src/services/replay/hostTransport.ts`、`src/services/replay/session.ts`、`src/services/replay/linkup.ts`、`docs/EXPERIMENTS.md`、`docs/TESTING.md`
 - 与原计划的差异：不新增 `core/options.ts` 设置行——预算阈值（窗口 1s / 64KiB、慢 peer 水位差 240）作为内部常量并在 EXPERIMENTS §14 说明；UI 只在联机状态里暴露 outbound / slowPeers 计数，不给终端用户旋钮。
@@ -164,6 +175,7 @@
 ### PR-5: 局域网联机按钮 + 扫码加入
 
 **Files:**
+
 - Add: `src/services/replay/roomCode.ts`、`src/ui/qrCode.ts`、`test/multiplayer-roomcode.test.ts`
 - Modify: `src/ui/multiplayerPanel.ts`、`src/plugins/builtin/multiplayer.ts`、`src/ui/styles.css`（`.mp-qr`）、`CHANGELOG.md`、`README.md`、`docs/ARCHITECTURE.md`、`docs/EXPERIMENTS.md`、`docs/TESTING.md`、`package.json` / lock（`qr-creator`）
 

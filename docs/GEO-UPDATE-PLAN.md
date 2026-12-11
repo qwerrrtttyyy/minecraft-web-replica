@@ -1,6 +1,6 @@
 # 「地脉苏醒」内容更新 · 版本方案（草案）
 
-> **状态：已实现**（`1.7.0-alpha.2`，三灾害一次性落地；设计契约见 [GEO-UPDATE.md](GEO-UPDATE.md)）
+> **状态：已实现并随集成版发布**（分支开发期 `1.7.0-alpha.2`，集成版收敛为 `1.6.7`；设计契约见 [GEO-UPDATE.md](GEO-UPDATE.md)）
 > **性质**：调度与版本轨草案，保留作沿革参考；本轮实现按「版本不快进」口径落地。
 > **基线**：`origin/main = ec4d15e`（2026-12-06，`1.7.0-alpha.1` 「热带风光」），浅克隆 `main`。
 > **体例**：调度部分参照 [VILLAGE-UPGRADE-PLAN.md](VILLAGE-UPGRADE-PLAN.md)。
@@ -16,31 +16,31 @@
 
 ## 1. 基线事实（已核代码）
 
-| 项 | 现状 | 对本方案的约束 |
-| --- | --- | --- |
-| 版本 | `VERSION = 1.7.0-alpha.1`、`RELEASE = v1`、`PLUGIN_API_VERSION = 2.1.0`（`src/core/version.ts` 唯一来源） | `RELEASE` 不动；`VERSION` 与 `package.json` / README 三处同步，bump 与断言同 commit |
-| 群系 | **27 个**，含 `volcano`（`t>0.82 && m<0.5` 抢占 mesa/desert 极端热端域，旧谓词不动） | 群系计数保持 27；`check-docs` 四处计数不改；断层带用独立低频噪声场，不碰 `BIOME_PROFILES` 谓词与「抢占台账」 |
-| 火山资产 | `black_sand` / `volcanic_rock` / `volcanic_scoria` / `sulfur_block` / `magma_crust`（光 3），`volcano_vent` 喷气口（光 6）、`tiki_torch`（光 14）、`tropical_ruin` 熔岩壳发光缝；`volcano` profile 地表黑沙、填充火山岩、四层 strata | 火山不再做地貌生成，只做**状态机 + 地表改写 + 表现** |
-| 方块 id | 内置 `1..255` 已用 **227** 个，最大 **255**；`MOD_BLOCK_ID_START = 256`，容量 **65280**，`MAX_BLOCK_ID = 65535`（`Uint16Array`）；图集 tile 只追加 | 推荐**本轮零新增方块 id**；若必须新增，只能从 256 末位追加并顺延 mod 起点，同步 `test:ids` / `test:terrain-system` / 四处文档 |
-| 周期灾害 | `COLD_WAVE` / `HEAT_WAVE`（`periodDays 4`、`startOffset 1/2`、`warning 0.25`、`active 0.5`、`fading 0.25`、`minIntensity 0.6`、`blend 2`）；`ColdWaveSystem` / `HeatWaveSystem implements System`，`seed + dayCount` 确定性派生、零新增存档字段、事件 `warning/start/end`、`forced` 测试钩子 | 直接镜像这套骨架，`GEO` 参数表放 `src/core/tuning.ts` |
-| 组装点 | `src/main.ts`：`ColdWaveSystem` ≈503、`HeatWaveSystem` ≈512、`WeatherSystem` ≈540；`enabled = settings.weather && settings.coldWave`；调试钩子 `coldWaveSetForced` ≈2936 | 新系统挂同一处，强度消费点集中，不散落 |
-| 写入语义 | `world.setBlock(x,y,z,id,record=true)` → `writeBlock`：`record=true` 记入 `edits` 差分并触发 `editHook('persist')`；`record=false` 只标脏 + 光照增量更新；跨区块 `markDirtyAt` + Greedy 只重算脏区块 | **持久破坏用 `true`，瞬时表现用 `false`**；分帧队列是性能上限的硬依据 |
-| 变暗 / 粒子 / 伤害 | `WeatherSystem.current` 是天气统一变暗真源；`gfx/particles.ts` 单 draw call 粒子池 + `qualityGovernor`；`survival.damage()` 带无敌帧，`DamageKind` 已扩过 `overheat` | 火山灰压暗走天气真源，不另起一套；音效走 Web Audio 合成，零外部素材 |
-| 事件与权限 | `src/services/events/GameEvents.ts` 契约表支持声明合并；权限白名单含 `world:write` / `api:emit` / `time:write` | 新事件载荷先钉死，插件只读；调试触发需 `time:write` / `world:write` |
-| 门禁 | `check:version` / `check:tasks` / `check:docs` / `check:ci` / `lint` / `typecheck` / `build` + 数十个 Vitest 套件；`verify` 清单驱动，CI 7 阶段；tag 与 Release 成对；一次只合一个 PR | 新测试必须挂 `verify` 与 `verify:node`、`test-suites.mjs`；文档计数同步 |
+| 项                 | 现状                                                                                                                                                                                                                                                                                         | 对本方案的约束                                                                                                                |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 版本               | `VERSION = 1.7.0-alpha.1`、`RELEASE = v1`、`PLUGIN_API_VERSION = 2.1.0`（`src/core/version.ts` 唯一来源）                                                                                                                                                                                    | `RELEASE` 不动；`VERSION` 与 `package.json` / README 三处同步，bump 与断言同 commit                                           |
+| 群系               | **27 个**，含 `volcano`（`t>0.82 && m<0.5` 抢占 mesa/desert 极端热端域，旧谓词不动）                                                                                                                                                                                                         | 群系计数保持 27；`check-docs` 四处计数不改；断层带用独立低频噪声场，不碰 `BIOME_PROFILES` 谓词与「抢占台账」                  |
+| 火山资产           | `black_sand` / `volcanic_rock` / `volcanic_scoria` / `sulfur_block` / `magma_crust`（光 3），`volcano_vent` 喷气口（光 6）、`tiki_torch`（光 14）、`tropical_ruin` 熔岩壳发光缝；`volcano` profile 地表黑沙、填充火山岩、四层 strata                                                         | 火山不再做地貌生成，只做**状态机 + 地表改写 + 表现**                                                                          |
+| 方块 id            | 内置 `1..255` 已用 **227** 个，最大 **255**；`MOD_BLOCK_ID_START = 256`，容量 **65280**，`MAX_BLOCK_ID = 65535`（`Uint16Array`）；图集 tile 只追加                                                                                                                                           | 推荐**本轮零新增方块 id**；若必须新增，只能从 256 末位追加并顺延 mod 起点，同步 `test:ids` / `test:terrain-system` / 四处文档 |
+| 周期灾害           | `COLD_WAVE` / `HEAT_WAVE`（`periodDays 4`、`startOffset 1/2`、`warning 0.25`、`active 0.5`、`fading 0.25`、`minIntensity 0.6`、`blend 2`）；`ColdWaveSystem` / `HeatWaveSystem implements System`，`seed + dayCount` 确定性派生、零新增存档字段、事件 `warning/start/end`、`forced` 测试钩子 | 直接镜像这套骨架，`GEO` 参数表放 `src/core/tuning.ts`                                                                         |
+| 组装点             | `src/main.ts`：`ColdWaveSystem` ≈503、`HeatWaveSystem` ≈512、`WeatherSystem` ≈540；`enabled = settings.weather && settings.coldWave`；调试钩子 `coldWaveSetForced` ≈2936                                                                                                                     | 新系统挂同一处，强度消费点集中，不散落                                                                                        |
+| 写入语义           | `world.setBlock(x,y,z,id,record=true)` → `writeBlock`：`record=true` 记入 `edits` 差分并触发 `editHook('persist')`；`record=false` 只标脏 + 光照增量更新；跨区块 `markDirtyAt` + Greedy 只重算脏区块                                                                                         | **持久破坏用 `true`，瞬时表现用 `false`**；分帧队列是性能上限的硬依据                                                         |
+| 变暗 / 粒子 / 伤害 | `WeatherSystem.current` 是天气统一变暗真源；`gfx/particles.ts` 单 draw call 粒子池 + `qualityGovernor`；`survival.damage()` 带无敌帧，`DamageKind` 已扩过 `overheat`                                                                                                                         | 火山灰压暗走天气真源，不另起一套；音效走 Web Audio 合成，零外部素材                                                           |
+| 事件与权限         | `src/services/events/GameEvents.ts` 契约表支持声明合并；权限白名单含 `world:write` / `api:emit` / `time:write`                                                                                                                                                                               | 新事件载荷先钉死，插件只读；调试触发需 `time:write` / `world:write`                                                           |
+| 门禁               | `check:version` / `check:tasks` / `check:docs` / `check:ci` / `lint` / `typecheck` / `build` + 数十个 Vitest 套件；`verify` 清单驱动，CI 7 阶段；tag 与 Release 成对；一次只合一个 PR                                                                                                        | 新测试必须挂 `verify` 与 `verify:node`、`test-suites.mjs`；文档计数同步                                                       |
 
 ---
 
 ## 2. 口径（已拍板）
 
-| # | 决策点 | 推荐值 | 影响 |
-| --- | --- | --- | --- |
-| 1 | 定位 | **生存挑战**（会毁建筑、会掉血），创造模式可观赏 | 决定 `DamageKind`、掉落、堤坝动机是否做 |
-| 2 | 破坏是否永久 | **不可逆，写进 `edits` 差分**；提供总闸与强度档 | 决定 `record` 口径与旧档兼容说明 |
-| 3 | 触发方式 | **周期自动 + 调试强制 + 设置关闭**；只在地质活跃带（断层 / `volcano` / 海底）触发 | 决定 `GEO` 参数与事件载荷 |
-| 4 | 影响范围 | **玩家附近已加载区块的局部改写**，不做世界级全图 | 决定分帧队列与区块背压策略 |
-| 5 | 主题命名 | 「地脉苏醒」（候选：「地动山摇」「震海焚山」） | 进 README / CHANGELOG / Release 标题 |
-| 6 | 分期范围 | **三灾害一次性落地**（alpha.2），后续 beta 只做打磨 | 用户要求「地震、火山与海啸」整体交付，不拆轮次 |
+| #   | 决策点       | 推荐值                                                                            | 影响                                           |
+| --- | ------------ | --------------------------------------------------------------------------------- | ---------------------------------------------- |
+| 1   | 定位         | **生存挑战**（会毁建筑、会掉血），创造模式可观赏                                  | 决定 `DamageKind`、掉落、堤坝动机是否做        |
+| 2   | 破坏是否永久 | **不可逆，写进 `edits` 差分**；提供总闸与强度档                                   | 决定 `record` 口径与旧档兼容说明               |
+| 3   | 触发方式     | **周期自动 + 调试强制 + 设置关闭**；只在地质活跃带（断层 / `volcano` / 海底）触发 | 决定 `GEO` 参数与事件载荷                      |
+| 4   | 影响范围     | **玩家附近已加载区块的局部改写**，不做世界级全图                                  | 决定分帧队列与区块背压策略                     |
+| 5   | 主题命名     | 「地脉苏醒」（候选：「地动山摇」「震海焚山」）                                    | 进 README / CHANGELOG / Release 标题           |
+| 6   | 分期范围     | **三灾害一次性落地**（alpha.2），后续 beta 只做打磨                               | 用户要求「地震、火山与海啸」整体交付，不拆轮次 |
 
 > 1 / 2 / 6 是硬口径，其余可在 P0 后微调。
 
@@ -108,26 +108,26 @@ geo:tsunami:warning|landfall|end { day, intensity, front:{x,z}, direction }
 
 ### P0｜契约钉死 + 版本 bump（首个 commit）
 
-| 文件 | 改动 |
-| --- | --- |
-| `docs/GEO-UPDATE.md` | 设计契约定稿（载荷、参数、双真源、id 口径） |
-| `docs/GEO-UPDATE-PLAN.md` | 本方案（评审定稿） |
-| `src/core/tuning.ts` | `GEO` 参数表 + `DamageKind 'quake'` 相关数值 |
-| `src/core/options.ts` | `geology` 总闸 + 强度档，默认与 `weather` 联动 |
-| `src/services/events/GameEvents.ts` | 新事件契约（声明合并） |
-| `src/core/version.ts` / `package.json` / README / CHANGELOG.md | 版本三处同步 + CHANGELOG 骨架 |
+| 文件                                                           | 改动                                           |
+| -------------------------------------------------------------- | ---------------------------------------------- |
+| `docs/GEO-UPDATE.md`                                           | 设计契约定稿（载荷、参数、双真源、id 口径）    |
+| `docs/GEO-UPDATE-PLAN.md`                                      | 本方案（评审定稿）                             |
+| `src/core/tuning.ts`                                           | `GEO` 参数表 + `DamageKind 'quake'` 相关数值   |
+| `src/core/options.ts`                                          | `geology` 总闸 + 强度档，默认与 `weather` 联动 |
+| `src/services/events/GameEvents.ts`                            | 新事件契约（声明合并）                         |
+| `src/core/version.ts` / `package.json` / README / CHANGELOG.md | 版本三处同步 + CHANGELOG 骨架                  |
 
 验收：`npm run check:version` 通过；契约无歧义；**零新增方块 id** 口径写死。
 
 ### P1｜应力轴 + 地震（alpha 主体）
 
-| 文件 | 改动 |
-| --- | --- |
-| `src/world/geology.ts` | `GeologySystem implements System` + 纯函数 `geoAt(seed, day)` / `geoRoll`（镜像 `heatWave.ts`） |
-| `src/world/quake.ts` | 断层噪声场、分帧写入队列、塌陷支撑判定、震中派生 |
-| `src/main.ts` | 组装 + `enabled` 总闸 + 调试钩子 `geologySetForced` / `geoTrigger` |
-| `src/ui/hud.ts` / F3 / `src/audio/sound.ts` | 预警提示、应力面板、低频轰鸣 |
-| `test/geology.test.ts` | 确定性 / 阶段切换 / 事件 / 队列预算 / record 口径 |
+| 文件                                        | 改动                                                                                            |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `src/world/geology.ts`                      | `GeologySystem implements System` + 纯函数 `geoAt(seed, day)` / `geoRoll`（镜像 `heatWave.ts`） |
+| `src/world/quake.ts`                        | 断层噪声场、分帧写入队列、塌陷支撑判定、震中派生                                                |
+| `src/main.ts`                               | 组装 + `enabled` 总闸 + 调试钩子 `geologySetForced` / `geoTrigger`                              |
+| `src/ui/hud.ts` / F3 / `src/audio/sound.ts` | 预警提示、应力面板、低频轰鸣                                                                    |
+| `test/geology.test.ts`                      | 确定性 / 阶段切换 / 事件 / 队列预算 / record 口径                                               |
 
 验收：`test:geology` 全绿；固定 seed 同操作序列逐次一致；预警提前量可观测。
 
@@ -155,14 +155,14 @@ CHANGELOG 正文补全、tag + Prerelease 成对、main 全量 `verify`、`dist/
 
 ## 6. 验收与测试矩阵
 
-| 入口 | 要求 |
-| --- | --- |
+| 入口                                            | 要求                                                                                                     |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `test:geology`（新增，纯 Vitest 直吃 `src` TS） | 确定性哈希、四阶段与强度、事件载荷、分帧队列预算、`record=true/false` 分离、联动触发条件、总闸关闭回平静 |
-| `test:terrain-system` | 群系计数 **27** 不变；若 P0 决定零新增 id，则方块段断言不变 |
-| `test:ids` | 内置 227 / 最大 255 / mod 起点 256 / 容量 65280 保持不变（或按 P0 新口径同步） |
-| `check-docs` / `check:version` / `check:ci` | 四处计数、三处版本、清单一致性全绿 |
-| `npm run verify`（含 `verify:node`） | 全量 100% PASS；CI 7 阶段等价 |
-| `test:smoke` / `test:mobile` / `test:visual` | 桌面 + 移动端实景；若火山灰改天穹亮度，评估像素视觉回归基线 |
+| `test:terrain-system`                           | 群系计数 **27** 不变；若 P0 决定零新增 id，则方块段断言不变                                              |
+| `test:ids`                                      | 内置 227 / 最大 255 / mod 起点 256 / 容量 65280 保持不变（或按 P0 新口径同步）                           |
+| `check-docs` / `check:version` / `check:ci`     | 四处计数、三处版本、清单一致性全绿                                                                       |
+| `npm run verify`（含 `verify:node`）            | 全量 100% PASS；CI 7 阶段等价                                                                            |
+| `test:smoke` / `test:mobile` / `test:visual`    | 桌面 + 移动端实景；若火山灰改天穹亮度，评估像素视觉回归基线                                              |
 
 ---
 

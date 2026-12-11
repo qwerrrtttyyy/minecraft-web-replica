@@ -17,14 +17,14 @@
 
 **Baseline evidence（2026-12-06，arm64 + llvmpipe 软件渲染，绝对 FPS 不可用，只看结构与 CPU 相对成本）:**
 
-| 指标 | 实测 |
-| --- | --- |
-| RD3 稳定后 | 37 区块 / 211 场景 mesh / 41 draw calls / 3.2 万三角面 |
-| 走动 150 格后 | 553 场景 mesh / 72 draw calls（驻留膨胀） |
-| `applyPacked` | p50 0.3–1.3 ms、p95 3.8–6.6 ms、max 29–31 ms；24 s 内 1285 次 |
-| 移动期间 `chunks` 系统 | p95 126 ms |
-| `quality` 系统 | p95 232–250 ms（含 `setPixelRatio/setSize` 画布重建） |
-| 每帧系统 | gameplay 1–2 ms、fire/sky/ui/botany < 1 ms |
+| 指标                   | 实测                                                          |
+| ---------------------- | ------------------------------------------------------------- |
+| RD3 稳定后             | 37 区块 / 211 场景 mesh / 41 draw calls / 3.2 万三角面        |
+| 走动 150 格后          | 553 场景 mesh / 72 draw calls（驻留膨胀）                     |
+| `applyPacked`          | p50 0.3–1.3 ms、p95 3.8–6.6 ms、max 29–31 ms；24 s 内 1285 次 |
+| 移动期间 `chunks` 系统 | p95 126 ms                                                    |
+| `quality` 系统         | p95 232–250 ms（含 `setPixelRatio/setSize` 画布重建）         |
+| 每帧系统               | gameplay 1–2 ms、fire/sky/ui/botany < 1 ms                    |
 
 ## Global Constraints
 
@@ -366,10 +366,10 @@ export function resolveResidencyPolicy(
 
 默认值：
 
-| 平台 | maxResident | retentionMargin | minResidencySec |
-| --- | --- | --- | --- |
-| desktop | 512 | 8 | 10 |
-| mobile | 128 | 3 | 4 |
+| 平台    | maxResident | retentionMargin | minResidencySec |
+| ------- | ----------- | --------------- | --------------- |
+| desktop | 512         | 8               | 10              |
+| mobile  | 128         | 3               | 4               |
 
 - [ ] **Step 1: 扩展 `test/chunk-retention.test.ts`**
 
@@ -477,10 +477,10 @@ const COARSE_SCALES = [1, 0.85, 0.7, 0.55, 0.4] as const;
 
 调节规则：
 
-| 模式 | 降档条件 | 降档冷却 | 升档条件 | 升档稳定 |
-| --- | --- | --- | --- | --- |
-| coarse | `p75 > budget × 1.35` | 300 ms | `p75 < budget × 0.8` | 3000 ms |
-| fine（旧） | `p75 > budget × 1.08` | 450 ms | `p75 < budget × 0.92` | 2500 ms |
+| 模式       | 降档条件              | 降档冷却 | 升档条件              | 升档稳定 |
+| ---------- | --------------------- | -------- | --------------------- | -------- |
+| coarse     | `p75 > budget × 1.35` | 300 ms   | `p75 < budget × 0.8`  | 3000 ms  |
+| fine（旧） | `p75 > budget × 1.08` | 450 ms   | `p75 < budget × 0.92` | 2500 ms  |
 
 - [ ] **Step 1: 写失败测试**
 
@@ -658,14 +658,15 @@ git commit -m "perf(mobile): DPR 封顶 1.25 并降低透明排序与 HUD 频率
 import * as THREE from 'three';
 
 export function sharedBoxGeometry(w: number, h: number, d: number): THREE.BoxGeometry;
-export function sharedSphereGeometry(radius: number, widthSegments: number, heightSegments: number): THREE.SphereGeometry;
+export function sharedSphereGeometry(
+  radius: number,
+  widthSegments: number,
+  heightSegments: number,
+): THREE.SphereGeometry;
 export function sharedLambert(color: number): THREE.MeshLambertMaterial;
 export function sharedMappedLambert(key: string, map: THREE.Texture): THREE.MeshLambertMaterial;
 export function sharedBasic(key: string, make: () => THREE.MeshBasicMaterial): THREE.MeshBasicMaterial;
-export function sharedCanvasTexture(
-  key: string,
-  draw: (ctx: CanvasRenderingContext2D) => void,
-): THREE.CanvasTexture;
+export function sharedCanvasTexture(key: string, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture;
 
 export interface ModelResourceStats {
   geometries: number;
@@ -825,12 +826,12 @@ Expected: FAIL。
 
 场景（总 35 s）：
 
-| 阶段 | 时长 | 行为 |
-| --- | --- | --- |
-| warmup | 5 s | 不采样；确认 `mode === 'playing'` |
-| idle | 5 s | 静止采样 |
-| walk | 20 s | 按住 `KeyW` 前进（`input` 的键盘监听） |
-| look | 5 s | 松开 `KeyW`，每帧 `player.yaw += 1.2 * dt` |
+| 阶段   | 时长 | 行为                                       |
+| ------ | ---- | ------------------------------------------ |
+| warmup | 5 s  | 不采样；确认 `mode === 'playing'`          |
+| idle   | 5 s  | 静止采样                                   |
+| walk   | 20 s | 按住 `KeyW` 前进（`input` 的键盘监听）     |
+| look   | 5 s  | 松开 `KeyW`，每帧 `player.yaw += 1.2 * dt` |
 
 采样与控制用一个独立 `requestAnimationFrame` 循环：
 
@@ -1017,14 +1018,14 @@ git commit -m "chore(release): 1.6.5 移动端稳定性优化"
 
 ## 风险与回退
 
-| 风险 | 触发信号 | 回退 / 缓解 |
-| --- | --- | --- |
-| D1 队列滞留 | `meshApplyStats.queued` 持续 > 48，画面区块缺失 | `?applyBudget=0` 或 `?perf=off`；`heal` 会重新入队；先查单次 apply 是否异常大 |
-| D2 pop-in | 转身看到未加载区块 | 把移动端 `retentionMargin` 从 3 调到 4；URL `?maxChunks` 可临时放大 |
-| D3 粗档抖动 | `qualityScale` 在相邻档来回跳 | 提高升档稳定到 4000 ms 或降档阈值到 1.45×；`?perf=off` 回旧行为 |
-| DPR 1.25 观感 | 文字 / 边缘明显变软 | 调回 `MOBILE_MAX_PIXEL_RATIO = 1.5`，只保留 D1–D4 |
-| E1 材质串改 | 某类实体颜色 / 透明度互相影响 | 定位后把该材质改为实例克隆；`disposeModel` 已不再释放共享资源 |
-| 浏览器像素回归 | `test:visual` / `test:mobile` 失败 | `test:visual` 为桌面 DPR1，不应受影响；若失败先确认是否桌面路径误用了移动端上限 |
+| 风险           | 触发信号                                        | 回退 / 缓解                                                                     |
+| -------------- | ----------------------------------------------- | ------------------------------------------------------------------------------- |
+| D1 队列滞留    | `meshApplyStats.queued` 持续 > 48，画面区块缺失 | `?applyBudget=0` 或 `?perf=off`；`heal` 会重新入队；先查单次 apply 是否异常大   |
+| D2 pop-in      | 转身看到未加载区块                              | 把移动端 `retentionMargin` 从 3 调到 4；URL `?maxChunks` 可临时放大             |
+| D3 粗档抖动    | `qualityScale` 在相邻档来回跳                   | 提高升档稳定到 4000 ms 或降档阈值到 1.45×；`?perf=off` 回旧行为                 |
+| DPR 1.25 观感  | 文字 / 边缘明显变软                             | 调回 `MOBILE_MAX_PIXEL_RATIO = 1.5`，只保留 D1–D4                               |
+| E1 材质串改    | 某类实体颜色 / 透明度互相影响                   | 定位后把该材质改为实例克隆；`disposeModel` 已不再释放共享资源                   |
+| 浏览器像素回归 | `test:visual` / `test:mobile` 失败              | `test:visual` 为桌面 DPR1，不应受影响；若失败先确认是否桌面路径误用了移动端上限 |
 
 ## 成功标准
 

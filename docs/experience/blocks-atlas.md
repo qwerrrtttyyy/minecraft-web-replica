@@ -37,6 +37,7 @@ edit log 用 `id|0x10000` 位打包（id 占低 16 位、system 标志在 bit16�
 新谓词若被级联前段（mesa / volcano / alpine / jungle / savanna…）先落格就会「零实例」，测试直接挂。
 
 两个可靠姿势（本次 `desert_dunes` 踩坑 3 次后定稿）：
+
 1. **从既有群系窗口抽稀**：像海洋分层（`if (biome === 'ocean') {...}` 后处理改写）那样，
    在级联**全部结束后**对已落格的 biome 做后处理改写。`desert_dunes` = desert 窗口里列哈希
    `<0.06` 的子集——既有 desert 占比不变（94%），dunes 是它的稀有子集（6%），**绝不在级联

@@ -8,10 +8,10 @@
  */
 
 import type { Engine } from '../core/engine';
-import type { ChunkManager } from '../world/chunkManager';
-import type { Player } from '../player/player';
 import type { Input } from '../input/input';
-import { summarizeFrames, summarizeLongTasks, type FrameSummary, type LongTaskSummary } from './benchStats';
+import type { Player } from '../player/player';
+import type { ChunkManager } from '../world/chunkManager';
+import { type FrameSummary, type LongTaskSummary, summarizeFrames, summarizeLongTasks } from './benchStats';
 
 export interface BenchDeps {
   engine: Engine;
@@ -61,7 +61,7 @@ export function createBench(deps: BenchDeps): BenchController {
 
   let raf = 0;
   let observer: PerformanceObserver | null = null;
-  let longTasks: { duration: number }[] = [];
+  const longTasks: { duration: number }[] = [];
   let started = false;
   let startTime = 0;
   let lastTs = 0;

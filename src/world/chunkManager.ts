@@ -536,9 +536,7 @@ export class ChunkManager implements System {
     this.greedyOption = options.greedy ?? true;
     this.mergeEmissiveOption = options.mergeEmissive ?? true;
     this.packedLightingOption = options.packedLighting ?? true;
-    this.applyBudgetMs =
-      options.applyBudgetMs ??
-      (this.mobileMode ? APPLY_BUDGET_MOBILE_MS : APPLY_BUDGET_DESKTOP_MS);
+    this.applyBudgetMs = options.applyBudgetMs ?? (this.mobileMode ? APPLY_BUDGET_MOBILE_MS : APPLY_BUDGET_DESKTOP_MS);
     this.sortIntervalSec = options.transparentSortIntervalSec ?? 0.25;
     this.camera = options.camera ?? null;
     this.materials = {
@@ -1428,7 +1426,12 @@ export class ChunkManager implements System {
         // 等待预算落地的结果尚未建立网格，但已在队列里：不必重复生成
         for (let sy = 0; sy < SECTIONS; sy++) {
           const key = sectionKey(chunk.cx, sy, chunk.cz);
-          if (!this.meshes.has(key) && !this.inFlight.has(key) && !this.applyQueue.has(key) && !this.world.dirty.has(key)) {
+          if (
+            !this.meshes.has(key) &&
+            !this.inFlight.has(key) &&
+            !this.applyQueue.has(key) &&
+            !this.world.dirty.has(key)
+          ) {
             this.world.dirty.add(key);
           }
         }

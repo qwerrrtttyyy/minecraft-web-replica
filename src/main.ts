@@ -40,14 +40,14 @@ import { BREED, GEO, NEW_MOBS } from './core/tuning';
 import { type BlockId, blockKey, clamp, type GameMode } from './core/types';
 import { RELEASE, VERSION } from './core/version';
 import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from './core/village';
+import { createBench } from './diagnostics/bench';
 import { type DiagnosticReport, type DiagnosticSnapshot, DiagnosticsRunner } from './diagnostics/RuntimeDiagnostics';
 import { canPickup, registerBasketball } from './entity/basketball';
 import { DropManager } from './entity/droppedItem';
 import { disposeModel, EntityManager } from './entity/entity';
 import { FallingSystem } from './entity/falling';
-import { buildBasketball } from './entity/models';
 import { clearModelResourceCache } from './entity/modelResources';
-import { createBench } from './diagnostics/bench';
+import { buildBasketball } from './entity/models';
 import { ArrowManager } from './entity/projectile';
 import { PrimedTnt } from './entity/tnt';
 import { TextureAtlas } from './gfx/atlas';
@@ -111,17 +111,17 @@ import { seasonAt, weatherAt } from './world/ecology';
 import { FireSystem, isHeatBlock } from './world/fire';
 import { DefaultGenerator } from './world/generator';
 import {
-  GeoWriteQueue,
   classifyZone,
   clearTransientWrites,
   eruptionWrites,
-  quakeWrites,
-  tsunamiWrites,
-  tsunamiProgressFor,
-  volcanoPhaseFor,
   type GeoWrite,
+  GeoWriteQueue,
+  quakeWrites,
+  tsunamiProgressFor,
+  tsunamiWrites,
+  volcanoPhaseFor,
 } from './world/geoHazards';
-import { type GeoPhase, GeologySystem } from './world/geology';
+import { GeologySystem, type GeoPhase } from './world/geology';
 import { HeatSystem } from './world/heat';
 import { HeatWaveSystem } from './world/heatWave';
 import { SandStormSystem } from './world/sandStorm';
@@ -3290,11 +3290,7 @@ async function boot() {
         // 挖掘 HUD：阶段切换 / 目标变化立即更新（不能延迟），其余按 20Hz 节流
         const miningStage = mining?.stage ?? -1;
         hudMiningAcc += dt;
-        if (
-          hudMiningInterval === 0 ||
-          miningStage !== lastMiningStage ||
-          hudMiningAcc >= hudMiningInterval
-        ) {
+        if (hudMiningInterval === 0 || miningStage !== lastMiningStage || hudMiningAcc >= hudMiningInterval) {
           hudMiningAcc = 0;
           lastMiningStage = miningStage;
           hud.setMining(mining);

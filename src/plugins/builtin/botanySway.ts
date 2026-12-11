@@ -117,7 +117,13 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
         set(11, y, y % 3 === 2 ? 0x7ab05a : 0x8ac06a);
       }
       // 穗头随风倾向一侧
-      for (const [x, y] of [[10, 2], [9, 1], [8, 0], [7, 1]] as const) set(x, y, 0xd8c878);
+      for (const [x, y] of [
+        [10, 2],
+        [9, 1],
+        [8, 0],
+        [7, 1],
+      ] as const)
+        set(x, y, 0xd8c878);
       set(9, 0, 0xe8d890);
       set(4, 1, 0xc8b868);
       set(5, 0, 0xd8c878);
@@ -143,8 +149,21 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
         const sway = y > 8 ? 1 : 0;
         set(8 + sway, y, y % 4 === 0 ? 0x3f7a2f : 0x4f8f3a);
       }
-      for (const [x, y] of [[6, 13], [10, 12], [5, 9], [11, 7], [6, 5], [10, 3]] as const) set(x, y, 0x5aa845);
-      for (const [x, y] of [[7, 11], [9, 8], [7, 6]] as const) set(x, y, 0x6ab04a);
+      for (const [x, y] of [
+        [6, 13],
+        [10, 12],
+        [5, 9],
+        [11, 7],
+        [6, 5],
+        [10, 3],
+      ] as const)
+        set(x, y, 0x5aa845);
+      for (const [x, y] of [
+        [7, 11],
+        [9, 8],
+        [7, 6],
+      ] as const)
+        set(x, y, 0x6ab04a);
     },
   },
   {
@@ -190,7 +209,16 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
     spawn: { forest: 0.002, birch_forest: 0.0022, alpine: 0.0015 },
     crossHeight: 0.35,
     paint: (set) => {
-      for (const [dx, dy] of [[0, 0], [-1, 1], [1, 1], [-2, 2], [2, 2], [0, 2], [-1, 3], [1, 3]] as const)
+      for (const [dx, dy] of [
+        [0, 0],
+        [-1, 1],
+        [1, 1],
+        [-2, 2],
+        [2, 2],
+        [0, 2],
+        [-1, 3],
+        [1, 3],
+      ] as const)
         set(8 + dx, 9 + dy, (dx + dy) % 2 === 0 ? 0x4a9a3a : 0x5fa84a);
       set(8, 8, 0x6ab85a);
       set(7, 10, 0x3a8a2a);
@@ -213,9 +241,22 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
     crossHeight: 0.55,
     paint: (set) => {
       for (let y = 10; y < 16; y++) set(8, y, 0x5a9a4a);
-      for (const [dx, dy] of [[0, -4], [-2, -3], [2, -3], [-1, -2], [1, -2], [0, -1]] as const)
+      for (const [dx, dy] of [
+        [0, -4],
+        [-2, -3],
+        [2, -3],
+        [-1, -2],
+        [1, -2],
+        [0, -1],
+      ] as const)
         set(8 + dx, 8 + dy, 0xe8e8d8);
-      for (const [dx, dy] of [[-1, -4], [1, -4], [-2, -2], [2, -2], [0, -3]] as const)
+      for (const [dx, dy] of [
+        [-1, -4],
+        [1, -4],
+        [-2, -2],
+        [2, -2],
+        [0, -3],
+      ] as const)
         set(8 + dx, 8 + dy, 0xd0d0b0);
     },
   },
@@ -240,7 +281,13 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
         set(6 + bend, y, 0x4a9a3a);
         set(9 - bend, y, y % 2 === 0 ? 0x5fa84a : 0x4a9a3a);
       }
-      for (const [x, y] of [[7, 12], [8, 11], [8, 7], [7, 6]] as const) set(x, y, 0x6ab85a);
+      for (const [x, y] of [
+        [7, 12],
+        [8, 11],
+        [8, 7],
+        [7, 6],
+      ] as const)
+        set(x, y, 0x6ab85a);
       set(5, 4, 0x3f8a2f);
       set(10, 5, 0x3f8a2f);
     },
@@ -262,7 +309,10 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
     paint: (set) => {
       for (let y = 9; y < 16; y++) set(8, y, 0x3f7a2f);
       // 左右对生的羽状复叶
-      for (const [x0, dir] of [[8, -1], [8, 1]] as const) {
+      for (const [x0, dir] of [
+        [8, -1],
+        [8, 1],
+      ] as const) {
         for (let i = 1; i <= 5; i++) {
           const y = 14 - i * 2;
           set(x0 + dir * i, y, 0x4a9a3a);
@@ -293,7 +343,11 @@ export const SWAY_PLANTS: readonly SwayPlant[] = [
     crossHeight: 0.7,
     paint: (set) => {
       for (let y = 8; y < 16; y++) set(8, y, 0x4a7c3f);
-      for (const [x, y] of [[6, 13], [10, 13]] as const) set(x, y, 0x5a9a3a);
+      for (const [x, y] of [
+        [6, 13],
+        [10, 13],
+      ] as const)
+        set(x, y, 0x5a9a3a);
       // 杯状花冠
       for (let y = 2; y <= 7; y++) {
         const half = y < 4 ? 1 : 2;

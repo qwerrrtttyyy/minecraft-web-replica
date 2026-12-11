@@ -89,10 +89,7 @@ export function sharedBasic(key: string, make: () => THREE.MeshBasicMaterial): T
 }
 
 /** 共享 8×8 程序化画布纹理（兼容原 faceTexture 的 NearestFilter + SRGBColorSpace 设置）。 */
-export function sharedCanvasTexture(
-  key: string,
-  draw: (ctx: CanvasRenderingContext2D) => void,
-): THREE.CanvasTexture {
+export function sharedCanvasTexture(key: string, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
   let tex = texCache.get(key) as THREE.CanvasTexture | undefined;
   if (!tex) {
     const c = document.createElement('canvas');

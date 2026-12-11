@@ -1,6 +1,6 @@
 # 「地脉苏醒」设计契约
 
-> 版本：`1.7.0-alpha.2` · 调度见 [GEO-UPDATE-PLAN.md](GEO-UPDATE-PLAN.md) · 更新沿革见 [../CHANGELOG.md](../CHANGELOG.md)
+> 版本：分支开发期 `1.7.0-alpha.2`，集成版收敛为 `1.6.7` · 调度见 [GEO-UPDATE-PLAN.md](GEO-UPDATE-PLAN.md) · 更新沿革见 [../CHANGELOG.md](../CHANGELOG.md)
 > 状态：**已实现**。本文件只钉死不变量与接口口径，不记录版本沿革。
 
 ---
@@ -11,10 +11,10 @@
 
 ## 2. 双真源（最重要的一条）
 
-| 源 | 内容 | 读档行为 |
-| --- | --- | --- |
+| 源   | 内容                                                                     | 读档行为                                                    |
+| ---- | ------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | 状态 | `GeologySystem.current`：`geoAt(seed, dayCount, focus, zone)` 纯函数推导 | 从已入档的 `seed + dayCount` 恢复阶段与强度，**不重放灾害** |
-| 结果 | `world.setBlock(..., record=true)` 记入的 `edits` 差分 | 已落盘的地形改写本身就是结果，**不再二次破坏** |
+| 结果 | `world.setBlock(..., record=true)` 记入的 `edits` 差分                   | 已落盘的地形改写本身就是结果，**不再二次破坏**              |
 
 - **状态可推导 ≠ 结果可重放**：读档只恢复阶段表现（HUD / 粒子 / 事件订阅），不重新排入改写队列。
 - 震中 `geoEpicenter(seed, cycle, focusX, focusZ)` 依赖玩家所在的局部坐标；同一区域确定，跨区移动换震中，这正是「局部灾害」的预期。
@@ -35,11 +35,11 @@
 
 ## 4. 改写口径
 
-| 灾害 | 持久（`record=true`） | 瞬时（`record=false`） |
-| --- | --- | --- |
-| 地震 | 裂缝 `air`、断层错动 `gravel`、塌陷 `air` | — |
-| 火山 | `magma_crust` / `volcanic_rock` / `black_sand` 分层铺开 | — |
-| 海啸 | 上岸冲刷 / 沉积 `sand` | 波前水面 `water`，消退时写回 `air` |
+| 灾害 | 持久（`record=true`）                                   | 瞬时（`record=false`）             |
+| ---- | ------------------------------------------------------- | ---------------------------------- |
+| 地震 | 裂缝 `air`、断层错动 `gravel`、塌陷 `air`               | —                                  |
+| 火山 | `magma_crust` / `volcanic_rock` / `black_sand` 分层铺开 | —                                  |
+| 海啸 | 上岸冲刷 / 沉积 `sand`                                  | 波前水面 `water`，消退时写回 `air` |
 
 - **零新增方块 id**：`GeoMaterial` 是语义名，由组装根 `registry.byNameGet` 映射到既有方块（内置仍 227 种、最大 255、mod 起点 256）。
 - **分帧队列**：`GeoWriteQueue` 每帧最多消费 `GEO.writesPerFrame` 条，单次事件排入不超过 `GEO.maxWritesPerEvent`；不做全图扫描，沿用 `markDirtyAt` + Greedy 脏区块重算与流式加载背压。
@@ -47,12 +47,12 @@
 
 ## 5. 事件契约（`src/services/events/GameEvents.ts`）
 
-| 事件 | 时机 | 载荷要点 |
-| --- | --- | --- |
-| `geo:stress` | 轮次切换 | `day / cycle / stress` |
-| `geo:quake:warning` / `start` / `end` | 阶段边沿 | `day / intensity / magnitude / epicenter / kind` |
-| `geo:eruption:start` / `end` | 火山苏醒 / 平息 | `day / intensity / center` |
-| `geo:tsunami:warning` / `landfall` / `end` | 退潮预警 / 登岸 / 消退 | `day / intensity / front / direction` |
+| 事件                                       | 时机                   | 载荷要点                                         |
+| ------------------------------------------ | ---------------------- | ------------------------------------------------ |
+| `geo:stress`                               | 轮次切换               | `day / cycle / stress`                           |
+| `geo:quake:warning` / `start` / `end`      | 阶段边沿               | `day / intensity / magnitude / epicenter / kind` |
+| `geo:eruption:start` / `end`               | 火山苏醒 / 平息        | `day / intensity / center`                       |
+| `geo:tsunami:warning` / `landfall` / `end` | 退潮预警 / 登岸 / 消退 | `day / intensity / front / direction`            |
 
 事件只在阶段边沿发出，避免每帧事件风暴；插件只读 `current`，不直接调用改写接口。
 
@@ -80,7 +80,7 @@
 
 ## 7. 版本纪律
 
-`src/core/version.ts` 是唯一版本源。本次 `1.7.0-alpha.1` → **`1.7.0-alpha.2`**，`RELEASE` 保持 `v1`：
+`src/core/version.ts` 是唯一版本源。分支开发期为 `1.7.0-alpha.1` → **`1.7.0-alpha.2`**，集成版按「迭代版号不快进」收敛为 **`1.6.7`**，`RELEASE` 保持 `v1`：
 不跨 minor、不跳 `beta` / `rc` / 正式版。后续按 `1.7.0-beta.1` → `1.7.0-rc.1` → `1.7.0` 逐级推进，
 每个预览版对应独立 Prerelease 与完整 `verify`，tag 与 Release 成对。`test:geology` 内含「版本不快进」回归守卫。
 

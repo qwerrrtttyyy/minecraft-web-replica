@@ -1,31 +1,28 @@
-import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { clearModelResourceCache, modelResourceStats } from '../src/entity/modelResources';
 import {
-  buildPig,
-  buildSheep,
-  buildZombie,
-  buildSkeleton,
-  buildCow,
+  buildBee,
   buildChicken,
-  buildRabbit,
+  buildCod,
+  buildCow,
+  buildCrab,
   buildCreeper,
+  buildParrot,
+  buildPig,
+  buildPufferfish,
+  buildRabbit,
+  buildSalmon,
+  buildSheep,
+  buildSkeleton,
   buildSpider,
   buildSquid,
-  buildBee,
-  buildCod,
-  buildSalmon,
-  buildTropicalFish,
-  buildPufferfish,
-  buildCrab,
-  buildParrot,
-  buildVillager,
   buildTrader,
+  buildTropicalFish,
+  buildVillager,
+  buildZombie,
   PlayerModel,
 } from '../src/entity/models';
-import {
-  modelResourceStats,
-  clearModelResourceCache,
-} from '../src/entity/modelResources';
 
 // Vitest node 环境无 DOM：modelResources.sharedCanvasTexture 仅在构造带贴图的模型
 //（玩家史蒂夫头、篮球）时触及 document。此处提供最小 stub，供测试用；
@@ -36,11 +33,12 @@ if (typeof document === 'undefined') {
       ({
         width: 8,
         height: 8,
-        getContext: () => ({
-          fillStyle: '',
-          fillRect: () => {},
-        } as unknown as CanvasRenderingContext2D),
-      } as unknown as HTMLCanvasElement),
+        getContext: () =>
+          ({
+            fillStyle: '',
+            fillRect: () => {},
+          }) as unknown as CanvasRenderingContext2D,
+      }) as unknown as HTMLCanvasElement,
   };
 }
 

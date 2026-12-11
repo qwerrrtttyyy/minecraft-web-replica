@@ -63,7 +63,8 @@ export function resolveResidencyPolicy(
   const residency = overrides.minResidencySec;
   return {
     maxResident: cap !== undefined && Number.isFinite(cap) ? Math.max(1, Math.floor(cap)) : base.maxResident,
-    retentionMargin: margin !== undefined && Number.isFinite(margin) ? Math.max(2, Math.floor(margin)) : base.retentionMargin,
+    retentionMargin:
+      margin !== undefined && Number.isFinite(margin) ? Math.max(2, Math.floor(margin)) : base.retentionMargin,
     minResidencySec:
       residency !== undefined && Number.isFinite(residency) ? Math.max(0, residency) : base.minResidencySec,
   };

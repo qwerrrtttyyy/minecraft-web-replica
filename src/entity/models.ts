@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { BALL } from './basketball';
 import {
+  sharedBasic,
   sharedBoxGeometry,
-  sharedSphereGeometry,
+  sharedCanvasTexture,
   sharedLambert,
   sharedMappedLambert,
-  sharedBasic,
-  sharedCanvasTexture,
+  sharedSphereGeometry,
 } from './modelResources';
 
 /**
@@ -18,12 +18,7 @@ import {
 
 const lambert = (color: number) => sharedLambert(color);
 
-function box(
-  w: number,
-  h: number,
-  d: number,
-  mat: THREE.Material | THREE.Material[],
-): THREE.Mesh {
+function box(w: number, h: number, d: number, mat: THREE.Material | THREE.Material[]): THREE.Mesh {
   const m = new THREE.Mesh(sharedBoxGeometry(w, h, d), mat);
   return m;
 }
@@ -86,7 +81,14 @@ function steveHeadMaterials(): THREE.Material[] {
   });
   const mk = (key: string, t: THREE.Texture) => sharedMappedLambert(key, t);
   // BoxGeometry 材质顺序: +x -x +y -y +z -z；正面朝 +z
-  return [mk('steve:side', side), mk('steve:side', side), mk('steve:top', top), mk('steve:skin', skin), mk('steve:front', front), mk('steve:top', top)];
+  return [
+    mk('steve:side', side),
+    mk('steve:side', side),
+    mk('steve:top', top),
+    mk('steve:skin', skin),
+    mk('steve:front', front),
+    mk('steve:top', top),
+  ];
 }
 
 export class PlayerModel {
@@ -796,14 +798,16 @@ export function buildBee(): MobModel {
   const furLight = lambert(0xf6d25a);
   const stripe = lambert(0x2a2418);
   const eyeM = lambert(0x141414);
-  const wingMat = sharedBasic('bee:wing', () =>
-    new THREE.MeshBasicMaterial({
-      color: 0xdff4ff,
-      transparent: true,
-      opacity: 0.55,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
+  const wingMat = sharedBasic(
+    'bee:wing',
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: 0xdff4ff,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
   );
   // 身体：略呈椭圆的盒装，长度沿 z 轴
   const body = box(0.46, 0.36, 0.6, fur);
@@ -928,14 +932,16 @@ export function buildParrot(): MobModel {
   const red = lambert(0xd43a3a);
   const beakM = lambert(0xe8b83a);
   const eyeM = lambert(0x141414);
-  const wingMat = sharedBasic('parrot:wing', () =>
-    new THREE.MeshBasicMaterial({
-      color: 0xd43a3a,
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
+  const wingMat = sharedBasic(
+    'parrot:wing',
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: 0xd43a3a,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
   );
   // 身体：略瘦长的盒装，头在前上
   const body = box(0.3, 0.3, 0.44, feather);

@@ -129,10 +129,26 @@ const checks = [
     pkg.scripts.verify.includes('test:wasteland'),
     'package.json verify 应包含 test:wasteland',
   ],
-  ['verify 链包含 test:prairie', pkg.scripts.verify.includes('test:prairie'), 'package.json verify 应包含 test:prairie'],
-  ['verify 链包含 test:geology', pkg.scripts.verify.includes('test:geology'), 'package.json verify 应包含 test:geology'],
-  ['verify 链包含 test:snowpeak', pkg.scripts.verify.includes('test:snowpeak'), 'package.json verify 应包含 test:snowpeak'],
-  ['verify 链包含 test:distant-horizon', pkg.scripts.verify.includes('test:distant-horizon'), 'package.json verify 应包含 test:distant-horizon'],
+  [
+    'verify 链包含 test:prairie',
+    pkg.scripts.verify.includes('test:prairie'),
+    'package.json verify 应包含 test:prairie',
+  ],
+  [
+    'verify 链包含 test:geology',
+    pkg.scripts.verify.includes('test:geology'),
+    'package.json verify 应包含 test:geology',
+  ],
+  [
+    'verify 链包含 test:snowpeak',
+    pkg.scripts.verify.includes('test:snowpeak'),
+    'package.json verify 应包含 test:snowpeak',
+  ],
+  [
+    'verify 链包含 test:distant-horizon',
+    pkg.scripts.verify.includes('test:distant-horizon'),
+    'package.json verify 应包含 test:distant-horizon',
+  ],
   [
     'verify 链包含 test:desert 与 test:desert-perf',
     pkg.scripts.verify.includes('test:desert-perf') && /test:desert(?!-perf)/.test(pkg.scripts.verify),

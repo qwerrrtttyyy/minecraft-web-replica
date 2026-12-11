@@ -11,8 +11,8 @@
 | [MOD-SYSTEM.md](MOD-SYSTEM.md)                     | mod 系统：七项已定决策、启动时序契约、失败降级、id / 图集天花板与后续阶段          |
 | [PROJECT-EXPERIENCE.md](PROJECT-EXPERIENCE.md)     | 改代码前必读：硬规则索引与常见排查指针                                             |
 | [TESTING.md](TESTING.md)                           | 测试体系、Vitest 入口、各测试组职责与断言数                                        |
-| [GEO-UPDATE.md](GEO-UPDATE.md)                     | 地脉苏醒设计契约：应力轴 / 三灾害联动 / 改写口径 / 双真源 / 版本纪律              |
-| [GEO-UPDATE-PLAN.md](GEO-UPDATE-PLAN.md)           | 地脉苏醒调度与版本轨草案（已实现，保留作沿革参考）                                |
+| [GEO-UPDATE.md](GEO-UPDATE.md)                     | 地脉苏醒设计契约：应力轴 / 三灾害联动 / 改写口径 / 双真源 / 版本纪律               |
+| [GEO-UPDATE-PLAN.md](GEO-UPDATE-PLAN.md)           | 地脉苏醒调度与版本轨草案（已实现，保留作沿革参考）                                 |
 | [EXPERIMENTS.md](EXPERIMENTS.md)                   | 3D 优化的受控实验：设置 / 原始数据 / 结论与复现                                    |
 | [RUST_PLUGIN_V2.md](RUST_PLUGIN_V2.md)             | Rust 插件 V2：两种 WASM 载体、编译层服务注册、worldgen:column 矿脉扩展             |
 | [agent/RUNBOOK.md](agent/RUNBOOK.md)               | 运作手册：开发流程、基线命令、运行时诊断、常见问题                                 |

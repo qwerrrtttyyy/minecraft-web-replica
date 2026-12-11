@@ -519,7 +519,6 @@ export function buildStructure(kind: StructureKind, palette: StructurePalette): 
     return { kind, width: 7, height: 4, depth: 7, blocks };
   }
 
-
   if (kind === 'haystack') {
     // 圆锥形干草堆：3×3 底 + 2×2 中层 + 单顶，全部用干草捆
     for (let dz = 0; dz < 3; dz++) {

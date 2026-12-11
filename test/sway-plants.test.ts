@@ -9,14 +9,10 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import {
-  SWAY_PLANTS,
-  SWAY_RULES,
-  planSwaySpawn,
-} from '../src/plugins/builtin/botanySway';
+import { builtinPlugins } from '../src/plugins/builtin';
+import { planSwaySpawn, SWAY_PLANTS, SWAY_RULES } from '../src/plugins/builtin/botanySway';
 import type { PlantRule, PlantRuleContext } from '../src/world/plantRules';
 import type { WindSample } from '../src/world/wind';
-import { builtinPlugins } from '../src/plugins/builtin';
 
 const planSpawn = planSwaySpawn;
 
@@ -33,7 +29,17 @@ function rule(id: string): PlantRule {
 }
 
 /** 确定性 fake ctx：平坦世界 y=20 草方块，风场与随机数可注入 */
-function makeCtx(plantName: string, opts: Partial<{ wind: WindSample; rng: number; daylight: number; weather: string; season: string; solidNeighbors: boolean }> = {}) {
+function makeCtx(
+  plantName: string,
+  opts: Partial<{
+    wind: WindSample;
+    rng: number;
+    daylight: number;
+    weather: string;
+    season: string;
+    solidNeighbors: boolean;
+  }> = {},
+) {
   const wind: WindSample = opts.wind ?? { dx: 1, dz: 0, strength: 0.3, gust: 0.1 };
   const rngValue = opts.rng ?? 0.99; // 缺省恒 > 所有可能的概率门槛 → 概率分支不触发
   const id = plant(plantName).id;
@@ -65,12 +71,13 @@ function makeCtx(plantName: string, opts: Partial<{ wind: WindSample; rng: numbe
     isSolid: (x, y, z) => y <= 20 || (opts.solidNeighbors === true && !(x === 10 && z === 10)),
     biome: () => 'plains',
     surface: () => 20,
-    neighbors: (x, y, z) => [
-      [x + 1, y, z],
-      [x - 1, y, z],
-      [x, y, z + 1],
-      [x, y, z - 1],
-    ] as [number, number, number][],
+    neighbors: (x, y, z) =>
+      [
+        [x + 1, y, z],
+        [x - 1, y, z],
+        [x, y, z + 1],
+        [x, y, z - 1],
+      ] as [number, number, number][],
     day: () => 3,
     season: () => opts.season ?? 'spring',
     weather: () => opts.weather ?? 'clear',

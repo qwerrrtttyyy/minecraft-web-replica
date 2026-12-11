@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeFrames, summarizeLongTasks, type FrameSummary } from '../src/diagnostics/benchStats';
+import { type FrameSummary, summarizeFrames, summarizeLongTasks } from '../src/diagnostics/benchStats';
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
