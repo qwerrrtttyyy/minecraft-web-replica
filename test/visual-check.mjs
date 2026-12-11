@@ -136,7 +136,7 @@ try {
     el.value = '2026';
   });
   await page.click('.create-actions .mc-btn-big');
-  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 60000 });
+  await page.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 60000 });
   await page.evaluate(() => {
     window.__mc.chunks.setRenderDistance(4);
     // 冻结昼夜，避免截图期间光照漂移
@@ -484,7 +484,7 @@ try {
     el.value = '2026';
   });
   await legacyPage.click('.create-actions .mc-btn-big');
-  await legacyPage.waitForFunction('window.__mc.mode === "playing"', { timeout: 60000 });
+  await legacyPage.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 60000 });
   await sleep(2500);
   const legacy = await legacyPage.evaluate(() => ({
     preset: window.__mc.postFx.preset,

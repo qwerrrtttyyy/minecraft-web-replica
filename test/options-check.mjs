@@ -272,7 +272,7 @@ try {
   await page.evaluate(() => {
     document.querySelector('.create-actions .mc-btn-big')?.click();
   });
-  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 90000 });
+  await page.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 90000 });
   await sleep(1500);
   await page.keyboard.press('Escape');
   await page.waitForFunction('window.__mc.hud.menuOpen', { timeout: 10000 }).catch(() => {});
@@ -603,7 +603,7 @@ try {
 
   // 「显示调试信息」常显：回到游戏后调试面板应在场
   await clickText(page, '.menu-panel .mc-btn', '继续游戏');
-  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 60000 });
+  await page.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 60000 });
   // 调试面板由渲染循环逐帧刷新，等它真的在场再断言
   const debugShown = await page
     .waitForFunction(
@@ -887,7 +887,7 @@ try {
   await mob.evaluate(() => {
     document.querySelector('.create-actions .mc-btn-big')?.click();
   });
-  await mob.waitForFunction('window.__mc.mode === "playing"', { timeout: 90000 });
+  await mob.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 90000 });
   await sleep(2500);
   const touchUi = await mob.evaluate(() => ({
     visible: getComputedStyle(document.querySelector('.touch-ui')).display !== 'none',

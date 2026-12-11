@@ -71,9 +71,11 @@ async function openPage(browser, mobile, url = URL_UNDER_TEST) {
  * 只报「Waiting failed: 40000ms exceeded」时无法区分「没点中创建」「reload 后 WebGL 起不来」
  * 「还在加载」三种情况，CI 日志里看不到任何线索（曾因此盲猜一轮）。
  */
-async function waitPlaying(page, label, errors = [], timeout = 40000) {
+async function waitPlaying(page, label, errors = [], timeout = 60000) {
   try {
-    await page.waitForFunction('window.__mc.mode === "playing"', { timeout });
+    // 谓词用可选链：reload 期间 __mc 尚未挂载，直接取 .mode 会在页面里抛 TypeError，
+    // 被记成 pageerror 后轮询永远不会命中（实测 CI 里 mode 已是 playing 却仍判超时）。
+    await page.waitForFunction(() => window.__mc?.mode === 'playing', { timeout });
   } catch (e) {
     const state = await page
       .evaluate(() => ({
@@ -159,7 +161,11 @@ try {
     await uiPage.$eval('.create-seed', (el) => {
       el.value = '2026';
     });
+    // 创建会 location.reload()：先等新文档就位（performance.timeOrigin 变化），
+    // 再等状态机，避免在旧文档被销毁的窗口里轮询。
+    const timeOrigin = await uiPage.evaluate(() => performance.timeOrigin);
     await uiPage.click('.create-actions .mc-btn-big');
+    await uiPage.waitForFunction((t) => performance.timeOrigin !== t, { timeout: 60000 }, timeOrigin);
     await waitPlaying(uiPage, '标题选创造后进入世界', uiErrors);
     ok('标题选创造后进入世界即为创造模式', await uiPage.evaluate(() => window.__mc.gameMode === 'creative'));
 
@@ -1328,7 +1334,7 @@ try {
     JSON.stringify(titleButtons),
   );
   await r.page.evaluate(() => window.__mc.startGame(true));
-  await r.page.waitForFunction('window.__mc.mode === "playing"', { timeout: 40000 });
+  await r.page.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 40000 });
   await sleep(400);
   ok('继续游戏保持生存模式', await r.page.evaluate(() => window.__mc.survival.mode === 'survival'));
   ok('继续游戏恢复背包', await r.page.evaluate(() => window.__mc.survival.inventory.size > 0));
@@ -1509,7 +1515,7 @@ try {
     const url = `${URL_UNDER_TEST}${URL_UNDER_TEST.includes('?') ? '&' : '?'}mesher=main&greedy=0`;
     const { page: fb, errors: ferr } = await openPage(browser, false, url);
     await fb.evaluate(() => window.__mc.startGame(false));
-    await fb.waitForFunction('window.__mc.mode === "playing"', { timeout: 40000 });
+    await fb.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 40000 });
     const fbState = await fb.evaluate(async () => {
       const mc = window.__mc;
       for (let i = 0; i < 50; i++) {
