@@ -1073,5 +1073,3 @@ export interface ResolvedProfile {
   shallowPatchChance: number;
   shallowPatchId: number;
 }
-
-/** 单区块生成的共享上下文：列信息、高度网格与坐标换算只构建一次 */

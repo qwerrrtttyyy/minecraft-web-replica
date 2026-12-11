@@ -25,10 +25,21 @@ const generatorSrc = read('src/world/generator.ts');
 const terrainTypesSrc = existsSync('src/world/terrainTypes.ts') ? read('src/world/terrainTypes.ts') : '';
 
 /** 群系真源：BiomeId 联合成员数（新增群系只在联合末尾追加，文档计数以它为准） */
-const biomeUnion =
-  terrainTypesSrc.match(/export type BiomeId\s*=\s*([\s\S]*?);/) ??
-  generatorSrc.match(/export type BiomeId\s*=\s*([\s\S]*?);/);
-const BIOME_COUNT = biomeUnion ? [...biomeUnion[1].matchAll(/\|\s*'([a-z_]+)'/g)].length : 0;
+const biomeIn = (src) => {
+  const m = src.match(/export type BiomeId\s*=\s*([\s\S]*?);/);
+  return m ? [...m[1].matchAll(/\|\s*'([a-z_]+)'/g)].map((x) => x[1]) : null;
+};
+const fromTypes = biomeIn(terrainTypesSrc);
+const fromGenerator = biomeIn(generatorSrc);
+/**
+ * 1.6.7 起 BiomeId 只在 terrainTypes.ts 声明，generator.ts 用 export * 再导出。
+ * 兜底只在「terrainTypes 里没有」时生效；两处都声明且成员不一致 = 真源分叉，
+ * 必须报错——否则复制一份过期的 BiomeId 就能让群系计数门禁静默失效。
+ */
+const BIOME_IDS = fromTypes ?? fromGenerator ?? [];
+const BIOME_SOURCE_SPLIT =
+  fromTypes !== null && fromGenerator !== null && fromTypes.join(',') !== fromGenerator.join(',');
+const BIOME_COUNT = BIOME_IDS.length;
 
 /** 提取文档中的群系计数声明（两种句式：「群系…共 N 个」与「N 个群系」） */
 const counts = (text, re) => [...text.matchAll(re)].map((m) => Number(m[1] ?? m[2]));
@@ -71,6 +82,11 @@ const checks = [
     'BiomeId 真源可解析（群系计数声明的唯一基准）',
     BIOME_COUNT > 0,
     'src/world/terrainTypes.ts（或 generator.ts）的 BiomeId 联合类型解析失败，check-docs 无法推导群系数量',
+  ],
+  [
+    'BiomeId 真源未分叉（terrainTypes 与 generator 不得各写一份）',
+    !BIOME_SOURCE_SPLIT,
+    'src/world/terrainTypes.ts 与 src/world/generator.ts 都声明了 BiomeId 且成员不一致：只保留 terrainTypes.ts 一份（generator 用 export *）',
   ],
   [
     `README 群系计数声明全部等于真源 ${BIOME_COUNT} 个`,

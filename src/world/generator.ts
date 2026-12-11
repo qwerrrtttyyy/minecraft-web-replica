@@ -55,6 +55,7 @@ import {
 /** 单个生成阶段的执行器：改写列数据，runStage 只负责按世界类型查表调度，无 per-type if。 */
 export type StageRunner = (this: DefaultGenerator, ctx: GenContext, data: Uint16Array) => void;
 
+/** 单区块生成的共享上下文：列信息、高度网格与坐标换算只构建一次 */
 interface GenContext {
   cx: number;
   cz: number;
