@@ -91,6 +91,11 @@
   save / plugins 四个命名空间」扩到**全部 16 个命名空间 + 顶层方法**的双向分类——写集合
   必须入对应权限、只读集合不得入表、未分类即失败；顶层方法必须挂权限或列入
   `SAFE_TOP_LEVEL`（version / release / batch / batchAsync）。新增 API 方法时静默漏权会直接 CI 失败。
+- **背包一键整理**：合成界面标题栏新增「整理」按钮，把生存背包按「方块（id 升序）→
+  物品（键名字典序）→ 未知键」重排（`SurvivalState.sortInventory`，纯确定性排序）；
+  只影响展示与存档顺序，数量与键集合不变，已按该顺序排列时为无操作。按钮经
+  `CraftingHost.sortMaterials?()` 可选回调下发，宿主不支持时不渲染入口。行为由
+  `test/inventory-sort.test.ts` 五项回归锁定。
 
 ### 性能
 
@@ -128,6 +133,10 @@
   来源由手写 deny 桩换成权限表；已声明 `plugins:manage` 的插件行为不变。
 - **`api.engine` 是破坏性收窄**：第三方 mod 若读取过引擎句柄（`scene` / `renderer` /
   `dispose` 等）会拿到 `undefined`；项目内置插件与示例均未使用，正常 mod 只读诊断字段即可平滑迁移。
+- **与 main（1.6.5 荒芜的大陆）合流**：main 已占用 `1.6.5`，本工程迭代顺延为
+  **`1.6.6`**；合流时同步收口 main 带出的两处欠账——`world.getGenPayload` 补入只读
+  分类（权限表与 `permission-table-check.cjs` 同步）、main 新增的 `experiment-post.mjs`
+  探针与 `test:post-fx-logic` 入口补登进 verify 清单（否则清单自检失败）。
 - 不改世界状态、方块 id、存档格式与联机协议；无新增依赖。
 
 ### 验证
@@ -139,12 +148,13 @@
   engine 只读视图（活值转发、句柄不可见）用例。
 - `test/permission-table-check.cjs`：**68 条权限路径 · 16 个命名空间全量分类 · 顶层 16 项**全过
   （含 engine 视图与 EngineView interface 双向一致）。
-- `npm run test:vitest` 全量 **494 项 / 75 文件**全过（新增 `test/furnace.test.ts` 五项）；
+- `npm run test:vitest` 全量 **511 项 / 79 文件**全过（含新增 `test/furnace.test.ts` 五项、
+  `test/inventory-sort.test.ts` 五项；rebase 到 main 后总口径随之扩大）；
   `typecheck` 0 error；`biome check` 0 error；`build` 单文件产物通过；
-  `check:version` / `check:docs` / `run-verify --check`（75 用例 / 7 分组清单自检）全过。
-  上述每帧小分配清理（AI / 风场 / 快照 / 边沿过滤）落地后同样重跑了
-  typecheck / biome / vitest 494 项 / build / permission-table-check / check:version /
-  run-verify --check，全部通过；这些为行为保持型改动，由既有 AI 与交互用例兜底。
+  `check:version` / `check:docs` / `run-verify --check`（77 用例 / 7 分组 / 11 手动入口清单自检）全过。
+  上述每帧小分配清理（AI / 风场 / 快照 / 边沿过滤）与背包整理落地后同样重跑了
+  typecheck / biome / vitest 全量 / build / permission-table-check / check:version /
+  check:docs / run-verify --check，全部通过；小分配清理为行为保持型改动，由既有 AI 与交互用例兜底。
 
 ## [1.6.4] 热带风光 - 2026-12-05
 

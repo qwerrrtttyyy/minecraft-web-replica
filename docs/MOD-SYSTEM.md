@@ -38,7 +38,7 @@
 | **冲突策略** | **默认报错 + 显式 override**：registry 层 `register(entry, { override: true })`；manifest 声明覆盖是 P2。`priority` 只影响加载顺序，**不产生覆盖语义**。 | 静默覆盖是 mod 生态最经典的事故源：两个 mod 都改同一配方，谁赢取决于加载顺序，玩家查不出来。显式声明让冲突在注册时炸掉，而不是在运行时表现成「数值不对」。     | 两个 mod 想改同一条目时必须有一个声明 override，否则加载失败；P2 之前没有 manifest 层，只能靠代码里传 `override`。                                                                                 |
 | **存档迁移** | **直接升 v3，不兼容 v2**。v2 及更早判为 `legacy`（不是 `corrupt`），备份后新建世界。                                                                     | v2 的 `edits` 存的是数字 id，与 palette 索引无法混用；写一个 v2→v3 转换器要猜「当时的 id 现在叫什么」，而方块表已经改过多次，猜错比不转更糟。                  | 老存档不能续玩。所以 `legacy` 必须与 `corrupt` 分开处理：备份原档 + 明确告知，不能当损坏静默丢掉。                                                                                                 |
 
-**插件可见面（v1.6.5 治理收口）**：`scopeAPI` 给每个插件一份按权限裁剪的 API 副本，除
+**插件可见面（v1.6.6 治理收口）**：`scopeAPI` 给每个插件一份按权限裁剪的 API 副本，除
 命名空间白名单外还有两条硬性收窄：
 
 - **顶层方法必须显式分类**：要么挂进 `WRITE_CAPABILITIES`，要么列入 `SAFE_TOP_LEVEL`
@@ -88,7 +88,7 @@ plugins.registerBuiltin + enable  // mod / 内置内容在这里注册（方块�
 | mod 走运行期 `enable`      | 首次载档正常，第二次进游戏熔炉空了             | 首次是降级前注册、二次是降级后才注册，时序不同 |
 | 注册晚于首个 `initialLoad` | 方块在存档里存在，但区块里画不出来             | 差分只在区块生成时落到 `chunk.data`            |
 
-**注册刷新的合并（v1.6.5）**：每次 `registerBlock` / `registerTile` 都会立即触发一次宿主刷新
+**注册刷新的合并（v1.6.6）**：每次 `registerBlock` / `registerTile` 都会立即触发一次宿主刷新
 （HUD 面板重建 + `ChunkManager.invalidateConfig` —— 全部网格重排 + 配置下发 Worker），
 每个数据表注册（配方 / 熔炼 / 燃料 / 食物 / 可燃）触发 `rebuildContentIndex`
 （JEI 倒排表 + 合成面板全量重建）。批量注册 mod 内容时，默认成本是「注册数 × 全量重建」。

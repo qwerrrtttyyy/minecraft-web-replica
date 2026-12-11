@@ -146,7 +146,7 @@ const WRITE_CAPABILITIES: Record<PluginPermission, readonly string[][]> = {
 };
 
 /**
- * 顶层白名单中无副作用 / 纯读的方法（v1.6.5）：不受 WRITE_CAPABILITIES 约束是
+ * 顶层白名单中无副作用 / 纯读的方法（v1.6.6）：不受 WRITE_CAPABILITIES 约束是
  * *显式决定*——version/release 是版本号，batch/batchAsync 只是刷新合并机制，
  * 自身不写任何状态。新增顶层方法必须二选一：挂进 WRITE_CAPABILITIES，或加入本
  * 清单并写明理由；由 test/permission-table-check.cjs 机械固化，防止「顶层漏权」。
@@ -154,7 +154,7 @@ const WRITE_CAPABILITIES: Record<PluginPermission, readonly string[][]> = {
 export const SAFE_TOP_LEVEL = ['version', 'release', 'batch', 'batchAsync'] as const;
 
 /**
- * engine 只读诊断视图字段（v1.6.5 治理收口）：旧实现把整个 Engine 句柄整段复制给
+ * engine 只读诊断视图字段（v1.6.6 治理收口）：旧实现把整个 Engine 句柄整段复制给
  * 插件（零权限即可 dispose()/start()、注入 onRawFrame、拿 scene/renderer/camera/
  * systems、改 paused/cameraOwner）。现只转发这几个只读标量，其余一律不可见。
  */
@@ -268,7 +268,17 @@ const API_NAMESPACES: Readonly<Record<string, readonly string[]>> = {
     'pollinate',
   ],
   diagnostics: ['run', 'last'],
-  world: ['seed', 'getBlock', 'setBlock', 'decorate', 'surfaceHeight', 'biomeAt', 'terrain', 'raycast'],
+  world: [
+    'seed',
+    'getBlock',
+    'setBlock',
+    'decorate',
+    'getGenPayload',
+    'surfaceHeight',
+    'biomeAt',
+    'terrain',
+    'raycast',
+  ],
   player: ['position', 'teleport', 'setFly', 'setCamera', 'break', 'place', 'selectedBlock'],
   time: ['get', 'set', 'setDayLength', 'text'],
   entities: ['spawn', 'list'],
@@ -309,7 +319,7 @@ const API_NAMESPACES: Readonly<Record<string, readonly string[]>> = {
   ],
   // 不透明门面：整段复制（见 OPAQUE_NAMESPACES）
   blocks: [],
-  // 引擎只读诊断视图（v1.6.5）：句柄与写入口不开放，字段清单见 ENGINE_VIEW_KEYS
+  // 引擎只读诊断视图（v1.6.6）：句柄与写入口不开放，字段清单见 ENGINE_VIEW_KEYS
   engine: [...ENGINE_VIEW_KEYS],
 };
 
