@@ -105,7 +105,7 @@ src/
 ├── core/              引擎内核：主循环、类型常量、唯一版本源；events.ts 仅兼容再导出
 ├── services/          服务层：ServiceContainer（类型化 DI）/ events/ / plugins/
 ├── api/               CraftAPI 门面（薄适配层，兼容旧 22 项 + plugins / events 命名空间）
-├── world/             体素世界：world / chunkManager / generator / mesher / light / botany / workerPool
+├── world/             体素世界：world / chunkManager / generator / terrainTypes（生成器声明与群系表）/ mesher / light / botany / workerPool
 ├── gfx/               渲染：atlas（程序化像素纹理）/ sky / particles / highlight
 ├── player/            玩家：player / physics / survival / crafting（合成规则，纯逻辑）
 ├── entity/            实体：entity / models / tnt

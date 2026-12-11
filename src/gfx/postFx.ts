@@ -129,8 +129,6 @@ export class PostFX {
   private pixelRatio = 1;
 
   private time = 0;
-  /** 目标 mood（由 setMouth 写入），render 按 dt 平滑逼近 */
-  private moodTarget = { daylight: 1, darkness: 1, flash: 0, lowSun: 0 };
   /** 平滑后的 mood（避免切换天气 / 昼夜跳变时画面闪动） */
   private moodCur = { daylight: 1, darkness: 1, flash: 0, lowSun: 0 };
   private underwater = 0;
@@ -198,11 +196,9 @@ export class PostFX {
     const flashStep = Math.min(1, dt * 60) * 0.25;
     if (!this._moodInited) {
       this.moodCur = { daylight, darkness, flash, lowSun };
-      this.moodTarget = { daylight, darkness, flash, lowSun };
       this._moodInited = true;
       return;
     }
-    this.moodTarget = { daylight, darkness, flash, lowSun };
     this.moodCur.daylight += (daylight - this.moodCur.daylight) * step;
     this.moodCur.darkness += (darkness - this.moodCur.darkness) * step;
     this.moodCur.flash += (flash - this.moodCur.flash) * flashStep;

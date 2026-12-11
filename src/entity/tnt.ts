@@ -19,9 +19,9 @@ export class PrimedTnt {
     atlas: TextureAtlas,
     registry: BlockRegistry,
     private scene: THREE.Scene,
-    private x: number,
-    private y: number,
-    private z: number,
+    x: number,
+    y: number,
+    z: number,
     private onExplode: (x: number, y: number, z: number, radius: number) => void,
   ) {
     const def = registry.byNameGet('tnt')!;
