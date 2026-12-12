@@ -199,8 +199,11 @@ export const multiplayerPlugin: PluginDefinition = {
       if (link.role !== 'guest' || body.by !== link.selfId) return;
       if (!d.survival.addDrop(body.name, body.count)) ctx.log('拾取失败（物品未注册）', body.name);
     });
-    // 远端实体受击反馈：把宿主的 ENTITY_HURT 变成镜像上的短促放大脉冲
-    const offEntityHurt = link.onRemoteEntityHurt((body) => entityPool.flash(body.netId));
+    // 远端实体受击反馈：普通伤害 → 短促放大；致死（fatal）→ 倒地淡出而不是瞬间消失
+    const offEntityHurt = link.onRemoteEntityHurt((body) => {
+      if (body.fatal) entityPool.kill(body.netId);
+      else entityPool.flash(body.netId);
+    });
 
     // ---- v6 生物 → 远端玩家：宿主侧周期扫描并广播伤害（权威在宿主） ----
     // 暂停 / 菜单时实体模拟不推进，扫描也必须停——否则访客会在宿主暂停期间持续掉血

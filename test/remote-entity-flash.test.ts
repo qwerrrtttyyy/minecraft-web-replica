@@ -52,6 +52,24 @@ describe('RemoteEntityPool.flash（远端受击反馈）', () => {
     expect(() => pool.flash('missing')).not.toThrow();
   });
 
+  it('致死触发倒地淡出：DESPAWN 不抢拍，动画结束后才移除', async () => {
+    const { pool } = makePool();
+    spawn(pool, 'm-3');
+    const obj = (pool as unknown as { entries: Map<string, { like: { object: THREE.Object3D } }> }).entries.get('m-3')!
+      .like.object;
+
+    pool.kill('m-3');
+    pool.update(0.016);
+    expect(obj.rotation.x).toBeLessThan(0); // 正在倒
+    // 宿主紧随其后的 DESPAWN 不应让它瞬间消失
+    pool.applyDespawn({ kind: 0, netId: 'm-3' });
+    expect((pool as unknown as { entries: Map<string, unknown> }).entries.has('m-3')).toBe(true);
+
+    await new Promise((r) => setTimeout(r, 650));
+    pool.update(0.016);
+    expect((pool as unknown as { entries: Map<string, unknown> }).entries.has('m-3')).toBe(false);
+  });
+
   it('重复触发幂等（不叠加）', () => {
     const { pool } = makePool();
     spawn(pool, 'm-2');

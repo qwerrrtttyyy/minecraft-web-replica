@@ -369,3 +369,9 @@
   仅脉冲期改缩放，结束自动归位，无常态开销。
 - **测试**：`test/remote-entity-flash.test.ts`（2 例），登记进 verify / verify:node、
   清单 kernel 组与 CI 阶段 4。
+
+### PR-12 死亡镜像倒地淡出（feat/multiplayer-v3，未合并）
+
+- `RemoteEntityPool.kill(netId)`：致死一击（`ENTITY_HURT.fatal`）触发 500ms 倒地 + 下沉 +
+  缩小动画；期间宿主随后发来的 `ENTITY_DESPAWN` 不抢拍（dying 守卫），播完才移除。
+- 普通伤害仍走 `flash()` 短促放大。测试补一条（倒地 → DESPAWN 不提前消失 → 动画结束移除）。

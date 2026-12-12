@@ -37,11 +37,17 @@ interface Entry {
   baseScale: number;
   /** 受击反馈截止时刻（performance.now() 毫秒） */
   hitUntil: number;
+  /** 已触发死亡动画（宿主标了 fatal；此后等 DESPAWN 也不立即消失） */
+  dying: boolean;
+  /** 死亡动画起点（performance.now() 毫秒） */
+  deadAt: number;
 }
 
 /** 受击反馈时长与幅度：短促的放大脉冲，避免遮挡模型本体 */
 const HIT_FLASH_MS = 220;
 const HIT_SCALE_BOOST = 1.16;
+/** 死亡倒地+淡出时长 */
+const DEATH_MS = 500;
 
 /** 与玩家侧一致：新位置趋近速率 */
 const APPROACH_RATE = 12;
@@ -86,6 +92,8 @@ export class RemoteEntityPool {
       animPhase: 0,
       baseScale: like.object.scale.x || 1,
       hitUntil: 0,
+      dying: false,
+      deadAt: 0,
     });
     const entry = this.entries.get(event.netId)!;
     this.scene.add(like.object);
@@ -96,9 +104,19 @@ export class RemoteEntityPool {
   applyDespawn(event: EntityDespawnEvent): void {
     const entry = this.entries.get(event.netId);
     if (!entry) return;
+    // 已经触发死亡动画的，交给 update 播完倒地淡出，不抢拍
+    if (entry.dying) return;
     this.scene.remove(entry.like.object);
     entry.like.dispose?.();
     this.entries.delete(event.netId);
+  }
+
+  /** 致死一击（ENTITY_HURT.fatal）：开始倒地淡出，而不是等 DESPAWN 瞬间消失 */
+  kill(netId: string): void {
+    const entry = this.entries.get(netId);
+    if (!entry || entry.dying) return;
+    entry.dying = true;
+    entry.deadAt = globalThis.performance?.now?.() ?? Date.now();
   }
 
   /** 宿主批量位移：只更新目标点，平滑交给 update */
@@ -126,6 +144,19 @@ export class RemoteEntityPool {
     const alpha = 1 - Math.exp(-APPROACH_RATE * dt);
     const twoPi = Math.PI * 2;
     const now = (globalThis.performance?.now?.() ?? Date.now()) as number;
+    // 死亡动画先行：倒地 + 下沉 + 缩小，播完移除（DESPAWN 若已到则被 dying 守卫挡下）
+    for (const [id, entry] of [...this.entries]) {
+      if (!entry.dying) continue;
+      const t = Math.min(1, (now - entry.deadAt) / DEATH_MS);
+      entry.like.object.rotation.x = -Math.PI * 0.5 * t;
+      entry.like.object.position.y = entry.pos.y - 0.3 * t;
+      entry.like.object.scale.setScalar(Math.max(0.0001, entry.baseScale * (1 - 0.4 * t)));
+      if (t >= 1) {
+        this.scene.remove(entry.like.object);
+        entry.like.dispose?.();
+        this.entries.delete(id);
+      }
+    }
     for (const entry of this.entries.values()) {
       const obj = entry.like.object;
       const prevX = obj.position.x;
