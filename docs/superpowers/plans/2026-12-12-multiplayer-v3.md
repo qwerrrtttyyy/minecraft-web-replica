@@ -173,3 +173,17 @@
   链路只搬运，仲裁由装配根注入（下一步接线）。
 - **验证**：`test/multiplayer-combat-protocol.test.ts`（4 例）已登记进 verify / verify:node、
   测试清单 kernel 组与 CI 阶段 4。
+
+### PR-4b 宿主仲裁接线（feat/multiplayer-v3，未合并）
+
+- `core:multiplayer` 订阅 `link.onGuestAttack`：新增导出纯函数 `arbitrateGuestAttack()`——
+  打生物按 netId 找本端实体、经 `player:attack` 管道算伤害后本地 `hurt`，广播 `ENTITY_HURT`；
+  打玩家广播 `DAMAGE`，目标为宿主时就地 `SurvivalState.damage`（护甲减伤自动生效）。
+- 宿主自身 `survival:damage` / `survival:death` 转广播 `DAMAGE` / `PLAYER_DEATH`；
+  访客侧只对「target == 自己」的 `DAMAGE` 就地落账（同样过自己的 `combat:damage-incoming`），
+  避免回声与重复扣血。
+- `MultiplayerLink` 增 `selfId` 只读 getter（状态帧与战斗结算共用同一标识）。
+- 测试补一条宿主仲裁用例（mob 命中/缺失目标、玩家目标广播与本地落账）；
+  `npm run verify:node` 全绿。
+- **尚未接线**：访客侧「攻击输入 → ATTACK_INTENT」的本地拦截（需要玩家准星目标与远端镜像位置的对齐），
+  列入 PR-5 前的收尾项。

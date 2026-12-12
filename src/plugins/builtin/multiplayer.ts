@@ -1,9 +1,14 @@
+import type { EntityManager } from '../../entity/entity';
 import { RemoteEntityPool } from '../../entity/remoteEntities';
 import { RemotePlayerRenderer } from '../../entity/remotePlayers';
+import { knockbackOf } from '../../player/combatRules';
+import { resolveAttack } from '../../player/playerHooks';
+import type { SurvivalState } from '../../player/survival';
 import { DEFAULT_TRANSPORT_ID, TOKENS } from '../../services';
-import type { PluginDefinition } from '../../services/plugins';
-import { EXTENSION_POINTS, type PlayerStatePayload } from '../../services/plugins/extensions';
+import type { ExtensionRegistry, PluginDefinition } from '../../services/plugins';
+import { type DamageKind, EXTENSION_POINTS, type PlayerStatePayload } from '../../services/plugins/extensions';
 import { type HostEntitySource, MultiplayerLink } from '../../services/replay/linkup';
+import type { AttackIntentBody } from '../../services/replay/protocol';
 import { MultiplayerPanel } from '../../ui/multiplayerPanel';
 import { createRemotePlayerStates } from './multiplayerStates';
 
@@ -86,6 +91,38 @@ export const multiplayerPlugin: PluginDefinition = {
     const stateHud =
       typeof document !== 'undefined' ? createRemotePlayerStates(link, panelHost.anchor('above-hotbar-right')) : null;
 
+    // ---- v6 宿主仲裁：访客的攻击意图在宿主本地结算，结果广播（星型权威） ----
+    const offGuestAttack = link.onGuestAttack((from, intent) => {
+      if (!link.isActive || link.role !== 'host') return;
+      arbitrateGuestAttack(link, ctx.extensions, d.entities, d.survival, from, intent);
+    });
+    // 宿主自身受到的伤害 / 死亡也告知访客（表现层与死亡播报）
+    const offLocalDamage = ctx.events.on('survival:damage', ({ amount, kind, cause }) => {
+      if (link.role !== 'host') return;
+      // 事件里的 kind 是字符串，这里按协议枚举窄化（核心只发已知类型）
+      const k: DamageKind = kind ? (kind as DamageKind) : 'other';
+      link.sendDamage({ target: 'host', amount, kind: k, source: cause });
+    });
+    const offLocalDeath = ctx.events.on('survival:death', ({ keepInventory }) => {
+      if (link.role !== 'host') return;
+      link.sendPlayerDeath({
+        id: link.selfId,
+        x: d.player.pos.x,
+        y: d.player.pos.y,
+        z: d.player.pos.z,
+        keepInventory: keepInventory ?? true,
+      });
+    });
+    // 访客侧：指向自己的伤害就地落账（combat:damage-incoming 管道自动生效，护甲减伤免改）
+    const offRemoteDamage = link.onRemoteDamage((body) => {
+      if (link.role !== 'guest' || body.target !== link.selfId) return;
+      d.survival.damage(body.amount, body.source, true, body.kind);
+    });
+    const offRemoteDeath = link.onRemotePlayerDeath((body) => {
+      if (link.role !== 'guest') return;
+      ctx.log('有玩家死亡', { id: body.id, keepInventory: body.keepInventory });
+    });
+
     // 远端实体镜像（PR-3）：访客侧只按网络帧增删 / 插值，不本地推进 AI。
     // 建模工厂由组装根注入（生物复用同款 MobModel 构建器，掉落物复用共享网格）。
     const entityPool = new RemoteEntityPool(d.scene, d.createRemoteEntityObject);
@@ -128,6 +165,11 @@ export const multiplayerPlugin: PluginDefinition = {
     };
 
     ctx.onDispose(() => {
+      offGuestAttack();
+      offLocalDamage();
+      offLocalDeath();
+      offRemoteDamage();
+      offRemoteDeath();
       stateHud?.dispose();
       unregister();
       removeFrameSystem();
@@ -140,6 +182,42 @@ export const multiplayerPlugin: PluginDefinition = {
     });
   },
 };
+
+/**
+ * 宿主仲裁（v6）：把访客的攻击意图在本地结算成权威结果。
+ *
+ * - 打生物：按本端实体表找 netId → 用 player:attack 管道算伤害（工具 / 蓄力）→ 本地 hurt
+ *   → 广播 ENTITY_HURT（含是否致死）；死亡掉落由既有生成 / 移除钩子同步。
+ * - 打玩家：算出伤害后广播 DAMAGE；目标为宿主时就地落账（护甲减伤自动生效），
+ *   目标为访客时由对方收到帧后自行落账（同样过自己的 combat:damage-incoming）。
+ */
+export function arbitrateGuestAttack(
+  link: MultiplayerLink,
+  ext: ExtensionRegistry,
+  entities: EntityManager,
+  survival: SurvivalState,
+  from: string,
+  intent: AttackIntentBody,
+): void {
+  if (intent.targetKind === 'mob') {
+    const mob = entities.entities.find((e) => e.netId === intent.targetId && !e.dead);
+    if (!mob) return;
+    const attacker = link.getRemotePositions().get(from);
+    const amount = resolveAttack(ext, intent.toolId, mob.type.id, intent.charge);
+    mob.hurt(amount, attacker?.x, attacker?.z, knockbackOf(intent.toolId));
+    link.sendEntityHurt({
+      netId: intent.targetId,
+      amount,
+      kind: 'attack',
+      source: `player:${from}`,
+      fatal: mob.dead,
+    });
+    return;
+  }
+  const amount = resolveAttack(ext, intent.toolId, 'player', intent.charge);
+  link.sendDamage({ target: intent.targetId, amount, kind: 'attack', source: `player:${from}` });
+  if (intent.targetId === 'host') survival.damage(amount, '联机玩家', true, 'attack');
+}
 
 /** 写剪贴板；权限或协议不支持时抛错，交给面板降级为手动全选 */
 async function copyText(text: string): Promise<void> {

@@ -4,9 +4,13 @@
  * 这里只验证「链路搬运」——宿主仲裁本身由装配根注入，见 core:multiplayer 接线。
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vitest } from 'vitest';
 
+import type { EntityManager } from '../src/entity/entity';
+import type { SurvivalState } from '../src/player/survival';
+import { arbitrateGuestAttack } from '../src/plugins/builtin/multiplayer';
 import { NetRegistry } from '../src/services/net/NetRegistry';
+import { ExtensionRegistry } from '../src/services/plugins/extensions';
 import { type LinkWorld, MultiplayerLink } from '../src/services/replay/linkup';
 import {
   decodeAttackIntent,
@@ -146,6 +150,58 @@ describe('v6 战斗帧链路搬运', () => {
     ).not.toThrow();
     expect(guest.sent).toHaveLength(0);
     link.dispose();
+  });
+
+  it('宿主仲裁：打生物本地化结算并广播；打玩家广播 DAMAGE，目标为宿主时就地落账', () => {
+    const hurt = vitest.fn();
+    const mob = { netId: 'm-1', dead: false, type: { id: 'zombie' }, hurt };
+    const entities = { entities: [mob] } as unknown as EntityManager;
+    const damage = vitest.fn();
+    const entityHurt = vitest.fn();
+    const link = {
+      isActive: true,
+      role: 'host',
+      selfId: 'host',
+      getRemotePositions: () => new Map([['g-1', { x: 1, z: 2 }]]),
+      sendDamage: (b: unknown) => damage(b),
+      sendEntityHurt: (b: unknown) => entityHurt(b),
+    } as unknown as MultiplayerLink;
+    const survival = { damage } as unknown as SurvivalState;
+    const ext = new ExtensionRegistry();
+
+    arbitrateGuestAttack(link, ext, entities, survival, 'g-1', {
+      targetKind: 'mob',
+      targetId: 'm-1',
+      yaw: 0,
+      pitch: 0,
+      charge: 1,
+      toolId: null,
+    });
+    expect(hurt).toHaveBeenCalledTimes(1);
+    expect(entityHurt).toHaveBeenCalledTimes(1);
+    expect((entityHurt.mock.calls[0][0] as { fatal: boolean }).fatal).toBe(false);
+
+    // 目标不存在：不结算、不广播
+    arbitrateGuestAttack(link, ext, entities, survival, 'g-1', {
+      targetKind: 'mob',
+      targetId: 'missing',
+      yaw: 0,
+      pitch: 0,
+      charge: 1,
+      toolId: null,
+    });
+    expect(hurt).toHaveBeenCalledTimes(1);
+    expect(entityHurt).toHaveBeenCalledTimes(1);
+
+    arbitrateGuestAttack(link, ext, entities, survival, 'g-1', {
+      targetKind: 'player',
+      targetId: 'host',
+      yaw: 0,
+      pitch: 0,
+      charge: 1,
+      toolId: null,
+    });
+    expect(damage).toHaveBeenCalledWith(expect.objectContaining({ target: 'host', kind: 'attack' }));
   });
 
   it('宿主广播 DAMAGE / ENTITY_HURT / PLAYER_DEATH 全部到达访客侧订阅者', async () => {

@@ -282,6 +282,11 @@ export class MultiplayerLink {
     return this.transport !== null;
   }
 
+  /** 本端在对端眼里的标识：宿主 'host'，访客为加入时的信标 */
+  get selfId(): string {
+    return this.selfPeerId;
+  }
+
   /** 创建房间：本机成为宿主，之后本机的一切方块改动都会广播给所有访客 */
   hostRoom(world: LinkWorld, opts?: RoomOptions): void {
     if (this.isActive) return;
