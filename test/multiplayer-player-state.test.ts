@@ -102,6 +102,36 @@ describe('PLAYER_STATE 协议（v5）', () => {
   });
 });
 
+/** 状态可变的假传输：用来把宿主侧 peer 通道“弄断”以驱动掉线清理 */
+class MutableTransport implements NetTransport {
+  private handler: MessageHandler | null = null;
+  closed = false;
+
+  constructor(readonly selfId: string) {}
+
+  send(): void {}
+
+  onMessage(handler: MessageHandler): void {
+    this.handler = handler;
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  state() {
+    return {
+      signaling: 'stable',
+      connection: this.closed ? 'closed' : 'connected',
+      channel: this.closed ? 'closed' : 'open',
+    };
+  }
+
+  receive(from: string, data: Uint8Array): void {
+    this.handler?.(from, data);
+  }
+}
+
 describe('玩家状态同步（v5）', () => {
   it('宿主广播本机状态，访客入表；访客上报后宿主入表并转发', async () => {
     const { registry, host, guest } = makePair();
@@ -150,6 +180,31 @@ describe('玩家状态同步（v5）', () => {
     await flush();
     const after = host.sent.filter((f) => decodeMessage(f)?.type === MESSAGE_TYPE.PLAYER_STATE).length;
     expect(after).toBe(before);
+    link.dispose();
+  });
+
+  it('访客掉线（peer 通道关闭）后，宿主状态表同步移除该玩家', () => {
+    const peer = new MutableTransport('guest');
+    const link = new MultiplayerLink({
+      transportFactory: () => peer,
+      pumpIntervalMs: 0,
+      positionIntervalMs: 0,
+      playerStateIntervalMs: 0,
+    });
+    link.hostRoom(stubWorld());
+    expect(link.getPlayerStates().size).toBe(0);
+
+    peer.receive(
+      'guest',
+      encodePlayerStateMessage(MESSAGE_TYPE.PLAYER_STATE, { id: 'guest', hp: 20, food: 18, armor: 5 }),
+    );
+    expect(link.getPlayerStates().get('guest')).toEqual({ hp: 20, food: 18, armor: 5 });
+
+    // 通道关闭 → 下一次泵判定为死链并清理成员
+    peer.closed = true;
+    link.pump();
+    expect(link.getPlayerStates().has('guest')).toBe(false);
+
     link.dispose();
   });
 

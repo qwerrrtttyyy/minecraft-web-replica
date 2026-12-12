@@ -753,8 +753,10 @@ export class MultiplayerLink {
       for (const peerId of this.hostTransport.pollDeadPeers()) {
         this.hostTransport.removePeer(peerId);
         this.host?.dropPeer(peerId);
-        // 远端表现由渲染层按「源表消失」剔除，这里同步清掉位置表
+        // 远端表现由渲染层按「源表消失」剔除，这里同步清掉位置表与玩家状态表
+        // （否则 HUD 会继续显示已离开的访客——状态表没有「源表消失」之外的其他出口）
         this.remotePositions.delete(peerId);
+        this.remotePlayerStates.delete(peerId);
         this.log(`成员已离开：${peerId}`);
       }
     }
