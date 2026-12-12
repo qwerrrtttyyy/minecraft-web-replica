@@ -44,6 +44,11 @@
 
 ## [Unreleased]
 
+### 技术整肃（本计划）
+
+- 新增 `docs/TECHNICAL-PURGE-PLAN.md`：技术整肃计划，按 P0~P4 分期清理死代码、未使用导入/参数、版本与测试口径漂移、孤儿测试脚本，收口 `check:docs` / `verify:check` / `verify:node` 门禁；整肃期不新增方块 id、不新增群系、不改存档字段、不改 `RELEASE`。
+- `docs/README.md` 活文档索引登记 `TECHNICAL-PURGE-PLAN.md`。
+
 ### 架构整理
 
 - **地形声明拆分 + 严格未使用检查**：`src/world/generator.ts` 的纯声明与群系表
