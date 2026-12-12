@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'vitest';
-import { createCraftAPI, type APIDeps } from '../src/api/CraftAPI';
+import { type APIDeps, createCraftAPI } from '../src/api/CraftAPI';
 import { CHUNK_SIZE, sectionKey } from '../src/core/types';
 import { normalizeSave } from '../src/save/save';
 import { EventService } from '../src/services/events';
@@ -109,7 +109,10 @@ describe('planet world storage', () => {
     world.markDirtyColumn(-1, -1);
     assert.ok(world.dirty.has(sectionKey(839, 1, 0)));
     for (let sy = 0; sy < 5; sy++) assert.ok(world.dirty.has(sectionKey(839, sy, 839)));
-    assert.equal([...world.dirty].some((key) => key.startsWith('-1,')), false);
+    assert.equal(
+      [...world.dirty].some((key) => key.startsWith('-1,')),
+      false,
+    );
   });
 
   it('lights across the seam', () => {
