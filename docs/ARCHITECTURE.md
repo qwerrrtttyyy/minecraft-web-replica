@@ -672,15 +672,16 @@ painter **之后**追加注册，既有 tile 索引（0..63 及其后各段）�
 零额外开销**。链序固定：
 
 ```
-RenderPass → UnrealBloomPass → OutputPass → GradePass(自写 shader)
+RenderPass → UnrealBloomPass → OutputPass → GradePass(自写 shader) → CinematicPass(自写 shader)
 ```
 
 - `OutputPass` 是色彩空间收口：renderer 全程 `NoToneMapping + SRGBColorSpace`，
   tone mapping / sRGB 转换只在 composer 里做一次；调色（饱和 / 对比 / 染色 / 暗角 /
   入水扭曲）在 OutputPass 之后的 sRGB 空间进行，不做二次色彩空间变换。
 - **预设三档**：`off`（默认，惰性初始化，切回即释放全部 RT）/ `vanilla`（仅微饱和对比，
-  bloom 关闭）/ `vivid`（泛光 + 调色 + 暗角）。参数集中在 `POST_FX_PRESET_PARAMS`，
-  实例侧保留 `params` 快照供昼夜调制与测试微调。
+  bloom 关闭）/ `vivid`（泛光 + 调色 + 暗角 + 电影级 tonemap / 体积光 / 分色，见 8.12）。
+  原独立 `cinematic` 档已于 v1.6.7-alpha.3 撤销、整体并入 `vivid`，不再有第四档。
+  参数集中在 `POST_FX_PRESET_PARAMS`，实例侧保留 `params` 快照供昼夜调制与测试微调。
 - **mood 联动**：主循环每帧把 `Sky.visualState()` 的 daylight / weatherDarkness /
   weatherFlash 写入 `setMood()`，指数平滑后驱动染色与泛光。bloom 强度昼夜自适应
   （夜里 `threshold=0.35`、白天抬到 `0.85` 并收强度），避免正午天空被整片洗白。
@@ -689,7 +690,7 @@ RenderPass → UnrealBloomPass → OutputPass → GradePass(自写 shader)
 - **验证**：`test:visual` 在同一页面内切档断言「默认关闭且直出 / vivid 生效 /
   关 bloom 对照出泛光净贡献 / 切回关闭档回基线 / 切换不改天空模拟状态」；
   受控 ABBA 数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §11 与 `test/experiment-post.mjs`。
-- **门控约定**：`off` 档完全绕过 composer 直出；`vanilla` 与 `vivid` 均走 composer，`underwater` 畸变与 `flash` 提亮仅 `vivid` 生效（水面观感升级见 8.11）。
+- **门控约定**：`off` 档完全绕过 composer 直出；`vanilla` 与 `vivid` 均走 composer，`underwater` 畸变与 `flash` 提亮在 `vivid` 生效（水面观感升级见 8.11）。
 
 ### 8.11 水面观感升级（跟随「灵动视效」档）
 
@@ -707,6 +708,40 @@ RenderPass → UnrealBloomPass → OutputPass → GradePass(自写 shader)
 - **验证**：`test:visual` 水面段做同实例 `uVivid` 1/0 对照（亮度提升、颜色数不腰斩、
   门控语义与 legacy 对照）；`test/experiment-post.mjs` 湖泊场景（白天 / 夜晚）
   ABBA 复测，数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §12。
+
+### 8.12 电影级视觉增强（v1.6.7「焕然一新」，并入灵动视效）
+
+v1.6.7-alpha.2 曾以独立第四档 `cinematic`（焕然视效）交付整体视觉升级；alpha.3 起
+**撤销第四档、整体并入既有 `vivid`（灵动视效）**——设置页「画面效果」回到三档，开启灵动视效
+即得全套电影级增强。它只作用于镜头 / 大气层，**不改世界模拟、方块 id、存档与联机**；
+默认仍为 `off`，`off` / `vanilla` 两档观感逐像素不变。
+
+- **CinematicPass**（`src/gfx/postFx.ts`，链尾，sRGB 空间）：在 GradePass 之后常驻挂载、
+  由 `uIntensity` 门控——仅 `vivid` 档为 1，其余档 `≤0.001` 时一次采样直通（近乎零成本），
+  切档淡入淡出无闪跳。单 pass 完成：ACES 近似 tonemap 曲线（抬暗部 / 压高光肩部）→ 阴影冷 /
+  高光暖分色 → 太阳径向体积光束（从 `uSunUv` 出发 12 步亮度采样，昼夜 / 天气门控）→ 径向色差
+  （中心不影响可读性）→ 暗角 → 轻胶片颗粒（弱光更明显）。`vivid` 底座参数同步上调
+  （辉光 1.35 / 对比 1.09），URL `?post=vivid` 直达增强画面。
+- **太阳投影**：主循环每帧用 `Sky.sunDirection` 构造世界点并 `project(camera)` 得到屏幕 uv / 可见度，
+  经 `setSunScreen()` 喂入；太阳在视锥内且高于地平线时才投光束，避免夜间 / 背对太阳时泛白。
+- **天空 / 水面联动**（`src/gfx/sky.ts`）：`Sky.cinematicBlend`（0~1，主循环按 vivid 档平滑写入）
+  在天穹 shader 前提饱和 / 加艳暮光、放大 `uSunColor` 光晕、提亮双层星空；为 0 时逐位回到原版
+  天空。水面复用 8.11 的 `uVivid` 升级，不另立第二套时钟。
+- **验证**：`test:post-fx-logic` 断言档位恰为三档、无独立 cinematic、`vivid` 辉光 / 对比强于
+  `vanilla`、太阳投影输入不污染 mood；画面类改动为受控实验，同页 AB 对照见
+  [EXPERIMENTS.md](EXPERIMENTS.md)（`test:experiment`）。
+
+### 8.13 3D 密度场优化与设置页现代化（v1.6.7-alpha.3）
+
+- **3D 密度场**（`src/world/generator.ts` 的 `applyDensityTerrain`）：洞穴由阈值透镜空腔改为
+  「脊线场 `1-|fbm3|`」连通隧道 + 二级噪声扰动，加厚地表结壳（陆地 `crustLand=3` / 海床
+  `crustOcean=6`）；岩檐厚度取整 `floor`→`round` 连续化；浮岛厚度与岛心强度正相关形成纺锤 /
+  倒锥轮廓。形态参数集中在 `DENSITY` 常量便于受控实验。三条既有契约（保留 h 顶面、h+1/h+2 留空、
+  h+3 以上有悬挑）与同种子确定性由 `3d-experiments` 守护。默认 `heightfield` 模式零变化。
+- **设置页现代化**（`src/ui/hud.ts` + `src/ui/ui-polish.css`）：面板顶部新增分类导航
+  （全部 / 常用 / 玩法 / 实验 / 开发者）+ 实时搜索框；分组标题可点击折叠。过滤只切换显示
+  （`applyOptionsFilter`），不动任何选项行 DOM 引用与 `syncOptions` 逻辑；分组元数据记在
+  `dataset.category`，打开设置页时清空搜索词避免过滤残留。实测分类 / 搜索过滤正确、0 控制台报错。
 
 ## 9. 后续路线（带验收标准）
 

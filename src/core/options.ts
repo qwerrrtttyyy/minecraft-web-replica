@@ -19,7 +19,7 @@ export type MesherThreads = 'auto' | 'main' | 1 | 2 | 4;
 export type FrameTarget = 'auto' | 30 | 60 | 120;
 /** 地形生成线程：auto 从网格池匀出，0 = 不启用（主线程同步），其余为固定数量 */
 export type GenThreads = 'auto' | 0 | 1 | 2 | 4;
-/** 画面效果预设：off = 关闭（默认，完全绕过后处理）；vanilla = 原彩；vivid = 灵动视效 */
+/** 画面效果预设：off = 关闭（默认，完全绕过后处理）；vanilla = 原彩；vivid = 灵动视效（含电影级调色 / 体积光 / 辉光） */
 export type PostFxPreset = 'off' | 'vanilla' | 'vivid';
 
 export interface Options {

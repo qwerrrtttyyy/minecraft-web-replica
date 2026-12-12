@@ -78,6 +78,25 @@ interface GenContext {
 const CACHE_LIMIT = 8192;
 
 /**
+ * 3D 密度场形态参数（v1.6.7 优化）。集中在此便于受控实验 / 复测，
+ * 只作用于 density 模式；heightfield 模式与默认体验零变化。
+ */
+const DENSITY = {
+  /** 洞穴脊线噪声的水平 / 垂直波长（格） */
+  caveScaleXZ: 19,
+  caveScaleY: 11,
+  /** 地表结壳厚度（格）：陆地更薄以露出洞口，海床更厚以封住空气袋 */
+  crustLand: 3,
+  crustOcean: 6,
+  /** 洞穴挖空判定阈值：脊线场（0~1）高于此值才掏空；越大洞穴越稀疏 */
+  caveThreshold: 0.2,
+  /** 岩檐起坡阈值（与 slopeAt 的 0~1 一致） */
+  ledgeSlope: 0.16,
+  /** 浮岛出现阈值：> 此值的岛场才生成浮岛 */
+  islandThreshold: 0.47,
+} as const;
+
+/**
  * 缓存超限时淘汰最旧的四分之一，而不是整表清空。
  * 整表清空会把邻区块仍会复用的高度/群系全部丢掉，制造周期性噪声重算尖峰。
  */
@@ -857,12 +876,19 @@ export class DefaultGenerator implements IWorldGenerator {
   }
 
   /**
-   * 3D 密度场地形（v1.7 地形生成更新）。
+   * 3D 密度场地形（v1.7 引入，v1.6.7「焕然一新」优化形态与洞穴连通性）。
    *
-   * 设计约束（与 test/3d-experiments 的既有契约一致）：
+   * 设计约束（与 test/3d-experiments 的既有契约一致，改动不得破坏）：
    * - 保留 h 顶面作为树木 / 花草的稳定落脚点，h+1 / h+2 必须留空；
-   * - 只在 h-3 以下挖三维洞穴，避免把地表挖成悬空薄片；
+   * - 只在地表结壳以下挖三维洞穴，避免把地表挖成悬空薄片；
    * - 陡坡在 h+3 以上堆岩檐 / 岩桥，平地偶发浮空岩块，轮廓不再受高度场限制。
+   *
+   * v1.6.7 优化要点：
+   * - 洞穴由「阈值透镜空腔」改为「脊线场（1-|fbm|）连通隧道」，加厚结壳，
+   *   地下空腔连成可穿行的网络而非孤立气泡；
+   * - 岩檐厚度取整由 floor 改 round，顶面随坡高连续起伏，去掉半格突变；
+   * - 浮岛厚度与岛心强度正相关（岛心厚、岛缘薄），形成纺锤 / 倒锥轮廓，
+   *   而非等宽方柱。
    */
   private applyDensityTerrain(
     ctx: GenContext,
@@ -878,21 +904,27 @@ export class DefaultGenerator implements IWorldGenerator {
     const h = c.height;
     const idx = ctx.idx;
 
-    // 1) 三维洞穴：在近地表以下用两组 3D 噪声掏出透镜状空腔，保留地表结壳；
-    // 海洋列额外保留 5 格海床封顶，避免被海水压出的空气袋。
-    const caveBottom = h < SEA_LEVEL ? h - 5 : h - 2;
-    for (let y = Math.max(4, h - 18); y < caveBottom; y++) {
-      const d = this.densityA.fbm3(wx / 18, y / 13, wz / 18, 2);
-      const v = this.densityB.noise3(wx / 7.5 + y * 0.07, y / 5, wz / 7.5 - y * 0.05);
-      if (d * 0.72 + v * 0.28 > 0.23) data[idx(lx, y, lz)] = 0;
+    // 1) 三维洞穴：脊线场（1-|fbm|）在噪声过零处形成连续管状隧道，
+    //    替代旧的离散透镜空腔；用第二组噪声做扰动，管壁起伏而不再笔直。
+    //    加厚地表结壳（陆地 DENSITY.crustLand / 海床 crustOcean），
+    //    避免把地表挖成悬空薄片或被海水压出空气袋。
+    const crust = h < SEA_LEVEL ? DENSITY.crustOcean : DENSITY.crustLand;
+    const caveBottom = h - crust;
+    for (let y = Math.max(4, h - 20); y < caveBottom; y++) {
+      // ridge 在 fbm 过零处接近 1，天然连成管状网络；warp 打破规则性
+      const ridge =
+        1 - Math.abs(this.densityA.fbm3(wx / DENSITY.caveScaleXZ, y / DENSITY.caveScaleY, wz / DENSITY.caveScaleXZ, 2));
+      const warp = this.densityB.noise3(wx / 7.5 + y * 0.07, y / 5, wz / 7.5 - y * 0.05);
+      if (ridge + warp * 0.16 > 1 - DENSITY.caveThreshold) data[idx(lx, y, lz)] = 0;
     }
 
     // 2) 陡坡岩檐：坡度越大，向上方堆出的岩体越厚；顶面铺草，形成可站立的岩台。
-    if (c.slope > 0.16 && h < H - 18) {
-      const hill = smoothstep(0.16, 0.58, c.slope);
+    //    round 替代 floor，让厚度随坡度 / 噪声连续起伏，去掉半格突变台阶。
+    if (c.slope > DENSITY.ledgeSlope && h < H - 18) {
+      const hill = smoothstep(DENSITY.ledgeSlope, 0.58, c.slope);
       const broad = this.densityA.fbm3(wx / 15 + 70, (h + 5) / 11, wz / 15 - 30, 2);
       const detail = this.densityB.noise3(wx / 9, (h + 3) / 7, wz / 9);
-      const extra = Math.max(0, Math.floor((broad * 0.6 + detail * 0.4 + 0.24) * 7 * hill));
+      const extra = Math.max(0, Math.round((broad * 0.6 + detail * 0.4 + 0.24) * 7 * hill));
       const topY = Math.min(H - 2, h + extra);
       for (let y = h + 3; y <= topY; y++) {
         data[idx(lx, y, lz)] = y === topY ? top : I.stone;
@@ -900,13 +932,17 @@ export class DefaultGenerator implements IWorldGenerator {
     }
 
     // 3) 浮空岩块：平地上方偶发的小岛，顶面铺草；概率低，避免遮天蔽日。
+    //    v1.6.7：厚度与岛心强度（island 超出阈值的幅度）正相关——岛心厚、
+    //    岛缘薄，整体呈纺锤 / 倒锥轮廓，而非等宽方柱。
     if (h > SEA_LEVEL + 5) {
       const island = this.densityA.fbm3(wx / 27 + 140, (h + 16) / 19, wz / 27 - 90, 3);
-      if (island > 0.47) {
-        const lift = 5 + Math.floor((island - 0.47) * 18);
-        const thick = 1 + Math.floor(this.densityB.noise3(wx / 8, (h + lift) / 6, wz / 8) * 2.2 + 2);
+      if (island > DENSITY.islandThreshold) {
+        const core = island - DENSITY.islandThreshold; // 0~ 越大越靠近岛心
+        const lift = 5 + Math.floor(core * 18);
+        const detail = this.densityB.noise3(wx / 8, (h + lift) / 6, wz / 8);
+        const thick = 1 + Math.round(core * 6 + detail * 1.2 + 0.5);
         const baseY = Math.min(H - 4, h + lift);
-        const topY = Math.min(H - 2, baseY + thick);
+        const topY = Math.min(H - 2, baseY + Math.max(1, thick));
         for (let y = baseY; y <= topY; y++) {
           data[idx(lx, y, lz)] = y === topY ? top : I.stone;
         }

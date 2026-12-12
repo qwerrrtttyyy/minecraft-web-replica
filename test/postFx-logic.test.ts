@@ -19,6 +19,14 @@ describe('POST_FX_PRESET_PARAMS', () => {
     expect(POST_FX_PRESET_PARAMS.vivid.bloomStrength).toBeGreaterThan(0);
     expect(POST_FX_PRESET_PARAMS.vivid.bloomThreshold).toBeLessThan(POST_FX_PRESET_PARAMS.vanilla.bloomThreshold);
   });
+  it('档位恰好三档，无独立 cinematic（焕然视效已并入 vivid）', () => {
+    expect(Object.keys(POST_FX_PRESET_PARAMS).sort()).toEqual(['vanilla', 'vivid']);
+    expect('cinematic' in POST_FX_PRESET_PARAMS).toBe(false);
+  });
+  it('vivid 已合并电影级增强：辉光 / 对比强于 vanilla', () => {
+    expect(POST_FX_PRESET_PARAMS.vivid.bloomStrength).toBeGreaterThan(POST_FX_PRESET_PARAMS.vanilla.bloomStrength);
+    expect(POST_FX_PRESET_PARAMS.vivid.contrast).toBeGreaterThan(POST_FX_PRESET_PARAMS.vanilla.contrast);
+  });
   it('所有参数处于合理区间', () => {
     for (const p of Object.values(POST_FX_PRESET_PARAMS)) {
       expect(p.saturation).toBeGreaterThan(0);
@@ -71,5 +79,13 @@ describe('PostFX mood smoothing', () => {
     expect(after).toBeLessThan(1);
     for (let i = 0; i < 200; i++) fx.setMood(mood(0.5, 0.5, -3), 1 / 60);
     expect(fx.getMood().flash).toBeCloseTo(0, 1);
+  });
+  it('太阳屏幕投影输入可写且不破坏 mood（体积光定位）', () => {
+    const fx = activeFx();
+    fx.setMood(mood(1, 1, 0), 1 / 60);
+    const uv = { x: 0.3, y: 0.8 } as unknown as import('three').Vector2;
+    fx.setSunScreen(uv, 1);
+    fx.setSunScreen(uv, 5); // 可见度越界被 clamp
+    expect(fx.getMood().daylight).toBe(1); // mood 未被投影输入污染
   });
 });
