@@ -131,3 +131,19 @@
 - **示例**：`src/plugins/example/uiCaps.ts`（`demo:ui-caps`）演示面板注册、快捷栏装饰、帧系统注册与 dispose 注销。
 - **验证**：`test/plugin-ui-capabilities.test.ts`（6 例）已登记进 `verify` / `verify:node` 聚合链、`scripts/test-suites.mjs`（kernel 组）与 CI 阶段 4；`verify:check` 通过。
 - **未做**：网络扩展点（PR-2）与联机行为改动不在本段。
+
+### PR-2 网络扩展点（feat/multiplayer-v3，未合并）
+
+- **新增** `src/services/net/NetRegistry.ts`：传输工厂注册表（按 id）、自定义消息编解码器表
+  （保留类型段 ≥ 0x80）、链路激活期发送口与订阅者；解码失败计数，订阅者异常隔离。
+- **新增** `src/services/net/builtinTransports.ts`：把原先写死在编排层的 `RtcTransport` 构造
+  注册成 `'rtc'` 传输；`MultiplayerLink` 新增 `transport`（id）与 `registry` 选项，不再 import 具体传输。
+- **会话层开口**：`HostSession` / `GuestSession` 新增 `onUnknownType`，核心不认识的帧交给注册表分发；
+  发送口按「向全部活跃链路广播」工作（星型语义）。
+- **公开面**：`TOKENS.NetCapabilities` + 权限 `net:transport` / `net:message`，
+  `PluginService.scopeServices` 放行并按权限逐方法裁剪（读方法 `transports` / `messageTypes` 开放）；
+  注册表本体 `TOKENS.NetRegistry` 仅可信内置插件可见。
+- **`core:multiplayer` 迁为消费者**：改为 `new MultiplayerLink({ registry, transport: DEFAULT_TRANSPORT_ID })`。
+- **示例**：`src/plugins/example/netCaps.ts`（`demo:net-caps`）注册占位传输与 JSON 自定义消息并订阅。
+- **验证**：`test/plugin-net-capabilities.test.ts`（13 例，含两端到端收发）已登记进 verify / verify:node、
+  `scripts/test-suites.mjs`（kernel 组）与 CI 阶段 4；既有 8 个联机测试文件 121 例无回归。

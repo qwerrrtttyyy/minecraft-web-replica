@@ -84,7 +84,7 @@ import {
   type SaveData,
   sanitizeFurnaceSlots,
 } from './save/save';
-import { createServices, TOKENS, type UiCapabilities } from './services';
+import { createServices, type NetCapabilities, TOKENS, type UiCapabilities } from './services';
 import { PluginSaveBag } from './services/plugins/saveBag';
 // 联机：实体帧类型常量（PR-3）；火焰 / 作物 / 下落 / TNT 等确定性系统只在宿主侧推进（v1.6.0-beta.3）
 import { ENTITY_KIND } from './services/replay/entitySync';
@@ -2591,6 +2591,19 @@ async function boot() {
     },
   };
   container.provide(TOKENS.UiCapabilities, uiCapabilities);
+
+  // v3（PR-2）第三方插件的公开网络能力：薄封装网络扩展点注册表，
+  // 经 scopeServices 按 manifest.permissions 裁剪（net:transport / net:message）。
+  const netRegistry = container.require(TOKENS.NetRegistry);
+  const netCapabilities: NetCapabilities = {
+    registerTransport: (id, factory) => netRegistry.registerTransport(id, factory),
+    transports: () => netRegistry.transports(),
+    registerMessageType: (type, codec) => netRegistry.registerMessageType(type, codec),
+    messageTypes: () => netRegistry.messageTypes(),
+    sendCustom: (type, body) => netRegistry.sendCustom(type, body),
+    onCustomMessage: (handler) => netRegistry.onCustomMessage(handler),
+  };
+  container.provide(TOKENS.NetCapabilities, netCapabilities);
 
   const api = createCraftAPI({
     engine,

@@ -15,6 +15,7 @@
  */
 
 import type { BlockId, EditSource } from '../../core/types';
+import { DEFAULT_TRANSPORT_ID, encodeCustomMessage, type NetCustomSender, NetRegistry } from '../net/NetRegistry';
 import {
   type DropLike,
   ENTITY_KIND,
@@ -28,7 +29,7 @@ import { DEFAULT_PEER, HostTransport } from './hostTransport';
 import { OutboundBudget, type OutboundStats } from './outboundBudget';
 import { acquireWorldSimulation } from './policy';
 import type { NetPosition } from './position';
-import { decodeSignals, encodeSignals, ManualSignaling, RtcTransport, type SignalMessage } from './rtcTransport';
+import { decodeSignals, encodeSignals, ManualSignaling, type SignalMessage } from './rtcTransport';
 import { DEFAULT_ROOM_CAPACITY, GuestSession, HostSession } from './session';
 import type { NetTransport } from './transport';
 
@@ -118,6 +119,17 @@ export function trimSignalsWhenConnected(channel: string | undefined, produced: 
 }
 
 export interface MultiplayerLinkOptions {
+  /**
+   * 传输 id（v3 PR-2）：从网络扩展点注册表解析，默认 `'rtc'`。
+   * 第三方注册自己的传输后，开房时改这个值即可整体替换联机通道。
+   */
+  readonly transport?: string;
+  /** 网络扩展点注册表；未注入时自建一个空表（仅测试 / 旧装配用） */
+  readonly registry?: NetRegistry;
+  /**
+   * 直接注入传输工厂（测试用，优先级高于注册表）。
+   * 生产路径请走 `transport` + 注册表，保持「编排不认识具体传输」。
+   */
   readonly transportFactory?: TransportFactory;
   /**
    * 心跳间隔（毫秒）：收集本地信令 + 访客上报进度 / 宿主补发缺口。
@@ -181,6 +193,10 @@ const positionChanged = (a: PositionSample, b: PositionSample): boolean => {
 export class MultiplayerLink {
   private readonly guestSignaling = new ManualSignaling();
   private readonly transportFactory: TransportFactory | undefined;
+  /** 网络扩展点（v3 PR-2）：传输按 id 解析，自定义消息经它分发 */
+  private readonly registry: NetRegistry;
+  /** 本次链路使用的传输 id（默认 'rtc'） */
+  private readonly transportId: string;
   private transport: NetTransport | null = null;
   private hostTransport: HostTransport | null = null;
   private host: HostSession | null = null;
@@ -213,9 +229,13 @@ export class MultiplayerLink {
   private readonly entityListeners = new Set<(event: EntityNetEvent) => void>();
   /** syncHostEntities 的反接线函数（dispose 时自动调用） */
   private stopEntitySync: (() => void) | null = null;
+  /** 本链路挂到网络扩展点的自定义消息发送口（dispose 时卸载） */
+  private customSender: NetCustomSender | null = null;
 
   constructor(opts: MultiplayerLinkOptions = {}) {
     this.transportFactory = opts.transportFactory;
+    this.registry = opts.registry ?? new NetRegistry();
+    this.transportId = opts.transport ?? DEFAULT_TRANSPORT_ID;
     this.pumpIntervalMs = opts.pumpIntervalMs ?? 500;
     this.positionIntervalMs = opts.positionIntervalMs ?? 66;
     this.roomOptions = opts.room;
@@ -241,10 +261,18 @@ export class MultiplayerLink {
     const factory = this.transportFactory;
     const hostTransport = new HostTransport({
       log: (line) => this.log(line),
-      // 测试注入优先：工厂存在时由调用方为每 peer 建传输（信令通道一并交出，便于测试驱动）
-      createPeerTransport: factory
-        ? (peerId, signaling) => factory('host', false, peerId === DEFAULT_PEER ? undefined : peerId, signaling)
-        : undefined,
+      // 每条 peer 传输都经网络扩展点解析（v3 PR-2）：测试注入优先，生产按 transportId 建
+      createPeerTransport: (peerId, signaling) =>
+        factory
+          ? factory('host', false, peerId === DEFAULT_PEER ? undefined : peerId, signaling)
+          : this.registry.createTransport(this.transportId, {
+              selfId: 'host',
+              polite: false,
+              peerId,
+              tag: peerId === DEFAULT_PEER ? undefined : peerId,
+              signaling,
+              log: (line) => this.log(line),
+            }),
       budget: this.outboundBudget,
       slowPeers: () => this.host?.slowPeers() ?? NO_SLOW_PEERS,
     });
@@ -268,10 +296,12 @@ export class MultiplayerLink {
       applyLocal: (k, id, source) => {
         world.applyRemoteEdit(k, id, { persist: source === 'persist' });
       },
+      onUnknownType: (from, type, body) => this.registry.dispatchCustom(from, type, body),
     });
     host.onNotice = (line) => this.log(line);
     this.host = host;
     this.transport = hostTransport;
+    this.bindCustomSender();
     this.priorHook = world.editHook;
     this.publisher = (k, id, source) => host.publish(k, id, source);
     world.editHook = this.publisher;
@@ -299,6 +329,7 @@ export class MultiplayerLink {
         this.remotePositions.set(peerId, pos);
       },
       onEntityEvent: (event) => this.emitEntityEvent(event),
+      onUnknownType: (from, type, body) => this.registry.dispatchCustom(from, type, body),
     });
     this.guest = session;
     this.priorHook = world.editHook;
@@ -306,6 +337,7 @@ export class MultiplayerLink {
     world.editHook = this.publisher;
     const count = this.submitCode(codeText);
     session.start();
+    this.bindCustomSender();
     // 访客不再本地推进火焰 / 作物 / 下落 / TNT：这些一律由宿主结算后同步过来
     this.releaseSimulation = acquireWorldSimulation(false);
     this.log('已加入：本机只接收世界的权威变化');
@@ -559,6 +591,11 @@ export class MultiplayerLink {
     this.entityListeners.clear();
     this.releaseSimulation?.();
     this.releaseSimulation = null;
+    // 自定义消息通道随链路关闭失效：先卸载发送口，避免下一间房串用旧传输
+    if (this.customSender) {
+      this.registry.detachSender(this.customSender);
+      this.customSender = null;
+    }
     // editHook 是单槽位：只在「当前仍是我们挂的那个」时还原，避免踩掉其他占用者
     if (this.world && this.publisher && this.world.editHook === this.publisher) {
       this.world.editHook = this.priorHook;
@@ -576,21 +613,42 @@ export class MultiplayerLink {
     this.produced.clear();
   }
 
+  /**
+   * 建一条对端传输。测试注入优先；生产经网络扩展点按 `transportId` 解析（v3 PR-2），
+   * 编排层因此不再 import 任何具体传输实现。
+   */
   private createTransport(selfId: string, polite: boolean, tag?: string): NetTransport {
     if (this.transportFactory) return this.transportFactory(selfId, polite);
     const isGuest = selfId === 'guest';
-    const transport: NetTransport = new RtcTransport({
+    const transport = this.registry.createTransport(this.transportId, {
       selfId,
-      peerId: isGuest ? 'host' : DEFAULT_PEER,
-      signaling: this.guestSignaling,
       polite,
+      peerId: isGuest ? 'host' : DEFAULT_PEER,
       // 访客带本端信标，宿主据此区分多个访客；单访客（默认）不带标签，文本逐字节兼容
       tag: isGuest ? tag : undefined,
-      config: { iceServers: [] }, // 手工信令阶段不做 STUN 打洞：同网段 host candidate 足够
+      signaling: this.guestSignaling,
       log: (line) => this.log(line),
     });
     this.transport = transport;
     return transport;
+  }
+
+  /**
+   * 把当前传输挂为自定义消息发送口（自定义帧与核心帧共用同一信封）。
+   * 重复调用先卸载旧口，避免同一传输被挂两次。
+   */
+  private bindCustomSender(): void {
+    if (this.customSender) {
+      this.registry.detachSender(this.customSender);
+      this.customSender = null;
+    }
+    const transport = this.transport;
+    if (!transport) return;
+    const sender: NetCustomSender = {
+      send: (type, body) => transport.send(encodeCustomMessage(type, body)),
+    };
+    this.registry.attachSender(sender);
+    this.customSender = sender;
   }
 
   private log(line: string): void {

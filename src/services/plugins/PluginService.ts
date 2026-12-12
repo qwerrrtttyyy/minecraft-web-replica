@@ -3,12 +3,14 @@ import { PLUGIN_API_VERSION, UNSPECIFIED_PLUGIN_VERSION } from '../../core/versi
 import type { EventChannel, EventChannelOptions } from '../events/EventChannel';
 import type { AnyEventHandler, EventService } from '../events/EventService';
 import type { GameEvents } from '../events/GameEvents';
+import { NET_REGISTRY_TOKEN } from '../net/NetRegistry';
 import type { Disposable, ServiceContainer } from '../ServiceContainer';
 import { UI_CAPABILITIES_TOKEN, UI_CAPABILITY_PERMISSIONS, type UiCapabilities } from './capabilities';
 import { activateHostCarrier, activateModuleCarrier } from './carriers';
 import type { CarrierHost, CarrierInfo, WasmBytes } from './carriers/types';
 import { EXTENSION_POINTS, type ExtensionHandler, ExtensionRegistry } from './extensions';
 import { loadPluginDefinition } from './loader';
+import { NET_CAPABILITIES_TOKEN, NET_CAPABILITY_PERMISSIONS, type NetCapabilities } from './netCapabilities';
 import type {
   PluginContext,
   PluginDefinition,
@@ -596,6 +598,9 @@ export class PluginService implements Disposable {
    * - `builtin-deps`：仅组装根用 registerBuiltin() 标记的可信内置插件可取。
    * - `ui-capabilities`（v3 PR-1）：第三方插件声明 `ui:panel` / `ui:hud` / `loop:frame`
    *   后取用宿主 UI 与逐帧能力；返回值是按权限裁剪的视图，未授权方法为 deny 桩。
+   * - `net-registry`（v3 PR-2）：同上，仅可信内置插件可取（编排层按 id 解析传输）。
+   * - `net-capabilities`（v3 PR-2）：第三方插件声明 `net:transport` / `net:message` 后
+   *   注册传输工厂、注册自定义消息类型并收发；返回值同样按权限逐方法裁剪。
    *
    * 其余令牌（尤其是 CraftAPI / Events / Plugins / Wasm）一律拒绝：公开 API 已经通过
    * `ctx.api` 按权限裁剪，事件走 `ctx.events` 命名空间通道。若把原始容器交给插件，
@@ -606,10 +611,13 @@ export class PluginService implements Disposable {
     const perms = new Set(this.records.get(id)?.def.manifest.permissions ?? []);
     const trusted = this.trusted.has(id);
     const hasUiCapability = Object.values(UI_CAPABILITY_PERMISSIONS).some((p) => perms.has(p));
+    const hasNetCapability = Object.values(NET_CAPABILITY_PERMISSIONS).some((p) => perms.has(p));
     const allow = (key: string): boolean => {
       if (key === 'extensions') return true;
       if (key === 'builtin-deps') return trusted;
+      if (key === NET_REGISTRY_TOKEN.key) return trusted;
       if (key === UI_CAPABILITIES_TOKEN.key) return hasUiCapability;
+      if (key === NET_CAPABILITIES_TOKEN.key) return hasNetCapability;
       return false;
     };
     const deny = (key: string): never => {
@@ -619,22 +627,25 @@ export class PluginService implements Disposable {
       require: <T>(t: { readonly key: string }): T => {
         if (t.key === 'extensions') return extensions as T;
         if (!allow(t.key)) deny(t.key);
-        // ui-capabilities 需按权限现场裁剪，不能把裸对象直接交给插件
+        // 能力型令牌需按权限现场裁剪，不能把裸对象直接交给插件
         if (t.key === UI_CAPABILITIES_TOKEN.key) return this.scopedUiCapabilities(perms) as T;
+        if (t.key === NET_CAPABILITIES_TOKEN.key) return this.scopedNetCapabilities(perms) as T;
         return base.require(t as Parameters<ServiceContainer['require']>[0]) as T;
       },
       optional: <T>(t: { readonly key: string }): T | undefined => {
         if (t.key === 'extensions') return extensions as T;
         if (!allow(t.key)) return undefined;
         if (t.key === UI_CAPABILITIES_TOKEN.key) return this.scopedUiCapabilities(perms) as T;
+        if (t.key === NET_CAPABILITIES_TOKEN.key) return this.scopedNetCapabilities(perms) as T;
         return base.optional(t as Parameters<ServiceContainer['optional']>[0]) as T | undefined;
       },
       has: (t: { readonly key: string }): boolean =>
         t.key === 'extensions' || (allow(t.key) && base.has(t as Parameters<ServiceContainer['has']>[0])),
       keys: () => [
         'extensions',
-        ...(trusted ? ['builtin-deps'] : []),
+        ...(trusted ? ['builtin-deps', NET_REGISTRY_TOKEN.key] : []),
         ...(hasUiCapability ? [UI_CAPABILITIES_TOKEN.key] : []),
+        ...(hasNetCapability ? [NET_CAPABILITIES_TOKEN.key] : []),
       ],
     } as unknown as ServiceContainer;
   }
@@ -653,6 +664,26 @@ export class PluginService implements Disposable {
         : () => deny(perm);
     }
     return view as unknown as UiCapabilities;
+  }
+
+  /**
+   * 按权限裁剪网络能力（v3 PR-2）：读方法始终可用，写方法按 net:transport / net:message
+   * 逐个判定；未授权的换成 deny 桩，未注册的权限名不会漏进视图。
+   */
+  private scopedNetCapabilities(perms: ReadonlySet<PluginPermission>): NetCapabilities {
+    const raw = this.services.optional(NET_CAPABILITIES_TOKEN);
+    if (!raw) throw new Error(`[services] 服务未注册: ${NET_CAPABILITIES_TOKEN.key}`);
+    const gated = new Set(Object.keys(NET_CAPABILITY_PERMISSIONS));
+    const view: Record<string, unknown> = {};
+    for (const method of Object.keys(raw) as (keyof NetCapabilities)[]) {
+      if (!gated.has(method)) {
+        view[method] = (raw[method] as (...args: unknown[]) => unknown).bind(raw);
+        continue;
+      }
+      const perm = NET_CAPABILITY_PERMISSIONS[method];
+      view[method] = perms.has(perm) ? (raw[method] as (...args: unknown[]) => unknown).bind(raw) : () => deny(perm);
+    }
+    return view as unknown as NetCapabilities;
   }
 
   /** 实验性内容开关：关闭后新启用的 WASM 载体插件会被隔离为 failed；已启用的不受影响 */

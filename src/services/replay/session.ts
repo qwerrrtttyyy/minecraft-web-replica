@@ -93,6 +93,11 @@ export interface HostSessionOptions {
    * 未注入时这些帧退回普通广播（旧行为不变）。
    */
   readonly sendOut?: OutboundSender;
+  /**
+   * 未知类型帧出口（v3 PR-2）：核心不认识的 type 交给网络扩展点分发，
+   * 自定义消息由此进入插件订阅者。未注入时静默忽略（保持既有行为）。
+   */
+  readonly onUnknownType?: (from: string, type: number, body: Uint8Array) => void;
 }
 
 export class HostSession {
@@ -118,6 +123,7 @@ export class HostSession {
   private readonly selfId: string;
   private readonly onPeerPosition: HostSessionOptions['onPeerPosition'];
   private readonly sendOut: OutboundSender | undefined;
+  private readonly onUnknownType: HostSessionOptions['onUnknownType'];
   private closed = false;
 
   constructor(opts: HostSessionOptions) {
@@ -126,6 +132,7 @@ export class HostSession {
     this.selfId = opts.selfId ?? 'host';
     this.onPeerPosition = opts.onPeerPosition;
     this.sendOut = opts.sendOut;
+    this.onUnknownType = opts.onUnknownType;
     this.capacity = opts.capacity ?? DEFAULT_ROOM_CAPACITY;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
@@ -268,6 +275,8 @@ export class HostSession {
       for (const p of positions) this.onPeerPosition?.(p.id || from, p);
       // 同一 body 原样重封成 POSITION 广播——省一次重编码，也保证帧格式一致
       this.out(encodeMessage(MESSAGE_TYPE.POSITION, msg.body), 'position');
+    } else {
+      this.onUnknownType?.(from, msg.type, msg.body);
     }
   }
 
@@ -347,6 +356,11 @@ export interface GuestSessionOptions {
   readonly onRemotePosition?: (peerId: string, pos: NetPosition) => void;
   /** 实体事件出口（PR-3）：生物 / 掉落物的生成、移除、位移，交给镜像池 */
   readonly onEntityEvent?: (event: EntityNetEvent) => void;
+  /**
+   * 未知类型帧出口（v3 PR-2）：与宿主侧同一个口，自定义消息经网络扩展点分发。
+   * `from` 由传输层标注（真实 RTC 下是宿主 peerId）。
+   */
+  readonly onUnknownType?: (from: string, type: number, body: Uint8Array) => void;
 }
 
 export class GuestSession {
@@ -367,6 +381,7 @@ export class GuestSession {
   private readonly peerId: string;
   private readonly onRemotePosition: GuestSessionOptions['onRemotePosition'];
   private readonly onEntityEvent: GuestSessionOptions['onEntityEvent'];
+  private readonly onUnknownType: GuestSessionOptions['onUnknownType'];
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
@@ -375,7 +390,8 @@ export class GuestSession {
     this.peerId = opts.peerId ?? GUEST_NAME;
     this.onRemotePosition = opts.onRemotePosition;
     this.onEntityEvent = opts.onEntityEvent;
-    opts.transport.onMessage((_from, data) => this.onMessage(data));
+    this.onUnknownType = opts.onUnknownType;
+    opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
 
   /** 本机位置出口：采样器驱动，以 CLIENT_POSITION 上报宿主（不带权威） */
@@ -447,7 +463,7 @@ export class GuestSession {
     this.transport.close();
   }
 
-  private onMessage(data: Uint8Array): void {
+  private onMessage(from: string, data: Uint8Array): void {
     if (this.closed) return;
     // 帧来自对端：解析/分配过程全部兜住异常，一条坏包不能把会话回调打断
     let msg: ReturnType<typeof decodeMessage>;
@@ -519,6 +535,7 @@ export class GuestSession {
         this.transport.close();
         break;
       default:
+        this.onUnknownType?.(from, msg.type, msg.body);
         break;
     }
   }

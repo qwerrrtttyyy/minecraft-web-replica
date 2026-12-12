@@ -1,6 +1,6 @@
 import { RemoteEntityPool } from '../../entity/remoteEntities';
 import { RemotePlayerRenderer } from '../../entity/remotePlayers';
-import { TOKENS } from '../../services';
+import { DEFAULT_TRANSPORT_ID, TOKENS } from '../../services';
 import type { PluginDefinition } from '../../services/plugins';
 import { type HostEntitySource, MultiplayerLink } from '../../services/replay/linkup';
 import { MultiplayerPanel } from '../../ui/multiplayerPanel';
@@ -25,7 +25,10 @@ export const multiplayerPlugin: PluginDefinition = {
     const d = ctx.services.require(TOKENS.BuiltinDeps);
     const panelHost = d.panelHost;
     const world = d.world;
-    const link = new MultiplayerLink();
+    // v3（PR-2）：联机编排不再直接构造具体传输，改从网络扩展点按 id 解析
+    // （'rtc' = 内置 WebRTC + 手工信令）；注册表经可信通道取用。
+    const net = ctx.services.require(TOKENS.NetRegistry);
+    const link = new MultiplayerLink({ registry: net, transport: DEFAULT_TRANSPORT_ID });
     const panel = new MultiplayerPanel({
       link,
       onHost: (capacity) => {

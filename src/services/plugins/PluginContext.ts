@@ -30,7 +30,11 @@ export type PluginPermission =
   | 'ui:panel'
   | 'ui:hud'
   /** v3（PR-1）：注册逐帧系统（复用主调度器） */
-  | 'loop:frame';
+  | 'loop:frame'
+  /** v3（PR-2）：注册传输工厂（替换 / 新增联机通道，ctx.services.require(TOKENS.NetCapabilities)） */
+  | 'net:transport'
+  /** v3（PR-2）：注册自定义消息类型并在活跃链路内收发（同上） */
+  | 'net:message';
 
 /** 全部合法权限名（register 期校验） */
 export const PLUGIN_PERMISSIONS: readonly PluginPermission[] = [
@@ -50,6 +54,8 @@ export const PLUGIN_PERMISSIONS: readonly PluginPermission[] = [
   'ui:panel',
   'ui:hud',
   'loop:frame',
+  'net:transport',
+  'net:message',
 ];
 
 export interface PluginManifest {

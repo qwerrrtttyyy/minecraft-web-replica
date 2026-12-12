@@ -17,6 +17,8 @@ export type { EmitResult, ExtensionHandler, ExtensionInfo, ExtensionStats, World
 export { EXTENSION_POINTS, ExtensionRegistry } from './extensions';
 export type { PluginSourceOptions } from './loader';
 export { loadPluginDefinition, PluginLoadError } from './loader';
+export type { NetCapabilities } from './netCapabilities';
+export { NET_CAPABILITIES_TOKEN, NET_CAPABILITY_PERMISSIONS } from './netCapabilities';
 export type {
   PluginContext,
   PluginDefinition,
