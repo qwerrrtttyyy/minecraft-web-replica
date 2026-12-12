@@ -252,3 +252,12 @@
 
 - PR-4d 后复跑 `npm run test:smoke:xvfb`：**141/141**，确认新增的宿主侧 200ms 扫描定时器
   在真实 WebGL 主循环下无运行时错误（未开房时立即返回）。
+
+### PR-6c C1 测量设施：浏览器 PerfService 探针（feat/multiplayer-v3，未合并）
+
+- `test/survival-smoke.mjs` 桌面主流程末尾新增采样：读 `PerfService.format(6)` 与 `stats()`
+  并作为一条 smoke 断言打印（只测量、不设阈值，计时断言按 docs/TESTING.md 不进门禁）。
+- 首测（无头 Chromium + 软件 WebGL，seed=2026）：帧 avg 76.5 / p95 95.5 ms；热点
+  gameplay 0.5 · warmth 0.5 · chunks 0.3 · fire 0.2 · photo 0.1 · sky 0.1（CPU 侧均 <1ms，
+  整帧由软件光栅化主导）。数据与读法见 `docs/EXPERIMENTS.md` §16 场景 D。
+- 意义：C2 清扫现在有可复现的同一行输出口径；多访客 arm 只需在同一探针下加联机负载即可横向比较。
