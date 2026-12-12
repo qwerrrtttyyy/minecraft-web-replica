@@ -144,8 +144,16 @@ export class RemoteEntityPool {
     const alpha = 1 - Math.exp(-APPROACH_RATE * dt);
     const twoPi = Math.PI * 2;
     const now = (globalThis.performance?.now?.() ?? Date.now()) as number;
-    // 死亡动画先行：倒地 + 下沉 + 缩小，播完移除（DESPAWN 若已到则被 dying 守卫挡下）
-    for (const [id, entry] of [...this.entries]) {
+    // 死亡动画先行：倒地 + 下沉 + 缩小，播完移除（DESPAWN 若已到则被 dying 守卫挡下）。
+    // 先确认有需要播的，避免每帧都复制一份 entries 快照（update 是逐帧热路径）。
+    let anyDying = false;
+    for (const entry of this.entries.values()) {
+      if (entry.dying) {
+        anyDying = true;
+        break;
+      }
+    }
+    for (const [id, entry] of anyDying ? [...this.entries] : []) {
       if (!entry.dying) continue;
       const t = Math.min(1, (now - entry.deadAt) / DEATH_MS);
       entry.like.object.rotation.x = -Math.PI * 0.5 * t;

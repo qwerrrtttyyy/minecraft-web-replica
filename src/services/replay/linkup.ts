@@ -430,9 +430,10 @@ export class MultiplayerLink {
       onPickupGranted: (body) => this.emitRemotePickupGranted(body),
       onPong: (from, nonce) => this.acceptPong(from || 'host', nonce),
       onKicked: (reason) => {
-        this.kickedReason = reason;
         this.log(`被房主移出：${reason}`);
+        // 顺序要紧：dispose 会清空 kickedReason，所以先退干净再落原因，最后通知外部
         this.dispose();
+        this.kickedReason = reason;
         this.onKickedCb?.(reason);
       },
     });

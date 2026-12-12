@@ -163,6 +163,7 @@ describe('v9 房间权限（KICK）', () => {
     expect(links.host.kickPeer(memberId, '测试移出')).toBe(true);
     await flush();
     expect(kicked).toBe('测试移出');
+    expect(kickedLink.getKickedReason()).toBe('测试移出');
     expect(kickedLink.isActive).toBe(false);
     expect(links.host.getPlayerStates().has(memberId)).toBe(false);
 
