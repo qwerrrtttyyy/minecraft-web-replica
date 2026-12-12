@@ -249,3 +249,6 @@
   护甲减伤 / 扣耐久自动生效。不动实体行为树，权威仍在宿主。
 - 测试：`test/multiplayer-mob-threat.test.ts`（5 例），登记进 verify / verify:node、
   测试清单 kernel 组与 CI 阶段 4。
+
+- PR-4d 后复跑 `npm run test:smoke:xvfb`：**141/141**，确认新增的宿主侧 200ms 扫描定时器
+  在真实 WebGL 主循环下无运行时错误（未开房时立即返回）。
