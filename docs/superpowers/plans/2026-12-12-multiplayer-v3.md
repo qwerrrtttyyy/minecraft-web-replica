@@ -199,3 +199,12 @@
   回执 `by == 自己` 才入包。
 - **测试**：`test/remote-attack-target.test.ts`（4 例）、`test/multiplayer-pickup.test.ts`（3 例），
   已登记进 verify / verify:node、测试清单 kernel 组与 CI 阶段 4；任务卡校验同步到含拾取帧。
+
+### PR-6a 性能基线（feat/multiplayer-v3，未合并）
+
+- 新增测量工具 `test/multiplayer-perf-bench.test.ts`（按惯例不挂 verify）：动态星型总线 +
+  固定帧数，输出「1 宿主 + N 访客」下 PLAYER_STATE 上行与实体增量下行的每帧纯逻辑开销。
+- 首测：上行约 3.6 µs/帧且不随人数放大；下行约 0.2~0.6 µs/帧（投递走 microtask）；
+  出站字节只与帧大小 × 帧数相关，预算窗口未触发丢弃。结论：协议 / 会话 / 预算层不是
+  当前瓶颈候选，清扫优先级应来自真机 `PerfService.top`。数据与读法见 `docs/EXPERIMENTS.md` §16。
+- **待续**：C2 清扫与 C3 守卫需要真机帧率数据（浏览器组），本段只落地基线与口径。
