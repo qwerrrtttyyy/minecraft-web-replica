@@ -768,16 +768,31 @@ id 字典序），`list()` 暴露 priority。内置扩展包现含 16 条生态�
 | `player:use-item`                               | 管道 | 右键使用手持物前，返回 `{ handled: true }` 截断默认放置 / 进食                                                                                 |
 | `player:mining`                                 | 管道 | 生存模式开始挖一个方块时改写 `time` / `harvest`（桌面 `mineTick` 与移动端 `tapBreak` 共用 `beginMining`）                                      |
 | `player:attack`                                 | 管道 | 生存模式近战命中前改写 `amount`（预填 3）                                                                                                      |
+| `player:state-snapshot`                         | 管道 | 采样玩家联机状态前改写载荷（`{ hp, food, armor }`）；`core:armor` 经此贡献护甲点数                                                             |
 | `player:used-tool`                              | 通知 | 手持工具完成一次挖掘 / 攻击，供耐久结算                                                                                                        |
 | `save:collect` / `save:restore`                 | 通知 | `PluginSaveBag`（`TOKENS.PluginSaveBag`）按世界读写 `SaveData.plugins[插件 id]`；停用插件的数据原样保留                                        |
 | `PanelHost`（`TOKENS.PanelHost`）               | 服务 | `register` 暂停菜单面板（与合成面板同一暂停态，关闭回来源）、`anchor` 取快捷栏上方锚点、`decorateSlot` 装饰快捷栏格                            |
 
 纯逻辑适配层在 `src/player/playerHooks.ts`，Player 只调用其中函数，玩法全部留给插件。
 
-**联机插件**（`core:multiplayer`，1.7.1-alpha.1）：经 `PanelHost.register` 挂暂停菜单
+**联机插件**（`core:multiplayer`，v1.7.1-alpha.1 起）：经 `PanelHost.register` 挂暂停菜单
 「联机」面板，协议与会话在 `src/services/replay/`（传输 / 信令 / 会话 / 宿主聚合 /
 出站预算 / 房间码），渲染镜像在 `src/entity/remoteEntities.ts` / `remotePlayers.ts`。面板不新增核心接口，只经
 PanelHost、帧系统与插件事件接入；房间短码 / 二维码为纯前端展示（qrCode 动态 import）。
+
+**v3 能力开放与联机战斗**（协议 `PROTOCOL_VERSION = 6`，帧号连续递增、坏帧丢弃并计数）：
+
+- **公开扩展面**：UI / 帧循环经 `TOKENS.UiCapabilities`（`ui:panel` / `ui:hud` / `loop:frame`）；
+  网络经 `TOKENS.NetCapabilities`（`net:transport` 注册传输工厂、`net:message` 注册自定义消息类型
+  并在活跃链路内收发）。二者都在 `PluginService.scopeServices()` 里按 manifest.permissions 逐方法裁剪，
+  未授权方法为抛错桩；注册表本体 `TOKENS.NetRegistry` 仅可信内置插件可见。
+- **内置传输**：真实 WebRTC + 手工信令注册为 `'rtc'`（`services/net/builtinTransports.ts`），
+  编排层（`MultiplayerLink`）只按 id 解析，不再 import 具体传输——第三方可注册自己的传输整体替换通道。
+- **帧**：`PLAYER_STATE`（生命 / 饥饿 / 护甲，宿主持有 per-peer 权威表）、`ATTACK_INTENT` /
+  `DAMAGE` / `ENTITY_HURT` / `PLAYER_DEATH`（近战统一由宿主仲裁后广播）、`PICKUP_INTENT` /
+  `PICKUP_GRANTED`（掉落物）、`PLAYER_DEATH_NOTICE`（访客死亡宣告、宿主回播）。
+- **访客侧接缝**：`Player.remoteAttackTarget` / `onRemoteAttack`（仅访客注入，未注入时与单机一致），
+  准星命中远端目标时本地只挥手；伤害就地落账走既有 `combat:damage-incoming` 管道，护甲减伤 / 扣耐久零改动生效。
 
 **确定性掉落接缝**：`rollDrops(specs, ctx)` 是掉落判定的唯一接缝——测试直接对纯函数
 断言概率 / 区间 / 条件，玩家与实体只是两个 adapter（分别以 `b:x,y,z` 与 `e:id:serial`
