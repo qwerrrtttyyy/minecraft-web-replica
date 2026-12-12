@@ -15,6 +15,7 @@
  */
 
 import type { BlockId, EditSource } from '../../core/types';
+import type { WorldDescriptor } from '../../world/planet';
 import {
   type DropLike,
   ENTITY_KIND,
@@ -79,6 +80,9 @@ const NO_SLOW_PEERS: ReadonlySet<string> = new Set<string>();
 export interface LinkWorld {
   applyRemoteEdit(k: string, id: BlockId, opts?: { persist?: boolean }): boolean;
   editHook?: ((k: string, id: BlockId, source: EditSource) => void) | undefined;
+  /** 握手身份（可选）：世界种子与行星描述，缺省时按旧版兼容不校验 */
+  generator?: { readonly seed?: number } | undefined;
+  planet?: { readonly descriptor: WorldDescriptor } | undefined;
 }
 
 /**
@@ -268,6 +272,8 @@ export class MultiplayerLink {
       applyLocal: (k, id, source) => {
         world.applyRemoteEdit(k, id, { persist: source === 'persist' });
       },
+      // 世界身份（种子 + 行星尺寸）参与握手：不一致的访客被定向拒绝，不串世界
+      world,
     });
     host.onNotice = (line) => this.log(line);
     this.host = host;
@@ -299,6 +305,7 @@ export class MultiplayerLink {
         this.remotePositions.set(peerId, pos);
       },
       onEntityEvent: (event) => this.emitEntityEvent(event),
+      onNotice: (line) => this.log(line),
     });
     this.guest = session;
     this.priorHook = world.editHook;

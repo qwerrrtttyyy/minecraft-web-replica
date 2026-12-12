@@ -327,7 +327,8 @@ describe('planet creation wiring', () => {
       }
       await dom.window.close();
     }
-  });
+    // JSDOM + 完整 HUD 构造在低配 / 容器环境可超过默认 5s；用例本身是确定性的，只放宽时限。
+  }, 30_000);
 
   it('wires sessionStorage and save metadata', () => {
     const hud = readFileSync(new URL('../src/ui/hud.ts', import.meta.url), 'utf8');

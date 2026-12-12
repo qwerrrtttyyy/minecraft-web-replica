@@ -40,7 +40,7 @@ import {
 } from './core/options';
 import { BREED, GEO, NEW_MOBS } from './core/tuning';
 import { type BlockId, blockKey, clamp, type GameMode, WORLD_HEIGHT } from './core/types';
-import { normalizeWorldDescriptor, type WorldDescriptor } from './world/planet';
+import { normalizeWorldDescriptor, PlanetJourney, type WorldDescriptor } from './world/planet';
 import { RELEASE, VERSION } from './core/version';
 import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from './core/village';
 import { createBench } from './diagnostics/bench';
@@ -274,6 +274,7 @@ async function boot() {
   sessionStorage.removeItem('mc-ts-new-autostart');
   const pendingWorldTypeRaw = sessionStorage.getItem('mc-ts-new-world-type');
   const pendingTerrainRaw = sessionStorage.getItem('mc-ts-new-terrain');
+  const pendingWorldRaw = sessionStorage.getItem('mc-ts-new-world');
   // H02：卸载镜像（同步写 localStorage）可能比主后端最后一次自动保存更新
   if (saved && pendingSeed === null) {
     try {
@@ -291,6 +292,7 @@ async function boot() {
   }
   let seed: number;
   let gameMode: GameMode = saved?.mode ?? 'survival';
+  let worldDescriptor: WorldDescriptor = normalizeWorldDescriptor(saved?.world);
   if (pendingSeed !== null) {
     // 允许种子 0：只有无法解析成有限数字时才回退随机种子
     const parsedSeed = Number(pendingSeed);
@@ -299,8 +301,16 @@ async function boot() {
     sessionStorage.removeItem('mc-ts-new-mode');
     sessionStorage.removeItem('mc-ts-new-world-type');
     sessionStorage.removeItem('mc-ts-new-terrain');
+    sessionStorage.removeItem('mc-ts-new-world');
     saved = null;
     gameMode = pendingModeRaw === 'creative' ? 'creative' : 'survival';
+    let pendingWorld: unknown;
+    try {
+      pendingWorld = pendingWorldRaw ? JSON.parse(pendingWorldRaw) : undefined;
+    } catch {
+      pendingWorld = undefined;
+    }
+    worldDescriptor = normalizeWorldDescriptor(pendingWorld);
   } else {
     seed = saved?.seed ?? randomSeed();
   }
@@ -451,8 +461,10 @@ async function boot() {
     worldType,
     terrainMode,
     densityTerrain: terrainMode === 'density',
+    planet: worldDescriptor,
   });
-  const world = new World(registry, generator, events, extensions);
+  const world = new World(registry, generator, events, extensions, worldDescriptor);
+  const journey = new PlanetJourney(world.planet, saved?.journey);
   // 联机（v1.6.0-beta.3）经 TOKENS.World 取用世界实例：宿主侧挂 editHook 广播本机编辑，
   // 访客侧用 applyRemoteEdit 回放。核心本身不感知联机是否存在。
   container.provide(TOKENS.World, world);
@@ -998,6 +1010,8 @@ async function boot() {
       // sky.update 即使冻结 dayTime 也会推进 localTime；跨日时存档天数同样取进入前快照
       dayCount: photo?.active && photo.savedDayCount !== null ? photo.savedDayCount : sky.dayCount,
       playTime: world.playTime,
+      world: world.planet.descriptor,
+      journey: journey.serialize(),
       botany: botany.serializeEcology(),
       furnaces: { v: 1, cells: smelting.serialize() },
       // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
