@@ -232,3 +232,10 @@
   覆盖启动、触控层、摇杆移动、准星命中、长按挖掘、放置 / 进食语义、动态分辨率与网格化降级等。
   这证明 v3 的插件装配（core:multiplayer / core:armor）、Player 攻击钩子与网络扩展点接线
   没有破坏单机行为（未注入远程钩子时逐字节沿用原路径）。
+
+### 运行时验证：浏览器 profile 全量（Xvfb）
+
+- `npm run verify:browser`（gate + build + 浏览器实景，xvfb-run）：**19 PASS / 0 FAIL / 0 DRY-RUN**。
+  含桌面 + 移动端 smoke、设置页持久化闭环、像素级视觉回归——确认 v3 的插件装配、
+  Player 攻击钩子、网络扩展点与协议改动在真实 WebGL 主循环下不破坏既有行为。
+  单独复跑 `npm run test:smoke:xvfb` 为 141/141。
