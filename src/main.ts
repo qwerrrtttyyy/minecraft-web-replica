@@ -1434,6 +1434,13 @@ async function boot() {
       persistOptions(settings);
       markDirty();
     },
+    onRequireCorrectTool: (v) => {
+      // 工具插件每次挖掘实时读 loadOptions()，无需再往子系统推送
+      settings.requireCorrectTool = v;
+      hud.toast(v ? '工具要求：必须用正确工具才掉落' : '工具要求：任意工具均可掉落');
+      persistOptions(settings);
+      markDirty();
+    },
     onFireSpread: (v) => {
       settings.fireSpread = v;
       fire.enabled = v;
@@ -1821,6 +1828,8 @@ async function boot() {
     if (!debugOn) hud.setDebug(null);
     chunks.greedy = settings.greedy;
     applyMesherThreads(settings.mesherThreads);
+    // 地形生成池同理：重置 / 导入后必须重新下发，否则要手动再改一次才生效
+    chunks.setGenThreads(settings.genThreads);
     // 实验性内容：导入 / 重置也必须推到 WASM 内核与插件载体（优先级由运行时解析）
     wasm.setEnabled(settings.experimental);
     plugins.setExperimental(settings.experimental);
@@ -3045,41 +3054,6 @@ async function boot() {
         // 攻击蓄力条每帧同步（只读玩家蓄力值，暂停 / 摄影模式同样安全）
         // 蓄力条复用：拉弓时显示弓蓄力，否则显示近战攻击蓄力
         hud.setAttackCharge(player.isDrawingBow ? player.bowCharge : player.attackCharge);
-        aiService.update(dt, { playerPos: player.pos, daylight: sky.daylight, playerDead: survival.dead });
-        entities.update(dt, {
-          playerPos: player.pos,
-          daylight: sky.daylight,
-          playerDead: survival.dead,
-          playing: mode === 'playing',
-          hurtPlayer: (amount, cause, kind) => survival.damage(amount, cause, true, kind),
-          explode: (x, y, z, radius) => explode(x, y, z, radius),
-        });
-        // 篮球走近自动拾取（无地面掉落物系统的降级方案，Q3）
-        // 倒序原地遍历：despawn 会从数组里删除元素，倒序不会被索引位移带偏，
-        // 也省掉每帧一次整个实体数组的浅拷贝。
-        const entityList = entities.entities;
-        for (let ei = entityList.length - 1; ei >= 0; ei--) {
-          const e = entityList[ei];
-          if (!e || e.type.id !== 'basketball') continue;
-          const dx = e.pos.x - player.pos.x;
-          const dz = e.pos.z - player.pos.z;
-          const dy = e.pos.y - player.pos.y;
-          const speed = Math.hypot(e.vel.x, e.vel.y, e.vel.z);
-          if (!canPickup(Math.hypot(dx, dz), dy, speed, e.pickupCooldown)) continue;
-          const { x, y, z } = e.pos;
-          entities.despawn(e);
-          const picked = survival.addItem('basketball', 1);
-          sound.pickup();
-          if (picked) hud.toast('篮球已收回');
-          events.emit('basketball:pickup', { x, y, z });
-        }
-        entities.maintainPopulation(dt, player.pos, {
-          survival: survival.isSurvival,
-          daylight: sky.daylight,
-          flowerAt: (x, y, z) => botany.isFlowerAt(x, y, z),
-          wet: weather.current.form !== 'none',
-          biomeAt: (x, z) => generator.columnInfo?.(x, z)?.biome ?? 'ocean',
-        });
         // 以下系统会改世界：联机访客跳过本地推进，避免两端各跑一条时间线而分歧
         if (worldSimulationPolicy.simulateWorldSystems) {
           aiService.update(dt, { playerPos: player.pos, daylight: sky.daylight, playerDead: survival.dead });

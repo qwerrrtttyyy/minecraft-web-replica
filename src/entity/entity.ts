@@ -248,6 +248,25 @@ export class Entity implements PhysicsBody {
     if (this.type.village) this.fleeTimer = VILLAGER.fleeSeconds;
   }
 
+  /**
+   * 一次近战 / 自爆结算（AI 行为树与硬编码追击两条路径共用）。
+   * 苦力怕自爆后立即死亡进入掉落流程；其余生物走普通伤害 + 前扑。
+   * 冷却判定收在这里，调用方只需判断「在攻击距离内」。
+   */
+  private strike(ctx: EntityContext): void {
+    if (this.attackCooldown > 0) return;
+    this.attackCooldown = 1.05;
+    if (this.type.explodeRadius && ctx.explode) {
+      ctx.explode(this.pos.x, this.pos.y + this.height * 0.5, this.pos.z, this.type.explodeRadius);
+      this.hp = 0;
+      return;
+    }
+    ctx.hurtPlayer(this.type.damage ?? 3, `${this.type.label}的攻击`, 'attack');
+    // 攻击前扑
+    this.vel.x += -Math.sin(this.yaw) * 2.2;
+    this.vel.z += -Math.cos(this.yaw) * 2.2;
+  }
+
   update(dt: number, world: World, ctx?: EntityContext) {
     this.hurtCooldown = Math.max(0, this.hurtCooldown - dt);
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
@@ -310,12 +329,7 @@ export class Entity implements PhysicsBody {
       if (ai.blackboard.get<boolean>('wantAttack') === true && ctx && !ctx.playerDead) {
         const dy = Math.abs(ctx.playerPos.y - this.pos.y);
         const dist = Math.hypot(ctx.playerPos.x - this.pos.x, ctx.playerPos.z - this.pos.z);
-        if (dist < (this.type.attackRange ?? 1.8) && dy < 1.9 && this.attackCooldown <= 0) {
-          this.attackCooldown = 1.05;
-          ctx.hurtPlayer(this.type.damage ?? 3, `${this.type.label}的攻击`, 'attack');
-          this.vel.x += -Math.sin(this.yaw) * 2.2;
-          this.vel.z += -Math.cos(this.yaw) * 2.2;
-        }
+        if (dist < (this.type.attackRange ?? 1.8) && dy < 1.9) this.strike(ctx);
         ai.blackboard.set('wantAttack', false);
       }
     } else {
@@ -328,13 +342,7 @@ export class Entity implements PhysicsBody {
           moving = true;
           speed = this.type.speed * (dist > 2.2 ? 1.45 : 1.1);
           const dy = Math.abs(ctx.playerPos.y - this.pos.y);
-          if (dist < (this.type.attackRange ?? 1.8) && dy < 1.9 && this.attackCooldown <= 0) {
-            this.attackCooldown = 1.05;
-            ctx.hurtPlayer(this.type.damage ?? 3, `${this.type.label}的攻击`, 'attack');
-            // 攻击前扑
-            this.vel.x += -Math.sin(this.yaw) * 2.2;
-            this.vel.z += -Math.cos(this.yaw) * 2.2;
-          }
+          if (dist < (this.type.attackRange ?? 1.8) && dy < 1.9) this.strike(ctx);
         }
       }
     }
