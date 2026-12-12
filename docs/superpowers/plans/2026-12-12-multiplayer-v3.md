@@ -343,3 +343,8 @@
   `onPing` 供 UI 订阅；掉线清表、dispose 停表。
 - **面板**：宿主成员列表显示每人 `名字 xxxms`；访客侧改显 `宿主 xxxms`（修正「房间里 0 人」的误导）。
 - **测试**：编解码 + 双端 RTT 往返（`test:multiplayer-combat` 现 7 例）；任务卡校验跟进到 v7。
+
+### PR-9 面板可观测性（feat/multiplayer-v3，未合并）
+
+- 联机状态栏新增：非关键出站累计字节（超预算丢弃计数）、慢连接 peer 列表——
+  排查卡顿 / 掉线时不必再翻控制台。数据源是既有 `LinkStatus.outbound / slowPeers`。

@@ -219,9 +219,16 @@ export class MultiplayerPanel {
   }
 
   private renderStatus(s: LinkStatus): void {
+    // 出站带宽与慢 peer 直接摆出来：排查「卡顿 / 掉线」时不用再翻控制台
+    const ob = s.outbound;
+    const dropsTotal = ob ? ob.drops.resync + ob.drops.position + ob.drops.entity : 0;
+    const outboundText = ob
+      ? ` · 出站 ${(ob.sentBytes / 1024).toFixed(1)}KiB` + (dropsTotal > 0 ? `（超预算丢 ${dropsTotal}）` : '')
+      : '';
+    const slowText = s.slowPeers.length > 0 ? ` · 慢连接 ${s.slowPeers.join('、')}` : '';
     this.statusEl.textContent =
       `${s.roleName} · 信令 ${s.signaling} · 连接 ${s.connection} · 通道 ${s.channel}` +
-      (s.role === 'none' ? '' : ` · 进度 #${s.progress}`) +
+      (s.role === 'none' ? '' : ` · 进度 #${s.progress}${outboundText}${slowText}`) +
       // 持续出现通常意味着两端协议版本不一致——摆在状态栏上省得猜
       (s.rejected > 0 ? ` · 丢弃帧 ${s.rejected}` : '');
     this.logEl.textContent = s.logs.join('\n');
