@@ -319,3 +319,7 @@
 
 **剩余（需外部输入）**：真机多访客帧率对照（C2/C3）；弓等远程联网与 E 键交互联网（策划案非目标 / 后续）；
 版本号与 CHANGELOG（按约定 release 时定）。
+
+**最终 HEAD 复验（d5d1112 + 限流修复后）**：`npm run verify:browser` 再跑一次仍为
+**19 PASS / 0 FAIL / 0 DRY-RUN**；探针行（无头软件 WebGL）：帧 avg 109.1 / p95 216.9 ms，
+热点 warmth 0.8 · gameplay 0.7 · chunks 0.4 · fire 0.4 —— CPU 侧系统仍全部 <1ms。
