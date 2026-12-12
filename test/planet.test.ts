@@ -5,6 +5,7 @@ import { type APIDeps, createCraftAPI } from '../src/api/CraftAPI';
 import { CHUNK_SIZE, sectionKey } from '../src/core/types';
 import { normalizeSave } from '../src/save/save';
 import { EventService } from '../src/services/events';
+import type { HUDOptions } from '../src/ui/hud';
 import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
 import { DefaultGenerator } from '../src/world/generator';
 import { Noise } from '../src/world/noise';
@@ -293,7 +294,7 @@ describe('planet creation wiring', () => {
         onResetBindings: noop,
         isSurvival: () => true,
         getCount: () => 0,
-      } as any);
+      } as unknown as HUDOptions);
       // 冒烟用例按 .mode-btn 计数断言「生存 / 创造两个按钮」，世界类型不能复用该类
       assert.equal(dom.window.document.querySelectorAll('.mode-btn').length, 2);
       assert.equal(dom.window.document.querySelectorAll('.world-btn').length, 2);

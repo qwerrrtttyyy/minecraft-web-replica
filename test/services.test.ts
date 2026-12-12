@@ -3,16 +3,36 @@
  * 直接消费 src TS 源码，断言语义与原 cjs 版逐条对应；无浏览器 / 无 three。
  */
 import { describe, expect, it } from 'vitest';
-import { type APIDeps, createCraftAPI } from '../src/api/CraftAPI';
+import { type APIDeps, type CraftAPI, createCraftAPI } from '../src/api/CraftAPI';
 import * as shim from '../src/core/events';
 import { WORLD_HEIGHT } from '../src/core/types';
 import { recipeRegistry } from '../src/player/crafting';
 import { LocalStorageProvider, normalizeSave, sanitizeFurnaceSlots, validateSave } from '../src/save/save';
 import { EventChannel } from '../src/services/events/EventChannel';
 import { EventService } from '../src/services/events/EventService';
+import type { PluginContext, PluginDefinition } from '../src/services/plugins/PluginContext';
 import { PluginService, scopeAPI } from '../src/services/plugins/PluginService';
 import { ServiceContainer, token } from '../src/services/ServiceContainer';
 import { MAX_BLOCK_ID } from '../src/world/blocks';
+
+interface SaveLike {
+  version: number;
+  palette?: string[];
+  seed?: number;
+  mode?: string;
+  edits?: unknown[];
+  player?: unknown;
+  survival?: unknown;
+  dayCount?: number;
+  botany?: { plants: unknown[][]; soil: unknown[][]; strains: unknown[][] };
+  furnaces?: { v: number; cells: unknown[] };
+}
+
+interface BlockDef {
+  id: number;
+  name: string;
+  drops?: { name: string }[];
+}
 
 const throws = (fn: () => unknown, re?: RegExp) => {
   let msg = '';
@@ -229,10 +249,9 @@ describe('事件服务', () => {
 });
 
 // ---------- 插件服务 ----------
-/* eslint-disable @typescript-eslint/no-explicit-any */
-const makeFakeApi = (): any => {
-  const registeredById = new Map<number, any>();
-  const registeredByName = new Map<string, any>();
+const makeFakeApi = () => {
+  const registeredById = new Map<number, BlockDef>();
+  const registeredByName = new Map<string, BlockDef>();
   // 预注册内置方块 id 1~91，模拟 registerBuiltinBlocks 的效果
   for (let i = 1; i <= 91; i++) {
     registeredById.set(i, { id: i, name: `builtin:${i}` });
@@ -264,7 +283,7 @@ const makeFakeApi = (): any => {
       install() {},
       list: () => [],
     },
-    registerBlock(input: any) {
+    registerBlock(input: BlockDef) {
       if (registeredByName.has(input.name)) throw new Error(`方块名重复: ${input.name}`);
       const id = input.id ?? 200;
       if (id < 1 || id > MAX_BLOCK_ID) throw new Error(`方块 id 超出 1~${MAX_BLOCK_ID}: ${id}`);
@@ -303,7 +322,7 @@ const makePluginService = () => {
   const ev = new EventService();
   const c = new ServiceContainer();
   const base = makeFakeApi();
-  const ps = new PluginService(ev, c, () => base);
+  const ps = new PluginService(ev, c, () => base as unknown as CraftAPI);
   return { ev, c, ps, base };
 };
 
@@ -319,7 +338,7 @@ describe('插件服务', () => {
       setup() {
         setup++;
       },
-    } as any);
+    } as unknown as PluginDefinition);
     await ps.enable('demo:a');
     expect(setup).toBe(1);
     expect(seen).toEqual(['registered', 'enabled']);
@@ -328,9 +347,9 @@ describe('插件服务', () => {
 
   it('插件拒绝非法 id 与重复注册', () => {
     const { ps } = makePluginService();
-    throws(() => ps.register({ manifest: { id: '' }, setup() {} } as any), /非法/);
-    ps.register({ manifest: { id: 'demo:a' }, setup() {} } as any);
-    throws(() => ps.register({ manifest: { id: 'demo:a' }, setup() {} } as any), /重复注册/);
+    throws(() => ps.register({ manifest: { id: '' }, setup() {} } as unknown as PluginDefinition), /非法/);
+    ps.register({ manifest: { id: 'demo:a' }, setup() {} } as unknown as PluginDefinition);
+    throws(() => ps.register({ manifest: { id: 'demo:a' }, setup() {} } as unknown as PluginDefinition), /重复注册/);
   });
 
   it('插件依赖递归启用', async () => {
@@ -341,21 +360,21 @@ describe('插件服务', () => {
       setup() {
         order.push('base');
       },
-    } as any);
+    } as unknown as PluginDefinition);
     ps.register({
       manifest: { id: 'demo:child', dependencies: ['demo:base'] },
       setup() {
         order.push('child');
       },
-    } as any);
+    } as unknown as PluginDefinition);
     await ps.enable('demo:child');
     expect(order).toEqual(['base', 'child']);
   });
 
   it('循环依赖被拦截且不冒泡', async () => {
     const { ps } = makePluginService();
-    ps.register({ manifest: { id: 'demo:a', dependencies: ['demo:b'] }, setup() {} } as any);
-    ps.register({ manifest: { id: 'demo:b', dependencies: ['demo:a'] }, setup() {} } as any);
+    ps.register({ manifest: { id: 'demo:a', dependencies: ['demo:b'] }, setup() {} } as unknown as PluginDefinition);
+    ps.register({ manifest: { id: 'demo:b', dependencies: ['demo:a'] }, setup() {} } as unknown as PluginDefinition);
     await ps.enable('demo:a');
     expect(['failed', 'disabled'].includes(ps.get('demo:a')!.state)).toBe(true);
   });
@@ -369,7 +388,7 @@ describe('插件服务', () => {
       setup() {
         throw new Error('init failed');
       },
-    } as any);
+    } as unknown as PluginDefinition);
     await ps.enable('demo:boom');
     expect(ps.get('demo:boom')!.state).toBe('failed');
     expect(errs.length).toBe(1);
@@ -381,12 +400,12 @@ describe('插件服务', () => {
     let teardown = 0;
     ps.register({
       manifest: { id: 'demo:scope' },
-      setup(ctx: any) {
+      setup(ctx: PluginContext) {
         ctx.events.on('block:break', () => {});
         ctx.onDispose(() => teardown++);
         return () => teardown++;
       },
-    } as any);
+    } as unknown as PluginDefinition);
     const before = ev.stats().subscribers;
     await ps.enable('demo:scope');
     expect(ev.stats().subscribers).toBe(before + 1);
@@ -398,7 +417,7 @@ describe('插件服务', () => {
 
   it('插件 unload 后从注册表移除', async () => {
     const { ps } = makePluginService();
-    ps.register({ manifest: { id: 'demo:temp' }, setup() {} } as any);
+    ps.register({ manifest: { id: 'demo:temp' }, setup() {} } as unknown as PluginDefinition);
     await ps.enable('demo:temp');
     ps.unload('demo:temp');
     expect(ps.get('demo:temp')).toBeUndefined();
@@ -411,8 +430,11 @@ describe('插件服务', () => {
       setup: async () => {
         await new Promise((r) => setTimeout(r, 20));
       },
-    } as any);
-    ps.register({ manifest: { id: 'demo:child', dependencies: ['demo:base'] }, setup() {} } as any);
+    } as unknown as PluginDefinition);
+    ps.register({
+      manifest: { id: 'demo:child', dependencies: ['demo:base'] },
+      setup() {},
+    } as unknown as PluginDefinition);
     await Promise.all([ps.enable('demo:child'), ps.enable('demo:base')]);
     expect(ps.get('demo:base')!.state).toBe('enabled');
     expect(ps.get('demo:child')!.state).toBe('enabled');
@@ -425,8 +447,11 @@ describe('插件服务', () => {
       setup: async () => {
         await new Promise((r) => setTimeout(r, 20));
       },
-    } as any);
-    ps.register({ manifest: { id: 'demo:child', dependencies: ['demo:base'] }, setup() {} } as any);
+    } as unknown as PluginDefinition);
+    ps.register({
+      manifest: { id: 'demo:child', dependencies: ['demo:base'] },
+      setup() {},
+    } as unknown as PluginDefinition);
     await Promise.all([ps.enable('demo:base'), ps.enable('demo:child')]);
     expect(ps.get('demo:base')!.state).toBe('enabled');
     expect(ps.get('demo:child')!.state).toBe('enabled');
@@ -441,7 +466,7 @@ describe('插件服务', () => {
         setups++;
         await new Promise((r) => setTimeout(r, 10));
       },
-    } as any);
+    } as unknown as PluginDefinition);
     await Promise.all([ps.enable('demo:once'), ps.enable('demo:once'), ps.enable('demo:once')]);
     expect(setups).toBe(1);
     expect(ps.get('demo:once')!.state).toBe('enabled');
@@ -452,12 +477,12 @@ describe('插件服务', () => {
     let teardown = 0;
     ps.register({
       manifest: { id: 'demo:slow' },
-      setup: async (ctx: any) => {
+      setup: async (ctx: PluginContext) => {
         await new Promise((r) => setTimeout(r, 20));
         ctx.onDispose(() => teardown++);
         return () => teardown++;
       },
-    } as any);
+    } as unknown as PluginDefinition);
     const p = ps.enable('demo:slow');
     ps.disable('demo:slow');
     await p;
@@ -514,12 +539,23 @@ describe('插件服务', () => {
 
   it('register 校验 setup / 未知权限 / 自依赖', () => {
     const { ps } = makePluginService();
-    throws(() => ps.register({ manifest: { id: 'demo:a' } } as any), /setup/);
+    throws(() => ps.register({ manifest: { id: 'demo:a' } } as unknown as PluginDefinition), /setup/);
     throws(
-      () => ps.register({ manifest: { id: 'demo:b', permissions: ['world:writ'] }, setup() {} } as any),
+      () =>
+        ps.register({
+          manifest: { id: 'demo:b', permissions: ['world:writ'] },
+          setup() {},
+        } as unknown as PluginDefinition),
       /未知权限/,
     );
-    throws(() => ps.register({ manifest: { id: 'demo:c', dependencies: ['demo:c'] }, setup() {} } as any), /自己/);
+    throws(
+      () =>
+        ps.register({
+          manifest: { id: 'demo:c', dependencies: ['demo:c'] },
+          setup() {},
+        } as unknown as PluginDefinition),
+      /自己/,
+    );
   });
 
   it('停用依赖插件会级联停用下游（依赖方先 teardown）', async () => {
@@ -531,21 +567,21 @@ describe('插件服务', () => {
         order.push('base-setup');
         return () => order.push('base-teardown');
       },
-    } as any);
+    } as unknown as PluginDefinition);
     ps.register({
       manifest: { id: 'demo:mid', dependencies: ['demo:base'] },
       setup() {
         order.push('mid-setup');
         return () => order.push('mid-teardown');
       },
-    } as any);
+    } as unknown as PluginDefinition);
     ps.register({
       manifest: { id: 'demo:leaf', dependencies: ['demo:mid'] },
       setup() {
         order.push('leaf-setup');
         return () => order.push('leaf-teardown');
       },
-    } as any);
+    } as unknown as PluginDefinition);
     await ps.enable('demo:leaf');
     expect(order).toEqual(['base-setup', 'mid-setup', 'leaf-setup']);
     // v2：默认启用反向依赖保护，级联停用需显式 force=true
@@ -558,8 +594,8 @@ describe('插件服务', () => {
 
   it('插件 dispose 停用全部插件', () => {
     const { ps } = makePluginService();
-    ps.register({ manifest: { id: 'demo:x' }, setup() {} } as any);
-    ps.register({ manifest: { id: 'demo:y' }, setup() {} } as any);
+    ps.register({ manifest: { id: 'demo:x' }, setup() {} } as unknown as PluginDefinition);
+    ps.register({ manifest: { id: 'demo:y' }, setup() {} } as unknown as PluginDefinition);
     ps.dispose();
     expect(ps.list().length).toBe(2);
     expect(ps.list().every((p) => p.state === 'disabled')).toBe(true);
@@ -571,7 +607,7 @@ describe('插件服务', () => {
     let scopedDenied: string | null = null;
     ps.register({
       manifest: { id: 'demo:emit' },
-      setup(ctx: any) {
+      setup(ctx: PluginContext) {
         try {
           ctx.events.emit('game:start', { seed: 1 });
         } catch (e) {
@@ -583,7 +619,7 @@ describe('插件服务', () => {
           scopedDenied = (e as Error).message;
         }
       },
-    } as any);
+    } as unknown as PluginDefinition);
     await ps.enable('demo:emit');
     expect(denied).toMatch(/api:emit/);
     expect(scopedDenied).toMatch(/api:emit/);
@@ -593,11 +629,11 @@ describe('插件服务', () => {
     ev.on('game:start', () => emitted++);
     ps.register({
       manifest: { id: 'demo:emit-ok', permissions: ['api:emit'] },
-      setup(ctx: any) {
+      setup(ctx: PluginContext) {
         ctx.events.emit('game:start', { seed: 2 });
         ctx.api.events.scope('demo:child-ok').emit('game:start', { seed: 3 });
       },
-    } as any);
+    } as unknown as PluginDefinition);
     await ps.enable('demo:emit-ok');
     expect(emitted).toBe(2);
     expect(ev.stats().channels.includes('demo:child-ok')).toBe(true);
@@ -609,11 +645,11 @@ describe('插件服务', () => {
     const { ev, ps } = makePluginService();
     ps.register({
       manifest: { id: 'demo:scoped-subs' },
-      setup(ctx: any) {
+      setup(ctx: PluginContext) {
         ctx.api.on('block:break', () => {});
         ctx.api.events.waitFor('game:start', 5000).catch(() => {});
       },
-    } as any);
+    } as unknown as PluginDefinition);
     const before = ev.stats().subscribers;
     await ps.enable('demo:scoped-subs');
     expect(ev.stats().subscribers).toBe(before + 2);
@@ -626,14 +662,14 @@ describe('插件服务', () => {
     let denied = false;
     ps.register({
       manifest: { id: 'demo:tamper', permissions: [] },
-      setup(ctx: any) {
+      setup(ctx: PluginContext) {
         try {
           ctx.api.world.setBlock(0, 0, 0, 1);
         } catch (e) {
           denied = /world:write/.test((e as Error).message);
         }
       },
-    } as any);
+    } as unknown as PluginDefinition);
     ps.list()[0].manifest.permissions.push('world:write');
     ps.get('demo:tamper')!.manifest.permissions.push('world:write');
     await ps.enable('demo:tamper');
@@ -891,11 +927,11 @@ describe('注册事务（api.batch）', () => {
       batches++;
       return passthrough(fn);
     };
-    const ps = new PluginService(ev, c, () => base);
+    const ps = new PluginService(ev, c, () => base as unknown as CraftAPI);
     ps.register({
       manifest: { id: 'demo:bulk' },
       setup() {},
-    } as any);
+    } as unknown as PluginDefinition);
     await ps.enable('demo:bulk');
     expect(batches).toBe(1);
     expect(ps.get('demo:bulk')!.state).toBe('enabled');
@@ -911,13 +947,13 @@ describe('注册事务（api.batch）', () => {
       batches++;
       return passthrough(fn);
     };
-    const ps = new PluginService(ev, c, () => base);
+    const ps = new PluginService(ev, c, () => base as unknown as CraftAPI);
     ps.register({
       manifest: { id: 'demo:bulk-async' },
       async setup() {
         await Promise.resolve();
       },
-    } as any);
+    } as unknown as PluginDefinition);
     await ps.enable('demo:bulk-async');
     expect(batches).toBe(1);
     expect(ps.get('demo:bulk-async')!.state).toBe('enabled');
@@ -963,8 +999,7 @@ describe('注册事务（api.batch）', () => {
 });
 
 // ---------- 存档校验 ----------
-/* eslint-enable @typescript-eslint/no-explicit-any */
-const validSave = (): any => ({
+const validSave = (): SaveLike => ({
   version: 3,
   palette: ['stone'],
   seed: 12345,
@@ -1014,13 +1049,13 @@ describe('存档校验', () => {
     expect(validateSave(high)).toBe(true);
 
     for (const mutate of [
-      (d: any) => {
+      (d: SaveLike) => {
         d.botany.plants[0][1] = 256;
       },
-      (d: any) => {
+      (d: SaveLike) => {
         d.botany.soil[0][1] = 256;
       },
-      (d: any) => {
+      (d: SaveLike) => {
         d.botany.strains[0][1] = 256;
       },
     ]) {
@@ -1032,7 +1067,7 @@ describe('存档校验', () => {
   });
 
   it('validateSave 拒绝损坏的生态字段', () => {
-    const bad: ((d: any) => void)[] = [
+    const bad: ((d: SaveLike) => void)[] = [
       (d) => {
         d.dayCount = -1;
       },
@@ -1101,7 +1136,7 @@ describe('存档校验', () => {
   });
 
   it('validateSave 拒绝结构损坏的熔炉字段', () => {
-    const bad: ((d: any) => void)[] = [
+    const bad: ((d: SaveLike) => void)[] = [
       (d) => {
         d.furnaces = { v: 2, cells: [] };
       },
@@ -1226,7 +1261,7 @@ describe('存档校验', () => {
   });
 
   it('validateSave 拒绝各类坏档', () => {
-    const bad: ((d: any) => void)[] = [
+    const bad: ((d: SaveLike) => void)[] = [
       (d) => {
         d.version = 1;
       },
@@ -1340,7 +1375,7 @@ describe('存档校验', () => {
 
   it('v1 / v2 旧存档不再兼容（v3 只认 palette 格式）', async () => {
     const store: Record<string, string> = {};
-    (globalThis as any).localStorage = {
+    (globalThis as unknown as { localStorage: Storage }).localStorage = {
       getItem: (k: string) => store[k] ?? null,
       setItem: (k: string, v: string) => {
         store[k] = v;

@@ -93,10 +93,7 @@ describe('smelting', () => {
     survival.addItem('stick', 1);
 
     // ---- 3. putInput / tick 状态机 ----
-    ok(
-      '投不进不可烧炼材料',
-      smelting.putInput(survival, 1, 0, 0, 'apple', 1, { kind: 'item', id: 'apple' }) === 0,
-    );
+    ok('投不进不可烧炼材料', smelting.putInput(survival, 1, 0, 0, 'apple', 1, { kind: 'item', id: 'apple' }) === 0);
     survival.addItem('apple', 1);
     survival.addItem('raw_iron', 5);
     ok('投入 5 个粗铁', smelting.putInput(survival, 1, 0, 0, 'raw_iron', 5, { kind: 'item', id: 'raw_iron' }) === 5);

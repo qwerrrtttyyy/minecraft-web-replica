@@ -64,7 +64,7 @@ class MemCanvas {
         const out = new Uint8ClampedArray(w * h * 4);
         for (let r = 0; r < h; r++)
           out.set(self.buf.subarray(((y + r) * self.width + x) * 4, ((y + r) * self.width + x + w) * 4), r * w * 4);
-        return new (globalThis as any).ImageData(out, w, h);
+        return new ImageData(out, w, h);
       },
       drawImage() {},
       setTransform() {},
@@ -82,10 +82,18 @@ let a32: TextureAtlas;
 let a64: TextureAtlas;
 
 beforeAll(() => {
-  (globalThis as any).document = {
-    createElement: (t: string) => (t === 'canvas' ? new MemCanvas() : ({} as any)),
+  (
+    globalThis as unknown as {
+      document: { createElement: (t: string) => HTMLElement };
+    }
+  ).document = {
+    createElement: (t: string) => (t === 'canvas' ? new MemCanvas() : ({} as unknown as HTMLElement)),
   };
-  (globalThis as any).ImageData = class {
+  (
+    globalThis as unknown as {
+      ImageData: { new (data: Uint8ClampedArray, w: number, h: number): ImageData };
+    }
+  ).ImageData = class {
     constructor(
       public data: Uint8ClampedArray,
       public width: number,

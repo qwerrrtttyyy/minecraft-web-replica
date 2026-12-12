@@ -48,6 +48,10 @@
 
 - 新增 `docs/TECHNICAL-PURGE-PLAN.md`：技术整肃计划，按 P0~P4 分期清理死代码、未使用导入/参数、版本与测试口径漂移、孤儿测试脚本，收口 `check:docs` / `verify:check` / `verify:node` 门禁；整肃期不新增方块 id、不新增群系、不改存档字段、不改 `RELEASE`。
 - `docs/README.md` 活文档索引登记 `TECHNICAL-PURGE-PLAN.md`。
+- 测试层 `as any` / 未使用导入清理：8 个测试文件（atlas-equivalence / postFx-logic / services /
+  plugin-v2 / planet / entity-model-share / smelting / terrain-system）改用具体类型或
+  `unknown` 收窄、`let mobs: any` 收窄为 `EntityManager`、删除非法的局部变量
+  `import type`，Biome 全量检查 444 文件 0 诊断；`npm run typecheck` 与 affected 测试全绿。
 
 ### 架构整理
 

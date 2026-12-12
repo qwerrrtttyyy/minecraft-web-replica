@@ -28,7 +28,11 @@ import {
 //（玩家史蒂夫头、篮球）时触及 document。此处提供最小 stub，供测试用；
 // 真实浏览器环境使用原生 document，此 stub 不会被启用。
 if (typeof document === 'undefined') {
-  (globalThis as any).document = {
+  (
+    globalThis as unknown as {
+      document: { createElement: () => HTMLCanvasElement };
+    }
+  ).document = {
     createElement: () =>
       ({
         width: 8,
