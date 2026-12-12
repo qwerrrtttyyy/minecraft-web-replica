@@ -148,7 +148,19 @@ const NAMESPACE_CLASSES = {
   world: {
     perm: 'world:write',
     write: ['setBlock', 'decorate'],
-    readonly: ['seed', 'getBlock', 'getGenPayload', 'surfaceHeight', 'biomeAt', 'terrain', 'raycast'],
+    readonly: [
+      'seed',
+      'getBlock',
+      'getGenPayload',
+      'surfaceHeight',
+      'biomeAt',
+      'terrain',
+      'raycast',
+      'info',
+      'canonical',
+      'distance',
+      'latitude',
+    ],
   },
   player: {
     perm: 'player:write',
