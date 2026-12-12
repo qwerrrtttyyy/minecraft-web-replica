@@ -86,7 +86,7 @@ import {
   type SaveData,
   sanitizeFurnaceSlots,
 } from './save/save';
-import { createServices, TOKENS } from './services';
+import { consoleSink, createServices, type NetCapabilities, TOKENS, type UiCapabilities } from './services';
 import { PluginSaveBag } from './services/plugins/saveBag';
 // 联机：实体帧类型常量（PR-3）；火焰 / 作物 / 下落 / TNT 等确定性系统只在宿主侧推进（v1.6.0-beta.3）
 import { ENTITY_KIND } from './services/replay/entitySync';
@@ -174,7 +174,10 @@ async function boot() {
     return;
   }
 
-  const { container, events, plugins, extensions, perf, scheduler } = createServices();
+  const { container, events, plugins, extensions, perf, scheduler, log } = createServices();
+  // 统一日志：默认挂 console 出口（devtools 可见），其余出口由面板 / 测试按需添加
+  log.addSink(consoleSink('debug'));
+  log.info('boot', '启动', { mobile: engine.isMobile });
   // ---- 后处理链（v1.6.4「流光」）：默认 off，引擎直出；启用后接管渲染 ----
   // 惰性初始化：preset=off 时不分配任何渲染目标，切档才构建 composer。
   const postFx = new PostFX(engine.renderer, engine.scene, engine.camera, engine.aaMode === 'msaa' ? 4 : 0);
@@ -2620,6 +2623,34 @@ async function boot() {
     toast: (msg) => hud.toast(msg),
   });
   container.provide(TOKENS.PanelHost, panelHost);
+
+  // v3（PR-1）第三方插件的公开宿主能力：与 BuiltinDeps 同源，但经 scopeServices
+  // 按 manifest.permissions 裁剪（ui:panel / ui:hud / loop:frame），不直发裸对象。
+  const uiCapabilities: UiCapabilities = {
+    registerPanel: (panel) => panelHost.register(panel),
+    anchor: (name) => panelHost.anchor(name),
+    decorateSlot: (fn) => panelHost.decorateSlot(fn),
+    addFrameSystem: (spec) => {
+      scheduler.add(spec);
+      return () => {
+        scheduler.remove(spec.name);
+      };
+    },
+  };
+  container.provide(TOKENS.UiCapabilities, uiCapabilities);
+
+  // v3（PR-2）第三方插件的公开网络能力：薄封装网络扩展点注册表，
+  // 经 scopeServices 按 manifest.permissions 裁剪（net:transport / net:message）。
+  const netRegistry = container.require(TOKENS.NetRegistry);
+  const netCapabilities: NetCapabilities = {
+    registerTransport: (id, factory) => netRegistry.registerTransport(id, factory),
+    transports: () => netRegistry.transports(),
+    registerMessageType: (type, codec) => netRegistry.registerMessageType(type, codec),
+    messageTypes: () => netRegistry.messageTypes(),
+    sendCustom: (type, body) => netRegistry.sendCustom(type, body),
+    onCustomMessage: (handler) => netRegistry.onCustomMessage(handler),
+  };
+  container.provide(TOKENS.NetCapabilities, netCapabilities);
 
   const api = createCraftAPI({
     engine,

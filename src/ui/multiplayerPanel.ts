@@ -49,6 +49,13 @@ export class MultiplayerPanel {
   private statusEl!: HTMLElement;
   private logEl!: HTMLElement;
   private memberEl!: HTMLElement;
+  /** 成员状态行（生命 / 饥饿 / 护甲 / RTT），随 PLAYER_STATE 刷新 */
+  private statsEl!: HTMLElement;
+  /** 复用的行节点：避免每 300ms 重建导致「移出」按钮被吞点击 */
+  private readonly peerRows = new Map<
+    string,
+    { row: HTMLElement; label: HTMLElement; btn: HTMLButtonElement | null }
+  >();
   private shortCodeEl!: HTMLElement;
   private qrBox!: HTMLElement;
   /** 多访客：每位访客一份待发信令（避免把 A 的 answer 发给了 B） */
@@ -117,8 +124,10 @@ export class MultiplayerPanel {
     this.statusEl = h('div', 'cooking-note', '');
     this.logEl = h('div', 'mp-log', '');
     this.memberEl = h('div', 'cooking-note', '');
+    this.statsEl = h('div', 'mp-peer-stats', '');
+    this.statsEl.style.cssText = 'display:flex;flex-direction:column;gap:2px;font-size:11px';
     this.peerBox = h('div', 'mp-peers');
-    this.root.append(this.statusEl, this.memberEl, this.logEl, this.peerBox);
+    this.root.append(this.statusEl, this.memberEl, this.statsEl, this.logEl, this.peerBox);
 
     this.root.appendChild(
       h(
@@ -148,6 +157,8 @@ export class MultiplayerPanel {
   dispose(): void {
     window.clearInterval(this.timer);
     this.timer = 0;
+    for (const entry of this.peerRows.values()) entry.row.remove();
+    this.peerRows.clear();
   }
 
   private onHostClick(): void {
@@ -219,9 +230,16 @@ export class MultiplayerPanel {
   }
 
   private renderStatus(s: LinkStatus): void {
+    // 出站带宽与慢 peer 直接摆出来：排查「卡顿 / 掉线」时不用再翻控制台
+    const ob = s.outbound;
+    const dropsTotal = ob ? ob.drops.resync + ob.drops.position + ob.drops.entity : 0;
+    const outboundText = ob
+      ? ` · 出站 ${(ob.sentBytes / 1024).toFixed(1)}KiB` + (dropsTotal > 0 ? `（超预算丢 ${dropsTotal}）` : '')
+      : '';
+    const slowText = s.slowPeers.length > 0 ? ` · 慢连接 ${s.slowPeers.join('、')}` : '';
     this.statusEl.textContent =
       `${s.roleName} · 信令 ${s.signaling} · 连接 ${s.connection} · 通道 ${s.channel}` +
-      (s.role === 'none' ? '' : ` · 进度 #${s.progress}`) +
+      (s.role === 'none' ? '' : ` · 进度 #${s.progress}${outboundText}${slowText}`) +
       // 持续出现通常意味着两端协议版本不一致——摆在状态栏上省得猜
       (s.rejected > 0 ? ` · 丢弃帧 ${s.rejected}` : '');
     this.logEl.textContent = s.logs.join('\n');
@@ -234,11 +252,80 @@ export class MultiplayerPanel {
       return;
     }
     const cap = s.capacity > 0 ? `/${s.capacity}` : '';
-    const names = s.members.length > 0 ? s.members.map((m) => m.name).join('、') : '暂无访客';
-    this.memberEl.textContent =
-      s.role === 'host'
-        ? `在线 ${s.members.length}${cap} 人：${names}`
-        : `房间里 ${s.members.length}${cap} 人：${names}`;
+    // v7：带上每人的 RTT（毫秒）；未测到的不显示，避免 0ms 误导
+    const pings = this.link.getPings();
+    const names =
+      s.members.length > 0
+        ? s.members
+            .map((m) => {
+              const rtt = pings.get(m.id);
+              return rtt === undefined ? m.name : `${m.name} ${Math.round(rtt)}ms`;
+            })
+            .join('、')
+        : '暂无访客';
+    if (s.role === 'guest') {
+      // 访客侧的成员表只有宿主：单独显示宿主的 RTT，避免「房间里 0 人」的误导
+      const hostRtt = pings.get('host');
+      this.memberEl.textContent = hostRtt === undefined ? '' : `宿主 ${Math.round(hostRtt)}ms`;
+      this.renderPeerStats([['host', '宿主']], pings, false);
+      return;
+    }
+    this.memberEl.textContent = `在线 ${s.members.length}${cap} 人：${names}`;
+    this.renderPeerStats(
+      s.members.map((m) => [m.id, m.name] as const),
+      pings,
+      true,
+    );
+  }
+
+  /**
+   * 每人一行：名字 + 三围 + RTT；房主额外给「移出」按钮（v9 权限只在宿主侧出现）。
+   * 行节点与按钮跨刷新复用，只更新文本——否则 300ms 一重建会吞掉按下瞬间的点击。
+   */
+  private renderPeerStats(
+    ids: readonly (readonly [string, string])[],
+    pings: ReadonlyMap<string, number>,
+    canKick: boolean,
+  ): void {
+    const states = this.link.getPlayerStates();
+    const wanted = new Set<string>();
+    const ordered: HTMLElement[] = [];
+    for (const [id, name] of ids) {
+      wanted.add(id);
+      let entry = this.peerRows.get(id);
+      if (!entry) {
+        const row = document.createElement('div');
+        row.className = 'mp-peer-row';
+        const label = document.createElement('span');
+        row.append(label);
+        entry = { row, label, btn: null };
+        this.peerRows.set(id, entry);
+      }
+      const st = states.get(id);
+      const rtt = pings.get(id);
+      const vital = st ? ` ❤${st.hp}/20 🍗${st.food}/20 🛡${st.armor}/20` : '';
+      const ping = rtt === undefined ? '' : ` · ${Math.round(rtt)}ms`;
+      entry.label.textContent = `${name}${vital}${ping}`;
+      if (canKick && !entry.btn) {
+        const btn = document.createElement('button');
+        btn.className = 'mp-btn';
+        btn.textContent = '移出';
+        btn.onclick = () => this.link.kickPeer(id);
+        entry.row.append(btn);
+        entry.btn = btn;
+      } else if (!canKick && entry.btn) {
+        entry.btn.remove();
+        entry.btn = null;
+      }
+      ordered.push(entry.row);
+    }
+    // 已离开的成员：清掉行节点，避免残留
+    for (const [id, entry] of [...this.peerRows]) {
+      if (wanted.has(id)) continue;
+      entry.row.remove();
+      this.peerRows.delete(id);
+    }
+    this.statsEl.replaceChildren(...ordered);
   }
 
   /** 宿主：房间短码（口头核对用）。访客：留空 */

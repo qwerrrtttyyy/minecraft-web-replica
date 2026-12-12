@@ -23,21 +23,53 @@ import { type BlockId, type EditSource, parseBlockKey, WORLD_HEIGHT } from '../.
 import { MAX_BLOCK_ID } from '../../world/blocks';
 import { isPlanetSize, type WorldDescriptor } from '../../world/planet';
 import { EditLog, type NetEdit } from './editLog';
-import { decodeEntityDespawn, decodeEntityMove, decodeEntitySpawn, type EntityNetEvent } from './entitySync';
+import {
+  decodeEntityDespawn,
+  decodeEntityDespawnBatch,
+  decodeEntityMove,
+  decodeEntitySpawn,
+  decodeEntitySpawnBatch,
+  type EntityNetEvent,
+} from './entitySync';
 import type { OutboundClass } from './outboundBudget';
 import { decodePositionsMessage, encodePositionsMessage, type NetPosition } from './position';
 import {
+  type AttackIntentBody,
+  type DamageBody,
+  decodeAttackIntent,
   decodeControl,
+  decodeDamage,
   decodeEditsMessage,
+  decodeEntityHurt,
+  decodeKick,
   decodeMembersMessage,
   decodeMessage,
+  decodePickupGranted,
+  decodePickupIntent,
+  decodePing,
+  decodePlayerDeath,
+  decodePlayerState,
+  type EntityHurtBody,
+  encodeAttackIntentMessage,
   encodeControl,
+  encodeDamageMessage,
   encodeEditsMessage,
+  encodeEntityHurtMessage,
+  encodeKickMessage,
   encodeMembersMessage,
   encodeMessage,
   encodePendingEditsMessage,
+  encodePickupGrantedMessage,
+  encodePickupIntentMessage,
+  encodePingMessage,
+  encodePlayerDeathMessage,
+  encodePlayerStateMessage,
   HELLO_BODY,
   MESSAGE_TYPE,
+  type PickupGrantedBody,
+  type PickupIntentBody,
+  type PlayerDeathBody,
+  type PlayerStateBody,
   PROGRESS_BODY,
   type RoomMember,
   WELCOME_BODY,
@@ -137,6 +169,29 @@ export interface HostSessionOptions {
   readonly sendOut?: OutboundSender;
   /** 宿主世界身份：可选；提供 generator.seed / planet.descriptor 时参与握手校验。 */
   readonly world?: SessionWorldIdentity;
+  /**
+   * 未知类型帧出口（v3 PR-2）：核心不认识的 type 交给网络扩展点分发，
+   * 自定义消息由此进入插件订阅者。未注入时静默忽略（保持既有行为）。
+   */
+  readonly onUnknownType?: (from: string, type: number, body: Uint8Array) => void;
+  /**
+   * 玩家状态出口（v5）：访客上报的 PLAYER_STATE 到达时调用（已解包，id 取帧内 id，缺失则用 from）。
+   * 宿主据此维护各 peer 的权威状态表。
+   */
+  readonly onPeerState?: (peerId: string, state: PlayerStateBody) => void;
+  /**
+   * 攻击意图出口（v6）：访客上报 ATTACK_INTENT 时调用（from = 提交者）。
+   * 宿主据此在本地做权威近战结算，结果经 ENTITY_HURT / DAMAGE 广播。
+   */
+  readonly onAttackIntent?: (from: string, intent: AttackIntentBody) => void;
+  /** 拾取意图出口（v6）：访客上报 PICKUP_INTENT 时调用；宿主复核后移除并广播 PICKUP_GRANTED */
+  readonly onPickupIntent?: (from: string, body: PickupIntentBody) => void;
+  /** 死亡宣告出口（v6）：访客本地死亡后通知宿主，由宿主权威回播 PLAYER_DEATH */
+  readonly onDeathNotice?: (from: string) => void;
+  /** 时延应答出口（v7）：收到对应 PONG 时调用（from = 应答方） */
+  readonly onPong?: (from: string, nonce: number) => void;
+  /** 踢出出口（v9）：被宿主移出时调用（reason 来自帧体） */
+  readonly onKicked?: (reason: string) => void;
 }
 
 export class HostSession {
@@ -163,6 +218,12 @@ export class HostSession {
   private readonly onPeerPosition: HostSessionOptions['onPeerPosition'];
   private readonly sendOut: OutboundSender | undefined;
   private readonly worldIdentity: WorldIdentity | undefined;
+  private readonly onUnknownType: HostSessionOptions['onUnknownType'];
+  private readonly onPeerState: HostSessionOptions['onPeerState'];
+  private readonly onAttackIntent: HostSessionOptions['onAttackIntent'];
+  private readonly onPickupIntent: HostSessionOptions['onPickupIntent'];
+  private readonly onDeathNotice: HostSessionOptions['onDeathNotice'];
+  private readonly onPong: HostSessionOptions['onPong'];
   private closed = false;
 
   constructor(opts: HostSessionOptions) {
@@ -171,6 +232,12 @@ export class HostSession {
     this.selfId = opts.selfId ?? 'host';
     this.onPeerPosition = opts.onPeerPosition;
     this.sendOut = opts.sendOut;
+    this.onUnknownType = opts.onUnknownType;
+    this.onPeerState = opts.onPeerState;
+    this.onAttackIntent = opts.onAttackIntent;
+    this.onPickupIntent = opts.onPickupIntent;
+    this.onDeathNotice = opts.onDeathNotice;
+    this.onPong = opts.onPong;
     this.capacity = opts.capacity ?? DEFAULT_ROOM_CAPACITY;
     this.worldIdentity = identityOf(opts.world);
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
@@ -329,7 +396,81 @@ export class HostSession {
       for (const p of positions) this.onPeerPosition?.(p.id || from, p);
       // 同一 body 原样重封成 POSITION 广播——省一次重编码，也保证帧格式一致
       this.out(encodeMessage(MESSAGE_TYPE.POSITION, msg.body), 'position');
+    } else if (msg.type === MESSAGE_TYPE.PLAYER_STATE) {
+      const state = decodePlayerState(msg);
+      if (state) this.onPeerState?.(state.id || from, state);
+    } else if (msg.type === MESSAGE_TYPE.ATTACK_INTENT) {
+      const intent = decodeAttackIntent(msg);
+      if (intent) this.onAttackIntent?.(from, intent);
+    } else if (msg.type === MESSAGE_TYPE.PICKUP_INTENT) {
+      const body = decodePickupIntent(msg);
+      if (body) this.onPickupIntent?.(from, body);
+    } else if (msg.type === MESSAGE_TYPE.PLAYER_DEATH_NOTICE) {
+      this.onDeathNotice?.(from);
+    } else if (msg.type === MESSAGE_TYPE.PING) {
+      const ping = decodePing(msg);
+      if (ping) this.replyPong(from, ping.nonce);
+    } else if (msg.type === MESSAGE_TYPE.PONG) {
+      const pong = decodePing(msg);
+      if (pong) this.onPong?.(from, pong.nonce);
+    } else {
+      this.onUnknownType?.(from, msg.type, msg.body);
     }
+  }
+
+  /** v9：把指定 peer 踢出房间（先送 KICK，随后由链路断通道） */
+  kickPeer(peerId: string, reason: string): void {
+    if (this.closed) return;
+    const body = encodeKickMessage(MESSAGE_TYPE.KICK, { reason });
+    if (this.transport.sendTo) this.transport.sendTo(peerId, body);
+    else this.transport.send(body);
+  }
+
+  // ---------- v7 时延探测 ----------
+
+  /** 广播 PING（对时开始）；应答走 sendTo 定向回到来源 */
+  sendPing(nonce: number): void {
+    if (this.closed) return;
+    this.transport.send(encodePingMessage(MESSAGE_TYPE.PING, { nonce }));
+  }
+
+  /** 定向回 PONG（不广播，避免多访客互踩） */
+  protected replyPong(from: string, nonce: number): void {
+    const body = encodePingMessage(MESSAGE_TYPE.PONG, { nonce });
+    if (this.transport.sendTo) this.transport.sendTo(from, body);
+    else this.transport.send(body);
+  }
+
+  /** 本机玩家状态出口：宿主广播（v5） */
+  publishState(state: PlayerStateBody): void {
+    if (this.closed) return;
+    this.transport.send(encodePlayerStateMessage(MESSAGE_TYPE.PLAYER_STATE, state));
+  }
+
+  // ---------- v6 战斗广播（宿主 → 全员） ----------
+
+  /** 伤害结算：受害者为目标玩家标识；宿主已本地落账，这里只负责告知两端 */
+  publishDamage(body: DamageBody): void {
+    if (this.closed) return;
+    this.transport.send(encodeDamageMessage(MESSAGE_TYPE.DAMAGE, body));
+  }
+
+  /** 实体受伤：netId + 实际伤害 + 是否致死（致死方的消失帧由实体同步另行发出） */
+  publishEntityHurt(body: EntityHurtBody): void {
+    if (this.closed) return;
+    this.transport.send(encodeEntityHurtMessage(MESSAGE_TYPE.ENTITY_HURT, body));
+  }
+
+  /** 玩家死亡：位置 + keepInventory，接收端复用本地重生流程 */
+  publishPlayerDeath(body: PlayerDeathBody): void {
+    if (this.closed) return;
+    this.transport.send(encodePlayerDeathMessage(MESSAGE_TYPE.PLAYER_DEATH, body));
+  }
+
+  /** 拾取结算：只有 by 对应的拾取者把物品入包 */
+  publishPickupGranted(body: PickupGrantedBody): void {
+    if (this.closed) return;
+    this.transport.send(encodePickupGrantedMessage(MESSAGE_TYPE.PICKUP_GRANTED, body));
   }
 
   /** 访客提交一条编辑：分配 seq → 写进宿主世界 → 广播给所有人（含提交者） */
@@ -410,6 +551,25 @@ export interface GuestSessionOptions {
   readonly onEntityEvent?: (event: EntityNetEvent) => void;
   /** 世界不一致 / 被宿主拒绝时的诊断出口 */
   readonly onNotice?: (line: string) => void;
+  /**
+   * 未知类型帧出口（v3 PR-2）：与宿主侧同一个口，自定义消息经网络扩展点分发。
+   * `from` 由传输层标注（真实 RTC 下是宿主 peerId）。
+   */
+  readonly onUnknownType?: (from: string, type: number, body: Uint8Array) => void;
+  /** 玩家状态出口（v5）：收到他端（含宿主）的 PLAYER_STATE 时调用；本端自己的回帧已被过滤 */
+  readonly onRemoteState?: (id: string, state: PlayerStateBody) => void;
+  /** 伤害结算出口（v6）：宿主广播的 DAMAGE 帧到达时调用 */
+  readonly onDamage?: (body: DamageBody) => void;
+  /** 实体受伤出口（v6）：宿主广播的 ENTITY_HURT 帧到达时调用 */
+  readonly onEntityHurt?: (body: EntityHurtBody) => void;
+  /** 玩家死亡出口（v6）：宿主广播的 PLAYER_DEATH 帧到达时调用 */
+  readonly onPlayerDeath?: (body: PlayerDeathBody) => void;
+  /** 拾取结算出口（v6）：宿主广播的 PICKUP_GRANTED 帧到达时调用 */
+  readonly onPickupGranted?: (body: PickupGrantedBody) => void;
+  /** 时延应答出口（v7）：收到对应 PONG 时调用（访客侧来自宿主） */
+  readonly onPong?: (from: string, nonce: number) => void;
+  /** 踢出出口（v9）：被宿主移出时调用 */
+  readonly onKicked?: (reason: string) => void;
 }
 
 export class GuestSession {
@@ -434,6 +594,14 @@ export class GuestSession {
   private readonly onEntityEvent: GuestSessionOptions['onEntityEvent'];
   private readonly worldIdentity: WorldIdentity | undefined;
   private readonly onNotice: GuestSessionOptions['onNotice'];
+  private readonly onUnknownType: GuestSessionOptions['onUnknownType'];
+  private readonly onRemoteState: GuestSessionOptions['onRemoteState'];
+  private readonly onDamage: GuestSessionOptions['onDamage'];
+  private readonly onEntityHurt: GuestSessionOptions['onEntityHurt'];
+  private readonly onPlayerDeath: GuestSessionOptions['onPlayerDeath'];
+  private readonly onPickupGranted: GuestSessionOptions['onPickupGranted'];
+  private readonly onPong: GuestSessionOptions['onPong'];
+  private readonly onKicked: GuestSessionOptions['onKicked'];
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
@@ -444,7 +612,15 @@ export class GuestSession {
     this.onEntityEvent = opts.onEntityEvent;
     this.onNotice = opts.onNotice;
     this.worldIdentity = identityOf(opts.world);
-    opts.transport.onMessage((_from, data) => this.onMessage(data));
+    this.onUnknownType = opts.onUnknownType;
+    this.onRemoteState = opts.onRemoteState;
+    this.onDamage = opts.onDamage;
+    this.onEntityHurt = opts.onEntityHurt;
+    this.onPlayerDeath = opts.onPlayerDeath;
+    this.onPickupGranted = opts.onPickupGranted;
+    this.onPong = opts.onPong;
+    this.onKicked = opts.onKicked;
+    opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
 
   /** 本机位置出口：采样器驱动，以 CLIENT_POSITION 上报宿主（不带权威） */
@@ -479,6 +655,36 @@ export class GuestSession {
     const batch = this.outgoing;
     this.outgoing = [];
     this.transport.send(encodePendingEditsMessage(MESSAGE_TYPE.CLIENT_EDIT, batch));
+  }
+
+  /** 本机玩家状态出口：上报给宿主（v5）；seq 无关，宿主负责转发 */
+  publishState(state: PlayerStateBody): void {
+    if (this.closed) return;
+    this.transport.send(encodePlayerStateMessage(MESSAGE_TYPE.PLAYER_STATE, state));
+  }
+
+  /** 攻击意图出口（v6）：只发给宿主，由宿主做权威近战结算 */
+  sendAttackIntent(intent: AttackIntentBody): void {
+    if (this.closed) return;
+    this.transport.send(encodeAttackIntentMessage(MESSAGE_TYPE.ATTACK_INTENT, intent));
+  }
+
+  /** 拾取意图出口（v6）：上报给宿主复核；物品由 PICKUP_GRANTED 回执入包 */
+  sendPickupIntent(body: PickupIntentBody): void {
+    if (this.closed) return;
+    this.transport.send(encodePickupIntentMessage(MESSAGE_TYPE.PICKUP_INTENT, body));
+  }
+
+  /** 死亡宣告出口（v6）：只带类型，位置与 keepInventory 由宿主按本端状态补齐后回播 */
+  sendDeathNotice(): void {
+    if (this.closed) return;
+    this.transport.send(encodeMessage(MESSAGE_TYPE.PLAYER_DEATH_NOTICE));
+  }
+
+  /** 向宿主发时延探测（v7） */
+  sendPing(nonce: number): void {
+    if (this.closed) return;
+    this.transport.send(encodePingMessage(MESSAGE_TYPE.PING, { nonce }));
   }
 
   /** 心跳：告诉宿主「我应用到第几条了」，宿主据此补发丢掉的帧 */
@@ -537,7 +743,7 @@ export class GuestSession {
     this.transport.close();
   }
 
-  private onMessage(data: Uint8Array): void {
+  private onMessage(from: string, data: Uint8Array): void {
     if (this.closed) return;
     // 帧来自对端：解析/分配过程全部兜住异常，一条坏包不能把会话回调打断
     let msg: ReturnType<typeof decodeMessage>;
@@ -617,9 +823,61 @@ export class GuestSession {
         if (event) this.onEntityEvent?.({ kind: 'despawn', event });
         break;
       }
+      case MESSAGE_TYPE.ENTITY_SPAWN_BATCH: {
+        const events = decodeEntitySpawnBatch(msg);
+        if (events) for (const event of events) this.onEntityEvent?.({ kind: 'spawn', event });
+        break;
+      }
+      case MESSAGE_TYPE.ENTITY_DESPAWN_BATCH: {
+        const events = decodeEntityDespawnBatch(msg);
+        if (events) for (const event of events) this.onEntityEvent?.({ kind: 'despawn', event });
+        break;
+      }
       case MESSAGE_TYPE.ENTITY_MOVE: {
         const records = decodeEntityMove(msg);
         if (records) this.onEntityEvent?.({ kind: 'move', records });
+        break;
+      }
+      case MESSAGE_TYPE.PLAYER_STATE: {
+        const state = decodePlayerState(msg);
+        // 自己的回帧（宿主会转发回来）直接忽略，避免预测值被回声覆盖
+        if (state && state.id !== this.peerId) this.onRemoteState?.(state.id, state);
+        break;
+      }
+      case MESSAGE_TYPE.DAMAGE: {
+        const body = decodeDamage(msg);
+        if (body) this.onDamage?.(body);
+        break;
+      }
+      case MESSAGE_TYPE.ENTITY_HURT: {
+        const body = decodeEntityHurt(msg);
+        if (body) this.onEntityHurt?.(body);
+        break;
+      }
+      case MESSAGE_TYPE.PLAYER_DEATH: {
+        const body = decodePlayerDeath(msg);
+        if (body) this.onPlayerDeath?.(body);
+        break;
+      }
+      case MESSAGE_TYPE.PICKUP_GRANTED: {
+        const body = decodePickupGranted(msg);
+        if (body) this.onPickupGranted?.(body);
+        break;
+      }
+      case MESSAGE_TYPE.PING: {
+        // 访客与宿主同一套语义：原样回 nonce，方向只指向宿主
+        const ping = decodePing(msg);
+        if (ping) this.transport.send(encodePingMessage(MESSAGE_TYPE.PONG, { nonce: ping.nonce }));
+        break;
+      }
+      case MESSAGE_TYPE.PONG: {
+        const pong = decodePing(msg);
+        if (pong) this.onPong?.(from || 'host', pong.nonce);
+        break;
+      }
+      case MESSAGE_TYPE.KICK: {
+        const kick = decodeKick(msg);
+        if (kick) this.onKicked?.(kick.reason);
         break;
       }
       case MESSAGE_TYPE.BYE:
@@ -628,6 +886,7 @@ export class GuestSession {
         this.transport.close();
         break;
       default:
+        this.onUnknownType?.(from, msg.type, msg.body);
         break;
     }
   }

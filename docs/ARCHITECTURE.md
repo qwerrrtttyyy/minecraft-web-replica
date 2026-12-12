@@ -159,12 +159,20 @@ register ──► registered ──► enable ──► [递归启用依赖] �
 | `plugins:manage`   | `plugins.register` / `enable` / `disable` / `unload` / `reload` / `enableAll` / `install`（`list` / `get` / `stats` 只读）                                                         |
 | `wasm:use`         | `wasm.setEnabled` / `call` / `callModule` / `registerModule` / `unregisterModule`                                                                                                  |
 | `botany:register`  | `botany.registerPlant` / `unregisterPlant` / `registerRule` / `unregisterRules` / `pollinate`                                                                                      |
+| `ui:panel`         | `ctx.services.require(TOKENS.UiCapabilities).registerPanel`（注册暂停菜单面板）                                             |
+| `ui:hud`           | `UiCapabilities.anchor` / `decorateSlot`（取 HUD 锚点 / 装饰快捷栏格）                                                      |
+| `loop:frame`       | `UiCapabilities.addFrameSystem`（注册逐帧系统，复用主调度器）                                                               |
+| `net:transport`    | `ctx.services.require(TOKENS.NetCapabilities).registerTransport`（注册传输工厂，按 id 替换 / 新增联机通道）                 |
+| `net:message`      | `NetCapabilities.registerMessageType` / `sendCustom` / `onCustomMessage`（自定义消息类型与链路内收发）                      |
 
 未声明的写能力在插件上下文里会抛错（读能力默认全开）。上表与
 `PluginService.ts` 的 `WRITE_CAPABILITIES` 是同一事实的两种呈现，由
 `test/permission-table-check.cjs` 机械校验双向锁定（写必入表 / 读不入表 /
-未分类即失败）；新增能力请只改权限表，避免「加了写入口忘了加拦截」。初始化失败被隔离为 `failed` 并发出 `plugin:error`，
-**不会拖垮启动流程**。
+未分类即失败）；新增能力请只改权限表，避免「加了写入口忘了加拦截」。宿主服务另走 `ctx.services`：
+默认只放行 `extensions`；`builtin-deps` 与 `net-registry`（v3 PR-2）仅可信内置插件；`ui-capabilities`（v3）按
+`ui:panel` / `ui:hud` / `loop:frame` 裁剪，`net-capabilities`（v3 PR-2）按 `net:transport` /
+`net:message` 裁剪（读方法开放），未授权的方法同样替换为 deny 桩。初始化失败被隔离为 `failed`
+并发出 `plugin:error`，**不会拖垮启动流程**。
 
 **权限边界**：`api:emit` 同时约束 `ctx.events` 与 `api.events.scope()` 派生的子通道；
 `api.on / off`、`api.events.waitFor / onAny` 都归属插件通道，停用时一并清理。
@@ -214,6 +222,12 @@ CraftAPI.plugins.unload('demo:ore-notify');
 
 `main.ts` 只把 boot() 的局部依赖打包成 `BuiltinDeps` 注册进容器，插件通过
 `ctx.services.require(TOKENS.BuiltinDeps)` 取用，不再依赖 main 的作用域。
+
+**统一日志（v3）**：`TOKENS.Log`（`services/logging/LogService.ts`）提供内存环形缓冲、
+级别 / 作用域过滤、订阅与多出口（`consoleSink()` / 面板）。插件的 `ctx.log(...)` 已接入
+（scope `plugin:<id>`），联机链路通知经 `MultiplayerLink.setLogSink()` 汇入（scope `net`）；
+内置插件 `core:logs` 在暂停菜单提供「运行日志」面板（筛选 / 复制 / 清空）。所有插件可直接
+`ctx.services.require(TOKENS.Log)` 读写。
 
 ---
 
@@ -764,16 +778,33 @@ id 字典序），`list()` 暴露 priority。内置扩展包现含 16 条生态�
 | `player:use-item`                               | 管道 | 右键使用手持物前，返回 `{ handled: true }` 截断默认放置 / 进食                                                                                 |
 | `player:mining`                                 | 管道 | 生存模式开始挖一个方块时改写 `time` / `harvest`（桌面 `mineTick` 与移动端 `tapBreak` 共用 `beginMining`）                                      |
 | `player:attack`                                 | 管道 | 生存模式近战命中前改写 `amount`（预填 3）                                                                                                      |
+| `player:state-snapshot`                         | 管道 | 采样玩家联机状态前改写载荷（`{ hp, food, armor }`）；`core:armor` 经此贡献护甲点数                                                             |
 | `player:used-tool`                              | 通知 | 手持工具完成一次挖掘 / 攻击，供耐久结算                                                                                                        |
 | `save:collect` / `save:restore`                 | 通知 | `PluginSaveBag`（`TOKENS.PluginSaveBag`）按世界读写 `SaveData.plugins[插件 id]`；停用插件的数据原样保留                                        |
 | `PanelHost`（`TOKENS.PanelHost`）               | 服务 | `register` 暂停菜单面板（与合成面板同一暂停态，关闭回来源）、`anchor` 取快捷栏上方锚点、`decorateSlot` 装饰快捷栏格                            |
 
 纯逻辑适配层在 `src/player/playerHooks.ts`，Player 只调用其中函数，玩法全部留给插件。
 
-**联机插件**（`core:multiplayer`，1.7.1-alpha.1）：经 `PanelHost.register` 挂暂停菜单
+**联机插件**（`core:multiplayer`，v1.7.1-alpha.1 起）：经 `PanelHost.register` 挂暂停菜单
 「联机」面板，协议与会话在 `src/services/replay/`（传输 / 信令 / 会话 / 宿主聚合 /
 出站预算 / 房间码），渲染镜像在 `src/entity/remoteEntities.ts` / `remotePlayers.ts`。面板不新增核心接口，只经
 PanelHost、帧系统与插件事件接入；房间短码 / 二维码为纯前端展示（qrCode 动态 import）。
+
+**v3 能力开放与联机战斗**（协议 `PROTOCOL_VERSION = 6`，帧号连续递增、坏帧丢弃并计数）：
+
+- **公开扩展面**：UI / 帧循环经 `TOKENS.UiCapabilities`（`ui:panel` / `ui:hud` / `loop:frame`）；
+  网络经 `TOKENS.NetCapabilities`（`net:transport` 注册传输工厂、`net:message` 注册自定义消息类型
+  并在活跃链路内收发）。二者都在 `PluginService.scopeServices()` 里按 manifest.permissions 逐方法裁剪，
+  未授权方法为抛错桩；注册表本体 `TOKENS.NetRegistry` 仅可信内置插件可见。
+- **内置传输**：真实 WebRTC + 手工信令注册为 `'rtc'`（`services/net/builtinTransports.ts`），
+  编排层（`MultiplayerLink`）只按 id 解析，不再 import 具体传输——第三方可注册自己的传输整体替换通道。
+- **帧**：`PLAYER_STATE`（生命 / 饥饿 / 护甲，宿主持有 per-peer 权威表）、`ATTACK_INTENT` /
+  `DAMAGE` / `ENTITY_HURT` / `PLAYER_DEATH`（近战统一由宿主仲裁后广播）、`PICKUP_INTENT` /
+  `PICKUP_GRANTED`（掉落物）、`PLAYER_DEATH_NOTICE`（访客死亡宣告、宿主回播）。
+- **访客侧接缝**：`Player.remoteAttackTarget` / `onRemoteAttack`（仅访客注入，未注入时与单机一致），
+  准星命中远端目标时本地只挥手；伤害就地落账走既有 `combat:damage-incoming` 管道，护甲减伤 / 扣耐久零改动生效。
+- **房间权限（v9）**：只有宿主能执行权威操作——`kickPeer(peerId)` 移出成员（KICK 帧 + 自退）、
+  仲裁攻击意图；访客的越权调用一律被拒（返回 false）。生成 / 移除经 50ms 批量窗口合帧（v8）。
 
 **确定性掉落接缝**：`rollDrops(specs, ctx)` 是掉落判定的唯一接缝——测试直接对纯函数
 断言概率 / 区间 / 条件，玩家与实体只是两个 adapter（分别以 `b:x,y,z` 与 `e:id:serial`

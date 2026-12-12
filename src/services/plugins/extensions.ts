@@ -74,6 +74,11 @@ export const EXTENSION_POINTS = {
   SAVE_COLLECT: 'save:collect',
   /** 通知语义：进入世界时下发该世界的插件数据（新世界为空对象） */
   SAVE_RESTORE: 'save:restore',
+  /**
+   * 管道语义（v5）：采样玩家联机状态前改写载荷（如 core:armor 贡献护甲点数）。
+   * 输入输出同 `PlayerStatePayload`；核心只填生命 / 饥饿，其余由插件补齐。
+   */
+  PLAYER_STATE_SNAPSHOT: 'player:state-snapshot',
 } as const;
 
 /** 伤害类型：核心按来源分类，插件据此决定是否参与（如护甲只减免攻击 / 爆炸） */
@@ -93,6 +98,16 @@ export interface DamageIncomingPayload {
   amount: number;
   source: string;
   kind: DamageKind;
+}
+
+/**
+ * player:state-snapshot 的载荷（v5）：数值为已取整的快照。
+ * 处理器返回完整载荷覆写（可改任意字段）；不返回则保持原值。
+ */
+export interface PlayerStatePayload {
+  hp: number;
+  food: number;
+  armor: number;
 }
 
 /** 扩展点载荷里的物品栈（结构等价于 player/survival 的 Stack，避免反向依赖） */

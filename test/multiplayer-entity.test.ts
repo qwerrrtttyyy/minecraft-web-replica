@@ -5,14 +5,18 @@ import { type RemoteEntityLike, RemoteEntityPool } from '../src/entity/remoteEnt
 import {
   type DropLike,
   decodeEntityDespawn,
+  decodeEntityDespawnBatch,
   decodeEntityMove,
   decodeEntitySpawn,
+  decodeEntitySpawnBatch,
   ENTITY_KIND,
   type EntityNetEvent,
   type EntitySpawnEvent,
   encodeEntityDespawn,
+  encodeEntityDespawnBatch,
   encodeEntityMove,
   encodeEntitySpawn,
+  encodeEntitySpawnBatch,
   HostEntityBroadcaster,
   type MobLike,
 } from '../src/services/replay/entitySync';
@@ -29,11 +33,13 @@ const stubWorld = () => ({
 class SinkTransport implements NetTransport {
   readonly selfId: string;
   sent = 0;
+  readonly frames: Uint8Array[] = [];
   constructor(selfId: string) {
     this.selfId = selfId;
   }
-  send(_data: Uint8Array): void {
+  send(data: Uint8Array): void {
     this.sent += 1;
+    this.frames.push(data.slice());
   }
   onMessage(_handler: MessageHandler): void {}
   close(): void {}
@@ -155,8 +161,14 @@ describe('宿主增量广播器（HostEntityBroadcaster）', () => {
     let drops: DropLike[] = [];
     const broadcaster = new HostEntityBroadcaster(
       (f) => frames.push(f),
-      () => mobs,
-      () => drops,
+      {
+        eachMob: (cb) => {
+          for (const m of mobs) cb(m.netId, m.typeId, m.pos, m.yaw);
+        },
+        eachDrop: (cb) => {
+          for (const d of drops) cb(d.netId, d.name, d.pos);
+        },
+      },
       200,
     );
     return {
@@ -227,12 +239,7 @@ describe('宿主增量广播器（HostEntityBroadcaster）', () => {
 
   it('intervalMs<=0 时不启动定时器（纯手动驱动）', () => {
     const h = setup();
-    const b = new HostEntityBroadcaster(
-      () => {},
-      () => [],
-      () => [],
-      0,
-    );
+    const b = new HostEntityBroadcaster(() => {}, { eachMob: () => {}, eachDrop: () => {} }, 0);
     b.start(); // 不应排定 interval
     b.stop();
     expect(h.frames).toHaveLength(0);
@@ -411,8 +418,8 @@ describe('宿主实体接线（MultiplayerLink.syncHostEntities）', () => {
       spawned: [] as MobLike[],
       despawned: [] as string[],
       source: {
-        listMobs: () => [] as MobLike[],
-        listDrops: () => [] as DropLike[],
+        eachMob: () => {},
+        eachDrop: () => {},
         setMobSpawned: (cb: ((m: MobLike) => void) | null) => {
           onSpawn = cb;
         },
@@ -427,24 +434,68 @@ describe('宿主实体接线（MultiplayerLink.syncHostEntities）', () => {
     };
   };
 
-  it('开房后：生成 / 移除钩子即时发帧；dispose 收线', () => {
+  const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+  it('开房后：生成 / 移除经批量窗口发帧；dispose 冲刷收线', async () => {
     const sink = new SinkTransport('host');
     const link = new MultiplayerLink({ pumpIntervalMs: 0, positionIntervalMs: 0, transportFactory: () => sink });
     const f = fakeSource();
     link.hostRoom(stubWorld());
     link.syncHostEntities(f.source);
 
+    // 单条事件仍走单帧编码器（ENTITY_SPAWN），但在 50ms 窗口后才发出
     expect(sink.sent).toBe(0);
     f.fireSpawn({ netId: 'm:pig:1', typeId: 'pig', pos: { x: 1, y: 64, z: 2 }, yaw: 0 });
+    expect(sink.sent).toBe(0);
+    await sleep(80);
     expect(sink.sent).toBe(1);
+    expect(decodeMessage(sink.frames[0])?.type).toBe(MESSAGE_TYPE.ENTITY_SPAWN);
+
     f.fireDespawn('m:pig:1');
+    await sleep(80);
     expect(sink.sent).toBe(2);
 
     link.dispose();
-    // dispose 可能发 BYE / 收尾帧，先记基线；收线后再触发不应再有实体帧
+    // dispose 时把窗口内剩余事件立刻冲出，但之后不再有新帧
     const afterDispose = sink.sent;
     f.fireSpawn({ netId: 'm:pig:2', typeId: 'pig', pos: { x: 1, y: 64, z: 2 }, yaw: 0 });
     expect(sink.sent).toBe(afterDispose);
+  });
+
+  it('窗口内多条生成合并成一帧（v8 ENTITY_SPAWN_BATCH）', async () => {
+    const sink = new SinkTransport('host');
+    const link = new MultiplayerLink({ pumpIntervalMs: 0, positionIntervalMs: 0, transportFactory: () => sink });
+    const f = fakeSource();
+    link.hostRoom(stubWorld());
+    link.syncHostEntities(f.source);
+
+    f.fireSpawn({ netId: 'm:pig:1', typeId: 'pig', pos: { x: 1, y: 64, z: 2 }, yaw: 0 });
+    f.fireSpawn({ netId: 'm:cow:2', typeId: 'cow', pos: { x: 3, y: 64, z: 4 }, yaw: 1 });
+    await sleep(80);
+
+    expect(sink.sent).toBe(1);
+    const msg = decodeMessage(sink.frames[0]);
+    expect(msg?.type).toBe(MESSAGE_TYPE.ENTITY_SPAWN_BATCH);
+    expect(decodeEntitySpawnBatch(msg!)?.map((e) => e.netId)).toEqual(['m:pig:1', 'm:cow:2']);
+    link.dispose();
+  });
+
+  it('批量帧编解码往返（spawn / despawn）', () => {
+    const events: EntitySpawnEvent[] = [
+      { kind: ENTITY_KIND.MOB, netId: 'a', typeId: 'zombie', x: 1.25, y: 64, z: -2.5, yaw: 1.2 },
+      { kind: ENTITY_KIND.DROP, netId: 'b', typeId: 'apple', x: 0.5, y: 70, z: 3, yaw: 0, baby: false },
+    ];
+    const decoded = decodeEntitySpawnBatch(decodeMessage(encodeEntitySpawnBatch(events)!)!);
+    expect(decoded).toHaveLength(2);
+    expect(decoded![0].netId).toBe('a');
+    expect(decoded![0].yaw).toBeCloseTo(1.2, 1);
+    expect(decoded![1].kind).toBe(ENTITY_KIND.DROP);
+
+    const removals = [
+      { kind: ENTITY_KIND.MOB, netId: 'a' },
+      { kind: ENTITY_KIND.DROP, netId: 'b' },
+    ];
+    expect(decodeEntityDespawnBatch(decodeMessage(encodeEntityDespawnBatch(removals)!)!)).toEqual(removals);
   });
 
   it('未开房时接线不生效（不挂钩子、不发送）', () => {

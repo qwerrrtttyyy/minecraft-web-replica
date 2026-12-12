@@ -82,7 +82,12 @@
 - **当同伴**：在自己机器的同一面板粘贴对方发来的房间码 →「加入房间」；连上后各自把
   对方回传的这串信令粘进③输入框点「投递」，双向各一次即可连通。
 - 房间内的同步内容：方块编辑（宿主权威）、成员位置（约 15Hz 量化帧）、生物与掉落物
-  （生成 / 移除 / 位移增量）。不创建房间时游戏与未安装本功能逐项一致。
+  （生成 / 移除 / 位移增量）、**玩家状态**（生命 / 饥饿 / 护甲值，宿主持有各 peer 的权威表）、
+  **近战与伤害**（攻击意图上报宿主仲裁后广播；玩家互伤、打怪、怪物伤害远端玩家都由宿主结算）、
+  **掉落物拾取**与**死亡宣告**（访客死亡由宿主回播）。不创建房间时游戏与未安装本功能逐项一致。
+- 联机能力已开放成第三方插件可用：UI / 逐帧系统经 `TOKENS.UiCapabilities`，传输工厂注册 /
+  自定义消息类型经 `TOKENS.NetCapabilities`（权限 `ui:panel` / `loop:frame` / `net:transport` /
+  `net:message`），详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 的扩展点总览。
 
 **平台限制**：浏览器没有 UDP 监听 / mDNS 自动发现，做不到 Java 版那种「多人列表
 自动出现」——这是交互流程仿真，底层仍是 WebRTC 手工信令 + 同一网络（host candidate
@@ -584,7 +589,10 @@ CraftAPI.events.scope('demo:ns'); // 返回 EventChannel，dispose() 一键清�
 ```
 
 权限白名单 `world:write` / `player:write` / `save:write` / `api:emit` / `blocks:register` /
-`recipes:register` / `tuning:register` / `time:write` / `settings:write` / `plugins:manage`：
+`recipes:register` / `tuning:register` / `time:write` / `settings:write` / `plugins:manage` /
+`ui:panel` / `ui:hud` / `loop:frame`（经 `ctx.services.require(TOKENS.UiCapabilities)`
+取用宿主面板 / HUD / 逐帧能力）、`net:transport` / `net:message`（经
+`ctx.services.require(TOKENS.NetCapabilities)` 注册传输工厂、注册自定义消息类型并收发）：
 未声明的写能力在插件上下文里会被拦截并抛错，读能力默认开放。
 `api:emit` 同时约束 `ctx.events.emit` 与 `api.events.scope(...).emit`；
 `api.on / off` 与 `api.events.waitFor / onAny` 都归属插件通道，停用时一并清理。

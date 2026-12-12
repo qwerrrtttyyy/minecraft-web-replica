@@ -128,15 +128,16 @@ describe('MultiplayerLink', () => {
     expect(link.status().roleName).toBe('未连接');
   });
 
-  it('syncHostEntities：未开房静默、开房后接线并发出生成帧（生产顺序）', () => {
+  it('syncHostEntities：未开房静默、开房后接线并经批量窗口发出生成帧', async () => {
+    const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
     const transport = new FakeTransport('host');
     const link = new MultiplayerLink({ transportFactory: () => transport, pumpIntervalMs: 0 });
     const { world } = stubWorld();
     let mobCb: ((e: MobLike) => void) | null = null;
     let despawnCb: ((netId: string) => void) | null = null;
     const source: HostEntitySource = {
-      listMobs: () => [],
-      listDrops: () => [],
+      eachMob: () => {},
+      eachDrop: () => {},
       setMobSpawned: (cb) => {
         mobCb = cb;
       },
@@ -160,11 +161,13 @@ describe('MultiplayerLink', () => {
     expect(link.syncHostEntities(source)).toBe(stop);
 
     mobCb?.({ netId: 'm:pig:1', typeId: 'pig', pos: { x: 1, y: 64, z: 2 }, yaw: 0, baby: false });
+    await sleep(80); // v8：生成帧走 50ms 批量窗口
     const msg = decodeMessage(transport.sent.at(-1)!);
     expect(msg?.type).toBe(MESSAGE_TYPE.ENTITY_SPAWN);
     expect(decodeEntitySpawn(msg!)?.netId).toBe('m:pig:1');
 
     despawnCb?.('m:pig:1');
+    await sleep(80);
     expect(decodeMessage(transport.sent.at(-1)!)?.type).toBe(MESSAGE_TYPE.ENTITY_DESPAWN);
 
     stop(); // 反接线还原钩子

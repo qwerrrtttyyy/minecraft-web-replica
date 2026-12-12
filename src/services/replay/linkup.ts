@@ -16,12 +16,18 @@
 
 import type { BlockId, EditSource } from '../../core/types';
 import type { WorldDescriptor } from '../../world/planet';
+import { DEFAULT_TRANSPORT_ID, encodeCustomMessage, type NetCustomSender, NetRegistry } from '../net/NetRegistry';
 import {
   type DropLike,
   ENTITY_KIND,
+  type EntityDespawnEvent,
   type EntityNetEvent,
+  type EntityPos,
+  type EntitySpawnEvent,
   encodeEntityDespawn,
+  encodeEntityDespawnBatch,
   encodeEntitySpawn,
+  encodeEntitySpawnBatch,
   HostEntityBroadcaster,
   type MobLike,
 } from './entitySync';
@@ -29,7 +35,16 @@ import { DEFAULT_PEER, HostTransport } from './hostTransport';
 import { OutboundBudget, type OutboundStats } from './outboundBudget';
 import { acquireWorldSimulation } from './policy';
 import type { NetPosition } from './position';
-import { decodeSignals, encodeSignals, ManualSignaling, RtcTransport, type SignalMessage } from './rtcTransport';
+import type {
+  AttackIntentBody,
+  DamageBody,
+  EntityHurtBody,
+  PickupGrantedBody,
+  PickupIntentBody,
+  PlayerDeathBody,
+  PlayerStateBody,
+} from './protocol';
+import { decodeSignals, encodeSignals, ManualSignaling, type SignalMessage } from './rtcTransport';
 import { DEFAULT_ROOM_CAPACITY, GuestSession, HostSession } from './session';
 import type { NetTransport } from './transport';
 
@@ -122,6 +137,17 @@ export function trimSignalsWhenConnected(channel: string | undefined, produced: 
 }
 
 export interface MultiplayerLinkOptions {
+  /**
+   * 传输 id（v3 PR-2）：从网络扩展点注册表解析，默认 `'rtc'`。
+   * 第三方注册自己的传输后，开房时改这个值即可整体替换联机通道。
+   */
+  readonly transport?: string;
+  /** 网络扩展点注册表；未注入时自建一个空表（仅测试 / 旧装配用） */
+  readonly registry?: NetRegistry;
+  /**
+   * 直接注入传输工厂（测试用，优先级高于注册表）。
+   * 生产路径请走 `transport` + 注册表，保持「编排不认识具体传输」。
+   */
   readonly transportFactory?: TransportFactory;
   /**
    * 心跳间隔（毫秒）：收集本地信令 + 访客上报进度 / 宿主补发缺口。
@@ -130,6 +156,12 @@ export interface MultiplayerLinkOptions {
   readonly pumpIntervalMs?: number;
   /** 位置采样间隔（毫秒）：生产默认 66（约 15Hz）；单测传 0 关掉定时器，手动调 `samplePosition()` */
   readonly positionIntervalMs?: number;
+  /** 玩家状态上报间隔（毫秒，v5）：生产默认 500（2Hz）；单测传 0 关掉定时器 */
+  readonly playerStateIntervalMs?: number;
+  /** 时延探测间隔（毫秒，v7）：生产默认 1000；单测传 0 关掉 */
+  readonly pingIntervalMs?: number;
+  /** v9：被宿主踢出时的回调（原因来自 KICK 帧体） */
+  readonly onKicked?: (reason: string) => void;
   /**
    * 出站预算（PR-4）：非关键帧的 per-peer 窗口配额。默认已启用（1s 窗口 / 64KiB）；
    * 传 `{ maxBytesPerWindow: 0 }` 可关闭限制（仅计数）。
@@ -144,12 +176,26 @@ export interface MultiplayerLinkOptions {
  * 由组装根把 `EntityManager` / `DropManager` 适配过来（或测试注入假源）。
  */
 export interface HostEntitySource {
-  listMobs(): readonly MobLike[];
-  listDrops(): readonly DropLike[];
+  /**
+   * 回调式遍历（位置参数）：广播器每 200ms 扫一次，连条目对象都不造。
+   * typeId / name 仅为兼容 spawn 钩子语义，移动帧只用 netId + pos + yaw。
+   */
+  eachMob(cb: (netId: string, typeId: string, pos: EntityPos, yaw: number) => void): void;
+  eachDrop(cb: (netId: string, name: string, pos: EntityPos) => void): void;
   setMobSpawned(cb: ((e: MobLike) => void) | null): void;
   setMobDespawned(cb: ((netId: string) => void) | null): void;
   setDropSpawned(cb: ((d: DropLike) => void) | null): void;
   setDropRemoved(cb: ((netId: string) => void) | null): void;
+}
+
+/**
+ * 玩家状态采样值（v5）：宿主与访客同源，只做表现同步，不参与世界权威。
+ * 护甲点数由 core:armor 经 `player:state-snapshot` 管道贡献。
+ */
+export interface PlayerStateSample {
+  readonly hp: number;
+  readonly food: number;
+  readonly armor: number;
 }
 
 /** 本端位置采样值（渲染层从 Player 每帧读） */
@@ -185,6 +231,13 @@ const positionChanged = (a: PositionSample, b: PositionSample): boolean => {
 export class MultiplayerLink {
   private readonly guestSignaling = new ManualSignaling();
   private readonly transportFactory: TransportFactory | undefined;
+  /** 网络扩展点（v3 PR-2）：传输按 id 解析，自定义消息经它分发 */
+  private readonly registry: NetRegistry;
+  /** v9：被踢出原因（面板可显式提示），disposed 后清空 */
+  private kickedReason: string | null = null;
+  private readonly onKickedCb: ((reason: string) => void) | undefined;
+  /** 本次链路使用的传输 id（默认 'rtc'） */
+  private readonly transportId: string;
   private transport: NetTransport | null = null;
   private hostTransport: HostTransport | null = null;
   private host: HostSession | null = null;
@@ -207,6 +260,40 @@ export class MultiplayerLink {
   private capacity = 0;
   private pumpTimer = 0;
   private positionTimer = 0;
+  /** 玩家状态上报间隔（v5）：0 表示关闭定时器 */
+  private readonly playerStateIntervalMs: number;
+  /** 玩家状态上报定时器（v5）；未接入采样源或未开房时不启动 */
+  private playerStateTimer = 0;
+  /** v8：生成 / 移除批量窗口（毫秒），窗口内事件合并成一帧 */
+  private static readonly ENTITY_BATCH_MS = 50;
+  private readonly pendingSpawns: EntitySpawnEvent[] = [];
+  private readonly pendingDespawns: EntityDespawnEvent[] = [];
+  private entityBatchTimer = 0;
+  /** 时延探测间隔（v7）：0 表示关闭定时器 */
+  private readonly pingIntervalMs: number;
+  /** 时延探测定时器（v7） */
+  private pingTimer = 0;
+  /** 本轮 PING 的 nonce 与发出时刻（同一时刻允许各 peer 各自对时） */
+  private lastPingNonce = 0;
+  private lastPingAt = 0;
+  /** 每 peer 最近一次 RTT（毫秒） */
+  private readonly pings = new Map<string, number>();
+  private readonly pingListeners = new Set<(id: string, rtt: number) => void>();
+  /** 本端在对端眼里的标识：宿主 'host'，访客为加入时的信标 */
+  private selfPeerId = 'host';
+  private playerStateProvider: (() => PlayerStateSample | null) | null = null;
+  private lastSentState: PlayerStateSample | null = null;
+  /** 远端玩家状态表（v5）：键 = 对端 id */
+  private readonly remotePlayerStates = new Map<string, PlayerStateSample>();
+  private readonly playerStateListeners = new Set<(id: string, state: PlayerStateSample) => void>();
+  // v6 战斗事件订阅者：宿主侧收访客攻击意图，访客侧收宿主广播的结算结果
+  private readonly guestAttackListeners = new Set<(from: string, intent: AttackIntentBody) => void>();
+  private readonly damageListeners = new Set<(body: DamageBody) => void>();
+  private readonly entityHurtListeners = new Set<(body: EntityHurtBody) => void>();
+  private readonly playerDeathListeners = new Set<(body: PlayerDeathBody) => void>();
+  private readonly guestPickupListeners = new Set<(from: string, body: PickupIntentBody) => void>();
+  private readonly pickupGrantedListeners = new Set<(body: PickupGrantedBody) => void>();
+  private readonly guestDeathListeners = new Set<(from: string) => void>();
   /** 本端位置采样源（插件从 Player 接入）；null 表示不同步位置 */
   private positionProvider: (() => PositionSample | null) | null = null;
   /** 上次实际发出去的快照，用于变化过滤 */
@@ -217,11 +304,18 @@ export class MultiplayerLink {
   private readonly entityListeners = new Set<(event: EntityNetEvent) => void>();
   /** syncHostEntities 的反接线函数（dispose 时自动调用） */
   private stopEntitySync: (() => void) | null = null;
+  /** 本链路挂到网络扩展点的自定义消息发送口（dispose 时卸载） */
+  private customSender: NetCustomSender | null = null;
 
   constructor(opts: MultiplayerLinkOptions = {}) {
     this.transportFactory = opts.transportFactory;
+    this.registry = opts.registry ?? new NetRegistry();
+    this.transportId = opts.transport ?? DEFAULT_TRANSPORT_ID;
+    this.onKickedCb = opts.onKicked;
     this.pumpIntervalMs = opts.pumpIntervalMs ?? 500;
     this.positionIntervalMs = opts.positionIntervalMs ?? 66;
+    this.playerStateIntervalMs = opts.playerStateIntervalMs ?? 500;
+    this.pingIntervalMs = opts.pingIntervalMs ?? 1000;
     this.roomOptions = opts.room;
     this.outboundBudget = new OutboundBudget(opts.outbound ?? {});
   }
@@ -236,19 +330,33 @@ export class MultiplayerLink {
     return this.transport !== null;
   }
 
+  /** 本端在对端眼里的标识：宿主 'host'，访客为加入时的信标 */
+  get selfId(): string {
+    return this.selfPeerId;
+  }
+
   /** 创建房间：本机成为宿主，之后本机的一切方块改动都会广播给所有访客 */
   hostRoom(world: LinkWorld, opts?: RoomOptions): void {
     if (this.isActive) return;
+    this.selfPeerId = 'host';
     this.world = world;
     const capacity = opts?.capacity ?? this.roomOptions?.capacity;
     this.capacity = capacity ?? DEFAULT_ROOM_CAPACITY;
     const factory = this.transportFactory;
     const hostTransport = new HostTransport({
       log: (line) => this.log(line),
-      // 测试注入优先：工厂存在时由调用方为每 peer 建传输（信令通道一并交出，便于测试驱动）
-      createPeerTransport: factory
-        ? (peerId, signaling) => factory('host', false, peerId === DEFAULT_PEER ? undefined : peerId, signaling)
-        : undefined,
+      // 每条 peer 传输都经网络扩展点解析（v3 PR-2）：测试注入优先，生产按 transportId 建
+      createPeerTransport: (peerId, signaling) =>
+        factory
+          ? factory('host', false, peerId === DEFAULT_PEER ? undefined : peerId, signaling)
+          : this.registry.createTransport(this.transportId, {
+              selfId: 'host',
+              polite: false,
+              peerId,
+              tag: peerId === DEFAULT_PEER ? undefined : peerId,
+              signaling,
+              log: (line) => this.log(line),
+            }),
       budget: this.outboundBudget,
       slowPeers: () => this.host?.slowPeers() ?? NO_SLOW_PEERS,
     });
@@ -274,15 +382,31 @@ export class MultiplayerLink {
       },
       // 世界身份（种子 + 行星尺寸）参与握手：不一致的访客被定向拒绝，不串世界
       world,
+      // 未知类型帧出口（v3 PR-2）：核心不认识的 type 交给网络扩展点分发，
+      // 自定义消息由此进入插件订阅者。
+      onUnknownType: (from, type, body) => this.registry.dispatchCustom(from, type, body),
+      // 访客上报的状态入表并转发给其他端（回给提交者的那一份由访客自行忽略）
+      onPeerState: (peerId, state) => {
+        this.acceptRemoteState(peerId, state);
+        this.host?.publishState({ ...state, id: peerId });
+      },
+      // 攻击意图：交给外部仲裁器（core:multiplayer 装配根钩子）处理
+      onAttackIntent: (from, intent) => this.emitGuestAttack(from, intent),
+      onPickupIntent: (from, body) => this.emitGuestPickup(from, body),
+      onDeathNotice: (from) => this.emitGuestDeathNotice(from),
+      onPong: (from, nonce) => this.acceptPong(from, nonce),
     });
     host.onNotice = (line) => this.log(line);
     this.host = host;
     this.transport = hostTransport;
+    this.bindCustomSender();
     this.priorHook = world.editHook;
     this.publisher = (k, id, source) => host.publish(k, id, source);
     world.editHook = this.publisher;
     this.startPump();
     this.syncPositionPump(); // provider 可能先于开房注册
+    this.syncPlayerStatePump();
+    this.syncPingPump();
     this.log(`房间已创建（上限 ${capacity ?? 8} 人，等待对方加入）`);
   }
 
@@ -295,6 +419,7 @@ export class MultiplayerLink {
     this.world = world;
     // 先建传输（注册信令回调），再投递对方消息，顺序不能反
     const tag = newGuestTag();
+    this.selfPeerId = tag;
     const transport = this.createTransport('guest', true, tag);
     const session = new GuestSession({
       transport,
@@ -305,7 +430,23 @@ export class MultiplayerLink {
         this.remotePositions.set(peerId, pos);
       },
       onEntityEvent: (event) => this.emitEntityEvent(event),
+      // 世界不一致 / 被宿主拒绝时的诊断出口
       onNotice: (line) => this.log(line),
+      // 未知类型帧出口（v3 PR-2）：与宿主侧同一个口，自定义消息经网络扩展点分发。
+      onUnknownType: (from, type, body) => this.registry.dispatchCustom(from, type, body),
+      onRemoteState: (id, state) => this.acceptRemoteState(id, state),
+      onDamage: (body) => this.emitRemoteDamage(body),
+      onEntityHurt: (body) => this.emitRemoteEntityHurt(body),
+      onPlayerDeath: (body) => this.emitRemotePlayerDeath(body),
+      onPickupGranted: (body) => this.emitRemotePickupGranted(body),
+      onPong: (from, nonce) => this.acceptPong(from || 'host', nonce),
+      onKicked: (reason) => {
+        this.log(`被房主移出：${reason}`);
+        // 顺序要紧：dispose 会清空 kickedReason，所以先退干净再落原因，最后通知外部
+        this.dispose();
+        this.kickedReason = reason;
+        this.onKickedCb?.(reason);
+      },
     });
     this.guest = session;
     this.priorHook = world.editHook;
@@ -313,11 +454,14 @@ export class MultiplayerLink {
     world.editHook = this.publisher;
     const count = this.submitCode(codeText);
     session.start();
+    this.bindCustomSender();
     // 访客不再本地推进火焰 / 作物 / 下落 / TNT：这些一律由宿主结算后同步过来
     this.releaseSimulation = acquireWorldSimulation(false);
     this.log('已加入：本机只接收世界的权威变化');
     this.startPump();
     this.syncPositionPump();
+    this.syncPlayerStatePump();
+    this.syncPingPump();
     return count;
   }
 
@@ -329,6 +473,285 @@ export class MultiplayerLink {
     this.positionProvider = provider;
     this.lastSent = null;
     this.syncPositionPump();
+  }
+
+  // ---------- 玩家状态（v5） ----------
+
+  /**
+   * 接入本端玩家状态源（宿主与访客都适用，v5）。返回 null 表示不同步。
+   * 采样值只取生命 / 饥饿 / 护甲；`id` 由链路填（宿主 'host'，访客为本端信标）。
+   */
+  setPlayerStateProvider(provider: (() => PlayerStateSample | null) | null): void {
+    this.playerStateProvider = provider;
+    this.lastSentState = null;
+    this.syncPlayerStatePump();
+  }
+
+  /** 远端玩家状态表（键 = 对端 id；不含本端） */
+  getPlayerStates(): ReadonlyMap<string, PlayerStateSample> {
+    return this.remotePlayerStates;
+  }
+
+  /**
+   * 标记某对端死亡（v6）：把权威表现值压到 0 血，供 HUD / 后续重生对照。
+   * 不删除表项——重生后该 peer 的状态帧会自然覆盖回正常值。
+   */
+  markPlayerDead(id: string): void {
+    const prev = this.remotePlayerStates.get(id);
+    const next: PlayerStateSample = { hp: 0, food: prev?.food ?? 0, armor: prev?.armor ?? 0 };
+    this.remotePlayerStates.set(id, next);
+    this.emitPlayerState(id, next);
+  }
+
+  /** 订阅远端玩家状态变化（ HUD 用）；返回退订函数 */
+  onPlayerState(listener: (id: string, state: PlayerStateSample) => void): () => void {
+    this.playerStateListeners.add(listener);
+    return () => {
+      this.playerStateListeners.delete(listener);
+    };
+  }
+
+  private emitPlayerState(id: string, state: PlayerStateSample): void {
+    for (const listener of [...this.playerStateListeners]) listener(id, state);
+  }
+
+  /** 按当前状态（有无采样源 / 是否已开房）启停玩家状态定时器 */
+  private syncPlayerStatePump(): void {
+    if (!this.playerStateProvider || !this.isActive || this.playerStateIntervalMs <= 0) {
+      this.stopPlayerStatePump();
+      return;
+    }
+    if (this.playerStateTimer === 0) {
+      this.playerStateTimer = setInterval(
+        () => this.samplePlayerState(),
+        this.playerStateIntervalMs,
+      ) as unknown as number;
+    }
+  }
+
+  private stopPlayerStatePump(): void {
+    if (this.playerStateTimer !== 0) {
+      clearInterval(this.playerStateTimer);
+      this.playerStateTimer = 0;
+    }
+  }
+
+  /** 采一次本端状态：与上次相同则不发（变化触发 + 低频兜底由定时器周期保证） */
+  private samplePlayerState(): void {
+    const sample = this.playerStateProvider?.();
+    if (!sample) return;
+    const state: PlayerStateSample = {
+      hp: Math.round(sample.hp),
+      food: Math.round(sample.food),
+      armor: Math.round(sample.armor),
+    };
+    const last = this.lastSentState;
+    if (last && last.hp === state.hp && last.food === state.food && last.armor === state.armor) return;
+    this.lastSentState = state;
+    const body: PlayerStateBody = { ...state, id: this.selfPeerId };
+    if (this.host) this.host.publishState(body);
+    else this.guest?.publishState(body);
+  }
+
+  // ---------- v7 时延探测 ----------
+
+  /** 每 peer 最近一次 RTT（毫秒）；未收到应答前不含该 peer */
+  getPings(): ReadonlyMap<string, number> {
+    return this.pings;
+  }
+
+  /** 订阅 RTT 更新（面板用）；返回退订函数 */
+  onPing(listener: (id: string, rtt: number) => void): () => void {
+    this.pingListeners.add(listener);
+    return () => {
+      this.pingListeners.delete(listener);
+    };
+  }
+
+  private syncPingPump(): void {
+    if (!this.isActive || this.pingIntervalMs <= 0) {
+      if (this.pingTimer !== 0) clearInterval(this.pingTimer);
+      this.pingTimer = 0;
+      return;
+    }
+    // 不立即发第一炮：开房瞬间帧多，交给第一个间隔（也避免单测里多出意外帧）
+    if (this.pingTimer === 0) {
+      this.pingTimer = setInterval(() => this.sendPingNow(), this.pingIntervalMs) as unknown as number;
+    }
+  }
+
+  private sendPingNow(): void {
+    if (!this.isActive) return;
+    this.lastPingNonce = (this.lastPingNonce + 1) % 0xffffffff || 1;
+    this.lastPingAt = performance.now();
+    if (this.host) this.host.sendPing(this.lastPingNonce);
+    else this.guest?.sendPing(this.lastPingNonce);
+  }
+
+  private acceptPong(from: string, nonce: number): void {
+    if (nonce !== this.lastPingNonce || !this.lastPingAt) return;
+    const rtt = Math.max(0, performance.now() - this.lastPingAt);
+    this.pings.set(from, rtt);
+    for (const l of [...this.pingListeners]) l(from, rtt);
+  }
+
+  // ---------- v6 战斗事件（链路只搬运，仲裁由装配根注入） ----------
+
+  /** 宿主侧：订阅访客攻击意图；返回退订函数 */
+  onGuestAttack(listener: (from: string, intent: AttackIntentBody) => void): () => void {
+    this.guestAttackListeners.add(listener);
+    return () => {
+      this.guestAttackListeners.delete(listener);
+    };
+  }
+
+  /** 访客侧：上报一次攻击意图给宿主（未加入时静默丢弃） */
+  sendAttackIntent(intent: AttackIntentBody): void {
+    if (!this.isActive || !this.guest) return;
+    this.guest.sendAttackIntent(intent);
+  }
+
+  /** 宿主侧：广播伤害结算 / 实体受伤 / 玩家死亡（未开房时静默丢弃） */
+  sendDamage(body: DamageBody): void {
+    this.host?.publishDamage(body);
+  }
+
+  sendEntityHurt(body: EntityHurtBody): void {
+    this.host?.publishEntityHurt(body);
+  }
+
+  sendPlayerDeath(body: PlayerDeathBody): void {
+    this.host?.publishPlayerDeath(body);
+  }
+
+  // ---------- v9 房间权限 ----------
+
+  /** 被踢原因（面板显式提示用）；正常游玩为 null */
+  getKickedReason(): string | null {
+    return this.kickedReason;
+  }
+
+  /**
+   * 房主移出指定访客。权限：仅宿主、且链路活跃；否则返回 false（权威边界与
+   * 攻击仲裁一致——客户端不能越权操作）。
+   */
+  kickPeer(peerId: string, reason = '被房主移出'): boolean {
+    if (!this.isActive || !this.host) {
+      this.log('只有房主可以移出成员');
+      return false;
+    }
+    try {
+      this.host.kickPeer(peerId, reason);
+    } catch (e) {
+      this.log(`移出失败：${String(e)}`);
+      return false;
+    }
+    if (this.transport instanceof HostTransport) this.transport.removePeer(peerId);
+    this.remotePositions.delete(peerId);
+    this.remotePlayerStates.delete(peerId);
+    this.pings.delete(peerId);
+    this.log(`已移出 ${peerId}：${reason}`);
+    return true;
+  }
+
+  // ---------- v6 联机拾取 ----------
+
+  /** 宿主侧：订阅访客的拾取意图；返回退订函数 */
+  onGuestPickup(listener: (from: string, body: PickupIntentBody) => void): () => void {
+    this.guestPickupListeners.add(listener);
+    return () => {
+      this.guestPickupListeners.delete(listener);
+    };
+  }
+
+  /** 访客侧：上报拾取意图（未加入时静默丢弃） */
+  sendPickupIntent(body: PickupIntentBody): void {
+    if (!this.isActive || !this.guest) return;
+    this.guest.sendPickupIntent(body);
+  }
+
+  /** 宿主侧：广播拾取结算 */
+  sendPickupGranted(body: PickupGrantedBody): void {
+    this.host?.publishPickupGranted(body);
+  }
+
+  /** 宿主侧：订阅访客死亡宣告；返回退订函数 */
+  onGuestDeath(listener: (from: string) => void): () => void {
+    this.guestDeathListeners.add(listener);
+    return () => {
+      this.guestDeathListeners.delete(listener);
+    };
+  }
+
+  /** 访客侧：本地死亡后通知宿主（未加入时静默丢弃） */
+  sendDeathNotice(): void {
+    if (!this.isActive || !this.guest) return;
+    this.guest.sendDeathNotice();
+  }
+
+  private emitGuestDeathNotice(from: string): void {
+    for (const l of [...this.guestDeathListeners]) l(from);
+  }
+
+  /** 订阅拾取结算：只有 by 与本端标识一致的才入包 */
+  onRemotePickupGranted(listener: (body: PickupGrantedBody) => void): () => void {
+    this.pickupGrantedListeners.add(listener);
+    return () => {
+      this.pickupGrantedListeners.delete(listener);
+    };
+  }
+
+  private emitGuestPickup(from: string, body: PickupIntentBody): void {
+    for (const l of [...this.guestPickupListeners]) l(from, body);
+  }
+
+  private emitRemotePickupGranted(body: PickupGrantedBody): void {
+    for (const l of [...this.pickupGrantedListeners]) l(body);
+  }
+
+  /** 订阅宿主广播的伤害 / 实体受伤 / 玩家死亡（两端通用） */
+  onRemoteDamage(listener: (body: DamageBody) => void): () => void {
+    this.damageListeners.add(listener);
+    return () => {
+      this.damageListeners.delete(listener);
+    };
+  }
+
+  onRemoteEntityHurt(listener: (body: EntityHurtBody) => void): () => void {
+    this.entityHurtListeners.add(listener);
+    return () => {
+      this.entityHurtListeners.delete(listener);
+    };
+  }
+
+  onRemotePlayerDeath(listener: (body: PlayerDeathBody) => void): () => void {
+    this.playerDeathListeners.add(listener);
+    return () => {
+      this.playerDeathListeners.delete(listener);
+    };
+  }
+
+  private emitGuestAttack(from: string, intent: AttackIntentBody): void {
+    for (const l of [...this.guestAttackListeners]) l(from, intent);
+  }
+
+  private emitRemoteDamage(body: DamageBody): void {
+    for (const l of [...this.damageListeners]) l(body);
+  }
+
+  private emitRemoteEntityHurt(body: EntityHurtBody): void {
+    for (const l of [...this.entityHurtListeners]) l(body);
+  }
+
+  private emitRemotePlayerDeath(body: PlayerDeathBody): void {
+    for (const l of [...this.playerDeathListeners]) l(body);
+  }
+
+  /** 收到的远端状态入表并通知订阅者；宿主侧同时转发给其他端（表内只留数值，不带 id） */
+  private acceptRemoteState(id: string, state: PlayerStateSample): void {
+    const sample: PlayerStateSample = { hp: state.hp, food: state.food, armor: state.armor };
+    this.remotePlayerStates.set(id, sample);
+    this.emitPlayerState(id, sample);
   }
 
   /** 按当前状态（有无采样源 / 是否已开房）启停位置定时器 */
@@ -371,40 +794,102 @@ export class MultiplayerLink {
     else t?.send(data);
   }
 
+  /** v8：生成事件入队（窗口内合并成一帧，省帧头与逐条调用） */
+  private queueEntitySpawn(event: EntitySpawnEvent): void {
+    if (!this.isActive) return;
+    this.pendingSpawns.push(event);
+    if (this.entityBatchTimer === 0) {
+      this.entityBatchTimer = setInterval(
+        () => this.flushEntityBatch(),
+        MultiplayerLink.ENTITY_BATCH_MS,
+      ) as unknown as number;
+    }
+  }
+
+  /** v8：移除事件入队 */
+  private queueEntityDespawn(event: EntityDespawnEvent): void {
+    if (!this.isActive) return;
+    this.pendingDespawns.push(event);
+    if (this.entityBatchTimer === 0) {
+      this.entityBatchTimer = setInterval(
+        () => this.flushEntityBatch(),
+        MultiplayerLink.ENTITY_BATCH_MS,
+      ) as unknown as number;
+    }
+  }
+
+  /** v8：冲刷批量窗口；单条仍用单帧编码器（避免为小改动多绕一层） */
+  private flushEntityBatch(): void {
+    const spawns = this.pendingSpawns.splice(0);
+    const despawns = this.pendingDespawns.splice(0);
+    if (spawns.length === 1) {
+      const e = spawns[0];
+      const frame = encodeEntitySpawn(e.kind, e.netId, e.typeId, e, e.yaw, { baby: e.baby });
+      if (frame) this.sendEntityFrame(frame);
+    } else if (spawns.length > 1) {
+      const frame = encodeEntitySpawnBatch(spawns);
+      if (frame) this.sendEntityFrame(frame);
+    }
+    if (despawns.length === 1) {
+      const frame = encodeEntityDespawn(despawns[0].kind, despawns[0].netId);
+      if (frame) this.sendEntityFrame(frame);
+    } else if (despawns.length > 1) {
+      const frame = encodeEntityDespawnBatch(despawns);
+      if (frame) this.sendEntityFrame(frame);
+    }
+    if (this.pendingSpawns.length === 0 && this.pendingDespawns.length === 0 && this.entityBatchTimer !== 0) {
+      clearInterval(this.entityBatchTimer);
+      this.entityBatchTimer = 0;
+    }
+  }
+
   /**
-   * 接线宿主实体源（PR-3）：生成 / 移除即时发帧，位移增量交给广播器周期扫描。
+   * 接线宿主实体源（v6 起）：生成 / 移除经批量窗口发帧，位移增量交给广播器周期扫描。
    * 仅在「已是宿主且活跃」时生效；返回反接线函数（把钩子还原为 null）。
    * 幂等：重复调用（如多次点「开房」）不会叠加 broadcaster 定时器。
    */
   syncHostEntities(source: HostEntitySource): () => void {
     if (!this.isActive || !this.host) return () => {};
     if (this.stopEntitySync) return this.stopEntitySync;
-    source.setMobSpawned((e) => {
-      const frame = encodeEntitySpawn(ENTITY_KIND.MOB, e.netId, e.typeId, e.pos, e.yaw, {
+    source.setMobSpawned((e) =>
+      this.queueEntitySpawn({
+        kind: ENTITY_KIND.MOB,
+        netId: e.netId,
+        typeId: e.typeId,
+        x: e.pos.x,
+        y: e.pos.y,
+        z: e.pos.z,
+        yaw: e.yaw,
         baby: !!e.baby,
-      });
-      if (frame) this.sendEntityFrame(frame);
-    });
-    source.setMobDespawned((netId) => {
-      const frame = encodeEntityDespawn(ENTITY_KIND.MOB, netId);
-      if (frame) this.sendEntityFrame(frame);
-    });
-    source.setDropSpawned((d) => {
-      const frame = encodeEntitySpawn(ENTITY_KIND.DROP, d.netId, d.name, d.pos, 0);
-      if (frame) this.sendEntityFrame(frame);
-    });
-    source.setDropRemoved((netId) => {
-      const frame = encodeEntityDespawn(ENTITY_KIND.DROP, netId);
-      if (frame) this.sendEntityFrame(frame);
-    });
-    const broadcaster = new HostEntityBroadcaster(
-      (data) => this.sendEntityFrame(data),
-      () => source.listMobs(),
-      () => source.listDrops(),
+      }),
     );
+    source.setMobDespawned((netId) => this.queueEntityDespawn({ kind: ENTITY_KIND.MOB, netId }));
+    source.setDropSpawned((d) =>
+      this.queueEntitySpawn({
+        kind: ENTITY_KIND.DROP,
+        netId: d.netId,
+        typeId: d.name,
+        x: d.pos.x,
+        y: d.pos.y,
+        z: d.pos.z,
+        yaw: 0,
+        baby: false,
+      }),
+    );
+    source.setDropRemoved((netId) => this.queueEntityDespawn({ kind: ENTITY_KIND.DROP, netId }));
+    const broadcaster = new HostEntityBroadcaster((data) => this.sendEntityFrame(data), {
+      eachMob: source.eachMob,
+      eachDrop: source.eachDrop,
+    });
     broadcaster.start();
     const stop = (): void => {
       broadcaster.stop();
+      // v8：停掉批量窗口定时器，并把窗口内剩余事件立刻冲出去（不丢事件）
+      if (this.entityBatchTimer !== 0) {
+        clearInterval(this.entityBatchTimer);
+        this.entityBatchTimer = 0;
+      }
+      this.flushEntityBatch();
       source.setMobSpawned(null);
       source.setMobDespawned(null);
       source.setDropSpawned(null);
@@ -457,8 +942,11 @@ export class MultiplayerLink {
       for (const peerId of this.hostTransport.pollDeadPeers()) {
         this.hostTransport.removePeer(peerId);
         this.host?.dropPeer(peerId);
-        // 远端表现由渲染层按「源表消失」剔除，这里同步清掉位置表
+        // 远端表现由渲染层按「源表消失」剔除，这里同步清掉位置表与玩家状态表
+        // （否则 HUD 会继续显示已离开的访客——状态表没有「源表消失」之外的其他出口）
         this.remotePositions.delete(peerId);
+        this.remotePlayerStates.delete(peerId);
+        this.pings.delete(peerId);
         this.log(`成员已离开：${peerId}`);
       }
     }
@@ -563,9 +1051,31 @@ export class MultiplayerLink {
     this.remotePositions.clear();
     this.stopEntitySync?.();
     this.stopEntitySync = null;
+    this.kickedReason = null;
     this.entityListeners.clear();
+    this.guestAttackListeners.clear();
+    this.damageListeners.clear();
+    this.entityHurtListeners.clear();
+    this.playerDeathListeners.clear();
+    this.pingListeners.clear();
+    this.guestPickupListeners.clear();
+    this.pickupGrantedListeners.clear();
+    this.guestDeathListeners.clear();
     this.releaseSimulation?.();
     this.releaseSimulation = null;
+    this.stopPlayerStatePump();
+    if (this.pingTimer !== 0) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = 0;
+    }
+    this.pings.clear();
+    this.remotePlayerStates.clear();
+    this.lastSentState = null;
+    // 自定义消息通道随链路关闭失效：先卸载发送口，避免下一间房串用旧传输
+    if (this.customSender) {
+      this.registry.detachSender(this.customSender);
+      this.customSender = null;
+    }
     // editHook 是单槽位：只在「当前仍是我们挂的那个」时还原，避免踩掉其他占用者
     if (this.world && this.publisher && this.world.editHook === this.publisher) {
       this.world.editHook = this.priorHook;
@@ -583,25 +1093,58 @@ export class MultiplayerLink {
     this.produced.clear();
   }
 
+  /**
+   * 建一条对端传输。测试注入优先；生产经网络扩展点按 `transportId` 解析（v3 PR-2），
+   * 编排层因此不再 import 任何具体传输实现。
+   */
   private createTransport(selfId: string, polite: boolean, tag?: string): NetTransport {
     if (this.transportFactory) return this.transportFactory(selfId, polite);
     const isGuest = selfId === 'guest';
-    const transport: NetTransport = new RtcTransport({
+    const transport = this.registry.createTransport(this.transportId, {
       selfId,
-      peerId: isGuest ? 'host' : DEFAULT_PEER,
-      signaling: this.guestSignaling,
       polite,
+      peerId: isGuest ? 'host' : DEFAULT_PEER,
       // 访客带本端信标，宿主据此区分多个访客；单访客（默认）不带标签，文本逐字节兼容
       tag: isGuest ? tag : undefined,
-      config: { iceServers: [] }, // 手工信令阶段不做 STUN 打洞：同网段 host candidate 足够
+      signaling: this.guestSignaling,
       log: (line) => this.log(line),
     });
     this.transport = transport;
     return transport;
   }
 
+  /**
+   * 把当前传输挂为自定义消息发送口（自定义帧与核心帧共用同一信封）。
+   * 重复调用先卸载旧口，避免同一传输被挂两次。
+   */
+  private bindCustomSender(): void {
+    if (this.customSender) {
+      this.registry.detachSender(this.customSender);
+      this.customSender = null;
+    }
+    const transport = this.transport;
+    if (!transport) return;
+    const sender: NetCustomSender = {
+      send: (type, body) => transport.send(encodeCustomMessage(type, body)),
+    };
+    this.registry.attachSender(sender);
+    this.customSender = sender;
+  }
+
+  /** 可选日志出口：插件把它接到统一 LogService（v3 日志工具） */
+  private logSink: ((line: string) => void) | null = null;
+
+  setLogSink(sink: ((line: string) => void) | null): void {
+    this.logSink = sink;
+  }
+
   private log(line: string): void {
     this.logs.push(line);
     if (this.logs.length > LOG_LIMIT) this.logs.splice(0, this.logs.length - LOG_LIMIT);
+    try {
+      this.logSink?.(line);
+    } catch (e) {
+      console.error('[mp] 日志出口异常', e);
+    }
   }
 }

@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-/** 13 项插件权限（镜像 `PLUGIN_PERMISSIONS`，由 test/mods.test.ts 校验一致） */
+/** 18 项插件权限（镜像 `PLUGIN_PERMISSIONS`，由 test/mods.test.ts 校验一致） */
 export const PERMISSIONS = [
   'world:write',
   'player:write',
@@ -27,6 +27,11 @@ export const PERMISSIONS = [
   'wasm:use',
   'plugins:manage',
   'events:subscribe',
+  'ui:panel',
+  'ui:hud',
+  'loop:frame',
+  'net:transport',
+  'net:message',
 ];
 
 /** mod id 格式（与 PluginService.register 一致） */

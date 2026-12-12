@@ -1314,6 +1314,14 @@ try {
   ok('桌面端无运行时错误', errors.length === 0, errors.slice(0, 3).join(' | '));
   await page.screenshot({ path: path.join(OUT, 'desktop-game.png') });
 
+  // ---- C1 性能采样：读 PerfService 报告并打印（只测量，不设阈值——计时断言按 docs/TESTING.md 不进门禁）----
+  const perf = await page.evaluate(() => {
+    const mc = window.__mc;
+    const perfSvc = mc.services.require({ key: 'perf' });
+    return { line: perfSvc.format(6), stats: perfSvc.stats() };
+  });
+  ok('性能采样可读（PerfService 报告）', typeof perf.line === 'string' && perf.line.startsWith('帧'), perf.line);
+
   // ---- 存档重载：继续游戏保持生存状态 ----
   const savedJson = await page.evaluate(() => JSON.stringify(window.CraftAPI.save.export()));
   await page.close();

@@ -25,7 +25,16 @@ export type PluginPermission =
   /** v1.5.0：注册、启用、停用、卸载、重载其他插件（默认禁止，防止插件互相劫持） */
   | 'plugins:manage'
   /** v1.6.0：WASM host 插件经 mc_ext_register 桥接游戏事件订阅 */
-  | 'events:subscribe';
+  | 'events:subscribe'
+  /** v3（PR-1）：注册暂停菜单面板 / 取 HUD 锚点 / 装饰快捷栏格（ctx.services.require(TOKENS.UiCapabilities)） */
+  | 'ui:panel'
+  | 'ui:hud'
+  /** v3（PR-1）：注册逐帧系统（复用主调度器） */
+  | 'loop:frame'
+  /** v3（PR-2）：注册传输工厂（替换 / 新增联机通道，ctx.services.require(TOKENS.NetCapabilities)） */
+  | 'net:transport'
+  /** v3（PR-2）：注册自定义消息类型并在活跃链路内收发（同上） */
+  | 'net:message';
 
 /** 全部合法权限名（register 期校验） */
 export const PLUGIN_PERMISSIONS: readonly PluginPermission[] = [
@@ -42,6 +51,11 @@ export const PLUGIN_PERMISSIONS: readonly PluginPermission[] = [
   'wasm:use',
   'plugins:manage',
   'events:subscribe',
+  'ui:panel',
+  'ui:hud',
+  'loop:frame',
+  'net:transport',
+  'net:message',
 ];
 
 export interface PluginManifest {

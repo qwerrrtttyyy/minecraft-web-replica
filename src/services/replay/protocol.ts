@@ -15,6 +15,7 @@ import type { BlockId, EditSource } from '../../core/types';
 import { parseBlockKey } from '../../core/types';
 import { decodeFrame, encodeFrame, frameMaxBytes } from '../../wasm/netCodec';
 import type { WorldDescriptor } from '../../world/planet';
+import type { DamageKind } from '../plugins/extensions';
 import type { NetEdit } from './editLog';
 
 /**
@@ -22,10 +23,16 @@ import type { NetEdit } from './editLog';
  * （见 `editsToRecords` / `decodeEditsMessage`），旧版帧不再兼容。
  * v4：多访客「独乐不如众乐」——新增 MEMBERS / ROOM_CLOSED 控制帧，
  * POSITION / CLIENT_POSITION 位置帧（布局见 position.ts），
- * 以及 ENTITY_SPAWN / ENTITY_DESPAWN / ENTITY_MOVE 实体帧（布局见 entitySync.ts）；
+ * 以及 ENTITY_SPAWN / ENTITY_DESPAWN / ENTITY_MOVE 实体帧（布局见 entitySync.ts）。
+ * v5：玩家级联机——新增 PLAYER_STATE 帧（生命 / 饥饿 / 护甲值，宿主持有各 peer 的权威表）。
+ * v6：战斗与实体交互——新增 ATTACK_INTENT / DAMAGE / ENTITY_HURT / PLAYER_DEATH，
+ * 近战结算统一由宿主仲裁后广播。
+ * v7：延迟测量——PING / PONG 带 nonce 对时，宿主据此得到每个 peer 的 RTT。
+ * v8：实体生成 / 移除批量帧——把一个刷新窗口内的事件合成一帧，省帧头与调用次数。
+ * v9：房间权限——KICK 帧（宿主 → 目标访客），被踢方自行退出并给出原因。
  * 两端须同版本（旧版帧照旧被丢弃并计数）。
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 9;
 export const MESSAGE_TYPE = {
   HELLO: 1,
   WELCOME: 2,
@@ -56,6 +63,47 @@ export const MESSAGE_TYPE = {
   ENTITY_DESPAWN: 13,
   /** 实体批量位移增量（宿主权威，只发变化的） */
   ENTITY_MOVE: 14,
+  /**
+   * 玩家状态（v5）：body 为 JSON（布局见 `PlayerStateBody`）。
+   * 双向：访客上报自己的生命 / 饥饿 / 护甲，宿主转发给其他端；
+   * 宿主自己也以同一帧型广播本机状态。接收端按 `id` 归入 per-peer 状态表。
+   */
+  PLAYER_STATE: 15,
+  /**
+   * 攻击意图（v6）：访客 → 宿主。宿主据此在本地执行一次权威近战结算
+   * （找目标实体 / 算伤害），结果经 ENTITY_HURT / DAMAGE 广播。
+   */
+  ATTACK_INTENT: 16,
+  /** 伤害结算（v6）：宿主 → 全员。target 为玩家标识（'host' 或访客信标） */
+  DAMAGE: 17,
+  /** 实体受伤（v6）：宿主 → 全员。netId + 实际伤害 + 来源 + 是否致死 */
+  ENTITY_HURT: 18,
+  /** 玩家死亡（v6）：宿主 → 全员。携带位置与 keepInventory，两端共用本地重生流程 */
+  PLAYER_DEATH: 19,
+  /**
+   * 拾取意图（v6）：访客 → 宿主（dropNetId）。宿主复核距离与存在性后移除并广播
+   * PICKUP_GRANTED；拾取者收到后把物品加进自己的背包。
+   */
+  PICKUP_INTENT: 20,
+  /** 拾取结算（v6）：宿主 → 全员。by 为拾取者标识，只有本人入包 */
+  PICKUP_GRANTED: 21,
+  /**
+   * 死亡宣告（v6）：访客 → 宿主（无 body）。访客的死亡是本地发生的（饥饿 / 远端伤害就地落账），
+   * 但「谁死了」必须由宿主权威广播，其他端才看得到；宿主回播时携带位置与 keepInventory。
+   */
+  PLAYER_DEATH_NOTICE: 22,
+  /**
+   * 时延探测（v7）：双向皆可发起，body 为 JSON `{ nonce }`；收到方用 PONG 原样回 nonce。
+   */
+  PING: 23,
+  /** 时延应答（v7）：原样带回请求方的 nonce */
+  PONG: 24,
+  /** 批量生成（v8）：若干 EntitySpawnEvent 记录；配合即时性较弱的刷怪 / 掉落潮 */
+  ENTITY_SPAWN_BATCH: 25,
+  /** 批量移除（v8）：若干 {kind, netId} 记录 */
+  ENTITY_DESPAWN_BATCH: 26,
+  /** 踢出房间（v9）：宿主 → 单个访客；body 为 JSON `{reason}`，被踢方自退 */
+  KICK: 27,
 } as const;
 
 const MAGIC_0 = 0x4d; /* 'M' */
@@ -219,6 +267,200 @@ export function decodeMembersMessage(msg: DecodedMessage): RoomMember[] | null {
   } catch {
     return null;
   }
+}
+
+// ---------- v6 战斗帧 ----------
+
+/**
+ * 攻击意图（ATTACK_INTENT）：访客上报「我对准谁挥了一次手」。
+ * 宿主只信 target 与 charge/tool，距离与冷却由宿主复核（防止远距挂死）。
+ */
+export interface AttackIntentBody {
+  readonly targetKind: 'player' | 'mob';
+  /** 玩家 peerId 或实体 netId */
+  readonly targetId: string;
+  readonly yaw: number;
+  readonly pitch: number;
+  /** 蓄力完成度 0..1（决定伤害缩放与暴击判定输入） */
+  readonly charge: number;
+  readonly toolId: string | null;
+}
+
+/** 伤害结算（DAMAGE）：一切玩家受到的伤害都由宿主算出后经此帧广播 */
+export interface DamageBody {
+  /** 受害者：'host' 或访客信标 */
+  readonly target: string;
+  readonly amount: number;
+  readonly kind: DamageKind;
+  readonly source: string;
+}
+
+/** 实体受伤（ENTITY_HURT）：生物 / 掉落物等实体的受击表现与死亡判定 */
+export interface EntityHurtBody {
+  readonly netId: string;
+  readonly amount: number;
+  readonly kind: DamageKind;
+  readonly source: string;
+  readonly fatal: boolean;
+}
+
+/** 玩家死亡（PLAYER_DEATH）：位置用于死亡播报与观战落点，keepInventory 两端一致 */
+export interface PlayerDeathBody {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly keepInventory: boolean;
+}
+
+function encodeJson<T>(type: number, value: T): Uint8Array {
+  return encodeMessage(type, new TextEncoder().encode(JSON.stringify(value)));
+}
+
+function decodeJson<T>(msg: DecodedMessage): Partial<T> | null {
+  try {
+    return JSON.parse(decoder.decode(msg.body)) as Partial<T>;
+  } catch {
+    return null;
+  }
+}
+
+const isFiniteNumber = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+export const encodeAttackIntentMessage = (type: number, body: AttackIntentBody): Uint8Array => encodeJson(type, body);
+
+export function decodeAttackIntent(msg: DecodedMessage): AttackIntentBody | null {
+  const b = decodeJson<AttackIntentBody>(msg);
+  if (!b || (b.targetKind !== 'player' && b.targetKind !== 'mob')) return null;
+  if (typeof b.targetId !== 'string' || !isFiniteNumber(b.yaw) || !isFiniteNumber(b.pitch)) return null;
+  if (!isFiniteNumber(b.charge) || (b.toolId !== null && typeof b.toolId !== 'string')) return null;
+  return {
+    targetKind: b.targetKind,
+    targetId: b.targetId as string,
+    yaw: b.yaw,
+    pitch: b.pitch,
+    charge: b.charge,
+    toolId: b.toolId ?? null,
+  };
+}
+
+export const encodeDamageMessage = (type: number, body: DamageBody): Uint8Array => encodeJson(type, body);
+
+export function decodeDamage(msg: DecodedMessage): DamageBody | null {
+  const b = decodeJson<DamageBody>(msg);
+  if (!b || typeof b.target !== 'string' || !isFiniteNumber(b.amount)) return null;
+  return { target: b.target, amount: b.amount, kind: b.kind ?? 'other', source: b.source ?? '未知' };
+}
+
+export const encodeEntityHurtMessage = (type: number, body: EntityHurtBody): Uint8Array => encodeJson(type, body);
+
+export function decodeEntityHurt(msg: DecodedMessage): EntityHurtBody | null {
+  const b = decodeJson<EntityHurtBody>(msg);
+  if (!b || typeof b.netId !== 'string' || !isFiniteNumber(b.amount)) return null;
+  return {
+    netId: b.netId,
+    amount: b.amount,
+    kind: b.kind ?? 'other',
+    source: b.source ?? '未知',
+    fatal: !!b.fatal,
+  };
+}
+
+export const encodePlayerDeathMessage = (type: number, body: PlayerDeathBody): Uint8Array => encodeJson(type, body);
+
+export function decodePlayerDeath(msg: DecodedMessage): PlayerDeathBody | null {
+  const b = decodeJson<PlayerDeathBody>(msg);
+  if (!b || typeof b.id !== 'string') return null;
+  if (![b.x, b.y, b.z].every(isFiniteNumber) || typeof b.keepInventory !== 'boolean') return null;
+  return {
+    id: b.id,
+    x: b.x as number,
+    y: b.y as number,
+    z: b.z as number,
+    keepInventory: b.keepInventory,
+  };
+}
+
+/** 拾取意图（PICKUP_INTENT）：只带稳定句柄，距离与归属由宿主复核 */
+export interface PickupIntentBody {
+  readonly dropNetId: string;
+}
+
+/** 拾取结算（PICKUP_GRANTED）：name / count 让拾取者直接入包，无需查表 */
+export interface PickupGrantedBody {
+  readonly dropNetId: string;
+  readonly name: string;
+  readonly count: number;
+  readonly by: string;
+}
+
+export const encodePickupIntentMessage = (type: number, body: PickupIntentBody): Uint8Array => encodeJson(type, body);
+
+export function decodePickupIntent(msg: DecodedMessage): PickupIntentBody | null {
+  const b = decodeJson<PickupIntentBody>(msg);
+  return b && typeof b.dropNetId === 'string' ? { dropNetId: b.dropNetId } : null;
+}
+
+export const encodePickupGrantedMessage = (type: number, body: PickupGrantedBody): Uint8Array => encodeJson(type, body);
+
+export function decodePickupGranted(msg: DecodedMessage): PickupGrantedBody | null {
+  const b = decodeJson<PickupGrantedBody>(msg);
+  if (!b || typeof b.dropNetId !== 'string' || typeof b.name !== 'string' || typeof b.by !== 'string') {
+    return null;
+  }
+  if (typeof b.count !== 'number' || !Number.isInteger(b.count) || b.count <= 0) return null;
+  return { dropNetId: b.dropNetId, name: b.name, count: b.count, by: b.by };
+}
+
+/** 踢出原因（KICK）：控制面文案，便于本地化与日志 */
+export interface KickBody {
+  readonly reason: string;
+}
+
+export const encodeKickMessage = (type: number, body: KickBody): Uint8Array => encodeJson(type, body);
+
+export function decodeKick(msg: DecodedMessage): KickBody | null {
+  const b = decodeJson<KickBody>(msg);
+  if (!b || typeof b.reason !== 'string') return null;
+  return { reason: b.reason };
+}
+
+/** 时延探测载荷（v7） */
+export interface PingBody {
+  readonly nonce: number;
+}
+
+export const encodePingMessage = (type: number, body: PingBody): Uint8Array => encodeJson(type, body);
+
+export function decodePing(msg: DecodedMessage): PingBody | null {
+  const b = decodeJson<PingBody>(msg);
+  if (!b || typeof b.nonce !== 'number' || !Number.isInteger(b.nonce)) return null;
+  return { nonce: b.nonce };
+}
+
+/**
+ * 玩家状态帧载荷（v5）。数值一律取整，避免浮点漂移导致「变化检测」误判；
+ * `armor` 由 core:armor 经 player:state-snapshot 管道贡献（无护甲插件时为 0）。
+ */
+export interface PlayerStateBody {
+  /** 来源标识：宿主为 'host'，访客为本端信标（HostSession 用 `from` 兼作兜底） */
+  readonly id: string;
+  readonly hp: number;
+  readonly food: number;
+  readonly armor: number;
+}
+
+/** 编码一条 PLAYER_STATE 帧（JSON 控制面，低频小消息） */
+export function encodePlayerStateMessage(type: number, body: PlayerStateBody): Uint8Array {
+  return encodeControl(type, body);
+}
+
+/** 解出 PLAYER_STATE 载荷；结构不符返回 null（调用方丢弃该帧） */
+export function decodePlayerState(msg: DecodedMessage): PlayerStateBody | null {
+  const body = decodeControl<Partial<PlayerStateBody>>(msg);
+  if (!body || typeof body.id !== 'string') return null;
+  if (![body.hp, body.food, body.armor].every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+  return { id: body.id, hp: body.hp as number, food: body.food as number, armor: body.armor as number };
 }
 
 /** 仅供测试与自检：给定 id 列表构造持久编辑 */

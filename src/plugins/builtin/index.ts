@@ -4,6 +4,7 @@ import { autosavePlugin } from './autosave';
 import { botanyExpansionPlugin } from './botanyExpansion';
 import { swayPlantsPlugin } from './botanySway';
 import { hudFeedbackPlugin } from './hudFeedback';
+import { logsPlugin } from './logs';
 import { multiplayerPlugin } from './multiplayer';
 import { toolsPlugin } from './tools';
 import { wasmMonitorPlugin } from './wasmMonitor';
@@ -18,6 +19,7 @@ export const builtinPlugins: PluginDefinition[] = [
   swayPlantsPlugin,
   wasmMonitorPlugin,
   multiplayerPlugin,
+  logsPlugin,
 ];
 
 /**
