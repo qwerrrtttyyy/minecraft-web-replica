@@ -1,8 +1,9 @@
+import * as THREE from 'three';
 import type { EntityManager } from '../../entity/entity';
 import { RemoteEntityPool } from '../../entity/remoteEntities';
 import { RemotePlayerRenderer } from '../../entity/remotePlayers';
 import { knockbackOf } from '../../player/combatRules';
-import { resolveAttack } from '../../player/playerHooks';
+import { heldToolId, resolveAttack } from '../../player/playerHooks';
 import type { SurvivalState } from '../../player/survival';
 import { DEFAULT_TRANSPORT_ID, TOKENS } from '../../services';
 import type { ExtensionRegistry, PluginDefinition } from '../../services/plugins';
@@ -11,6 +12,7 @@ import { type HostEntitySource, MultiplayerLink } from '../../services/replay/li
 import type { AttackIntentBody } from '../../services/replay/protocol';
 import { MultiplayerPanel } from '../../ui/multiplayerPanel';
 import { createRemotePlayerStates } from './multiplayerStates';
+import { pickRemoteTarget } from './remoteAttackTarget';
 
 /**
  * 内置插件：联机（v1.6.0-beta.3 基础协作；v1.7.1-alpha.1「独乐不如众乐」多访客房间）。
@@ -123,6 +125,80 @@ export const multiplayerPlugin: PluginDefinition = {
       ctx.log('有玩家死亡', { id: body.id, keepInventory: body.keepInventory });
     });
 
+    // ---- v6 联机拾取：宿主复核距离与存在性后移除并回执 ----
+    const offGuestPickup = link.onGuestPickup((from, body) => {
+      if (link.role !== 'host' || !link.isActive) return;
+      const drop = d.drops.items.find((it) => it.netId === body.dropNetId);
+      if (!drop) return;
+      const picker = link.getRemotePositions().get(from);
+      if (!picker) return;
+      const dx = picker.x - drop.pos.x;
+      const dy = picker.y + 1 - drop.pos.y;
+      const dz = picker.z - drop.pos.z;
+      if (dx * dx + dy * dy + dz * dz > 3.5 * 3.5) return;
+      const removed = d.drops.removeByNetId(drop.netId);
+      if (!removed) return;
+      link.sendPickupGranted({
+        dropNetId: removed.netId,
+        name: removed.name,
+        count: removed.count,
+        by: from,
+      });
+    });
+    // 访客侧：走近远端掉落物自动发起拾取（对齐原作靠近即入包的手感）；回执本人入包
+    const pickedPending = new Set<string>();
+    const pickupTimer = setInterval(() => {
+      if (link.role !== 'guest' || !link.isActive) return;
+      const origin = d.player.pos;
+      let bestNetId: string | null = null;
+      let bestDistSq = 1.8 * 1.8;
+      for (const [netId, pos] of entityPool.snapshot()) {
+        if (pickedPending.has(netId)) continue;
+        const dx = pos.x - origin.x;
+        const dy = pos.y - origin.y;
+        const dz = pos.z - origin.z;
+        const distSq = dx * dx + dy * dy + dz * dz;
+        if (distSq <= bestDistSq) {
+          bestDistSq = distSq;
+          bestNetId = netId;
+        }
+      }
+      if (!bestNetId) return;
+      pickedPending.add(bestNetId);
+      setTimeout(() => pickedPending.delete(bestNetId), 1500);
+      link.sendPickupIntent({ dropNetId: bestNetId });
+    }, 250) as unknown as number;
+    const offPickupGranted = link.onRemotePickupGranted((body) => {
+      if (link.role !== 'guest' || body.by !== link.selfId) return;
+      if (!d.survival.addDrop(body.name, body.count)) ctx.log('拾取失败（物品未注册）', body.name);
+    });
+
+    // ---- v6 访客攻击意图：准星落在远端目标上就上报宿主（本地只挥手） ----
+    const remoteEye = new THREE.Vector3();
+    const remoteDir = new THREE.Vector3();
+    d.player.remoteAttackTarget = () => {
+      d.player.eyePosition(remoteEye);
+      d.player.viewDirection(remoteDir);
+      return pickRemoteTarget({
+        role: link.role,
+        isActive: link.isActive,
+        eye: remoteEye,
+        dir: remoteDir,
+        players: link.getRemotePositions(),
+        mobs: entityPool.snapshot(),
+      });
+    };
+    d.player.onRemoteAttack = (target) => {
+      link.sendAttackIntent({
+        targetKind: target.kind,
+        targetId: target.id,
+        yaw: d.player.yaw,
+        pitch: d.player.pitch,
+        charge: d.player.attackCharge,
+        toolId: heldToolId(d.player.selectedStack()),
+      });
+    };
+
     // 远端实体镜像（PR-3）：访客侧只按网络帧增删 / 插值，不本地推进 AI。
     // 建模工厂由组装根注入（生物复用同款 MobModel 构建器，掉落物复用共享网格）。
     const entityPool = new RemoteEntityPool(d.scene, d.createRemoteEntityObject);
@@ -170,6 +246,9 @@ export const multiplayerPlugin: PluginDefinition = {
       offLocalDeath();
       offRemoteDamage();
       offRemoteDeath();
+      clearInterval(pickupTimer);
+      offGuestPickup();
+      offPickupGranted();
       stateHud?.dispose();
       unregister();
       removeFrameSystem();

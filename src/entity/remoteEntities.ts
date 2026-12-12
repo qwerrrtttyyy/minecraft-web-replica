@@ -57,6 +57,16 @@ export class RemoteEntityPool {
     return this.entries.size;
   }
 
+  /**
+   * 供联机攻击判定（v6）：netId → 最新目标点。命中检测在访客本地做，
+   * 因此宿主只需要在收到意图后按 netId 复核并结算。
+   */
+  snapshot(): ReadonlyMap<string, THREE.Vector3> {
+    const out = new Map<string, THREE.Vector3>();
+    for (const [id, entry] of this.entries) out.set(id, entry.pos);
+    return out;
+  }
+
   /** 宿主权威：新建一个远端实体（生物 / 掉落物） */
   applySpawn(event: EntitySpawnEvent): void {
     if (this.entries.has(event.netId)) this.applyDespawn({ kind: event.kind, netId: event.netId });

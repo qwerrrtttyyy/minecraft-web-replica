@@ -187,3 +187,15 @@
   `npm run verify:node` 全绿。
 - **尚未接线**：访客侧「攻击输入 → ATTACK_INTENT」的本地拦截（需要玩家准星目标与远端镜像位置的对齐），
   列入 PR-5 前的收尾项。
+
+### PR-5 交互补完（feat/multiplayer-v3，未合并）
+
+- **访客攻击意图拦截**：`Player` 新增可选 `remoteAttackTarget` / `onRemoteAttack`（仅访客注入，
+  未注入时行为与单机逐字节一致）。准星命中远端目标时本地只挥手，伤害由宿主仲裁。
+- **准星目标解析**：新纯函数模块 `plugins/builtin/remoteAttackTarget.ts`——在远端玩家与
+  镜像实体目标点中按视线挑最近命中（触及 4.5m、半径 1.2m），带单测。
+- **联机拾取**：新增 `PICKUP_INTENT` / `PICKUP_GRANTED` 帧；`DropManager.removeByNetId()`
+  供宿主复核（距离 + 存在性）后移除并回执；访客走近远端掉落物自动发起（1.8m、250ms 节拍），
+  回执 `by == 自己` 才入包。
+- **测试**：`test/remote-attack-target.test.ts`（4 例）、`test/multiplayer-pickup.test.ts`（3 例），
+  已登记进 verify / verify:node、测试清单 kernel 组与 CI 阶段 4；任务卡校验同步到含拾取帧。

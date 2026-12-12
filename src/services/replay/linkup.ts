@@ -29,7 +29,15 @@ import { DEFAULT_PEER, HostTransport } from './hostTransport';
 import { OutboundBudget, type OutboundStats } from './outboundBudget';
 import { acquireWorldSimulation } from './policy';
 import type { NetPosition } from './position';
-import type { AttackIntentBody, DamageBody, EntityHurtBody, PlayerDeathBody, PlayerStateBody } from './protocol';
+import type {
+  AttackIntentBody,
+  DamageBody,
+  EntityHurtBody,
+  PickupGrantedBody,
+  PickupIntentBody,
+  PlayerDeathBody,
+  PlayerStateBody,
+} from './protocol';
 import { decodeSignals, encodeSignals, ManualSignaling, type SignalMessage } from './rtcTransport';
 import { DEFAULT_ROOM_CAPACITY, GuestSession, HostSession } from './session';
 import type { NetTransport } from './transport';
@@ -248,6 +256,8 @@ export class MultiplayerLink {
   private readonly damageListeners = new Set<(body: DamageBody) => void>();
   private readonly entityHurtListeners = new Set<(body: EntityHurtBody) => void>();
   private readonly playerDeathListeners = new Set<(body: PlayerDeathBody) => void>();
+  private readonly guestPickupListeners = new Set<(from: string, body: PickupIntentBody) => void>();
+  private readonly pickupGrantedListeners = new Set<(body: PickupGrantedBody) => void>();
   /** 本端位置采样源（插件从 Player 接入）；null 表示不同步位置 */
   private positionProvider: (() => PositionSample | null) | null = null;
   /** 上次实际发出去的快照，用于变化过滤 */
@@ -340,6 +350,7 @@ export class MultiplayerLink {
       },
       // 攻击意图：交给外部仲裁器（core:multiplayer 装配根钩子）处理
       onAttackIntent: (from, intent) => this.emitGuestAttack(from, intent),
+      onPickupIntent: (from, body) => this.emitGuestPickup(from, body),
     });
     host.onNotice = (line) => this.log(line);
     this.host = host;
@@ -379,6 +390,7 @@ export class MultiplayerLink {
       onDamage: (body) => this.emitRemoteDamage(body),
       onEntityHurt: (body) => this.emitRemoteEntityHurt(body),
       onPlayerDeath: (body) => this.emitRemotePlayerDeath(body),
+      onPickupGranted: (body) => this.emitRemotePickupGranted(body),
     });
     this.guest = session;
     this.priorHook = world.editHook;
@@ -500,6 +512,43 @@ export class MultiplayerLink {
 
   sendPlayerDeath(body: PlayerDeathBody): void {
     this.host?.publishPlayerDeath(body);
+  }
+
+  // ---------- v6 联机拾取 ----------
+
+  /** 宿主侧：订阅访客的拾取意图；返回退订函数 */
+  onGuestPickup(listener: (from: string, body: PickupIntentBody) => void): () => void {
+    this.guestPickupListeners.add(listener);
+    return () => {
+      this.guestPickupListeners.delete(listener);
+    };
+  }
+
+  /** 访客侧：上报拾取意图（未加入时静默丢弃） */
+  sendPickupIntent(body: PickupIntentBody): void {
+    if (!this.isActive || !this.guest) return;
+    this.guest.sendPickupIntent(body);
+  }
+
+  /** 宿主侧：广播拾取结算 */
+  sendPickupGranted(body: PickupGrantedBody): void {
+    this.host?.publishPickupGranted(body);
+  }
+
+  /** 订阅拾取结算：只有 by 与本端标识一致的才入包 */
+  onRemotePickupGranted(listener: (body: PickupGrantedBody) => void): () => void {
+    this.pickupGrantedListeners.add(listener);
+    return () => {
+      this.pickupGrantedListeners.delete(listener);
+    };
+  }
+
+  private emitGuestPickup(from: string, body: PickupIntentBody): void {
+    for (const l of [...this.guestPickupListeners]) l(from, body);
+  }
+
+  private emitRemotePickupGranted(body: PickupGrantedBody): void {
+    for (const l of [...this.pickupGrantedListeners]) l(body);
   }
 
   /** 订阅宿主广播的伤害 / 实体受伤 / 玩家死亡（两端通用） */
@@ -784,6 +833,8 @@ export class MultiplayerLink {
     this.damageListeners.clear();
     this.entityHurtListeners.clear();
     this.playerDeathListeners.clear();
+    this.guestPickupListeners.clear();
+    this.pickupGrantedListeners.clear();
     this.releaseSimulation?.();
     this.releaseSimulation = null;
     this.stopPlayerStatePump();

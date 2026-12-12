@@ -54,7 +54,7 @@ jobs:
       - name: 阶段 3/7 · 构建单文件产物
         run: npm run build
       - name: 阶段 4/7 · 核心逻辑与插件回归
-        run: npm run test:perf && npm run test:drop && npm run test:ai:vitest && npm run test:wasm && npm run test:wasm-choice && npm run test:wasm-install-decision && npm run test:plugin-v2 && npm run test:plugin-ui-caps && npm run test:plugin-net-caps && npm run test:multiplayer-state && npm run test:multiplayer-combat && npm run test:plugin-carrier && npm run test:plugin-rust-v2 && npm run test:review-fixes && npm run test:mesh-typed-arrays && npm run test:ids && npm run test:gen-hash
+        run: npm run test:perf && npm run test:drop && npm run test:ai:vitest && npm run test:wasm && npm run test:wasm-choice && npm run test:wasm-install-decision && npm run test:plugin-v2 && npm run test:plugin-ui-caps && npm run test:plugin-net-caps && npm run test:multiplayer-state && npm run test:multiplayer-combat && npm run test:multiplayer-pickup && npm run test:multiplayer-aim && npm run test:plugin-carrier && npm run test:plugin-rust-v2 && npm run test:review-fixes && npm run test:mesh-typed-arrays && npm run test:ids && npm run test:gen-hash
       - name: 阶段 5/7 · 逻辑回归与服务层
         # 阶段 5 以 test:coverage 等价执行 test:vitest 同集（vitest run --coverage）：
         # 同一批用例，额外采集 src 覆盖率并落 coverage/lcov.info，供下方产物步骤上传。

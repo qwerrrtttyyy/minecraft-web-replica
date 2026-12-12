@@ -35,6 +35,8 @@ import {
   decodeEntityHurt,
   decodeMembersMessage,
   decodeMessage,
+  decodePickupGranted,
+  decodePickupIntent,
   decodePlayerDeath,
   decodePlayerState,
   type EntityHurtBody,
@@ -46,10 +48,14 @@ import {
   encodeMembersMessage,
   encodeMessage,
   encodePendingEditsMessage,
+  encodePickupGrantedMessage,
+  encodePickupIntentMessage,
   encodePlayerDeathMessage,
   encodePlayerStateMessage,
   HELLO_BODY,
   MESSAGE_TYPE,
+  type PickupGrantedBody,
+  type PickupIntentBody,
   type PlayerDeathBody,
   type PlayerStateBody,
   PROGRESS_BODY,
@@ -123,6 +129,8 @@ export interface HostSessionOptions {
    * 宿主据此在本地做权威近战结算，结果经 ENTITY_HURT / DAMAGE 广播。
    */
   readonly onAttackIntent?: (from: string, intent: AttackIntentBody) => void;
+  /** 拾取意图出口（v6）：访客上报 PICKUP_INTENT 时调用；宿主复核后移除并广播 PICKUP_GRANTED */
+  readonly onPickupIntent?: (from: string, body: PickupIntentBody) => void;
 }
 
 export class HostSession {
@@ -151,6 +159,7 @@ export class HostSession {
   private readonly onUnknownType: HostSessionOptions['onUnknownType'];
   private readonly onPeerState: HostSessionOptions['onPeerState'];
   private readonly onAttackIntent: HostSessionOptions['onAttackIntent'];
+  private readonly onPickupIntent: HostSessionOptions['onPickupIntent'];
   private closed = false;
 
   constructor(opts: HostSessionOptions) {
@@ -162,6 +171,7 @@ export class HostSession {
     this.onUnknownType = opts.onUnknownType;
     this.onPeerState = opts.onPeerState;
     this.onAttackIntent = opts.onAttackIntent;
+    this.onPickupIntent = opts.onPickupIntent;
     this.capacity = opts.capacity ?? DEFAULT_ROOM_CAPACITY;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
@@ -310,6 +320,9 @@ export class HostSession {
     } else if (msg.type === MESSAGE_TYPE.ATTACK_INTENT) {
       const intent = decodeAttackIntent(msg);
       if (intent) this.onAttackIntent?.(from, intent);
+    } else if (msg.type === MESSAGE_TYPE.PICKUP_INTENT) {
+      const body = decodePickupIntent(msg);
+      if (body) this.onPickupIntent?.(from, body);
     } else {
       this.onUnknownType?.(from, msg.type, msg.body);
     }
@@ -339,6 +352,12 @@ export class HostSession {
   publishPlayerDeath(body: PlayerDeathBody): void {
     if (this.closed) return;
     this.transport.send(encodePlayerDeathMessage(MESSAGE_TYPE.PLAYER_DEATH, body));
+  }
+
+  /** 拾取结算：只有 by 对应的拾取者把物品入包 */
+  publishPickupGranted(body: PickupGrantedBody): void {
+    if (this.closed) return;
+    this.transport.send(encodePickupGrantedMessage(MESSAGE_TYPE.PICKUP_GRANTED, body));
   }
 
   /** 访客提交一条编辑：分配 seq → 写进宿主世界 → 广播给所有人（含提交者） */
@@ -430,6 +449,8 @@ export interface GuestSessionOptions {
   readonly onEntityHurt?: (body: EntityHurtBody) => void;
   /** 玩家死亡出口（v6）：宿主广播的 PLAYER_DEATH 帧到达时调用 */
   readonly onPlayerDeath?: (body: PlayerDeathBody) => void;
+  /** 拾取结算出口（v6）：宿主广播的 PICKUP_GRANTED 帧到达时调用 */
+  readonly onPickupGranted?: (body: PickupGrantedBody) => void;
 }
 
 export class GuestSession {
@@ -455,6 +476,7 @@ export class GuestSession {
   private readonly onDamage: GuestSessionOptions['onDamage'];
   private readonly onEntityHurt: GuestSessionOptions['onEntityHurt'];
   private readonly onPlayerDeath: GuestSessionOptions['onPlayerDeath'];
+  private readonly onPickupGranted: GuestSessionOptions['onPickupGranted'];
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
@@ -468,6 +490,7 @@ export class GuestSession {
     this.onDamage = opts.onDamage;
     this.onEntityHurt = opts.onEntityHurt;
     this.onPlayerDeath = opts.onPlayerDeath;
+    this.onPickupGranted = opts.onPickupGranted;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
 
@@ -515,6 +538,12 @@ export class GuestSession {
   sendAttackIntent(intent: AttackIntentBody): void {
     if (this.closed) return;
     this.transport.send(encodeAttackIntentMessage(MESSAGE_TYPE.ATTACK_INTENT, intent));
+  }
+
+  /** 拾取意图出口（v6）：上报给宿主复核；物品由 PICKUP_GRANTED 回执入包 */
+  sendPickupIntent(body: PickupIntentBody): void {
+    if (this.closed) return;
+    this.transport.send(encodePickupIntentMessage(MESSAGE_TYPE.PICKUP_INTENT, body));
   }
 
   /** 心跳：告诉宿主「我应用到第几条了」，宿主据此补发丢掉的帧 */
@@ -637,6 +666,11 @@ export class GuestSession {
       case MESSAGE_TYPE.PLAYER_DEATH: {
         const body = decodePlayerDeath(msg);
         if (body) this.onPlayerDeath?.(body);
+        break;
+      }
+      case MESSAGE_TYPE.PICKUP_GRANTED: {
+        const body = decodePickupGranted(msg);
+        if (body) this.onPickupGranted?.(body);
         break;
       }
       case MESSAGE_TYPE.BYE:

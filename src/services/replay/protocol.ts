@@ -76,6 +76,13 @@ export const MESSAGE_TYPE = {
   ENTITY_HURT: 18,
   /** 玩家死亡（v6）：宿主 → 全员。携带位置与 keepInventory，两端共用本地重生流程 */
   PLAYER_DEATH: 19,
+  /**
+   * 拾取意图（v6）：访客 → 宿主（dropNetId）。宿主复核距离与存在性后移除并广播
+   * PICKUP_GRANTED；拾取者收到后把物品加进自己的背包。
+   */
+  PICKUP_INTENT: 20,
+  /** 拾取结算（v6）：宿主 → 全员。by 为拾取者标识，只有本人入包 */
+  PICKUP_GRANTED: 21,
 } as const;
 
 const MAGIC_0 = 0x4d; /* 'M' */
@@ -342,6 +349,37 @@ export function decodePlayerDeath(msg: DecodedMessage): PlayerDeathBody | null {
     z: b.z as number,
     keepInventory: b.keepInventory,
   };
+}
+
+/** 拾取意图（PICKUP_INTENT）：只带稳定句柄，距离与归属由宿主复核 */
+export interface PickupIntentBody {
+  readonly dropNetId: string;
+}
+
+/** 拾取结算（PICKUP_GRANTED）：name / count 让拾取者直接入包，无需查表 */
+export interface PickupGrantedBody {
+  readonly dropNetId: string;
+  readonly name: string;
+  readonly count: number;
+  readonly by: string;
+}
+
+export const encodePickupIntentMessage = (type: number, body: PickupIntentBody): Uint8Array => encodeJson(type, body);
+
+export function decodePickupIntent(msg: DecodedMessage): PickupIntentBody | null {
+  const b = decodeJson<PickupIntentBody>(msg);
+  return b && typeof b.dropNetId === 'string' ? { dropNetId: b.dropNetId } : null;
+}
+
+export const encodePickupGrantedMessage = (type: number, body: PickupGrantedBody): Uint8Array => encodeJson(type, body);
+
+export function decodePickupGranted(msg: DecodedMessage): PickupGrantedBody | null {
+  const b = decodeJson<PickupGrantedBody>(msg);
+  if (!b || typeof b.dropNetId !== 'string' || typeof b.name !== 'string' || typeof b.by !== 'string') {
+    return null;
+  }
+  if (typeof b.count !== 'number' || !Number.isInteger(b.count) || b.count <= 0) return null;
+  return { dropNetId: b.dropNetId, name: b.name, count: b.count, by: b.by };
 }
 
 /**

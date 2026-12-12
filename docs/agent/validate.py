@@ -546,11 +546,12 @@ CHECKS = [
     ),
     (
         "protocol",
-        "N04：信封协议版本 6（多访客 + 玩家状态 + 战斗帧）且包含 CLIENT_EDIT / PROGRESS / MEMBERS / ROOM_CLOSED / PLAYER_STATE / ATTACK_INTENT / DAMAGE / ENTITY_HURT / PLAYER_DEATH",
+        "N04：信封协议版本 6（多访客 + 玩家状态 + 战斗 / 拾取帧）且包含 CLIENT_EDIT / PROGRESS / MEMBERS / ROOM_CLOSED / PLAYER_STATE / ATTACK_INTENT / DAMAGE / ENTITY_HURT / PLAYER_DEATH / PICKUP_INTENT / PICKUP_GRANTED",
         lambda: "PROTOCOL_VERSION = 6" in read("src/services/replay/protocol.ts")
         and all(s in read("src/services/replay/protocol.ts")
                 for s in ("CLIENT_EDIT", "PROGRESS", "MEMBERS", "ROOM_CLOSED", "PLAYER_STATE",
-                          "ATTACK_INTENT", "DAMAGE", "ENTITY_HURT", "PLAYER_DEATH")),
+                          "ATTACK_INTENT", "DAMAGE", "ENTITY_HURT", "PLAYER_DEATH",
+                          "PICKUP_INTENT", "PICKUP_GRANTED")),
     ),
     (
         "resync",

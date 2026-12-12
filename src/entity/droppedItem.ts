@@ -181,6 +181,20 @@ export class DropManager {
     }
   }
 
+  /**
+   * 按 netId 移除并返回该掉落物（v6 联机拾取：宿主收到访客的 PICKUP_INTENT 后调用）。
+   * 与 update 内的拾取路径同口径：摘网格 + 触发 onItemRemoved（镜像同步靠它发 DESPAWN）。
+   */
+  removeByNetId(netId: string): DroppedItem | null {
+    const i = this.items.findIndex((it) => it.netId === netId);
+    if (i < 0) return null;
+    const item = this.items[i];
+    this.opts.scene.remove(item.mesh);
+    this.items.splice(i, 1);
+    this.onItemRemoved?.(item);
+    return item;
+  }
+
   /** 清空全部掉落物（newWorld / 返回标题 / 重生）；不 dispose 共享几何与材质 */
   clear() {
     for (const item of this.items) {

@@ -76,6 +76,14 @@ export class Player implements System, PhysicsBody {
   viewBob = true;
   target: RayHit | null = null;
   entityTarget: { entity: Entity; dist: number } | null = null;
+  /**
+   * 联机访客注入（v6）：返回准星下的**远端**目标（生物 netId + 位置）。
+   * 命中时本地不做伤害结算，改为经 `onRemoteAttack` 上报宿主仲裁。
+   * 未注入时行为与单机完全一致。
+   */
+  remoteAttackTarget?: () => { kind: 'mob' | 'player'; id: string; x: number; z: number } | null;
+  /** 与 `remoteAttackTarget` 配对：把一次远端挥击交给宿主（访客侧） */
+  onRemoteAttack?: (target: { kind: 'mob' | 'player'; id: string; x: number; z: number }) => void;
   readonly model: PlayerModel;
   readonly heldMaterial: THREE.MeshBasicMaterial;
 
@@ -542,7 +550,14 @@ export class Player implements System, PhysicsBody {
     this.eatTimer -= dt;
     if (this.drawing) this.drawTimer += dt;
 
-    if (this.entityTarget && input.breaking) {
+    // 联机访客优先：准星落在远端目标上就上报意图（本地只挥手，不结算伤害）
+    const remoteTarget =
+      input.breaking && this.attackTimer >= COMBAT.minInterval ? (this.remoteAttackTarget?.() ?? null) : null;
+    if (remoteTarget) {
+      this.swing();
+      this.attackTimer = 0;
+      this.onRemoteAttack?.(remoteTarget);
+    } else if (this.entityTarget && input.breaking) {
       // 命中篮球优先拍打（主理人拍板）：拍球覆盖攻击，且绝不破坏准星后的方块
       if (this.entityTarget.entity.type.id === 'basketball') this.patBasketball(this.entityTarget);
       else this.attack(this.entityTarget);
