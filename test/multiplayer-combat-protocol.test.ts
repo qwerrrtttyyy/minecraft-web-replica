@@ -17,10 +17,12 @@ import {
   decodeDamage,
   decodeEntityHurt,
   decodeMessage,
+  decodePing,
   decodePlayerDeath,
   encodeAttackIntentMessage,
   encodeDamageMessage,
   encodeEntityHurtMessage,
+  encodePingMessage,
   encodePlayerDeathMessage,
   MESSAGE_TYPE,
 } from '../src/services/replay/protocol';
@@ -70,13 +72,14 @@ const makePair = (): { registry: NetRegistry; host: Endpoint; guest: Endpoint } 
   return { registry, host, guest };
 };
 
-const makeLinks = (registry: NetRegistry) => {
+const makeLinks = (registry: NetRegistry, extra: Record<string, unknown> = {}) => {
   const opts = {
     registry,
     transport: 'test:pair',
     pumpIntervalMs: 0,
     positionIntervalMs: 0,
     playerStateIntervalMs: 0,
+    ...extra,
   };
   return { host: new MultiplayerLink(opts), guest: new MultiplayerLink(opts) };
 };
@@ -111,6 +114,12 @@ describe('v6 战斗协议编解码', () => {
         decodeMessage(encodePlayerDeathMessage(MESSAGE_TYPE.PLAYER_DEATH, { ...death, keepInventory: 1 }))!,
       ),
     ).toBeNull();
+
+    // v7：PING/PONG 共用同一载荷（nonce）
+    expect(decodePing(decodeMessage(encodePingMessage(MESSAGE_TYPE.PING, { nonce: 42 }))!)).toEqual({
+      nonce: 42,
+    });
+    expect(decodePing(decodeMessage(encodePingMessage(MESSAGE_TYPE.PING, {}))!)).toBeNull();
   });
 });
 
@@ -245,6 +254,25 @@ describe('v6 战斗帧链路搬运', () => {
       toolId: null,
     });
     expect(damage).toHaveBeenLastCalledWith(expect.objectContaining({ target: 'g-2', kind: 'attack' }));
+  });
+
+  it('v7 时延探测：两端周期性 PING/PONG，各自得到对端 RTT', async () => {
+    const { registry } = makePair();
+    const links = makeLinks(registry, { pingIntervalMs: 10 });
+
+    links.host.hostRoom(stubWorld());
+    links.guest.joinRoom(stubWorld(), '');
+    await flush(80);
+
+    expect(links.host.getPings().size).toBeGreaterThan(0);
+    expect(links.guest.getPings().get('host')).toBeTypeOf('number');
+    for (const rtt of links.host.getPings().values()) {
+      expect(rtt).toBeGreaterThanOrEqual(0);
+    }
+
+    links.host.dispose();
+    links.guest.dispose();
+    expect(links.host.getPings().size).toBe(0);
   });
 
   it('访客死亡宣告上达宿主；宿主可据此标记该 peer 死亡', async () => {

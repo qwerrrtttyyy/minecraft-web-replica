@@ -37,6 +37,7 @@ import {
   decodeMessage,
   decodePickupGranted,
   decodePickupIntent,
+  decodePing,
   decodePlayerDeath,
   decodePlayerState,
   type EntityHurtBody,
@@ -50,6 +51,7 @@ import {
   encodePendingEditsMessage,
   encodePickupGrantedMessage,
   encodePickupIntentMessage,
+  encodePingMessage,
   encodePlayerDeathMessage,
   encodePlayerStateMessage,
   HELLO_BODY,
@@ -133,6 +135,8 @@ export interface HostSessionOptions {
   readonly onPickupIntent?: (from: string, body: PickupIntentBody) => void;
   /** 死亡宣告出口（v6）：访客本地死亡后通知宿主，由宿主权威回播 PLAYER_DEATH */
   readonly onDeathNotice?: (from: string) => void;
+  /** 时延应答出口（v7）：收到对应 PONG 时调用（from = 应答方） */
+  readonly onPong?: (from: string, nonce: number) => void;
 }
 
 export class HostSession {
@@ -163,6 +167,7 @@ export class HostSession {
   private readonly onAttackIntent: HostSessionOptions['onAttackIntent'];
   private readonly onPickupIntent: HostSessionOptions['onPickupIntent'];
   private readonly onDeathNotice: HostSessionOptions['onDeathNotice'];
+  private readonly onPong: HostSessionOptions['onPong'];
   private closed = false;
 
   constructor(opts: HostSessionOptions) {
@@ -176,6 +181,7 @@ export class HostSession {
     this.onAttackIntent = opts.onAttackIntent;
     this.onPickupIntent = opts.onPickupIntent;
     this.onDeathNotice = opts.onDeathNotice;
+    this.onPong = opts.onPong;
     this.capacity = opts.capacity ?? DEFAULT_ROOM_CAPACITY;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
@@ -329,9 +335,30 @@ export class HostSession {
       if (body) this.onPickupIntent?.(from, body);
     } else if (msg.type === MESSAGE_TYPE.PLAYER_DEATH_NOTICE) {
       this.onDeathNotice?.(from);
+    } else if (msg.type === MESSAGE_TYPE.PING) {
+      const ping = decodePing(msg);
+      if (ping) this.replyPong(from, ping.nonce);
+    } else if (msg.type === MESSAGE_TYPE.PONG) {
+      const pong = decodePing(msg);
+      if (pong) this.onPong?.(from, pong.nonce);
     } else {
       this.onUnknownType?.(from, msg.type, msg.body);
     }
+  }
+
+  // ---------- v7 时延探测 ----------
+
+  /** 广播 PING（对时开始）；应答走 sendTo 定向回到来源 */
+  sendPing(nonce: number): void {
+    if (this.closed) return;
+    this.transport.send(encodePingMessage(MESSAGE_TYPE.PING, { nonce }));
+  }
+
+  /** 定向回 PONG（不广播，避免多访客互踩） */
+  protected replyPong(from: string, nonce: number): void {
+    const body = encodePingMessage(MESSAGE_TYPE.PONG, { nonce });
+    if (this.transport.sendTo) this.transport.sendTo(from, body);
+    else this.transport.send(body);
   }
 
   /** 本机玩家状态出口：宿主广播（v5） */
@@ -457,6 +484,8 @@ export interface GuestSessionOptions {
   readonly onPlayerDeath?: (body: PlayerDeathBody) => void;
   /** 拾取结算出口（v6）：宿主广播的 PICKUP_GRANTED 帧到达时调用 */
   readonly onPickupGranted?: (body: PickupGrantedBody) => void;
+  /** 时延应答出口（v7）：收到对应 PONG 时调用（访客侧来自宿主） */
+  readonly onPong?: (from: string, nonce: number) => void;
 }
 
 export class GuestSession {
@@ -483,6 +512,7 @@ export class GuestSession {
   private readonly onEntityHurt: GuestSessionOptions['onEntityHurt'];
   private readonly onPlayerDeath: GuestSessionOptions['onPlayerDeath'];
   private readonly onPickupGranted: GuestSessionOptions['onPickupGranted'];
+  private readonly onPong: GuestSessionOptions['onPong'];
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
@@ -497,6 +527,7 @@ export class GuestSession {
     this.onEntityHurt = opts.onEntityHurt;
     this.onPlayerDeath = opts.onPlayerDeath;
     this.onPickupGranted = opts.onPickupGranted;
+    this.onPong = opts.onPong;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
 
@@ -556,6 +587,12 @@ export class GuestSession {
   sendDeathNotice(): void {
     if (this.closed) return;
     this.transport.send(encodeMessage(MESSAGE_TYPE.PLAYER_DEATH_NOTICE));
+  }
+
+  /** 向宿主发时延探测（v7） */
+  sendPing(nonce: number): void {
+    if (this.closed) return;
+    this.transport.send(encodePingMessage(MESSAGE_TYPE.PING, { nonce }));
   }
 
   /** 心跳：告诉宿主「我应用到第几条了」，宿主据此补发丢掉的帧 */
@@ -683,6 +720,17 @@ export class GuestSession {
       case MESSAGE_TYPE.PICKUP_GRANTED: {
         const body = decodePickupGranted(msg);
         if (body) this.onPickupGranted?.(body);
+        break;
+      }
+      case MESSAGE_TYPE.PING: {
+        // 访客与宿主同一套语义：原样回 nonce，方向只指向宿主
+        const ping = decodePing(msg);
+        if (ping) this.transport.send(encodePingMessage(MESSAGE_TYPE.PONG, { nonce: ping.nonce }));
+        break;
+      }
+      case MESSAGE_TYPE.PONG: {
+        const pong = decodePing(msg);
+        if (pong) this.onPong?.(from || 'host', pong.nonce);
         break;
       }
       case MESSAGE_TYPE.BYE:

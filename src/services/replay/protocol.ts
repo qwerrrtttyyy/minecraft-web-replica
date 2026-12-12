@@ -26,9 +26,10 @@ import type { NetEdit } from './editLog';
  * v5：玩家级联机——新增 PLAYER_STATE 帧（生命 / 饥饿 / 护甲值，宿主持有各 peer 的权威表）。
  * v6：战斗与实体交互——新增 ATTACK_INTENT / DAMAGE / ENTITY_HURT / PLAYER_DEATH，
  * 近战结算统一由宿主仲裁后广播。
+ * v7：延迟测量——PING / PONG 带 nonce 对时，宿主据此得到每个 peer 的 RTT。
  * 两端须同版本（旧版帧照旧被丢弃并计数）。
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 export const MESSAGE_TYPE = {
   HELLO: 1,
   WELCOME: 2,
@@ -88,6 +89,12 @@ export const MESSAGE_TYPE = {
    * 但「谁死了」必须由宿主权威广播，其他端才看得到；宿主回播时携带位置与 keepInventory。
    */
   PLAYER_DEATH_NOTICE: 22,
+  /**
+   * 时延探测（v7）：双向皆可发起，body 为 JSON `{ nonce }`；收到方用 PONG 原样回 nonce。
+   */
+  PING: 23,
+  /** 时延应答（v7）：原样带回请求方的 nonce */
+  PONG: 24,
 } as const;
 
 const MAGIC_0 = 0x4d; /* 'M' */
@@ -385,6 +392,19 @@ export function decodePickupGranted(msg: DecodedMessage): PickupGrantedBody | nu
   }
   if (typeof b.count !== 'number' || !Number.isInteger(b.count) || b.count <= 0) return null;
   return { dropNetId: b.dropNetId, name: b.name, count: b.count, by: b.by };
+}
+
+/** 时延探测载荷（v7） */
+export interface PingBody {
+  readonly nonce: number;
+}
+
+export const encodePingMessage = (type: number, body: PingBody): Uint8Array => encodeJson(type, body);
+
+export function decodePing(msg: DecodedMessage): PingBody | null {
+  const b = decodeJson<PingBody>(msg);
+  if (!b || typeof b.nonce !== 'number' || !Number.isInteger(b.nonce)) return null;
+  return { nonce: b.nonce };
 }
 
 /**

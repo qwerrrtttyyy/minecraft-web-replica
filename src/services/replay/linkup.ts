@@ -149,6 +149,8 @@ export interface MultiplayerLinkOptions {
   readonly positionIntervalMs?: number;
   /** 玩家状态上报间隔（毫秒，v5）：生产默认 500（2Hz）；单测传 0 关掉定时器 */
   readonly playerStateIntervalMs?: number;
+  /** 时延探测间隔（毫秒，v7）：生产默认 1000；单测传 0 关掉 */
+  readonly pingIntervalMs?: number;
   /**
    * 出站预算（PR-4）：非关键帧的 per-peer 窗口配额。默认已启用（1s 窗口 / 64KiB）；
    * 传 `{ maxBytesPerWindow: 0 }` 可关闭限制（仅计数）。
@@ -244,6 +246,16 @@ export class MultiplayerLink {
   private readonly playerStateIntervalMs: number;
   /** 玩家状态上报定时器（v5）；未接入采样源或未开房时不启动 */
   private playerStateTimer = 0;
+  /** 时延探测间隔（v7）：0 表示关闭定时器 */
+  private readonly pingIntervalMs: number;
+  /** 时延探测定时器（v7） */
+  private pingTimer = 0;
+  /** 本轮 PING 的 nonce 与发出时刻（同一时刻允许各 peer 各自对时） */
+  private lastPingNonce = 0;
+  private lastPingAt = 0;
+  /** 每 peer 最近一次 RTT（毫秒） */
+  private readonly pings = new Map<string, number>();
+  private readonly pingListeners = new Set<(id: string, rtt: number) => void>();
   /** 本端在对端眼里的标识：宿主 'host'，访客为加入时的信标 */
   private selfPeerId = 'host';
   private playerStateProvider: (() => PlayerStateSample | null) | null = null;
@@ -279,6 +291,7 @@ export class MultiplayerLink {
     this.pumpIntervalMs = opts.pumpIntervalMs ?? 500;
     this.positionIntervalMs = opts.positionIntervalMs ?? 66;
     this.playerStateIntervalMs = opts.playerStateIntervalMs ?? 500;
+    this.pingIntervalMs = opts.pingIntervalMs ?? 1000;
     this.roomOptions = opts.room;
     this.outboundBudget = new OutboundBudget(opts.outbound ?? {});
   }
@@ -353,6 +366,7 @@ export class MultiplayerLink {
       onAttackIntent: (from, intent) => this.emitGuestAttack(from, intent),
       onPickupIntent: (from, body) => this.emitGuestPickup(from, body),
       onDeathNotice: (from) => this.emitGuestDeathNotice(from),
+      onPong: (from, nonce) => this.acceptPong(from, nonce),
     });
     host.onNotice = (line) => this.log(line);
     this.host = host;
@@ -364,6 +378,7 @@ export class MultiplayerLink {
     this.startPump();
     this.syncPositionPump(); // provider 可能先于开房注册
     this.syncPlayerStatePump();
+    this.syncPingPump();
     this.log(`房间已创建（上限 ${capacity ?? 8} 人，等待对方加入）`);
   }
 
@@ -393,6 +408,7 @@ export class MultiplayerLink {
       onEntityHurt: (body) => this.emitRemoteEntityHurt(body),
       onPlayerDeath: (body) => this.emitRemotePlayerDeath(body),
       onPickupGranted: (body) => this.emitRemotePickupGranted(body),
+      onPong: (from, nonce) => this.acceptPong(from || 'host', nonce),
     });
     this.guest = session;
     this.priorHook = world.editHook;
@@ -407,6 +423,7 @@ export class MultiplayerLink {
     this.startPump();
     this.syncPositionPump();
     this.syncPlayerStatePump();
+    this.syncPingPump();
     return count;
   }
 
@@ -496,6 +513,48 @@ export class MultiplayerLink {
     const body: PlayerStateBody = { ...state, id: this.selfPeerId };
     if (this.host) this.host.publishState(body);
     else this.guest?.publishState(body);
+  }
+
+  // ---------- v7 时延探测 ----------
+
+  /** 每 peer 最近一次 RTT（毫秒）；未收到应答前不含该 peer */
+  getPings(): ReadonlyMap<string, number> {
+    return this.pings;
+  }
+
+  /** 订阅 RTT 更新（面板用）；返回退订函数 */
+  onPing(listener: (id: string, rtt: number) => void): () => void {
+    this.pingListeners.add(listener);
+    return () => {
+      this.pingListeners.delete(listener);
+    };
+  }
+
+  private syncPingPump(): void {
+    if (!this.isActive || this.pingIntervalMs <= 0) {
+      if (this.pingTimer !== 0) clearInterval(this.pingTimer);
+      this.pingTimer = 0;
+      return;
+    }
+    if (this.pingTimer === 0) {
+      this.pingTimer = setInterval(() => this.sendPingNow(), this.pingIntervalMs) as unknown as number;
+      this.sendPingNow();
+    }
+  }
+
+  private sendPingNow(): void {
+    if (!this.isActive) return;
+    this.lastPingNonce = (this.lastPingNonce + 1) % 0xffffffff || 1;
+    this.lastPingAt = performance.now();
+    if (this.host) this.host.sendPing(this.lastPingNonce);
+    else this.guest?.sendPing(this.lastPingNonce);
+  }
+
+  private acceptPong(from: string, nonce: number): void {
+    if (nonce !== this.lastPingNonce || !this.lastPingAt) return;
+    const rtt = Math.max(0, performance.now() - this.lastPingAt);
+    this.pings.set(from, rtt);
+    for (const l of [...this.pingListeners]) l(from, rtt);
   }
 
   // ---------- v6 战斗事件（链路只搬运，仲裁由装配根注入） ----------
@@ -757,6 +816,7 @@ export class MultiplayerLink {
         // （否则 HUD 会继续显示已离开的访客——状态表没有「源表消失」之外的其他出口）
         this.remotePositions.delete(peerId);
         this.remotePlayerStates.delete(peerId);
+        this.pings.delete(peerId);
         this.log(`成员已离开：${peerId}`);
       }
     }
@@ -866,12 +926,18 @@ export class MultiplayerLink {
     this.damageListeners.clear();
     this.entityHurtListeners.clear();
     this.playerDeathListeners.clear();
+    this.pingListeners.clear();
     this.guestPickupListeners.clear();
     this.pickupGrantedListeners.clear();
     this.guestDeathListeners.clear();
     this.releaseSimulation?.();
     this.releaseSimulation = null;
     this.stopPlayerStatePump();
+    if (this.pingTimer !== 0) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = 0;
+    }
+    this.pings.clear();
     this.remotePlayerStates.clear();
     this.lastSentState = null;
     // 自定义消息通道随链路关闭失效：先卸载发送口，避免下一间房串用旧传输

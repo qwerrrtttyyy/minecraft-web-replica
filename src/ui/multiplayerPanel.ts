@@ -234,11 +234,24 @@ export class MultiplayerPanel {
       return;
     }
     const cap = s.capacity > 0 ? `/${s.capacity}` : '';
-    const names = s.members.length > 0 ? s.members.map((m) => m.name).join('、') : '暂无访客';
-    this.memberEl.textContent =
-      s.role === 'host'
-        ? `在线 ${s.members.length}${cap} 人：${names}`
-        : `房间里 ${s.members.length}${cap} 人：${names}`;
+    // v7：带上每人的 RTT（毫秒）；未测到的不显示，避免 0ms 误导
+    const pings = this.link.getPings();
+    const names =
+      s.members.length > 0
+        ? s.members
+            .map((m) => {
+              const rtt = pings.get(m.id);
+              return rtt === undefined ? m.name : `${m.name} ${Math.round(rtt)}ms`;
+            })
+            .join('、')
+        : '暂无访客';
+    if (s.role === 'guest') {
+      // 访客侧的成员表只有宿主：单独显示宿主的 RTT，避免「房间里 0 人」的误导
+      const hostRtt = pings.get('host');
+      this.memberEl.textContent = hostRtt === undefined ? '' : `宿主 ${Math.round(hostRtt)}ms`;
+      return;
+    }
+    this.memberEl.textContent = `在线 ${s.members.length}${cap} 人：${names}`;
   }
 
   /** 宿主：房间短码（口头核对用）。访客：留空 */

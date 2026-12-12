@@ -334,3 +334,12 @@
 - **面板**：内置插件 `core:logs` 注册暂停菜单「运行日志」——级别筛选、作用域过滤、
   自动滚动、复制、清空（`plugins/builtin/logsPanel.ts`）。
 - **测试**：`test/logging-service.test.ts`（8 例），登记进 verify / verify:node、测试清单 kernel 组与 CI 阶段 4。
+
+### PR-8 时延测量 PING/PONG（协议 v7，feat/multiplayer-v3，未合并）
+
+- **帧**：`PING` / `PONG`（body `{nonce}`），双向皆可发起；收到方原样回 nonce。
+- **会话**：`HostSession` 应答走 `sendTo` 定向（避免多访客互踩）；两端各加 `onPong` 出口。
+- **链路**：`pingIntervalMs`（默认 1s）周期对时，`getPings()` 给出每 peer RTT，
+  `onPing` 供 UI 订阅；掉线清表、dispose 停表。
+- **面板**：宿主成员列表显示每人 `名字 xxxms`；访客侧改显 `宿主 xxxms`（修正「房间里 0 人」的误导）。
+- **测试**：编解码 + 双端 RTT 往返（`test:multiplayer-combat` 现 7 例）；任务卡校验跟进到 v7。

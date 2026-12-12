@@ -174,6 +174,7 @@ export type {
   DamageBody,
   EntityHurtBody,
   PendingEdit,
+  PingBody,
   PlayerDeathBody,
   PlayerStateBody,
 } from './replay/protocol';
@@ -184,6 +185,7 @@ export {
   decodeEditsMessage,
   decodeEntityHurt,
   decodeMessage,
+  decodePing,
   decodePlayerDeath,
   decodePlayerState,
   encodeAttackIntentMessage,
@@ -193,6 +195,7 @@ export {
   encodeEntityHurtMessage,
   encodeMessage,
   encodePendingEditsMessage,
+  encodePingMessage,
   encodePlayerDeathMessage,
   encodePlayerStateMessage,
   MESSAGE_TYPE,
