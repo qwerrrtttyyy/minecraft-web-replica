@@ -84,7 +84,7 @@ import {
   type SaveData,
   sanitizeFurnaceSlots,
 } from './save/save';
-import { createServices, TOKENS } from './services';
+import { createServices, TOKENS, type UiCapabilities } from './services';
 import { PluginSaveBag } from './services/plugins/saveBag';
 // 联机：实体帧类型常量（PR-3）；火焰 / 作物 / 下落 / TNT 等确定性系统只在宿主侧推进（v1.6.0-beta.3）
 import { ENTITY_KIND } from './services/replay/entitySync';
@@ -2576,6 +2576,21 @@ async function boot() {
     toast: (msg) => hud.toast(msg),
   });
   container.provide(TOKENS.PanelHost, panelHost);
+
+  // v3（PR-1）第三方插件的公开宿主能力：与 BuiltinDeps 同源，但经 scopeServices
+  // 按 manifest.permissions 裁剪（ui:panel / ui:hud / loop:frame），不直发裸对象。
+  const uiCapabilities: UiCapabilities = {
+    registerPanel: (panel) => panelHost.register(panel),
+    anchor: (name) => panelHost.anchor(name),
+    decorateSlot: (fn) => panelHost.decorateSlot(fn),
+    addFrameSystem: (spec) => {
+      scheduler.add(spec);
+      return () => {
+        scheduler.remove(spec.name);
+      };
+    },
+  };
+  container.provide(TOKENS.UiCapabilities, uiCapabilities);
 
   const api = createCraftAPI({
     engine,

@@ -55,6 +55,7 @@ export const SUITES = [
   { id: 'wasm-choice', group: 'kernel', cmd: 'npm run test:wasm-choice', label: 'WASM 后端选择' },
   { id: 'wasm-install-decision', group: 'kernel', cmd: 'npm run test:wasm-install-decision', label: 'WASM 安装决策' },
   { id: 'plugin-v2', group: 'kernel', cmd: 'npm run test:plugin-v2', label: '插件体系 v2' },
+  { id: 'plugin-ui-caps', group: 'kernel', cmd: 'npm run test:plugin-ui-caps', label: '插件 UI / 帧循环能力' },
   { id: 'plugin-carrier', group: 'kernel', cmd: 'npm run test:plugin-carrier', label: '插件载体 / ABI' },
   {
     id: 'plugin-rust-v2',

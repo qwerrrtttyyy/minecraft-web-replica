@@ -157,11 +157,16 @@ register ──► registered ──► enable ──► [递归启用依赖] �
 | `time:write`       | `time.set` / `time.setDayLength`                                                                                            |
 | `settings:write`   | `settings.renderDistance` / `sensitivity` / `fov` / `sound`                                                                 |
 | `plugins:manage`   | `plugins.register` / `enable` / `disable` / `unload`（`list` 只读）                                                         |
+| `ui:panel`         | `ctx.services.require(TOKENS.UiCapabilities).registerPanel`（注册暂停菜单面板）                                             |
+| `ui:hud`           | `UiCapabilities.anchor` / `decorateSlot`（取 HUD 锚点 / 装饰快捷栏格）                                                      |
+| `loop:frame`       | `UiCapabilities.addFrameSystem`（注册逐帧系统，复用主调度器）                                                               |
 
 未声明的写能力在插件上下文里会抛错（读能力默认全开）。写入口集中登记在
 `PluginService.ts` 的 `WRITE_CAPABILITIES` 表中，新增能力时同步维护该表，避免
-「加了写入口忘了加拦截」。初始化失败被隔离为 `failed` 并发出 `plugin:error`，
-**不会拖垮启动流程**。
+「加了写入口忘了加拦截」。宿主服务另走 `ctx.services`：默认只放行 `extensions`；
+`builtin-deps` 仅可信内置插件；`ui-capabilities`（v3）按 `ui:panel` / `ui:hud` /
+`loop:frame` 裁剪，未授权的方法同样替换为 deny 桩。初始化失败被隔离为 `failed`
+并发出 `plugin:error`，**不会拖垮启动流程**。
 
 **权限边界**：`api:emit` 同时约束 `ctx.events` 与 `api.events.scope()` 派生的子通道；
 `api.on / off`、`api.events.waitFor / onAny` 都归属插件通道，停用时一并清理。

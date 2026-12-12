@@ -4,6 +4,7 @@ import type { EventChannel, EventChannelOptions } from '../events/EventChannel';
 import type { AnyEventHandler, EventService } from '../events/EventService';
 import type { GameEvents } from '../events/GameEvents';
 import type { Disposable, ServiceContainer } from '../ServiceContainer';
+import { UI_CAPABILITIES_TOKEN, UI_CAPABILITY_PERMISSIONS, type UiCapabilities } from './capabilities';
 import { activateHostCarrier, activateModuleCarrier } from './carriers';
 import type { CarrierHost, CarrierInfo, WasmBytes } from './carriers/types';
 import { EXTENSION_POINTS, type ExtensionHandler, ExtensionRegistry } from './extensions';
@@ -58,7 +59,9 @@ const HOST_EXTENSION_POINTS: ReadonlySet<string> = new Set([
  * 表面以 src/api/CraftAPI.ts 的 interface 为准（H14）——由
  * test/permission-table-check.cjs 机械校验，改名/新增写入口不同步会直接失败。
  */
-const WRITE_CAPABILITIES: Record<PluginPermission, readonly string[][]> = {
+// Partial：并非每个权限都门控 CraftAPI 路径（如 v3 的 ui:panel / ui:hud / loop:frame
+// 由 scopeServices 在服务层裁剪），未列出的权限即「不涉及 API 写入口」。
+const WRITE_CAPABILITIES: Partial<Record<PluginPermission, readonly string[][]>> = {
   'world:write': [
     ['world', 'setBlock'],
     ['world', 'decorate'],
@@ -587,20 +590,26 @@ export class PluginService implements Disposable {
   }
 
   /**
-   * 插件可见的服务容器：默认拒绝，只显式放行两类能力。
+   * 插件可见的服务容器：默认拒绝，只显式放行三类能力。
    *
    * - `extensions`：返回按 permissions 裁剪过的扩展点视图（与 ctx.extensions 同实例）。
    * - `builtin-deps`：仅组装根用 registerBuiltin() 标记的可信内置插件可取。
+   * - `ui-capabilities`（v3 PR-1）：第三方插件声明 `ui:panel` / `ui:hud` / `loop:frame`
+   *   后取用宿主 UI 与逐帧能力；返回值是按权限裁剪的视图，未授权方法为 deny 桩。
    *
    * 其余令牌（尤其是 CraftAPI / Events / Plugins / Wasm）一律拒绝：公开 API 已经通过
    * `ctx.api` 按权限裁剪，事件走 `ctx.events` 命名空间通道。若把原始容器交给插件，
-   * `ctx.services.require(TOKENS.CraftAPI)` 就能绕过 scopeAPI，11 项权限会形同虚设。
+   * `ctx.services.require(TOKENS.CraftAPI)` 就能绕过 scopeAPI，权限裁剪会形同虚设。
    */
   private scopeServices(id: string, extensions: ExtensionRegistry): ServiceContainer {
     const base = this.services;
+    const perms = new Set(this.records.get(id)?.def.manifest.permissions ?? []);
+    const trusted = this.trusted.has(id);
+    const hasUiCapability = Object.values(UI_CAPABILITY_PERMISSIONS).some((p) => perms.has(p));
     const allow = (key: string): boolean => {
       if (key === 'extensions') return true;
-      if (key === 'builtin-deps') return this.trusted.has(id);
+      if (key === 'builtin-deps') return trusted;
+      if (key === UI_CAPABILITIES_TOKEN.key) return hasUiCapability;
       return false;
     };
     const deny = (key: string): never => {
@@ -610,17 +619,40 @@ export class PluginService implements Disposable {
       require: <T>(t: { readonly key: string }): T => {
         if (t.key === 'extensions') return extensions as T;
         if (!allow(t.key)) deny(t.key);
+        // ui-capabilities 需按权限现场裁剪，不能把裸对象直接交给插件
+        if (t.key === UI_CAPABILITIES_TOKEN.key) return this.scopedUiCapabilities(perms) as T;
         return base.require(t as Parameters<ServiceContainer['require']>[0]) as T;
       },
       optional: <T>(t: { readonly key: string }): T | undefined => {
         if (t.key === 'extensions') return extensions as T;
         if (!allow(t.key)) return undefined;
+        if (t.key === UI_CAPABILITIES_TOKEN.key) return this.scopedUiCapabilities(perms) as T;
         return base.optional(t as Parameters<ServiceContainer['optional']>[0]) as T | undefined;
       },
       has: (t: { readonly key: string }): boolean =>
         t.key === 'extensions' || (allow(t.key) && base.has(t as Parameters<ServiceContainer['has']>[0])),
-      keys: () => ['extensions', ...(this.trusted.has(id) ? ['builtin-deps'] : [])],
+      keys: () => [
+        'extensions',
+        ...(trusted ? ['builtin-deps'] : []),
+        ...(hasUiCapability ? [UI_CAPABILITIES_TOKEN.key] : []),
+      ],
     } as unknown as ServiceContainer;
+  }
+
+  /**
+   * 按权限裁剪宿主能力：授权的方法 bind 回原始实现（私有字段仍有效），
+   * 未授权的换成 deny 桩——第三方插件不声明权限既调不动，也摸不到裸对象。
+   */
+  private scopedUiCapabilities(perms: ReadonlySet<PluginPermission>): UiCapabilities {
+    const raw = this.services.optional(UI_CAPABILITIES_TOKEN);
+    if (!raw) throw new Error(`[services] 服务未注册: ${UI_CAPABILITIES_TOKEN.key}`);
+    const view: Record<string, unknown> = {};
+    for (const [method, perm] of Object.entries(UI_CAPABILITY_PERMISSIONS)) {
+      view[method] = perms.has(perm)
+        ? (raw[method as keyof UiCapabilities] as (...args: unknown[]) => unknown).bind(raw)
+        : () => deny(perm);
+    }
+    return view as unknown as UiCapabilities;
   }
 
   /** 实验性内容开关：关闭后新启用的 WASM 载体插件会被隔离为 failed；已启用的不受影响 */

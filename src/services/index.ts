@@ -4,7 +4,7 @@ import type { WasmRuntime } from '../wasm/runtime';
 import type { World } from '../world/world';
 import { EventService } from './events';
 import { FrameScheduler, PerfService } from './perf';
-import { PluginService, type PluginServiceOptions } from './plugins';
+import { PluginService, type PluginServiceOptions, UI_CAPABILITIES_TOKEN } from './plugins';
 import type { WasmBytes } from './plugins/carriers/types';
 import { ExtensionRegistry } from './plugins/extensions';
 import type { PluginSaveBag } from './plugins/saveBag';
@@ -24,6 +24,8 @@ export const TOKENS = {
   PluginSaveBag: token<PluginSaveBag>('plugin-save-bag'),
   /** A2-5：插件 UI 宿主（暂停菜单面板 / HUD 锚点 / 快捷栏装饰） */
   PanelHost: token<PanelHost>('panel-host'),
+  /** v3（PR-1）：第三方插件按权限取用的宿主能力（面板 / HUD / 逐帧系统），scopeServices 负责裁剪 */
+  UiCapabilities: UI_CAPABILITIES_TOKEN,
   /** v1.6.0-beta.3：世界实例。联机插件经此挂载编辑外发钩子（editHook），不碰引擎内部 */
   World: token<World>('world'),
   /**
@@ -105,6 +107,7 @@ export type {
   PluginServiceOptions,
   PluginState,
   PluginStats,
+  UiCapabilities,
   WasmBytes,
   WasmHostCarrier,
   WasmModuleCarrier,

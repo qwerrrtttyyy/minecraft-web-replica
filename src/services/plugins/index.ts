@@ -1,4 +1,8 @@
 // v1.6.0：插件载体（js / wasm:module / wasm:host）
+
+// v3（PR-1）：第三方插件可申请的宿主能力门面与权限映射
+export type { UiCapabilities } from './capabilities';
+export { UI_CAPABILITIES_TOKEN, UI_CAPABILITY_PERMISSIONS } from './capabilities';
 export type {
   CarrierActivation,
   CarrierHost,

@@ -1,0 +1,133 @@
+# 联机 v3 策划：生存同步 · 战斗交互 · 能力开放（2026-12-12）
+
+> 状态：**方向已拍板（2026-12-12），细节实施时定稿**。承接 `2026-12-06-multiplayer-lan.md`（五段 + 审查修复已完成，未合入 main）。
+>
+> 决策来源（用户 2026-12-12 拍板）：
+> ① 联机要达到「Minecraft 程度」，本轮覆盖 **生存状态同步 + 战斗与实体交互**；
+> ② 「联机和护甲都用插件实现」的含义 = **开放成第三方可用的通用能力**（公开网络与 UI 扩展点，联机可被复用/替换）；
+> ③ 「提高性能」口径 = **全局帧率 + 多访客负载**。
+>
+> 引用一律写符号名，不写行号。事实基线见 §2，动手前先 fetch 复核。
+
+## 1. 目标与非目标
+
+### 目标
+
+1. **玩家级联机**：生命 / 饥饿 / 护甲值 / 伤害 / 死亡重生的同步；一切伤害由宿主权威结算并广播。
+2. **战斗与实体交互**：玩家互相攻击、玩家对生物攻击、生物对玩家伤害、掉落物拾取；实体状态（受伤/死亡）两端一致。
+3. **能力开放**：UI（面板 / HUD 锚点 / 逐帧调度）与网络（传输工厂 / 消息类型）从 trusted 内置特权升级为**权限门控的公开扩展面**；`core:multiplayer` 迁为普通消费者，证明第三方可复用/替换。
+4. **性能**：建立真机测量基线（`PerfService.top`），按实测清扫 Top 热点；多访客带宽 / 内存 / 帧开销有守卫，strict 口径不劣化。
+
+### 非目标（本轮）
+
+聊天、名字标签 / 皮肤 / 手持外观（社交与外观未勾选）；真 · LAN 自动发现（浏览器无 UDP/mDNS，平台限制）；断线重连续传；服务器 / 账号 / 房间列表；冲突解决（沿用 seq 定序）。
+
+## 2. 基线事实（已核实）
+
+| 项                                                             | 值                                                                                                                                                                                                                                            |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `origin/main`                                                  | `966d048`（v1.6.7 已发布；含流光盘两段、荒芜的大陆、Rust 插件 V2、地形声明拆分）                                                                                                                                                              |
+| `feat/multiplayer-lan`（本地 = `origin/feat/multiplayer-lan`） | `8ac95c5`。**五段 + 审查修复已由 PR #86 / #96 全量集成进 main**：联机全链路（`services/replay/**`、`entity/remote*`、插件与面板、协议与测试）与 main 逐字节一致，分支 tip 仅剩版本号 / CHANGELOG / 文档措辞差异                               |
+| 协议                                                           | `PROTOCOL_VERSION = 4`；`MESSAGE_TYPE` 含 HELLO / WELCOME / EDIT / SNAPSHOT(预留未用) / BYE / PROGRESS / CLIENT_EDIT / MEMBERS / ROOM_CLOSED / POSITION / CLIENT_POSITION / ENTITY_SPAWN / DESPAWN / MOVE                                     |
+| 插件门控                                                       | `PluginService` 私有 `trusted:Set`（仅 `registerBuiltin` 写入）；`scopeServices` 仅对 trusted 放行 `TOKENS.BuiltinDeps`；`scopeAPI` 按 `WRITE_CAPABILITIES` 裁剪 + `copyObject` 原型隔离                                                      |
+| 传输抽象                                                       | `NetTransport`（`selfId` / `send` / `sendTo?` / `onMessage` / `close` / `state?`）；`MultiplayerLinkOptions.transportFactory` 已可注入                                                                                                        |
+| 伤害入口                                                       | `SurvivalState.damage`（`iframes` → `extensions.reduce(COMBAT_DAMAGE_INCOMING)` 改写 → `emit('survival:damage')`；归零走 `die()` emit `survival:death`）；玩家攻击 = `Player.attack` → `resolveAttack`（`player:attack` 管道）→ `Entity.hurt` |
+
+**未选择的方向**：不把 `services/replay/**`、`entity/remote*` 从核心目录物理迁出（用户未选 relocate）；本轮只做「能力开放」，物理归属留待后续评估。
+
+## 3. 工作流 A：能力开放（前置底座）
+
+目标：让「面板 / HUD / 帧调度 / 网络」成为第三方也能申请的公开能力，同时收紧而非放宽信任模型。
+
+### A1 UI 门面
+
+- 新增权限（命名待定）：`ui:panel`、`ui:hud`、`loop:frame`。
+- 实现方式（PR-1 落地）：新增权限 `ui:panel` / `ui:hud` / `loop:frame`，能力放在服务层——
+  第三方经 `ctx.services.require(TOKENS.UiCapabilities)` 取用按权限裁剪的视图（未授权方法 deny 桩）；
+  不放进 CraftAPI（避免机械表膨胀）、不走 `BuiltinDeps` 直发（可信边界不变）。
+- 验收：未授权插件调用即抛错；授权插件可挂面板 / 取 HUD 锚点 / 注册帧系统。
+
+### A2 网络扩展点
+
+- 公开面（拟 `api.net` namespace）：注册传输工厂（`NetTransport` 实现，按 id）、注册自定义消息类型（编解码器）、`send` / `broadcast` / `subscribe`。
+- `core:multiplayer` 改造：默认注册 `rtc` 传输（`RtcTransport` + `ManualSignaling`），经公开面收发；`MultiplayerLink` 仍拥有编排（`HostSession` / `GuestSession` / `EditLog` / seq / 水位 / 补发）。
+- 已知耦合：`ManualSignaling` 与 `chunking` 偏 RTC 专用，抽象边界在 PR-2 内逐条核实，不为抽象而抽象。
+
+### A3 示例验证
+
+`src/plugins/example/` 新增一个最小插件：用公开面挂面板 + 注册 dummy 传输并发一条消息。作为「第三方可用」的实证与回归样本。
+
+## 4. 工作流 B：生存与战斗同步
+
+### B1 协议（v4 → v5，bump 后旧帧丢弃并计数，CHANGELOG 注明两端同版本）
+
+| 帧              | 方向      | 内容                                        | 频率                          |
+| --------------- | --------- | ------------------------------------------- | ----------------------------- |
+| `PLAYER_STATE`  | 双向      | peerId + hp / food / armor 值               | 变化触发 + 低频兜底（约 2Hz） |
+| `ATTACK_INTENT` | 访客→宿主 | 目标（玩家 peerId / 生物 netId）+ 朝向      | 事件触发                      |
+| `DAMAGE`        | 宿主→全员 | 目标 + amount + kind（attack / mob / env…） | 事件触发                      |
+| `ENTITY_HURT`   | 宿主→全员 | netId + amount + 来源 + 是否致死            | 事件触发                      |
+| `PICKUP_INTENT` | 访客→宿主 | dropNetId                                   | 事件触发                      |
+| `PLAYER_DEATH`  | 宿主→全员 | peerId + 位置 + keepInventory               | 事件触发                      |
+
+帧形态在实施 PR 内定稿并写入 `docs/`；沿用 netId 稳定句柄，禁止运行期 `entity.id` 入帧（确定性红线）。
+
+### B2 宿主仲裁模型
+
+- **玩家状态**：宿主维护 per-peer 状态表（hp / food / armor 权威值）；各端本地持有预测值用于即时 HUD。
+- **饥饿 / 回血**：本地演进 + 变化上报，宿主转发给其他端（弱一致；LAN 漂移可忽略）。若选择强一致方案（宿主全权威），工程量大且需把 `SurvivalState` 搬宿主，**待拍板**。
+- **伤害收敛**：一切伤害事件在宿主结算后广播 `DAMAGE`；接收端走「远端伤害」入口——构造一次本地 `SurvivalState.damage(kind)` 调用，使既有 `combat:damage-incoming` 管道（`core:armor` 减伤 / 扣耐久）**无需改动即联机生效**。
+- **玩家→生物**：宿主本地执行 `Player.attack` / `Entity.hurt` 结算（生物权威在宿主），广播 `ENTITY_HURT`；死亡 / 掉落沿用既有 `ENTITY_SPAWN` / `DESPAWN` 与掉落帧。
+- **生物→玩家 / 环境伤害**：宿主本地已发生的（`strike` / 河豚 / 爆炸 / 摔落 / 火焰）→ 补发 `DAMAGE` 帧（自己为目标时本地直接走既有路径）。
+- **死亡**：宿主广播 `PLAYER_DEATH`；本地死亡流程复用 `die()`，重生流程沿用。
+
+### B3 HUD
+
+远端玩家血条 / 护甲值 / 饥饿：经公开 HUD 锚点（A1 未完成时先用门控内置通道，随后改道）。
+
+## 5. 工作流 C：性能
+
+- **C1 测量**：`PerfService.top` 输出纳入 smoke（浏览器组）；Node 合成基准覆盖「1 宿主 + N 访客」四档 arm（沿用 `test/multiplayer-experiment.test.ts` 方法论）。
+- **C2 清扫候选**（按实测排序，不做无测量依据的改动）：`sortTransparent` 数组复用 / 节流、`selectEvictions`、`setBlock` 跳脏、Worker 池扩容实验、光照 BFS、实体/AI/生态每帧遍历、UI DOM 每帧全量写（改脏检查/降频）、vivid 后处理门控。
+- **C3 守卫**：结构量 / 数值口径守护（计时断言按 `docs/TESTING.md` 不进门禁）；多访客 arm 数据落 `EXPERIMENTS.md`；strict 口径不得劣化。
+
+## 6. 交付分段（一次只合一个 PR，合并前 rebase main，合并由用户执行）
+
+| PR                                      | 内容                                                                                                             | 验收要点                                                                                 |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **0 收尾（已核实，无需重复合流）**      | 结论：五段 + 审查修复已在 `origin/main`（PR #86 / #96 全量集成），无未合入的功能内容                             | 剩余动作：决定是否退役 `feat/multiplayer-lan` 旧分支；v3 直接基于 `origin/main` 开新分支 |
+| **1 能力开放底座（PR-1 已实施，待审）** | 新权限 `ui:panel` / `ui:hud` / `loop:frame` + `TOKENS.UiCapabilities` 服务层门面 + `demo:ui-caps` 示例与回归用例 | 未授权 deny；授权可挂面板/锚点/帧系统；回归用例                                          |
+| **2 网络扩展点**                        | `api.net`（传输工厂/消息类型注册）+ `core:multiplayer` 迁移为消费者                                              | 传输可替换；协议/会话行为不变；坏传输隔离                                                |
+| **3 玩家状态**                          | `PLAYER_STATE` + per-peer 状态表 + 远端 HUD                                                                      | 往返编解码、丢包/乱序、断线清理；不改模拟                                                |
+| **4 战斗与实体**                        | `ATTACK_INTENT` / `DAMAGE` / `ENTITY_HURT` / `PLAYER_DEATH` + 宿主仲裁接线                                       | 护甲减伤联机生效；死亡/掉落一致；伤害不反向推动世界系统                                  |
+| **5 交互补完**                          | `PICKUP_INTENT` 与其余交互（E 键类）+ 实体事件补齐                                                               | 访客拾取宿主结算；despawn 收线                                                           |
+| **6 性能专项**                          | C1 测量 + C2 清扫 + C3 守卫                                                                                      | 实测对比数据落文档；strict 口径对照                                                      |
+
+每段结束跑 `npm run verify:node`；浏览器实景由用户执行。
+
+## 7. 风险
+
+- **RTT 输入延迟**：宿主仲裁使攻击/受伤有往返延迟；LAN 预期 <20ms，文档明示，不做预测回滚（留后续）。
+- **抽象耦合**：`ManualSignaling` / `chunking` 与 RTC 绑定，`api.net` 边界需如实暴露限制。
+- **攻击面扩大**：UI/网络能力开放给第三方 = 权限审批 + 信任模型文档必须同步（MOD-SYSTEM §2 已明说不设防沙箱）。
+- **协议兼容**：v5 后旧版帧丢弃并计数；两端同版本。
+- **范围蔓延**：B 段以「伤害一致 + 死亡可见 + 可打怪拾取」为验收下限，外观/聊天不进本轮。
+
+## 8. 已决事项（2026-12-12 拍板）
+
+1. 版本号：**实施时再定**（不阻塞策划与 PR-0）。
+2. 起步方式：**先收尾合流** —— 已核实五段早已随 PR #86/#96 进入 `origin/main`（v1.6.7），收尾无对象；v3 直接基于 `origin/main` 开新分支（见 §2、§6 PR-0）。
+3. 饥饿 / 回血模型：**本地演进 + 变化上报 + 宿主转发**（低延迟、弱一致；LAN 漂移可忽略，§4 B2）。
+
+## 9. 实施记录
+
+### PR-1 能力开放底座（feat/multiplayer-v3，未合并）
+
+- **落地方式**：能力挂在服务层，不进 `CraftAPI`，避免机械权限表（`test/permission-table-check.cjs`）膨胀。
+  - 新增 `src/services/plugins/capabilities.ts`：`UiCapabilities` 契约 + `UI_CAPABILITY_PERMISSIONS`（方法→权限）+ `UI_CAPABILITIES_TOKEN`。
+  - `PluginService.scopeServices()` 放行第三类令牌 `ui-capabilities`，按 manifest.permissions 返回逐方法裁剪视图；未授权方法为抛错桩。
+  - `main.ts` 组装根把 `PanelHost` + `scheduler` 包成 `TOKENS.UiCapabilities` 注册进容器。
+- **新增权限**：`ui:panel` / `ui:hud` / `loop:frame`（`PLUGIN_PERMISSIONS` 白名单同步）。
+- **示例**：`src/plugins/example/uiCaps.ts`（`demo:ui-caps`）演示面板注册、快捷栏装饰、帧系统注册与 dispose 注销。
+- **验证**：`test/plugin-ui-capabilities.test.ts`（6 例）已登记进 `verify` / `verify:node` 聚合链、`scripts/test-suites.mjs`（kernel 组）与 CI 阶段 4；`verify:check` 通过。
+- **未做**：网络扩展点（PR-2）与联机行为改动不在本段。
