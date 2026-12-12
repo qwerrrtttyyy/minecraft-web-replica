@@ -799,6 +799,8 @@ PanelHost、帧系统与插件事件接入；房间短码 / 二维码为纯前�
   `PICKUP_GRANTED`（掉落物）、`PLAYER_DEATH_NOTICE`（访客死亡宣告、宿主回播）。
 - **访客侧接缝**：`Player.remoteAttackTarget` / `onRemoteAttack`（仅访客注入，未注入时与单机一致），
   准星命中远端目标时本地只挥手；伤害就地落账走既有 `combat:damage-incoming` 管道，护甲减伤 / 扣耐久零改动生效。
+- **房间权限（v9）**：只有宿主能执行权威操作——`kickPeer(peerId)` 移出成员（KICK 帧 + 自退）、
+  仲裁攻击意图；访客的越权调用一律被拒（返回 false）。生成 / 移除经 50ms 批量窗口合帧（v8）。
 
 **确定性掉落接缝**：`rollDrops(specs, ctx)` 是掉落判定的唯一接缝——测试直接对纯函数
 断言概率 / 区间 / 条件，玩家与实体只是两个 adapter（分别以 `b:x,y,z` 与 `e:id:serial`
