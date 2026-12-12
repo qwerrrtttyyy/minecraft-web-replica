@@ -460,7 +460,7 @@ export class HUD {
     ];
     this.worldBtns = [];
     for (const [kind, label] of worlds) {
-      const b = this.mcButton(label, () => this.setSelectedWorld(kind), 'mode-btn world-btn');
+      const b = this.mcButton(label, () => this.setSelectedWorld(kind), 'world-btn');
       b.dataset.world = kind;
       this.worldBtns.push(b);
       worldRow.appendChild(b);
