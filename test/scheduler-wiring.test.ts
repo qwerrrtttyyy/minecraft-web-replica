@@ -20,7 +20,11 @@ const gameplayBlock = (() => {
   const start = mainSrc.indexOf("name: 'gameplay'");
   if (start < 0) return '';
   const end = mainSrc.indexOf('scheduler.add(', start);
-  return mainSrc.slice(start, end < 0 ? undefined : end);
+  // gameplay 恰好是最后一个调度项时 end < 0：此时截到文件尾是正确行为，
+  // 但必须保证块内没有别的 scheduler.add —— 否则说明截取边界错了。
+  const block = mainSrc.slice(start, end < 0 ? undefined : end);
+  if (block.includes('scheduler.add(')) return '';
+  return block;
 })();
 
 describe('scheduler-wiring', () => {
@@ -49,6 +53,13 @@ describe('scheduler-wiring', () => {
       1,
       `gameplay 里 maintainPopulation 应只出现 1 次，实际 ${populationCalls} 次（重复接线会让刷怪速率翻倍）`,
     );
-    console.log(`PASS  gameplay 接线唯一性 — ai=${aiCalls} entities=${entityCalls} population=${populationCalls}`);
+    // 蓄力条同步必须留在 playing 分支里（曾被「删重复块」连带误删过一次的风险点）
+    assert.ok(
+      gameplayBlock.includes('hud.setAttackCharge('),
+      'gameplay 里必须保留 hud.setAttackCharge（攻击蓄力条每帧同步）',
+    );
+    console.log(
+      `PASS  gameplay 接线唯一性 — ai=${aiCalls} entities=${entityCalls} population=${populationCalls} charge=1`,
+    );
   });
 });
