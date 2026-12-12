@@ -183,6 +183,10 @@ async function boot() {
   // 惰性初始化：preset=off 时不分配任何渲染目标，切档才构建 composer。
   const postFx = new PostFX(engine.renderer, engine.scene, engine.camera, engine.aaMode === 'msaa' ? 4 : 0);
   engine.setPostFx(postFx);
+  // 焕然视效体积光：复用的太阳投影向量，避免每帧分配（project 会原地改写，故用副本）
+  const sunWorld = new THREE.Vector3();
+  const sunNdc = new THREE.Vector3();
+  const sunScreenUv = new THREE.Vector2();
   // ---- 高性能服务体系：软帧预算调度（?sched=ms 覆盖，0 = 关闭裁剪，回到逐帧等价）----
   const schedParam = qs.get('sched');
   scheduler.setBudget(schedParam === null ? 12 : Math.max(0, Math.min(60, Number(schedParam) || 0)));
@@ -3308,7 +3312,8 @@ async function boot() {
       chunks.lightUniform.value = daylight;
       chunks.sunTint.value.copy(sky.sunTint);
       // 灵动视效水面：随档位平滑启停；方向 / 颜色复用 Sky 真源，不另立时钟
-      const waterTarget = !legacyWater && postFx.preset === 'vivid' ? 1 : 0;
+      const waterFx = postFx.preset === 'vivid';
+      const waterTarget = !legacyWater && waterFx ? 1 : 0;
       chunks.waterUniforms.uVivid.value += (waterTarget - chunks.waterUniforms.uVivid.value) * Math.min(1, dt * 6);
       sky.sunDirection(chunks.waterUniforms.uSunDir.value);
       // 高光随天气压暗，避免雨天/寒潮下出现“全亮高光”
@@ -3424,16 +3429,28 @@ async function boot() {
     phase: 'post',
     priority: 9,
     update: (dt) => {
+      // 焕然视效：天空饱和度 / 光晕 / 星空随档位平滑联动（0 档完全回到原版天空）
+      const skyCinematicTarget = postFx.preset === 'vivid' ? 1 : 0;
+      sky.cinematicBlend += (skyCinematicTarget - sky.cinematicBlend) * Math.min(1, dt * 4);
+      if (Math.abs(sky.cinematicBlend - skyCinematicTarget) < 0.002) sky.cinematicBlend = skyCinematicTarget;
       if (!postFx.active) return;
       const vs = sky.visualState();
+      const sunDir = sky.sunDirection(sunWorld);
       postFx.setMood(
         {
           daylight: vs.daylight,
           weatherDarkness: vs.weatherDarkness,
           flash: vs.weatherFlash,
+          sunElevation: sunDir.y,
         },
         dt,
       );
+      // 太阳屏幕投影（体积光束中心）：世界点 = 相机位置 + 方向×400，与 Sky 的太阳贴图同轴
+      sunNdc.copy(engine.camera.position).addScaledVector(sunDir, 400).project(engine.camera);
+      sunScreenUv.set(sunNdc.x * 0.5 + 0.5, sunNdc.y * 0.5 + 0.5);
+      const inFront =
+        sunNdc.z > -1 && sunNdc.z < 1 && sunNdc.x > -1.6 && sunNdc.x < 1.6 && sunNdc.y > -1.6 && sunNdc.y < 1.6;
+      postFx.setSunScreen(sunScreenUv, inFront && sunDir.y > -0.08 ? 1 : 0);
       // 入水扭曲与天空的水下大气、HUD 叠层共用同一真源 player.eyeInWater
       postFx.setUnderwater(player.eyeInWater && (mode === 'playing' || mode === 'paused') ? 1 : 0);
     },

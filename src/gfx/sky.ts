@@ -25,6 +25,11 @@ export class Sky implements System {
   showClouds = true;
   /** 当前天气快照（由 WeatherSystem 每帧写入）；天气变暗的唯一真源 */
   weather: WeatherSnapshot | null = null;
+  /**
+   * 电影级天空增强混合 0~1（由 main 按画面档位平滑写入，vivid 灵动视效档为 1）。
+   * 0 时天空表现与改造前逐位一致；1 时提升天穹饱和、太阳光晕与云层对比。
+   */
+  cinematicBlend = 0;
 
   /** 累计游戏日（从 0 开始）；季节 / 天气历法由此推导 */
   get dayCount(): number {
@@ -392,6 +397,17 @@ export class Sky implements System {
     this.tmpHorizon.copy(this.cNightHorizon).lerp(this.cDayHorizon, this.daylight);
     this.tmpHorizon.lerp(this.cDusk, dusk * 0.42);
     this.tmpTop.lerp(this.cDuskTop, dusk * 0.18);
+    // 电影级天空增强：天穹提饱和 + 暮光更艳。以亮度灰为锚向外插值，cinematicBlend=0 时完全跳过
+    if (this.cinematicBlend > 0.001) {
+      const sat = 1 + 0.22 * this.cinematicBlend;
+      for (const c of [this.tmpTop, this.tmpHorizon]) {
+        const l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        c.r = clamp((l + (c.r - l) * sat) * 1.0, 0, 1);
+        c.g = clamp((l + (c.g - l) * sat) * 1.0, 0, 1);
+        c.b = clamp((l + (c.b - l) * sat) * 1.0, 0, 1);
+      }
+      this.tmpHorizon.lerp(this.cDusk, dusk * 0.18 * this.cinematicBlend);
+    }
 
     const u = this.domeMat.uniforms;
     (u.uTop.value as THREE.Color).copy(this.tmpTop);
@@ -400,7 +416,7 @@ export class Sky implements System {
     u.uDaylight.value = this.daylight;
     u.uSub.value = sub * 0.85;
     this.tmpSun.set(0xfff2c0).lerp(this.cSunset, dusk);
-    (u.uSunColor.value as THREE.Color).copy(this.tmpSun);
+    (u.uSunColor.value as THREE.Color).copy(this.tmpSun).multiplyScalar(1 + 0.55 * this.cinematicBlend);
     this.sunTint.copy(this.tmpSun);
     // 水面反射取「地平线为主、混入天顶」的代表色；与天穹 shader 共用同一份天气因子
     this.skyColor.copy(this.tmpHorizon).lerp(this.tmpTop, 0.45).multiplyScalar(wf);
@@ -425,7 +441,7 @@ export class Sky implements System {
       moonMat.needsUpdate = true;
     }
     // 两组星以不同相位缓慢闪烁；用 pow 门控，黄昏余晖尚在时不提前冒出
-    const starVis = (1 - this.daylight) ** 2.2 * 0.9;
+    const starVis = (1 - this.daylight) ** 2.2 * (0.9 + 0.35 * this.cinematicBlend);
     this.starMat.opacity = starVis * (0.84 + 0.16 * Math.sin(elapsed * 1.7));
     this.starMatB.opacity = starVis * (0.84 + 0.16 * Math.sin(elapsed * 2.3 + 1.9));
     this.stars.rotation.y = elapsed * 0.004;

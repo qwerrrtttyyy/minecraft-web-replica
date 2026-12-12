@@ -71,6 +71,121 @@ const GradeShader = {
   `,
 };
 
+/**
+ * 电影级调色 pass（v1.6.7「焕然一新」并入 vivid 灵动视效）：电影级调色 + 体积光，仅在 vivid 档启用。
+ *
+ * 单 pass 完成：ACES 近似 tonemap 曲线 → 阴影冷 / 高光暖分色 → 太阳径向光束
+ * （从 uSunUv 出发的亮度采样，昼夜与天气门控）→ 径向色差 → 暗角 → 胶片颗粒。
+ * uIntensity 由档位淡入淡出驱动，为 0 时输出直通，保证切档无闪跳；
+ * 本 pass 位于 GradePass 之后、sRGB 空间，与既有调色链叠加而非替换。
+ */
+const CinematicShader = {
+  name: 'CinematicShader',
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uIntensity: { value: 1 },
+    uSunUv: { value: new THREE.Vector2(0.5, 0.85) },
+    uSunVis: { value: 1 },
+    uDaylight: { value: 1 },
+    uWarmth: { value: 0 },
+    uFlash: { value: 0 },
+    uResolution: { value: new THREE.Vector2(1280, 720) },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uIntensity;
+    uniform vec2 uSunUv;
+    uniform float uSunVis;
+    uniform float uDaylight;
+    uniform float uWarmth;
+    uniform float uFlash;
+    uniform vec2 uResolution;
+    varying vec2 vUv;
+
+    // ACES filmic 近似（Narkowicz），把线性-ish 的 sRGB 输入压向电影级肩部
+    vec3 aces(vec3 x) {
+      const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+    }
+    float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    }
+
+    void main() {
+      // 直通档（off/vanilla 或淡出完成）：一次采样原样输出，几乎零成本
+      if (uIntensity <= 0.001) {
+        gl_FragColor = texture2D(tDiffuse, vUv);
+        return;
+      }
+      vec2 uv = vUv;
+      vec2 center = uv - 0.5;
+      float r = length(center);
+
+      // 径向色差：越靠边缘 RGB 采样偏移越大，中心几乎不影响可读性
+      float ca = 0.0016 * r * uIntensity;
+      vec3 base;
+      base.r = texture2D(tDiffuse, uv + center * ca).r;
+      base.g = texture2D(tDiffuse, uv).g;
+      base.b = texture2D(tDiffuse, uv - center * ca).b;
+
+      // 体积光：从太阳屏幕位置向像素连线上采样亮度，越亮的光源投出越长的光束。
+      // 夜间 / 雷暴 / 太阳在画面外时收束，避免整屏泛白。
+      vec3 rays = vec3(0.0);
+      float vis = uSunVis * (0.25 + 0.75 * uDaylight);
+      if (vis > 0.001) {
+        const int STEPS = 12;
+        vec2 delta = (uv - uSunUv) / float(STEPS) * 0.65;
+        vec2 p = uv;
+        float decay = 1.0;
+        float weight = 0.0;
+        for (int i = 0; i < STEPS; i++) {
+          p -= delta;
+          vec3 s = texture2D(tDiffuse, clamp(p, 0.0, 1.0)).rgb;
+          float bright = max(luma(s) - 0.62, 0.0);
+          rays += s * bright * decay;
+          weight += decay;
+          decay *= 0.93;
+        }
+        rays /= max(weight, 1e-4);
+      }
+      // 晨昏暖色 + 闪电冷白，随昼夜 / 天气着色
+      vec3 rayTint = mix(vec3(0.55, 0.72, 1.0), vec3(1.0, 0.78, 0.48), uWarmth);
+      rayTint = mix(rayTint, vec3(1.0), uFlash * 0.65);
+      float rayStrength = 0.85 * vis * (1.0 - r * 0.55);
+      vec3 col = base + rays * rayTint * rayStrength;
+
+      // 电影级 tonemap 曲线：轻微 ACES 化，抬起暗部、压住高光肩部
+      vec3 graded = mix(col, aces(col * 1.05), 0.5);
+      // 分色：阴影偏冷蓝、高光偏暖金，晨昏进一步加暖
+      float l = luma(graded);
+      vec3 shadowTint = vec3(0.94, 0.98, 1.06);
+      vec3 highlightTint = vec3(1.05, 1.01, 0.94);
+      graded *= mix(shadowTint, highlightTint, smoothstep(0.15, 0.85, l));
+      graded *= mix(vec3(1.0), vec3(1.06, 0.99, 0.92), uWarmth * 0.7);
+
+      // 暗角：只压边缘，配合色差强化纵深
+      float vig = 1.0 - smoothstep(0.35, 0.95, r) * 0.34;
+      graded *= vig;
+
+      // 胶片颗粒：极轻，按像素 + 时间变化，弱光下更明显
+      float grain = (hash(gl_FragCoord.xy + fract(uTime) * 137.0) - 0.5) * (0.012 + 0.016 * (1.0 - uDaylight));
+      graded += grain;
+
+      gl_FragColor = vec4(mix(base, graded, uIntensity), 1.0);
+    }
+  `,
+};
+
 /** 各档位的调色 / 泛光初值；后续由受控实验（test/experiment-post.mjs）校准 */
 interface PresetParams {
   bloomStrength: number;
@@ -84,14 +199,15 @@ interface PresetParams {
 export const POST_FX_PRESET_PARAMS: Record<Exclude<PostFxPreset, 'off'>, PresetParams> = {
   // 原彩：只做轻量饱和 / 对比补偿，观感贴近现状但更通透
   vanilla: { bloomStrength: 0, bloomRadius: 0.6, bloomThreshold: 0.85, saturation: 1.05, contrast: 1.03, vignette: 0 },
-  // 灵动视效：泛光 + 更明显的调色与暗角；强度可随昼夜 / 天气微调
+  // 灵动视效（焕然一新后合并电影级增强）：更强辉光底座 + 更高对比，
+  // 电影级 tonemap / 体积光由链尾 CinematicShader 按本档强度叠加。
   vivid: {
-    bloomStrength: 1.05,
-    bloomRadius: 0.85,
-    bloomThreshold: 0.35,
-    saturation: 1.12,
-    contrast: 1.05,
-    vignette: 0.32,
+    bloomStrength: 1.35,
+    bloomRadius: 0.92,
+    bloomThreshold: 0.28,
+    saturation: 1.14,
+    contrast: 1.09,
+    vignette: 0.18,
   },
 };
 
@@ -120,6 +236,9 @@ export class PostFX {
   private bloom: UnrealBloomPass | null = null;
   private grade: ShaderPass | null = null;
   private gradeUniforms: Record<string, THREE.IUniform> | null = null;
+  /** 电影级 pass（vivid 灵动视效启用；off/vanilla 时 uIntensity 门控直通） */
+  private cinematic: ShaderPass | null = null;
+  private cinematicUniforms: Record<string, THREE.IUniform> | null = null;
   /** 当前档位的参数快照：render() 以其为基准做昼夜调制，测试可直接微调复测 */
   private params: PresetParams = { ...POST_FX_PRESET_PARAMS.vanilla };
 
@@ -133,6 +252,12 @@ export class PostFX {
   private moodCur = { daylight: 1, darkness: 1, flash: 0, lowSun: 0 };
   private underwater = 0;
   private underwaterTarget = 0;
+  /** 太阳在屏幕上的归一化坐标 / 可见度（由主循环每帧从 Sky 投影写入，供体积光使用） */
+  private sunUv = new THREE.Vector2(0.5, 0.85);
+  private sunVis = 1;
+  /** 电影级增强强度：切档时淡入淡出，避免体积光 / 分色突变 */
+  private cinematicIntensity = 0;
+  private cinematicTarget = 0;
   /** 首次 setMouth 时是否已把 moodCur snap 到目标（避免夜局以白天启动再慢慢变暗） */
   private _moodInited = false;
 
@@ -154,6 +279,12 @@ export class PostFX {
         Math.max(1, Math.floor(this.width * pixelRatio)),
         Math.max(1, Math.floor(this.height * pixelRatio)),
       );
+      if (this.cinematicUniforms) {
+        (this.cinematicUniforms.uResolution.value as THREE.Vector2).set(
+          Math.max(1, Math.floor(this.width * pixelRatio)),
+          Math.max(1, Math.floor(this.height * pixelRatio)),
+        );
+      }
     }
   }
 
@@ -169,6 +300,14 @@ export class PostFX {
     this.active = true;
     const p = POST_FX_PRESET_PARAMS[preset];
     this.params = { ...p };
+    // 切档目标：仅 vivid 启用电影级 pass，其余档淡出到 0（pass 仍挂载但直通）
+    this.cinematicTarget = preset === 'vivid' ? 1 : 0;
+    if (this.cinematic) this.cinematic.enabled = true; // 常驻挂载，靠 uIntensity 门控，避免切档重建 composer
+    if (preset === 'vivid') {
+      // 首次切入时直接 snap，避免从 off 淡入时先闪一下无调优画面
+      this.cinematicIntensity = 1;
+      if (this.cinematicUniforms) this.cinematicUniforms.uIntensity.value = 1;
+    }
     if (this.bloom) {
       this.bloom.enabled = p.bloomStrength > 0;
       this.bloom.strength = p.bloomStrength;
@@ -210,6 +349,16 @@ export class PostFX {
     this.underwaterTarget = THREE.MathUtils.clamp(v, 0, 1);
   }
 
+  /**
+   * 写入太阳的屏幕投影（供 vivid 档体积光定位光束中心）。
+   * `uv` 为归一化屏幕坐标（0~1，原点左下），`vis` 为可见度：太阳在视锥内且在地平线上时为 1。
+   * 非 vivid 档静默接收供切档时复用，不产生开销。
+   */
+  setSunScreen(uv: THREE.Vector2, vis: number): void {
+    this.sunUv.copy(uv);
+    this.sunVis = THREE.MathUtils.clamp(vis, 0, 1);
+  }
+
   /** 供测试/诊断读取当前平滑后的 mood（副本，外部改动不影响内部）。 */
   getMood(): Readonly<{ daylight: number; darkness: number; flash: number; lowSun: number }> {
     return { ...this.moodCur };
@@ -220,6 +369,7 @@ export class PostFX {
     if (!this.active || !this.composer) return;
     this.time += dt;
     this.underwater += (this.underwaterTarget - this.underwater) * Math.min(1, dt * 6);
+    const rich = this.preset === 'vivid';
     const u = this.gradeUniforms;
     if (u) {
       const { daylight, darkness, flash, lowSun } = this.moodCur;
@@ -227,13 +377,12 @@ export class PostFX {
       const night = 1 - daylight;
       const storm = THREE.MathUtils.clamp(1 - darkness, 0, 0.6);
       u.uSaturation.value = THREE.MathUtils.clamp(
-        this.params.saturation *
-          (1 - 0.18 * night - 0.25 * storm + 0.05 * lowSun + 0.15 * (this.preset === 'vivid' ? flash : 0)),
+        this.params.saturation * (1 - 0.18 * night - 0.25 * storm + 0.05 * lowSun + 0.15 * (rich ? flash : 0)),
         0.5,
         1.6,
       );
       const tint = (u.uTint.value as THREE.Color).setRGB(1, 1, 1);
-      if (this.preset === 'vivid') {
+      if (rich) {
         tint.r += 0.06 * lowSun + 0.02 * flash;
         tint.g += 0.01 * lowSun;
         tint.b += 0.05 * night + 0.02 * flash;
@@ -246,7 +395,7 @@ export class PostFX {
         tint.b *= bright;
       }
       u.uTime.value = this.time;
-      u.uUnderwater.value = this.preset === 'vivid' ? this.underwater : 0;
+      u.uUnderwater.value = rich ? this.underwater : 0;
     }
     if (this.bloom && this.bloom.enabled) {
       // 昼夜自适应：夜里压低阈值、加强强度（灯光在暗背景上更明显）；
@@ -254,6 +403,22 @@ export class PostFX {
       const dl = this.moodCur.daylight;
       this.bloom.threshold = this.params.bloomThreshold + 0.5 * dl;
       this.bloom.strength = this.params.bloomStrength * (1 - 0.6 * dl) * (1 + 0.25 * (1 - dl));
+    }
+    // 电影级增强：强度淡入淡出 + 每帧写入 mood / 太阳投影 / 时间
+    this.cinematicIntensity += (this.cinematicTarget - this.cinematicIntensity) * Math.min(1, dt * 5);
+    if (Math.abs(this.cinematicIntensity - this.cinematicTarget) < 0.002) {
+      this.cinematicIntensity = this.cinematicTarget;
+    }
+    const cu = this.cinematicUniforms;
+    if (cu) {
+      const { daylight, flash, lowSun } = this.moodCur;
+      cu.uIntensity.value = this.cinematicIntensity;
+      cu.uTime.value = this.time;
+      (cu.uSunUv.value as THREE.Vector2).copy(this.sunUv);
+      cu.uSunVis.value = this.sunVis;
+      cu.uDaylight.value = daylight;
+      cu.uWarmth.value = lowSun;
+      cu.uFlash.value = this.preset === 'vivid' ? flash : 0;
     }
     this.composer.render(dt);
   }
@@ -279,6 +444,12 @@ export class PostFX {
     this.grade = new ShaderPass(GradeShader);
     this.gradeUniforms = this.grade.uniforms;
     this.composer.addPass(this.grade);
+    // 电影级 pass 常驻链尾：靠 uIntensity 门控，off/vanilla 时直通（base==graded）
+    this.cinematic = new ShaderPass(CinematicShader);
+    this.cinematicUniforms = this.cinematic.uniforms;
+    this.cinematic.enabled = false;
+    this.cinematic.uniforms.uIntensity.value = 0;
+    this.composer.addPass(this.cinematic);
     this.setSize(this.width, this.height, this.pixelRatio);
   }
 
@@ -291,5 +462,7 @@ export class PostFX {
     this.bloom = null;
     this.grade = null;
     this.gradeUniforms = null;
+    this.cinematic = null;
+    this.cinematicUniforms = null;
   }
 }

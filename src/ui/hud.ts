@@ -170,7 +170,7 @@ const QUALITY_CHOICES: { value: QualityMode; label: string }[] = [
   { value: 'balanced', label: '均衡' },
   { value: 'power', label: '省电' },
 ];
-/** 画面效果预设候选（关闭 = 默认零开销；灵动视效含泛光 / 调色 / 暗角；入水扭曲见 PR-B） */
+/** 画面效果预设候选（关闭 = 默认零开销；灵动视效 = 泛光 + 调色 + 电影级体积光 / 分色） */
 const POST_FX_CHOICES: { value: PostFxPreset; label: string }[] = [
   { value: 'off', label: '关闭' },
   { value: 'vanilla', label: '原彩' },
@@ -276,6 +276,11 @@ export class HUD {
   private miningFill!: HTMLElement;
   private menuOverlay!: HTMLElement;
   private optionsOverlay!: HTMLElement;
+  /** 设置页现代化：分类导航 / 搜索 / 分组折叠 */
+  private optionsGroups: { key: string; label: string; el: HTMLElement }[] = [];
+  private optionsTabs!: HTMLElement;
+  private optionsSearch!: HTMLInputElement;
+  private optionsActiveTab = 'all';
   private paletteOverlay!: HTMLElement;
   private paletteGrid!: HTMLElement;
   private paletteSearch!: HTMLInputElement;
@@ -1362,12 +1367,50 @@ export class HUD {
     const panel = h('div', 'mc-panel options-panel');
     panel.appendChild(h('div', 'panel-title', '设置'));
 
-    const group = (title: string): HTMLElement => {
+    const group = (title: string, category = 'basic'): HTMLElement => {
       const g = h('div', 'opt-group');
-      g.appendChild(h('h3', '', title));
+      g.dataset.optGroup = title;
+      g.dataset.category = category;
+      const head = h('h3', '', title);
+      head.title = `点击折叠 / 展开「${title}」`;
+      head.addEventListener('click', () => g.classList.toggle('collapsed'));
+      g.appendChild(head);
+      this.optionsGroups.push({ key: title, label: title, el: g });
       panel.appendChild(g);
       return g;
     };
+
+    // 现代化工具栏：分类导航（过滤分组）+ 实时搜索（过滤选项行）
+    const toolbar = h('div', 'options-toolbar');
+    this.optionsTabs = h('div', 'options-tabs');
+    const tabs: { key: string; label: string }[] = [
+      { key: 'all', label: '全部' },
+      { key: 'basic', label: '常用' },
+      { key: 'gameplay', label: '玩法' },
+      { key: 'experimental', label: '实验' },
+      { key: 'dev', label: '开发者' },
+    ];
+    for (const t of tabs) {
+      const tabBtn = h('button', 'opt-tab', t.label) as HTMLButtonElement;
+      tabBtn.type = 'button';
+      if (t.key === this.optionsActiveTab) tabBtn.classList.add('active');
+      tabBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.optionsActiveTab = t.key;
+        for (const el of Array.from(this.optionsTabs.children)) el.classList.toggle('active', el === tabBtn);
+        this.applyOptionsFilter();
+      });
+      this.optionsTabs.appendChild(tabBtn);
+    }
+    const searchWrap = h('div', 'options-search-wrap');
+    this.optionsSearch = h('input', 'options-search') as HTMLInputElement;
+    this.optionsSearch.type = 'text';
+    this.optionsSearch.placeholder = '搜索设置…';
+    this.optionsSearch.setAttribute('aria-label', '搜索设置');
+    this.optionsSearch.addEventListener('input', () => this.applyOptionsFilter());
+    searchWrap.appendChild(this.optionsSearch);
+    toolbar.append(this.optionsTabs, searchWrap);
+    panel.appendChild(toolbar);
 
     // ---- 音效 ----
     const audio = group('音效');
@@ -1390,7 +1433,7 @@ export class HUD {
     this.volumeVal = vol.val;
 
     // ---- 视频 ----
-    const video = group('视频');
+    const video = group('视频', 'basic');
     const rd = this.sliderRow(
       '渲染距离',
       2,
@@ -1460,7 +1503,7 @@ export class HUD {
     video.appendChild(h('div', 'menu-note', '默认开启：原版 Java 版按钮、字体与快捷栏风格，即时生效。'));
 
     // ---- 控制 ----
-    const ctrl = group('控制');
+    const ctrl = group('控制', 'basic');
     const sens = this.sliderRow(
       '视角灵敏度',
       40,
@@ -1499,7 +1542,7 @@ export class HUD {
     }
 
     // ---- 实验性内容（引擎 / 内核）----
-    const exp = group('实验性内容');
+    const exp = group('实验性内容', 'experimental');
     this.experimentalRow = this.optionRow('WASM 内核 / 插件载体', () => {
       this.opts.onExperimental(!this.opts.getOptions().experimental);
       this.syncOptions(this.opts.getOptions());
@@ -1520,7 +1563,7 @@ export class HUD {
     );
 
     // ---- 3D 实验 ----
-    const exp3d = group('3D 实验');
+    const exp3d = group('3D 实验', 'experimental');
     this.densityTerrainRow = this.optionRow('3D 密度场地形（创建世界默认）', () => {
       this.opts.onDensityTerrain(!this.opts.getOptions().densityTerrain);
       this.syncOptions(this.opts.getOptions());
@@ -1551,7 +1594,7 @@ export class HUD {
     );
 
     // ---- 实验性玩法（对齐原版 gamerule，可随时开关，即时生效）----
-    const gamerules = group('实验性玩法');
+    const gamerules = group('实验性玩法', 'gameplay');
     this.tickSpeedRow = this.cycleRow(
       '随机刻速度',
       TICK_SPEED_CHOICES,
@@ -1644,7 +1687,7 @@ export class HUD {
     );
 
     // ---- 开发者 ----
-    const dev = group('开发者');
+    const dev = group('开发者', 'dev');
     this.debugRow = this.optionRow('显示调试信息', () => {
       this.opts.onDebugOverlay(!this.opts.getOptions().debugOverlay);
       this.syncOptions(this.opts.getOptions());
@@ -1721,6 +1764,40 @@ export class HUD {
     this.root.appendChild(this.ioOverlay);
 
     this.syncOptions(o);
+    this.applyOptionsFilter();
+  }
+
+  /**
+   * 设置页过滤：按当前分类 Tab 显示分组，并按搜索词高亮 / 过滤选项行。
+   * 只切换显示，不动任何选项行的 DOM 引用，syncOptions 逻辑保持原样。
+   */
+  private applyOptionsFilter(): void {
+    const q = (this.optionsSearch?.value ?? '').trim().toLowerCase();
+    for (const g of this.optionsGroups) {
+      const catMatch = this.optionsActiveTab === 'all' || g.el.dataset.category === this.optionsActiveTab;
+      let visibleRows = 0;
+      // 头部 h3 与 menu-note 不参与条目计数；选项行 / 滑杆行参与搜索匹配
+      const rows = Array.from(g.el.children).filter(
+        (el) =>
+          el.tagName === 'H3' ||
+          el.classList.contains('opt-row') ||
+          el.classList.contains('slider-row') ||
+          el.classList.contains('menu-row'),
+      );
+      for (const row of rows) {
+        if (row.tagName === 'H3' || row.classList.contains('menu-row')) {
+          (row as HTMLElement).style.display = q ? 'none' : '';
+          continue;
+        }
+        const hit = !q || (row.textContent ?? '').toLowerCase().includes(q);
+        (row as HTMLElement).style.display = hit ? '' : 'none';
+        if (hit) visibleRows++;
+      }
+      // 分组整体：分类不符、或搜索时组内无命中项则隐藏；有搜索时强制展开便于查看
+      const show = catMatch && (!q || visibleRows > 0);
+      g.el.style.display = show ? '' : 'none';
+      if (q && show) g.el.classList.remove('collapsed');
+    }
   }
 
   /** 打开 / 关闭设置导入导出面板；mode=false 关闭 */
@@ -1806,6 +1883,11 @@ export class HUD {
     if (!v) this.ioOverlay.style.display = 'none';
     if (v) {
       this.syncOptions(this.opts.getOptions());
+      // 重置过滤，保证打开时看到完整设置（Tab 状态保留便于连续调整）
+      if (this.optionsSearch) {
+        this.optionsSearch.value = '';
+        this.applyOptionsFilter();
+      }
       const panel = this.optionsOverlay.querySelector('.options-panel');
       if (panel) panel.scrollTop = 0;
     }
