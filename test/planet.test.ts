@@ -294,6 +294,9 @@ describe('planet creation wiring', () => {
         isSurvival: () => true,
         getCount: () => 0,
       } as any);
+      // 冒烟用例按 .mode-btn 计数断言「生存 / 创造两个按钮」，世界类型不能复用该类
+      assert.equal(dom.window.document.querySelectorAll('.mode-btn').length, 2);
+      assert.equal(dom.window.document.querySelectorAll('.world-btn').length, 2);
       (dom.window.document.querySelector('[data-world="planet"]') as HTMLButtonElement).click();
       (dom.window.document.querySelector('[data-size="53760"]') as HTMLButtonElement).click();
       const generate = [...dom.window.document.querySelectorAll('.seed-row button')].find((button) =>

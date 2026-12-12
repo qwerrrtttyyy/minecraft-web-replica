@@ -1822,14 +1822,16 @@ img {
   width: 100%;
   margin-top: 14px;
 }
-.mode-btn {
+.mode-btn,
+.world-btn {
   flex: 1;
   padding: 10px 8px;
   font-size: 14px;
   position: relative;
   letter-spacing: 0;
 }
-.mode-btn.active {
+.mode-btn.active,
+.world-btn.active {
   background: linear-gradient(#93a94f, #6d8136);
   border-color: #d3ea8a #37401a #37401a #d3ea8a;
 }
@@ -1935,7 +1937,8 @@ img {
   .palette-cell {
     min-height: 70px;
   }
-  .mode-btn {
+  .mode-btn,
+  .world-btn {
     padding: 13px 8px;
   }
   .stat-pip,
