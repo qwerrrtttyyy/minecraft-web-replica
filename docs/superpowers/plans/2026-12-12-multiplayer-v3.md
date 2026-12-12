@@ -261,3 +261,5 @@
   gameplay 0.5 · warmth 0.5 · chunks 0.3 · fire 0.2 · photo 0.1 · sky 0.1（CPU 侧均 <1ms，
   整帧由软件光栅化主导）。数据与读法见 `docs/EXPERIMENTS.md` §16 场景 D。
 - 意义：C2 清扫现在有可复现的同一行输出口径；多访客 arm 只需在同一探针下加联机负载即可横向比较。
+- PR-6c 后复跑 `npm run verify:browser`：**19 PASS / 0 FAIL / 0 DRY-RUN**（含新采样项；
+  本次探针行：帧 avg 99.1 / p95 187.4ms，热点 warmth 0.8 · chunks 0.6 · gameplay 0.6）。
