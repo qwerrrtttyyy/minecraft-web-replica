@@ -11,6 +11,7 @@ import { type DamageKind, EXTENSION_POINTS, type PlayerStatePayload } from '../.
 import { type HostEntitySource, MultiplayerLink } from '../../services/replay/linkup';
 import type { AttackIntentBody } from '../../services/replay/protocol';
 import { MultiplayerPanel } from '../../ui/multiplayerPanel';
+import { collectMobAttacks, type ThreatMob } from './mobThreat';
 import { createRemotePlayerStates } from './multiplayerStates';
 import { pickRemoteTarget } from './remoteAttackTarget';
 
@@ -189,6 +190,33 @@ export const multiplayerPlugin: PluginDefinition = {
       if (!d.survival.addDrop(body.name, body.count)) ctx.log('拾取失败（物品未注册）', body.name);
     });
 
+    // ---- v6 生物 → 远端玩家：宿主侧周期扫描并广播伤害（权威在宿主） ----
+    const mobCooldowns = new Map<string, number>();
+    const mobTimer = setInterval(() => {
+      if (link.role !== 'host' || !link.isActive) return;
+      const victims = [...link.getRemotePositions()]
+        .filter(([id]) => id !== 'host')
+        .map(([id, p]) => ({ id, x: p.x, y: p.y, z: p.z }));
+      if (victims.length === 0) return;
+      const now = performance.now() / 1000;
+      const mobs: ThreatMob[] = d.entities.entities.map((e) => ({
+        netId: e.netId,
+        hostile: e.hostile,
+        pos: e.pos,
+        type: {
+          id: e.type.id,
+          label: e.type.label,
+          damage: e.type.damage,
+          attackRange: e.type.attackRange,
+        },
+      }));
+      const { attacks, touched } = collectMobAttacks(mobs, victims, mobCooldowns, now);
+      for (const key of touched) mobCooldowns.set(key, now + 1.05);
+      for (const a of attacks) {
+        link.sendDamage({ target: a.target, amount: a.amount, kind: 'attack', source: a.source });
+      }
+    }, 200) as unknown as number;
+
     // ---- v6 访客攻击意图：准星落在远端目标上就上报宿主（本地只挥手） ----
     const remoteEye = new THREE.Vector3();
     const remoteDir = new THREE.Vector3();
@@ -264,6 +292,7 @@ export const multiplayerPlugin: PluginDefinition = {
       offRemoteDamage();
       offRemoteDeath();
       clearInterval(pickupTimer);
+      clearInterval(mobTimer);
       offGuestPickup();
       offPickupGranted();
       stateHud?.dispose();

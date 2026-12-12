@@ -239,3 +239,13 @@
   含桌面 + 移动端 smoke、设置页持久化闭环、像素级视觉回归——确认 v3 的插件装配、
   Player 攻击钩子、网络扩展点与协议改动在真实 WebGL 主循环下不破坏既有行为。
   单独复跑 `npm run test:smoke:xvfb` 为 141/141。
+
+### PR-4d 生物 → 远端玩家伤害（feat/multiplayer-v3，未合并）
+
+- 缺口：实体 AI 的目标选择只认本地玩家（`EntityContext.playerPos`），怪物打不到访客。
+- 方案（低侵入）：宿主侧 200ms 周期扫描——纯函数 `plugins/builtin/mobThreat.ts`
+  的 `collectMobAttacks()` 在敌对且有攻击力的生物的攻击范围内挑最近远端玩家，
+  按「netId:目标」记账冷却（1.05s），产出后经 `DAMAGE` 广播；访客就地落账，
+  护甲减伤 / 扣耐久自动生效。不动实体行为树，权威仍在宿主。
+- 测试：`test/multiplayer-mob-threat.test.ts`（5 例），登记进 verify / verify:node、
+  测试清单 kernel 组与 CI 阶段 4。
