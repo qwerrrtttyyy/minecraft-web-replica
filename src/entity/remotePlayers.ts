@@ -32,7 +32,13 @@ interface RemoteAvatar {
   pitch: number;
   moving: boolean;
   walkPhase: number;
+  /** 受击反馈截止时刻（performance.now() 毫秒） */
+  hitUntil: number;
 }
+
+/** 队友受击红闪（缩放脉冲）：时长与幅度同实体镜像一致 */
+const HIT_FLASH_MS = 220;
+const HIT_SCALE_BOOST = 1.16;
 
 export class RemotePlayerRenderer {
   private readonly scene: THREE.Scene;
@@ -76,6 +82,7 @@ export class RemotePlayerRenderer {
           pitch: next.pitch,
           moving: next.moving,
           walkPhase: 0,
+          hitUntil: 0,
         };
         this.avatars.set(id, avatar);
         this.scene.add(avatar.model.group);
@@ -89,8 +96,21 @@ export class RemotePlayerRenderer {
       avatar.pitch += (next.pitch - avatar.pitch) * alpha;
       avatar.moving = next.moving;
       if (avatar.moving) avatar.walkPhase += dt * 9;
+      const now = (globalThis.performance?.now?.() ?? Date.now()) as number;
+      const flashing = now < avatar.hitUntil;
+      const targetScale = flashing ? HIT_SCALE_BOOST : 1;
+      if (Math.abs(avatar.model.group.scale.x - targetScale) > 1e-4) {
+        avatar.model.group.scale.setScalar(targetScale);
+      }
       avatar.model.update(avatar.pos, avatar.yaw + Math.PI, avatar.walkPhase, avatar.moving, 0, avatar.pitch);
     }
+  }
+
+  /** 队友受击反馈：该 peer 的头像短暂放大（目标未知时静默忽略） */
+  flash(id: string): void {
+    const avatar = this.avatars.get(id);
+    if (!avatar) return;
+    avatar.hitUntil = (globalThis.performance?.now?.() ?? Date.now()) + HIT_FLASH_MS;
   }
 
   /** 卸载：摘掉全部模型并释放各自 GPU 资源 */
