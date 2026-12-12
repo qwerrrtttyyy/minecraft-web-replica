@@ -14,7 +14,23 @@
   既有 import 路径与 Worker 契约不变；`tsconfig.json` 的 `noUnusedLocals` /
   `noUnusedParameters` 由 `false` 收紧为 `true`，并清掉 20 处未使用的导入 / 参数 / 私有成员
   （含 `Entity.strike()` 这段从未被调用的死代码——苦力怕自爆逻辑随之失效，属既有问题，
-  后续单独修复）。
+  已在同期的缺陷修复 PR 中接回）。
+
+### 修复
+
+- **实体每帧推进两次（集成事故）**：`main.ts` 的 `gameplay` 调度项里，`aiService.update` /
+  `entities.update` / 篮球拾取 / `maintainPopulation` 被写了两份（一份无门控、一份在
+  `simulateWorldSystems` 内），宿主侧实体 AI 与物理每帧推进两次，移动速度与攻击冷却翻倍。
+  删除无门控的那份，恢复「访客不本地推进、宿主每帧一次」；新增 `test/scheduler-wiring.test.ts`
+  做结构断言（同一条调度项里 `aiService.update` 只能出现一次），防止再被复制。
+- **苦力怕不会自爆**：两条攻击路径此前各自内联「伤害 + 前扑」，都漏掉 `explodeRadius` 分支，
+  而唯一实现了自爆的 `strike()` 无人调用。两条路径改为共用 `strike()`（冷却判定也收进去），
+  自爆后立即死亡进入掉落流程；新增 `test/entity-attack.test.ts`（10 项：自爆 / 普攻 / 冷却 /
+  玩家已死）。
+- **重置设置后地形生成线程数不生效**：`applyAllSettings`（启动、导入、重置共用）漏推
+  `genThreads`，重置后需手动再改一次才生效。
+- **「正确工具才掉落」无 UI 入口**：该设置一直只被 `tools` 插件实时读取，设置页却没有开关行，
+  用户只能靠导入设置修改。视频页「游戏规则」补「正确工具才掉落」开关。
 
 ### 实验性特性
 

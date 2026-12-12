@@ -85,6 +85,8 @@ export interface HUDOptions {
   onBlockGravity: (v: boolean) => void;
   /** 实验性玩法：火焰蔓延 */
   onFireSpread: (v: boolean) => void;
+  /** 玩法：挖掘必须使用正确工具才掉落 */
+  onRequireCorrectTool: (v: boolean) => void;
   /** 实验性玩法：天气与季节 */
   onWeather: (v: boolean) => void;
   /** 实验性玩法：极寒寒潮 */
@@ -313,6 +315,7 @@ export class HUD {
   private mobSpawnRow?: HTMLButtonElement;
   private cloudsRow?: HTMLButtonElement;
   private gravityRow?: HTMLButtonElement;
+  private correctToolRow?: HTMLButtonElement;
   private fireSpreadRow?: HTMLButtonElement;
   private weatherRow?: HTMLButtonElement;
   private coldWaveRow?: HTMLButtonElement;
@@ -1455,6 +1458,11 @@ export class HUD {
       this.syncOptions(this.opts.getOptions());
     });
     gamerules.appendChild(this.gravityRow);
+    this.correctToolRow = this.optionRow('正确工具才掉落', () => {
+      this.opts.onRequireCorrectTool(!this.opts.getOptions().requireCorrectTool);
+      this.syncOptions(this.opts.getOptions());
+    });
+    gamerules.appendChild(this.correctToolRow);
     this.fireSpreadRow = this.optionRow('火焰蔓延', () => {
       this.opts.onFireSpread(!this.opts.getOptions().fireSpread);
       this.syncOptions(this.opts.getOptions());
@@ -1652,6 +1660,8 @@ export class HUD {
     if (this.mobSpawnRow) this.setRowVal(this.mobSpawnRow, o.doMobSpawning ? '开' : '关', !o.doMobSpawning);
     if (this.cloudsRow) this.setRowVal(this.cloudsRow, o.showClouds ? '开' : '关', !o.showClouds);
     if (this.gravityRow) this.setRowVal(this.gravityRow, o.blockGravity ? '开' : '关', !o.blockGravity);
+    if (this.correctToolRow)
+      this.setRowVal(this.correctToolRow, o.requireCorrectTool ? '开' : '关', !o.requireCorrectTool);
     if (this.fireSpreadRow) this.setRowVal(this.fireSpreadRow, o.fireSpread ? '开' : '关', !o.fireSpread);
     if (this.weatherRow) this.setRowVal(this.weatherRow, o.weather ? '开' : '关', !o.weather);
     if (this.coldWaveRow) this.setRowVal(this.coldWaveRow, o.coldWave ? '开' : '关', !o.coldWave);
