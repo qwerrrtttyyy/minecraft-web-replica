@@ -131,6 +131,8 @@ export interface HostSessionOptions {
   readonly onAttackIntent?: (from: string, intent: AttackIntentBody) => void;
   /** 拾取意图出口（v6）：访客上报 PICKUP_INTENT 时调用；宿主复核后移除并广播 PICKUP_GRANTED */
   readonly onPickupIntent?: (from: string, body: PickupIntentBody) => void;
+  /** 死亡宣告出口（v6）：访客本地死亡后通知宿主，由宿主权威回播 PLAYER_DEATH */
+  readonly onDeathNotice?: (from: string) => void;
 }
 
 export class HostSession {
@@ -160,6 +162,7 @@ export class HostSession {
   private readonly onPeerState: HostSessionOptions['onPeerState'];
   private readonly onAttackIntent: HostSessionOptions['onAttackIntent'];
   private readonly onPickupIntent: HostSessionOptions['onPickupIntent'];
+  private readonly onDeathNotice: HostSessionOptions['onDeathNotice'];
   private closed = false;
 
   constructor(opts: HostSessionOptions) {
@@ -172,6 +175,7 @@ export class HostSession {
     this.onPeerState = opts.onPeerState;
     this.onAttackIntent = opts.onAttackIntent;
     this.onPickupIntent = opts.onPickupIntent;
+    this.onDeathNotice = opts.onDeathNotice;
     this.capacity = opts.capacity ?? DEFAULT_ROOM_CAPACITY;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
@@ -323,6 +327,8 @@ export class HostSession {
     } else if (msg.type === MESSAGE_TYPE.PICKUP_INTENT) {
       const body = decodePickupIntent(msg);
       if (body) this.onPickupIntent?.(from, body);
+    } else if (msg.type === MESSAGE_TYPE.PLAYER_DEATH_NOTICE) {
+      this.onDeathNotice?.(from);
     } else {
       this.onUnknownType?.(from, msg.type, msg.body);
     }
@@ -544,6 +550,12 @@ export class GuestSession {
   sendPickupIntent(body: PickupIntentBody): void {
     if (this.closed) return;
     this.transport.send(encodePickupIntentMessage(MESSAGE_TYPE.PICKUP_INTENT, body));
+  }
+
+  /** 死亡宣告出口（v6）：只带类型，位置与 keepInventory 由宿主按本端状态补齐后回播 */
+  sendDeathNotice(): void {
+    if (this.closed) return;
+    this.transport.send(encodeMessage(MESSAGE_TYPE.PLAYER_DEATH_NOTICE));
   }
 
   /** 心跳：告诉宿主「我应用到第几条了」，宿主据此补发丢掉的帧 */

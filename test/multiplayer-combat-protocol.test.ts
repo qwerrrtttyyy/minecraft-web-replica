@@ -204,6 +204,41 @@ describe('v6 战斗帧链路搬运', () => {
     expect(damage).toHaveBeenCalledWith(expect.objectContaining({ target: 'host', kind: 'attack' }));
   });
 
+  it('访客死亡宣告上达宿主；宿主可据此标记该 peer 死亡', async () => {
+    const { registry } = makePair();
+    const links = makeLinks(registry);
+    const notices: string[] = [];
+    links.host.onGuestDeath((from) => notices.push(from));
+
+    links.host.hostRoom(stubWorld());
+    links.guest.joinRoom(stubWorld(), '');
+    await flush();
+
+    links.guest.sendDeathNotice();
+    await flush();
+    expect(notices).toHaveLength(1);
+
+    // 宿主标记死亡：状态表该 peer 血量为 0，且表项保留（重生后可覆盖）
+    const peerId = notices[0];
+    links.host.markPlayerDead(peerId);
+    expect(links.host.getPlayerStates().get(peerId)?.hp).toBe(0);
+    expect(links.host.getPlayerStates().has(peerId)).toBe(true);
+
+    // 未加入时静默丢弃
+    const lone = new MultiplayerLink({
+      registry,
+      transport: 'test:pair',
+      pumpIntervalMs: 0,
+      positionIntervalMs: 0,
+      playerStateIntervalMs: 0,
+    });
+    expect(() => lone.sendDeathNotice()).not.toThrow();
+    lone.dispose();
+
+    links.host.dispose();
+    links.guest.dispose();
+  });
+
   it('宿主广播 DAMAGE / ENTITY_HURT / PLAYER_DEATH 全部到达访客侧订阅者', async () => {
     const { registry } = makePair();
     const links = makeLinks(registry);

@@ -208,3 +208,13 @@
   出站字节只与帧大小 × 帧数相关，预算窗口未触发丢弃。结论：协议 / 会话 / 预算层不是
   当前瓶颈候选，清扫优先级应来自真机 `PerfService.top`。数据与读法见 `docs/EXPERIMENTS.md` §16。
 - **待续**：C2 清扫与 C3 守卫需要真机帧率数据（浏览器组），本段只落地基线与口径。
+
+### PR-4c 访客死亡权威宣告（feat/multiplayer-v3，未合并）
+
+- 新增 `PLAYER_DEATH_NOTICE`（访客 → 宿主，无 body）：访客死亡是本地发生的（饥饿 /
+  远端伤害就地落账），但「谁死了」必须由宿主回播 `PLAYER_DEATH`，其他端才看得到。
+- `MultiplayerLink.markPlayerDead(id)`：把该 peer 的权威表现状态压到 0 血并通知订阅者，
+  表项保留（重生后状态帧自然覆盖）。
+- `core:multiplayer`：访客侧 `survival:death` → `sendDeathNotice()`；宿主侧收到后
+  `markPlayerDead` + 用远端位置广播 `PLAYER_DEATH`。
+- 测试：战斗协议套件补一条（6 例全绿）；任务卡校验含 `PLAYER_DEATH_NOTICE`。

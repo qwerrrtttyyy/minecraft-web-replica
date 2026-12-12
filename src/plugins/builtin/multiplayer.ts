@@ -106,13 +106,29 @@ export const multiplayerPlugin: PluginDefinition = {
       link.sendDamage({ target: 'host', amount, kind: k, source: cause });
     });
     const offLocalDeath = ctx.events.on('survival:death', ({ keepInventory }) => {
-      if (link.role !== 'host') return;
+      if (link.role === 'host') {
+        link.sendPlayerDeath({
+          id: link.selfId,
+          x: d.player.pos.x,
+          y: d.player.pos.y,
+          z: d.player.pos.z,
+          keepInventory: keepInventory ?? true,
+        });
+        return;
+      }
+      // 访客死亡是本地发生的（饥饿 / 远端伤害就地落账），必须报给宿主权威回播
+      if (link.role === 'guest' && link.isActive) link.sendDeathNotice();
+    });
+    // 宿主收到访客死亡宣告：把该 peer 的表现状态压到 0 血并广播 PLAYER_DEATH
+    const offGuestDeath = link.onGuestDeath((from) => {
+      const pos = link.getRemotePositions().get(from);
+      link.markPlayerDead(from);
       link.sendPlayerDeath({
-        id: link.selfId,
-        x: d.player.pos.x,
-        y: d.player.pos.y,
-        z: d.player.pos.z,
-        keepInventory: keepInventory ?? true,
+        id: from,
+        x: pos?.x ?? 0,
+        y: pos?.y ?? 0,
+        z: pos?.z ?? 0,
+        keepInventory: true,
       });
     });
     // 访客侧：指向自己的伤害就地落账（combat:damage-incoming 管道自动生效，护甲减伤免改）
@@ -244,6 +260,7 @@ export const multiplayerPlugin: PluginDefinition = {
       offGuestAttack();
       offLocalDamage();
       offLocalDeath();
+      offGuestDeath();
       offRemoteDamage();
       offRemoteDeath();
       clearInterval(pickupTimer);

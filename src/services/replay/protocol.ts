@@ -83,6 +83,11 @@ export const MESSAGE_TYPE = {
   PICKUP_INTENT: 20,
   /** 拾取结算（v6）：宿主 → 全员。by 为拾取者标识，只有本人入包 */
   PICKUP_GRANTED: 21,
+  /**
+   * 死亡宣告（v6）：访客 → 宿主（无 body）。访客的死亡是本地发生的（饥饿 / 远端伤害就地落账），
+   * 但「谁死了」必须由宿主权威广播，其他端才看得到；宿主回播时携带位置与 keepInventory。
+   */
+  PLAYER_DEATH_NOTICE: 22,
 } as const;
 
 const MAGIC_0 = 0x4d; /* 'M' */

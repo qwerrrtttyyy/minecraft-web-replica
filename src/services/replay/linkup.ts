@@ -258,6 +258,7 @@ export class MultiplayerLink {
   private readonly playerDeathListeners = new Set<(body: PlayerDeathBody) => void>();
   private readonly guestPickupListeners = new Set<(from: string, body: PickupIntentBody) => void>();
   private readonly pickupGrantedListeners = new Set<(body: PickupGrantedBody) => void>();
+  private readonly guestDeathListeners = new Set<(from: string) => void>();
   /** 本端位置采样源（插件从 Player 接入）；null 表示不同步位置 */
   private positionProvider: (() => PositionSample | null) | null = null;
   /** 上次实际发出去的快照，用于变化过滤 */
@@ -351,6 +352,7 @@ export class MultiplayerLink {
       // 攻击意图：交给外部仲裁器（core:multiplayer 装配根钩子）处理
       onAttackIntent: (from, intent) => this.emitGuestAttack(from, intent),
       onPickupIntent: (from, body) => this.emitGuestPickup(from, body),
+      onDeathNotice: (from) => this.emitGuestDeathNotice(from),
     });
     host.onNotice = (line) => this.log(line);
     this.host = host;
@@ -433,6 +435,17 @@ export class MultiplayerLink {
   /** 远端玩家状态表（键 = 对端 id；不含本端） */
   getPlayerStates(): ReadonlyMap<string, PlayerStateSample> {
     return this.remotePlayerStates;
+  }
+
+  /**
+   * 标记某对端死亡（v6）：把权威表现值压到 0 血，供 HUD / 后续重生对照。
+   * 不删除表项——重生后该 peer 的状态帧会自然覆盖回正常值。
+   */
+  markPlayerDead(id: string): void {
+    const prev = this.remotePlayerStates.get(id);
+    const next: PlayerStateSample = { hp: 0, food: prev?.food ?? 0, armor: prev?.armor ?? 0 };
+    this.remotePlayerStates.set(id, next);
+    this.emitPlayerState(id, next);
   }
 
   /** 订阅远端玩家状态变化（ HUD 用）；返回退订函数 */
@@ -533,6 +546,24 @@ export class MultiplayerLink {
   /** 宿主侧：广播拾取结算 */
   sendPickupGranted(body: PickupGrantedBody): void {
     this.host?.publishPickupGranted(body);
+  }
+
+  /** 宿主侧：订阅访客死亡宣告；返回退订函数 */
+  onGuestDeath(listener: (from: string) => void): () => void {
+    this.guestDeathListeners.add(listener);
+    return () => {
+      this.guestDeathListeners.delete(listener);
+    };
+  }
+
+  /** 访客侧：本地死亡后通知宿主（未加入时静默丢弃） */
+  sendDeathNotice(): void {
+    if (!this.isActive || !this.guest) return;
+    this.guest.sendDeathNotice();
+  }
+
+  private emitGuestDeathNotice(from: string): void {
+    for (const l of [...this.guestDeathListeners]) l(from);
   }
 
   /** 订阅拾取结算：只有 by 与本端标识一致的才入包 */
@@ -835,6 +866,7 @@ export class MultiplayerLink {
     this.playerDeathListeners.clear();
     this.guestPickupListeners.clear();
     this.pickupGrantedListeners.clear();
+    this.guestDeathListeners.clear();
     this.releaseSimulation?.();
     this.releaseSimulation = null;
     this.stopPlayerStatePump();
