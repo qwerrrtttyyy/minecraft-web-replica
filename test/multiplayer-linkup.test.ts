@@ -135,8 +135,8 @@ describe('MultiplayerLink', () => {
     let mobCb: ((e: MobLike) => void) | null = null;
     let despawnCb: ((netId: string) => void) | null = null;
     const source: HostEntitySource = {
-      listMobs: () => [],
-      listDrops: () => [],
+      eachMob: () => {},
+      eachDrop: () => {},
       setMobSpawned: (cb) => {
         mobCb = cb;
       },

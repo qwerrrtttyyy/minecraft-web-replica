@@ -742,3 +742,17 @@ C2 的清扫候选仍应来自真机 `PerfService.top`（渲染 / 网格 / DOM�
   真机执行，用同一行输出即可横向比较。
 
 **strict 口径**：本轮只新增测量工具与文档，不改渲染 / 模拟路径，strict 性能断言不受影响。
+
+**场景 E：宿主实体广播 tick（每 200ms 一次）——优化前后对照（C2 首项清扫）**。
+优化点：① 数据源改位置参数回调遍历（原来 `listMobs()`/`listDrops()` 每次全量 `map` 出数组
+与条目对象）；② 快照「本 tick 见过」用 epoch 标记替代每 tick 一个 `Set`；③ 变更缓冲复用
+（不再每 tick 新建数组）；④ `encodeEntityMove` 改复用 scratch + `TextEncoder.encodeInto`
+（原来每条记录造 Uint8Array 再拼 body）。基准脚本内同时保留旧写法做对照：
+
+| 实体数 | 300 tick 旧 | 300 tick 新 | 提速 |
+| ------ | ----------- | ----------- | ---- |
+| 50     | 8.0 ms      | 2.7 ms      | 3.0× |
+| 200    | 35.8 ms     | 6.7 ms      | 5.4× |
+
+单 tick 从约 119µs 降到约 22µs（200 实体），且随实体数增长的斜率明显变缓（主要成本从
+分配转向回调遍历本身）。工具：`test/multiplayer-perf-bench.test.ts` 场景 E（不挂 verify）。

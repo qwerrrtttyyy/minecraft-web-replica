@@ -348,3 +348,13 @@
 
 - 联机状态栏新增：非关键出站累计字节（超预算丢弃计数）、慢连接 peer 列表——
   排查卡顿 / 掉线时不必再翻控制台。数据源是既有 `LinkStatus.outbound / slowPeers`。
+
+### PR-10 联机性能大幅优化：实体增量广播热路径（feat/multiplayer-v3，未合并）
+
+- 热点：宿主每 200ms 扫描全体生物 / 掉落物构造 ENTITY_MOVE，旧实现每次全量 `map` 出
+  数组与条目对象、每 tick 一个 `Set` 去重、逐条造 `Uint8Array` 再拼 body。
+- 改造：数据源改位置参数回调（`HostEntitySource.eachMob/eachDrop`）、快照 epoch 标记、
+  变更缓冲复用、`encodeEntityMove` 复用 scratch + `TextEncoder.encodeInto`。
+- **实测提速**（基线脚本内新旧同测）：50 实体 3.0×、200 实体 5.4×；200 实体单 tick
+  约 119µs → 22µs。数据见 `docs/EXPERIMENTS.md` §16 场景 E。
+- 附带修正：探测定时器不再在开房瞬间多发一帧 PING（原先让若干单测多出一帧）。

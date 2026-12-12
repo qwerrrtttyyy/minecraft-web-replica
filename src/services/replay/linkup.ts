@@ -20,6 +20,7 @@ import {
   type DropLike,
   ENTITY_KIND,
   type EntityNetEvent,
+  type EntityPos,
   encodeEntityDespawn,
   encodeEntitySpawn,
   HostEntityBroadcaster,
@@ -165,8 +166,12 @@ export interface MultiplayerLinkOptions {
  * 由组装根把 `EntityManager` / `DropManager` 适配过来（或测试注入假源）。
  */
 export interface HostEntitySource {
-  listMobs(): readonly MobLike[];
-  listDrops(): readonly DropLike[];
+  /**
+   * 回调式遍历（位置参数）：广播器每 200ms 扫一次，连条目对象都不造。
+   * typeId / name 仅为兼容 spawn 钩子语义，移动帧只用 netId + pos + yaw。
+   */
+  eachMob(cb: (netId: string, typeId: string, pos: EntityPos, yaw: number) => void): void;
+  eachDrop(cb: (netId: string, name: string, pos: EntityPos) => void): void;
   setMobSpawned(cb: ((e: MobLike) => void) | null): void;
   setMobDespawned(cb: ((netId: string) => void) | null): void;
   setDropSpawned(cb: ((d: DropLike) => void) | null): void;
@@ -536,9 +541,9 @@ export class MultiplayerLink {
       this.pingTimer = 0;
       return;
     }
+    // 不立即发第一炮：开房瞬间帧多，交给第一个间隔（也避免单测里多出意外帧）
     if (this.pingTimer === 0) {
       this.pingTimer = setInterval(() => this.sendPingNow(), this.pingIntervalMs) as unknown as number;
-      this.sendPingNow();
     }
   }
 
@@ -752,11 +757,10 @@ export class MultiplayerLink {
       const frame = encodeEntityDespawn(ENTITY_KIND.DROP, netId);
       if (frame) this.sendEntityFrame(frame);
     });
-    const broadcaster = new HostEntityBroadcaster(
-      (data) => this.sendEntityFrame(data),
-      () => source.listMobs(),
-      () => source.listDrops(),
-    );
+    const broadcaster = new HostEntityBroadcaster((data) => this.sendEntityFrame(data), {
+      eachMob: source.eachMob,
+      eachDrop: source.eachDrop,
+    });
     broadcaster.start();
     const stop = (): void => {
       broadcaster.stop();

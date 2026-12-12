@@ -155,8 +155,14 @@ describe('宿主增量广播器（HostEntityBroadcaster）', () => {
     let drops: DropLike[] = [];
     const broadcaster = new HostEntityBroadcaster(
       (f) => frames.push(f),
-      () => mobs,
-      () => drops,
+      {
+        eachMob: (cb) => {
+          for (const m of mobs) cb(m.netId, m.typeId, m.pos, m.yaw);
+        },
+        eachDrop: (cb) => {
+          for (const d of drops) cb(d.netId, d.name, d.pos);
+        },
+      },
       200,
     );
     return {
@@ -227,12 +233,7 @@ describe('宿主增量广播器（HostEntityBroadcaster）', () => {
 
   it('intervalMs<=0 时不启动定时器（纯手动驱动）', () => {
     const h = setup();
-    const b = new HostEntityBroadcaster(
-      () => {},
-      () => [],
-      () => [],
-      0,
-    );
+    const b = new HostEntityBroadcaster(() => {}, { eachMob: () => {}, eachDrop: () => {} }, 0);
     b.start(); // 不应排定 interval
     b.stop();
     expect(h.frames).toHaveLength(0);
@@ -411,8 +412,8 @@ describe('宿主实体接线（MultiplayerLink.syncHostEntities）', () => {
       spawned: [] as MobLike[],
       despawned: [] as string[],
       source: {
-        listMobs: () => [] as MobLike[],
-        listDrops: () => [] as DropLike[],
+        eachMob: () => {},
+        eachDrop: () => {},
         setMobSpawned: (cb: ((m: MobLike) => void) | null) => {
           onSpawn = cb;
         },

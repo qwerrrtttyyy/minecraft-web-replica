@@ -274,15 +274,13 @@ export const multiplayerPlugin: PluginDefinition = {
     });
     // 宿主侧数据源：只在已开房且活跃时接线（link 内部判断），离开时由 link.dispose 收线
     const hostEntitySource: HostEntitySource = {
-      listMobs: () =>
-        d.entities.entities.map((e) => ({
-          netId: e.netId,
-          typeId: e.type.id,
-          pos: e.pos,
-          yaw: e.yaw,
-          baby: e.baby,
-        })),
-      listDrops: () => d.drops.items.map((i) => ({ netId: i.netId, name: i.name, pos: i.pos })),
+      // 零分配遍历（位置参数）：广播器每 200ms 调一次，连条目对象都不造
+      eachMob: (cb) => {
+        for (const e of d.entities.entities) cb(e.netId, e.type.id, e.pos, e.yaw);
+      },
+      eachDrop: (cb) => {
+        for (const i of d.drops.items) cb(i.netId, i.name, i.pos);
+      },
       setMobSpawned: (cb) => {
         d.entities.onEntitySpawned = cb
           ? (e) => cb({ netId: e.netId, typeId: e.type.id, pos: e.pos, yaw: e.yaw, baby: e.baby })

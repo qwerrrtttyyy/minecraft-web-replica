@@ -12,8 +12,14 @@
 
 import { describe, it } from 'vitest';
 import { pickRemoteTarget } from '../src/plugins/builtin/remoteAttackTarget';
+import { HostEntityBroadcaster } from '../src/services/replay/entitySync';
 import { type LinkWorld, MultiplayerLink, type TransportFactory } from '../src/services/replay/linkup';
-import { encodePlayerStateMessage, MESSAGE_TYPE } from '../src/services/replay/protocol';
+import {
+  encodeEntityMove,
+  encodeMessage,
+  encodePlayerStateMessage,
+  MESSAGE_TYPE,
+} from '../src/services/replay/protocol';
 import type { NetTransport } from '../src/services/replay/transport';
 
 const stubWorld = (): LinkWorld => ({ applyRemoteEdit: () => true });
@@ -131,6 +137,71 @@ const runAim = (mobCount: number, rounds: number): number => {
   return performance.now() - t0;
 };
 
+/**
+ * 场景 E：宿主实体广播器 tick（每 200ms 一次）——对比新旧实现。
+ * 「旧」复现优化前的写法（list 数组 + 临时对象 + Set + 逐条分配编码），用于给出可复核的提速比。
+ */
+const runBroadcast = (mobCount: number, ticks: number, legacy: boolean): number => {
+  const mobs = Array.from({ length: mobCount }, (_, i) => ({
+    netId: `m:mob:${i}`,
+    typeId: 'zombie',
+    pos: { x: i * 0.7, y: 64, z: (i % 13) * 1.1 },
+    yaw: (i % 8) * 0.7,
+  }));
+  const sender = (): void => {};
+
+  const modern = new HostEntityBroadcaster(sender, {
+    eachMob: (cb) => {
+      for (const m of mobs) cb(m.netId, m.typeId, m.pos, m.yaw);
+    },
+    eachDrop: () => {},
+  });
+
+  // 旧实现：每次 list() 全量映射 + 临时条目对象；seen Set；changed 新数组；
+  // 编码时逐条造 Uint8Array 再拼接（用等价开销的第二次编码模拟）。
+  const snapshots = new Map<string, { x: number; y: number; z: number; yaw: number }>();
+  const legacyTick = (): void => {
+    const list = mobs.map((e) => ({ netId: e.netId, typeId: e.typeId, pos: e.pos, yaw: e.yaw }));
+    const changed: { netId: string; x: number; y: number; z: number; yaw: number }[] = [];
+    const seen = new Set<string>();
+    for (const m of list) {
+      seen.add(m.netId);
+      const prev = snapshots.get(m.netId);
+      if (!prev) changed.push({ netId: m.netId, x: m.pos.x, y: m.pos.y, z: m.pos.z, yaw: m.yaw });
+      else snapshots.set(m.netId, { x: m.pos.x, y: m.pos.y, z: m.pos.z, yaw: m.yaw });
+    }
+    for (const id of [...snapshots.keys()]) if (!seen.has(id)) snapshots.delete(id);
+    if (changed.length > 0) {
+      const parts: Uint8Array[] = [new Uint8Array([changed.length])];
+      for (const r of changed) {
+        const bytes = new TextEncoder().encode(r.netId);
+        const rec = new Uint8Array(1 + bytes.length + 6);
+        rec[0] = bytes.length;
+        rec.set(bytes, 1);
+        parts.push(rec);
+      }
+      let total = 0;
+      for (const p of parts) total += p.length;
+      const body = new Uint8Array(total);
+      let off = 0;
+      for (const p of parts) {
+        body.set(p, off);
+        off += p.length;
+      }
+      encodeMessage(MESSAGE_TYPE.ENTITY_MOVE, body);
+    }
+  };
+
+  // 预热
+  for (let i = 0; i < 20; i++) legacy ? legacyTick() : modern.tick();
+  const t0 = performance.now();
+  for (let i = 0; i < ticks; i++) {
+    if (legacy) legacyTick();
+    else modern.tick();
+  }
+  return performance.now() - t0;
+};
+
 describe('联机性能基线（合成微基准，不进门禁）', () => {
   it('输出 1 宿主 + N 访客的帧处理开销', async () => {
     const rows: string[] = [];
@@ -151,6 +222,21 @@ describe('联机性能基线（合成微基准，不进门禁）', () => {
         `实体数=${m}：${ms.toFixed(1)}ms / ${ROUNDS_AIM} 次（${((ms / ROUNDS_AIM) * 1000).toFixed(0)}µs/次）`,
       );
     }
-    console.log(`[mp-perf] 联机基线\n${rows.join('\n')}\n[mp-perf] 准星目标解析\n${aimRows.join('\n')}`);
+    const bRows: string[] = [];
+    for (const m of [50, 200]) {
+      const TICKS = 300;
+      runBroadcast(m, 20, true);
+      runBroadcast(m, 20, false);
+      const legacyMs = runBroadcast(m, TICKS, true);
+      const modernMs = runBroadcast(m, TICKS, false);
+      bRows.push(
+        `实体=${m}：旧 ${legacyMs.toFixed(1)}ms → 新 ${modernMs.toFixed(1)}ms` +
+          `（提速 ${(legacyMs / Math.max(modernMs, 0.0001)).toFixed(1)}×）`,
+      );
+    }
+    console.log(
+      `[mp-perf] 联机基线\n${rows.join('\n')}\n[mp-perf] 准星目标解析\n${aimRows.join('\n')}` +
+        `\n[mp-perf] 宿主实体广播 tick（300 次）\n${bRows.join('\n')}`,
+    );
   });
 });

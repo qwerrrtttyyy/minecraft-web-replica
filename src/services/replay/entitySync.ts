@@ -163,32 +163,41 @@ export function decodeEntityDespawn(msg: DecodedMessage): EntityDespawnEvent | n
   return { kind, netId: id.s };
 }
 
-/** 批量位移帧；无记录返回 null */
+/**
+ * 移动帧编码的复用缓冲：每 tick 只增长一次，不再逐条造临时数组 / 拼接数组。
+ * body 最终仍由 `encodeMessage` 拷进新帧（scratch 下一 tick 会被覆盖）。
+ */
+let moveScratch = new Uint8Array(128);
+
+const ensureScratch = (need: number): void => {
+  if (moveScratch.length >= need) return;
+  let cap = moveScratch.length;
+  while (cap < need) cap *= 2;
+  moveScratch = new Uint8Array(cap);
+};
+
+/** 批量位移帧；无有效记录返回 null */
 export function encodeEntityMove(records: readonly EntityMoveRecord[]): Uint8Array | null {
   if (records.length === 0 || records.length > 255) return null;
-  const parts: Uint8Array[] = [new Uint8Array([records.length])];
+  let need = 1;
+  for (const r of records) need += 1 + Math.max(1, r.netId.length * 3) + 6;
+  ensureScratch(need);
+  let pos = 1;
+  let writtenCount = 0;
   for (const r of records) {
-    const bytes = textEncoder.encode(r.netId);
-    if (bytes.length === 0 || bytes.length > 255) continue;
-    const rec = new Uint8Array(1 + bytes.length + 6);
-    rec[0] = bytes.length;
-    rec.set(bytes, 1);
-    writeI16(rec, 1 + bytes.length, quantizeAxis(r.x));
-    writeI16(rec, 3 + bytes.length, quantizeAxis(r.z));
-    rec[5 + bytes.length] = quantizeY(r.y);
-    rec[6 + bytes.length] = encodeYaw(r.yaw);
-    parts.push(rec);
+    const written = textEncoder.encodeInto(r.netId, moveScratch.subarray(pos + 1)).written ?? 0;
+    if (written === 0 || written > 255) continue;
+    moveScratch[pos] = written;
+    writeI16(moveScratch, pos + 1 + written, quantizeAxis(r.x));
+    writeI16(moveScratch, pos + 3 + written, quantizeAxis(r.z));
+    moveScratch[pos + 5 + written] = quantizeY(r.y);
+    moveScratch[pos + 6 + written] = encodeYaw(r.yaw);
+    pos += 1 + written + 6;
+    writtenCount++;
   }
-  if (parts.length === 1) return null;
-  let total = 0;
-  for (const part of parts) total += part.length;
-  const body = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) {
-    body.set(part, offset);
-    offset += part.length;
-  }
-  return encodeMessage(MESSAGE_TYPE.ENTITY_MOVE, body);
+  if (writtenCount === 0) return null;
+  moveScratch[0] = writtenCount;
+  return encodeMessage(MESSAGE_TYPE.ENTITY_MOVE, moveScratch.subarray(0, pos));
 }
 
 export function decodeEntityMove(msg: DecodedMessage): EntityMoveRecord[] | null {
@@ -244,6 +253,17 @@ interface Snapshot {
   y: number;
   z: number;
   yaw: number;
+  /** 本 tick 处理标记（避免每 tick 造 Set） */
+  epoch: number;
+}
+
+/**
+ * 广播器数据源：位置参数回调式遍历——连条目对象都不造（每 200ms × 全体实体）。
+ * baby / name 仅为兼容 spawn 钩子语义，移动帧用不到。
+ */
+export interface BroadcasterSources {
+  eachMob: (cb: (netId: string, typeId: string, pos: EntityPos, yaw: number) => void) => void;
+  eachDrop: (cb: (netId: string, name: string, pos: EntityPos) => void) => void;
 }
 
 const angleDelta = (a: number, b: number): number => {
@@ -262,21 +282,17 @@ const MOVE_ANGLE_EPS = 0.05;
  */
 export class HostEntityBroadcaster {
   private readonly send: (data: Uint8Array) => void;
-  private readonly mobs: () => readonly MobLike[];
-  private readonly drops: () => readonly DropLike[];
+  private readonly sources: BroadcasterSources;
   private readonly snapshots = new Map<string, Snapshot>();
+  /** 复用的变更缓冲：只有真正移动的条目才会产生新记录对象 */
+  private readonly changed: EntityMoveRecord[] = [];
+  private epoch = 0;
   private timer = 0;
   private intervalMs: number;
 
-  constructor(
-    send: (data: Uint8Array) => void,
-    mobs: () => readonly MobLike[],
-    drops: () => readonly DropLike[],
-    intervalMs = 200,
-  ) {
+  constructor(send: (data: Uint8Array) => void, sources: BroadcasterSources, intervalMs = 200) {
     this.send = send;
-    this.mobs = mobs;
-    this.drops = drops;
+    this.sources = sources;
     this.intervalMs = intervalMs;
   }
 
@@ -293,28 +309,30 @@ export class HostEntityBroadcaster {
 
   /** 单次扫描（定时器驱动；测试可直接调） */
   tick(): void {
-    const changed: EntityMoveRecord[] = [];
-    const seen = new Set<string>();
+    this.epoch++;
+    const changed = this.changed;
+    changed.length = 0;
     const consider = (netId: string, pos: EntityPos, yaw: number): void => {
-      seen.add(netId);
       const prev = this.snapshots.get(netId);
       if (prev) {
+        if (prev.epoch === this.epoch) return; // 本 tick 已处理过同一句柄
         const dx = pos.x - prev.x;
         const dy = pos.y - prev.y;
         const dz = pos.z - prev.z;
         if (dx * dx + dy * dy + dz * dz <= MOVE_EPS_SQ && angleDelta(prev.yaw, yaw) <= MOVE_ANGLE_EPS) {
+          prev.epoch = this.epoch; // 没动：只更新“本 tick 见过”，不进帧
           return;
         }
       }
-      this.snapshots.set(netId, { x: pos.x, y: pos.y, z: pos.z, yaw });
+      this.snapshots.set(netId, { x: pos.x, y: pos.y, z: pos.z, yaw, epoch: this.epoch });
       changed.push({ netId, x: pos.x, y: pos.y, z: pos.z, yaw });
     };
-    for (const m of this.mobs()) consider(m.netId, m.pos, m.yaw);
-    for (const d of this.drops()) consider(d.netId, d.pos, 0);
+    this.sources.eachMob((netId, _typeId, pos, yaw) => consider(netId, pos, yaw));
+    this.sources.eachDrop((netId, _name, pos) => consider(netId, pos, 0));
 
     // 已消失的快照不再发（despawn 事件由钩子负责），顺手清掉防内存长尾
-    for (const id of [...this.snapshots.keys()]) {
-      if (!seen.has(id)) this.snapshots.delete(id);
+    for (const [id, snap] of this.snapshots) {
+      if (snap.epoch !== this.epoch) this.snapshots.delete(id);
     }
 
     const frame = encodeEntityMove(changed);

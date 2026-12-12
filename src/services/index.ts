@@ -165,6 +165,7 @@ export { CHUNK_SIZE, createReassembler, needsChunking, splitFrame } from './repl
 export type { NetEdit, RemoteWorld } from './replay/editLog';
 /** v1.6.0-beta.3 联机基础：序号化编辑日志、传输抽象、协议与会话状态机 */
 export { EditLog } from './replay/editLog';
+export type { BroadcasterSources, DropLike, EntityPos, MobLike } from './replay/entitySync';
 export type { LinkStatus, LinkWorld, PlayerStateSample, TransportFactory } from './replay/linkup';
 export { MultiplayerLink, trimSignalsWhenConnected } from './replay/linkup';
 export type { WorldSimulationPolicy } from './replay/policy';
