@@ -295,6 +295,9 @@ export const multiplayerPlugin: PluginDefinition = {
       clearInterval(mobTimer);
       offGuestPickup();
       offPickupGranted();
+      // 玩家身上的远程攻击钩子随插件停用一并摘掉，避免残留闭包指向已销毁的 link
+      d.player.remoteAttackTarget = undefined;
+      d.player.onRemoteAttack = undefined;
       stateHud?.dispose();
       unregister();
       removeFrameSystem();
