@@ -218,3 +218,10 @@
 - `core:multiplayer`：访客侧 `survival:death` → `sendDeathNotice()`；宿主侧收到后
   `markPlayerDead` + 用远端位置广播 `PLAYER_DEATH`。
 - 测试：战斗协议套件补一条（6 例全绿）；任务卡校验含 `PLAYER_DEATH_NOTICE`。
+
+### PR-6b 基线补充：准星目标解析（feat/multiplayer-v3，未合并）
+
+- `test/multiplayer-perf-bench.test.ts` 增场景 C：按住攻击键时每帧调用一次的
+  `pickRemoteTarget`，对照镜像实体数 0 / 8 / 32。
+- 实测：单次约 0.16~0.5 µs，32 个镜像也不到 0.5 µs（≈帧预算的 0.003%），
+  且随数量几乎不增长。结论是不需要优化；数据与读法补入 `docs/EXPERIMENTS.md` §16。

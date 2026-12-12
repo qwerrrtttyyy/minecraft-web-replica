@@ -11,6 +11,7 @@
  */
 
 import { describe, it } from 'vitest';
+import { pickRemoteTarget } from '../src/plugins/builtin/remoteAttackTarget';
 import { type LinkWorld, MultiplayerLink, type TransportFactory } from '../src/services/replay/linkup';
 import { encodePlayerStateMessage, MESSAGE_TYPE } from '../src/services/replay/protocol';
 import type { NetTransport } from '../src/services/replay/transport';
@@ -106,6 +107,27 @@ const run = async (guestCount: number): Promise<{ stateMs: number; entityMs: num
   return { stateMs, entityMs, outboundBytes };
 };
 
+/** 场景 C：访客准星目标解析（按住攻击键时每帧调用一次） */
+const runAim = (mobCount: number, rounds: number): number => {
+  const players = new Map([['host', { x: 2, y: 1, z: -3 }]]);
+  const mobs = new Map<string, { x: number; y: number; z: number }>();
+  for (let i = 0; i < mobCount; i++) {
+    mobs.set(`m-${i}`, { x: (i % 7) * 1.3 - 4, y: 0.8, z: -2 - Math.floor(i / 7) });
+  }
+  const input = {
+    role: 'guest' as const,
+    isActive: true,
+    eye: { x: 0, y: 1.6, z: 0 },
+    dir: { x: 0, y: 0, z: -1 },
+    players,
+    mobs,
+  };
+  for (let i = 0; i < 1000; i++) pickRemoteTarget(input); // 预热
+  const t0 = performance.now();
+  for (let i = 0; i < rounds; i++) pickRemoteTarget(input);
+  return performance.now() - t0;
+};
+
 describe('联机性能基线（合成微基准，不进门禁）', () => {
   it('输出 1 宿主 + N 访客的帧处理开销', async () => {
     const rows: string[] = [];
@@ -117,6 +139,15 @@ describe('联机性能基线（合成微基准，不进门禁）', () => {
           `（出站 ${(outboundBytes / 1024).toFixed(1)} KiB）`,
       );
     }
-    console.log(`[mp-perf] 联机基线\n${rows.join('\n')}`);
+    const aimRows: string[] = [];
+    for (const m of [0, 8, 32]) {
+      const ROUNDS_AIM = 20000;
+      runAim(m, 1000);
+      const ms = runAim(m, ROUNDS_AIM);
+      aimRows.push(
+        `实体数=${m}：${ms.toFixed(1)}ms / ${ROUNDS_AIM} 次（${((ms / ROUNDS_AIM) * 1000).toFixed(0)}µs/次）`,
+      );
+    }
+    console.log(`[mp-perf] 联机基线\n${rows.join('\n')}\n[mp-perf] 准星目标解析\n${aimRows.join('\n')}`);
   });
 });
