@@ -145,29 +145,33 @@ register ──► registered ──► enable ──► [递归启用依赖] �
                                               (teardown + 订阅清理)
 ```
 
-| 权限               | 放行能力                                                                                                                    |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `world:write`      | `world.setBlock` / `tnt.ignite` / `entities.spawn`                                                                          |
-| `player:write`     | `player.teleport` / `setFly` / `break` / `place` / `setCamera`；`survival.setMode` / `respawn` / `give` / `damage` / `heal` |
-| `save:write`       | `save.import` / `setProvider`                                                                                               |
-| `api:emit`         | `CraftAPI.emit`、`ctx.events.emit`、`api.events.scope(...).emit`                                                            |
-| `blocks:register`  | `registerBlock` / `registerTile` / `registerEntity` / `setGenerator` / `blocks.register`                                    |
-| `recipes:register` | `registerRecipe` / `registerSmelt` / `registerFuel`（数据表注册口）                                                         |
-| `tuning:register`  | `registerFood` / `registerFlammable`（数值注册口）                                                                          |
-| `time:write`       | `time.set` / `time.setDayLength`                                                                                            |
-| `settings:write`   | `settings.renderDistance` / `sensitivity` / `fov` / `sound`                                                                 |
-| `plugins:manage`   | `plugins.register` / `enable` / `disable` / `unload`（`list` 只读）                                                         |
+| 权限               | 放行能力                                                                                                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `world:write`      | `world.setBlock` / `decorate` / `tnt.ignite` / `entities.spawn`                                                                                                                    |
+| `player:write`     | `player.teleport` / `setFly` / `break` / `place` / `setCamera`；`survival.setMode` / `respawn` / `give` / `damage` / `heal`                                                        |
+| `save:write`       | `save.export` / `import` / `exportFile` / `importFile` / `setProvider`                                                                                                             |
+| `api:emit`         | `CraftAPI.emit`、`ctx.events.emit`、`api.events.scope(...).emit`                                                                                                                   |
+| `blocks:register`  | `registerBlock` / `registerTile` / `registerEntity` / `setGenerator` / `blocks.register`                                                                                           |
+| `recipes:register` | `registerRecipe` / `registerSmelt` / `registerFuel`（数据表注册口）                                                                                                                |
+| `tuning:register`  | `registerFood` / `registerFlammable`（数值注册口）                                                                                                                                 |
+| `time:write`       | `time.set` / `time.setDayLength`                                                                                                                                                   |
+| `settings:write`   | `settings.*`（渲染距离 / 灵敏度 / FOV / 声音 / 音量 / 画质 / 粒子 / 自动跳跃 / 调试面板 / 贪婪合并 / mesher 线程 / 自动保存间隔 / 导入设置）；`input.setBinding` / `resetBindings` |
+| `plugins:manage`   | `plugins.register` / `enable` / `disable` / `unload` / `reload` / `enableAll` / `install`（`list` / `get` / `stats` 只读）                                                         |
+| `wasm:use`         | `wasm.setEnabled` / `call` / `callModule` / `registerModule` / `unregisterModule`                                                                                                  |
+| `botany:register`  | `botany.registerPlant` / `unregisterPlant` / `registerRule` / `unregisterRules` / `pollinate`                                                                                      |
 
-未声明的写能力在插件上下文里会抛错（读能力默认全开）。写入口集中登记在
-`PluginService.ts` 的 `WRITE_CAPABILITIES` 表中，新增能力时同步维护该表，避免
-「加了写入口忘了加拦截」。初始化失败被隔离为 `failed` 并发出 `plugin:error`，
+未声明的写能力在插件上下文里会抛错（读能力默认全开）。上表与
+`PluginService.ts` 的 `WRITE_CAPABILITIES` 是同一事实的两种呈现，由
+`test/permission-table-check.cjs` 机械校验双向锁定（写必入表 / 读不入表 /
+未分类即失败）；新增能力请只改权限表，避免「加了写入口忘了加拦截」。初始化失败被隔离为 `failed` 并发出 `plugin:error`，
 **不会拖垮启动流程**。
 
 **权限边界**：`api:emit` 同时约束 `ctx.events` 与 `api.events.scope()` 派生的子通道；
 `api.on / off`、`api.events.waitFor / onAny` 都归属插件通道，停用时一并清理。
 manifest 在 `register` 时做防御性拷贝，`list() / get()` 返回的也是副本，插件无法
-改写自己的 `permissions`。`ctx.services` 与 `ctx.api.engine` 仍是受信内部对象，
-权限是护栏不是沙箱。
+改写自己的 `permissions`。`ctx.services` 仍是受信内部对象；`ctx.api.engine` 自 v1.6.6
+起只是只读诊断视图（`isMobile / fps / elapsed / basePixelRatio / aaMode`），引擎句柄
+与写入口不再对插件开放。权限是护栏不是沙箱。
 
 **停用与级联**：`disable(A)` / `unload(A)` 默认做反向依赖保护——若仍有启用中的插件依赖 A
 则抛错，要求先停用依赖方；显式传 `force=true`（含 `reload(A)`、`dispose()`）才会递归停用
@@ -520,7 +524,7 @@ Worker 都确认当前 `revision` 后才为 true。运行时注册方块 / 纹�
 | `structures` | 村庄小屋 / 废弃矿井 / 地牢（按世界网格哈希放置）                              | 跨区块裁剪与树木同样确定；模板按世界网格哈希固定   |
 
 地表 / 填充 / 装饰 / 浅滩黏土 / 仙人掌 / 甘蔗 / 树种 / 水下植物 / 睡莲 / 南瓜由
-`BIOME_PROFILES`（35 个群系）统一描述，构造时解析为方块 id；`TERRAIN_STAGES` 与实例
+`BIOME_PROFILES`（38 个群系）统一描述，构造时解析为方块 id；`TERRAIN_STAGES` 与实例
 `stageNames` 是对外可读的契约，`test/terrain-system.test.ts` 直接断言阶段顺序与
 配置表驱动的自然生成位置。
 

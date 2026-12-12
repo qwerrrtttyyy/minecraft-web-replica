@@ -38,7 +38,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 | `test:perf-services`   | 高性能服务体系 32 项：逐系统耗时采样 + 分阶段 / 优先级 / 软帧预算调度（纯逻辑）                                                                                                                                                                                                  |
 | `test:worker-pool`     | Worker 池构造失败整体回退的注入式回归                                                                                                                                                                                                                                            |
 | `test:edits`           | 编辑差分数值分桶：负坐标 / 跨区块边界 / 覆盖 / 存档导出                                                                                                                                                                                                                          |
-| `test:terrain-system`  | 方块扩充（矿产 178~180 + 簇花 189 + 极寒冰 198~200 + 深邃之海 201~229 + 热带风光 230~255 + 荒芜的大陆 256~280 + 沙漠与绿洲 281~290 + 草原生态 291~294 + 山地之王 / 遥远的地平线 295~306，总数 278）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 35 群系、新矿脉与紫水晶晶洞、143 组 |
+| `test:terrain-system`  | 方块扩充（矿产 178~180 + 簇花 189 + 极寒冰 198~200 + 深邃之海 201~229 + 热带风光 230~255 + 荒芜的大陆 256~280 + 沙漠与绿洲 281~290 + 草原生态 291~294 + 山地之王 / 遥远的地平线 295~306，总数 278）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 38 群系、新矿脉与紫水晶晶洞、143 组 |
 | `test:photo`           | 摄影模式纯逻辑 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                                                                                                                                                         |
 | `test:experiments3d`   | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包首帧与 ZIP 过滤上限                                                                                                                                                                                                               |
 | `test:jei:vitest`      | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索），独立入口未挂 `verify`                                                                                                                                                                                                          |
@@ -53,6 +53,8 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 | `test:desert`          | 沙漠与绿洲：id 段 281~290、2 沙漠群系实证（沙丘 / 绿洲）、芦苇·仙人掌蔓延、沙漠热应激 / 沙暴纯逻辑 60+ 项                                                                                                                                                                        |
 | `test:desert-perf`     | 沙漠与绿洲每拍成本守卫：蔓延 + 热应激 + 沙暴开 / 关对照，min-of-5 取最小值，阈值 50ms                                                                                                                                                                                            |
 | `test:prairie`         | 草原生态：方块段 291~294、地标结构、动物群刷新、生成概率                                                                                                                                                                                                                         |
+| `test:continent`       | 1.7.0 大陆：256 格高度、稀有大陆板块与 3 高地群系、高原消耗 / 寒冷、四种生物与资源闭环                                                                                                                                                                                           |
+| `test:planet`          | 1.7.0 行星式世界：双轴环绕 / 周期生成与接缝光照 / 环游 / 存档 / DOM 创建                                                                                                                                                                                                         |
 | `test:snowpeak`        | 山地之王：id 段 295~302、雪峰群系实证、霜岩 / 冰晶建材与雪峰植物                                                                                                                                                                                                                 |
 | `test:distant-horizon` | 遥远的地平线：id 段 303~306、远山脊 / 礁屿群系实证、脊岩与礁珊瑚                                                                                                                                                                                                                 |
 | `test:plant-energy`    | 植物内在能量：代谢 / 蓄能 / 开花 / 采集 / 根系共享 54 组                                                                                                                                                                                                                         |
@@ -81,7 +83,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 
 「地脉苏醒」（#90，原分支 `1.7.0-alpha.2`，集成时按「迭代版号不快进」收敛为 `1.6.7`）更新后：新增 `test:geology` 挂入 verify 与 verify:node（gameplay 组 / CI 阶段 6）；**零新增方块 id / 零新增群系 / 零新增存档字段**，`RELEASE` 保持 `v1`。设计契约见 `docs/GEO-UPDATE.md`，调度见 `docs/GEO-UPDATE-PLAN.md`。
 
-最终集成（1.6.7）后：群系 **35**（新增雪峰 / 远山脊 / 礁屿），内置方块 **278**、最大 id **306**；内置插件「飘摇的植物」占 **307~314**，mod 分配器起点后移到 **315**（容量 **65221**）；`test:prairie` / `test:snowpeak` / `test:distant-horizon` / `test:sway-plants` / `test:save-migration` 均已挂入 verify 与 verify:node。
+最终集成（1.6.7）后：群系 **38**（新增雪峰 / 远山脊 / 礁屿与 1.7.0 大陆 3 高地群系），内置方块 **278**、最大 id **306**；内置插件「飘摇的植物」占 **307~314**，mod 分配器起点后移到 **315**（容量 **65221**）；`test:prairie` / `test:snowpeak` / `test:distant-horizon` / `test:sway-plants` / `test:save-migration` / `test:continent` 均已挂入 verify 与 verify:node。
 
 **执行顺序**：纯逻辑测试全部由 Vitest 直吃 `src` TS，无快照前置；`npm run test:vitest` 覆盖全部 `test/*.test.ts`，`verify:node` 为本地 Node 侧门禁。
 
@@ -134,7 +136,7 @@ src/
 **依赖方向单向**：`main → services → 业务模块`。`api/` 只做适配；
 插件只依赖 `PluginContext`，**不 import 引擎内部实现**。
 
-关键常量（`src/core/types.ts`）：`CHUNK_SIZE=16`、`WORLD_HEIGHT=80`、`SEA_LEVEL=30`。
+关键常量（`src/core/types.ts`）：`CHUNK_SIZE=16`、`WORLD_HEIGHT=256`（1.7.0 大陆，16 个 16³ section）、`SEA_LEVEL=30`。
 
 ---
 
@@ -157,7 +159,7 @@ src/
    不要散进 UI 或 main.ts。材料标识用方块名 / `item:xxx`；背包键与材料标识的转换
    只放在组装根的 `craftingHost`。合成匹配必须严格：多一个不相干材料就不该匹配。
 4. **地形规则进配置表**：地表 / 填充 / 花草 / 浅滩黏土 / 仙人掌 / 甘蔗一律写进
-   `BIOME_PROFILES`（35 个群系，含花之森林、冰川、4 个深邃之海海洋群系、3 个热带群系、3 个荒芜群系、2 个沙漠群系、草原生态，以及雪峰与远山脊 / 礁屿），不要在阶段里散落 `if (biome === ...)`。
+   `BIOME_PROFILES`（38 个群系，含花之森林、冰川、4 个深邃之海海洋群系、3 个热带群系、3 个荒芜群系、2 个沙漠群系、草原生态、雪峰与远山脊 / 礁屿，以及 1.7.0 大陆的 3 个高地群系），不要在阶段里散落 `if (biome === ...)`。
 5. **生成阶段顺序是契约**：`TERRAIN_STAGES = ['columns', 'ores', 'trees', 'decorate', 'structures']`，
    插入新阶段要同步更新阶段顺序断言。
 6. **数据 / 渲染解耦**：Worker 侧只允许依赖 `MeshSource` / `MeshSnapshot` 纯数据，

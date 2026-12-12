@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'vitest';
+import type { PluginContext } from '../src/services/plugins/PluginContext';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 void __dirname;
@@ -73,6 +74,9 @@ describe('plugin-v2', () => {
       registerTile() {},
       registerEntity() {},
       setGenerator() {},
+      // 透传注册事务（真实实现见 src/api/CraftAPI.ts）
+      batch: (fn: () => unknown) => fn(),
+      batchAsync: (fn: () => Promise<unknown>) => fn(),
       on() {
         return () => {};
       },
@@ -318,7 +322,7 @@ describe('plugin-v2', () => {
       // ---------- 上下文 ----------
       await ok('ctx.manifest 冻结快照 / apiVersion 注入', async () => {
         const { ps } = make();
-        let seen: any;
+        let seen: PluginContext | undefined;
         ps.register({
           manifest: { id: 'p:ctx', capabilities: ['demo.ctx'] },
           setup(ctx) {
@@ -336,7 +340,7 @@ describe('plugin-v2', () => {
         const storage = new MemoryPluginStorageProvider();
         storage.write('p:cfg', { config: { b: 9, c: 10 } });
         const { ps } = make({ storage });
-        let cfg: any;
+        let cfg: Readonly<Record<string, unknown>> | undefined;
         ps.register({
           manifest: { id: 'p:cfg', config: { a: 1, b: 2 } },
           setup(ctx) {
@@ -448,7 +452,7 @@ describe('plugin-v2', () => {
 
       await ok('worldgen:column 扩展点要求 world:write', async () => {
         const { ps } = make();
-        let ctx: any;
+        let ctx: PluginContext | undefined;
         ps.register({
           manifest: { id: 'p:ext' },
           setup(c) {
@@ -462,7 +466,7 @@ describe('plugin-v2', () => {
 
       await ok('ctx.extensions 不能派发宿主扩展点或撤销他人注册', async () => {
         const { ps } = make();
-        let ctx: any;
+        let ctx: PluginContext | undefined;
         ps.register({
           manifest: { id: 'p:ext2', permissions: ['world:write'] },
           setup(c) {
@@ -490,7 +494,7 @@ describe('plugin-v2', () => {
 
       await ok('ctx.services 默认拒绝 CraftAPI / Events / BuiltinDeps 等原始令牌', async () => {
         const { ps } = make();
-        let ctx: any;
+        let ctx: PluginContext | undefined;
         ps.register({
           manifest: { id: 'p:svc' },
           setup(c) {
@@ -510,7 +514,7 @@ describe('plugin-v2', () => {
         const { ps, container } = make();
         const deps = { marker: 'builtin' };
         container.provide({ key: 'builtin-deps' }, deps);
-        let got: any;
+        let got: unknown;
         ps.registerBuiltin({
           manifest: { id: 'core:test-builtin' },
           setup(c) {

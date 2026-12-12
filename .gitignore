@@ -30,9 +30,11 @@ coverage/
 /.chainguard/
 /.claude/
 /.kilo/
+/.commandcode/
 /.ef-plan.*
 /agent/
 /core/
+/agentmesh/
 /lua-5.5.0/
 /lua55_bench.lua
 /mcr-dl/

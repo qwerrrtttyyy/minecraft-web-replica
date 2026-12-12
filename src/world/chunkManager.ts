@@ -4,10 +4,12 @@ import {
   CHUNK_SIZE,
   chunkKey,
   parseSectionKey,
+  parseSectionKeyInto,
   SECTION_HEIGHT,
   SECTIONS,
   type System,
   sectionKey,
+  WORLD_HEIGHT,
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { EventService } from '../services/events';
@@ -392,6 +394,16 @@ function injectSway(
     );
 }
 
+/** 每帧脏队列条目；对象由 ChunkManager.dirtyPool 复用，勿跨帧持有引用 */
+interface DirtyEntry {
+  x: number;
+  sy: number;
+  z: number;
+  d2: number;
+  refresh: boolean;
+  out: boolean;
+}
+
 /**
  * 区块流式加载：按玩家位置生成 / 网格化 / 卸载。
  *
@@ -404,6 +416,7 @@ function injectSway(
  * ?workers=N 可覆盖），用 least-busy 把任务摊到多个 Worker，解除单 Worker 吞吐上限；
  * 任一 Worker 失败即整体回退主线程。结果按 wid 回显计数，保证计数与派发一致。
  */
+
 export class ChunkManager implements System {
   readonly name = 'chunks';
   renderDistance: number;
@@ -464,6 +477,14 @@ export class ChunkManager implements System {
   private inFlight = new Map<string, InFlight>();
   /** 视距外的脏标记暂存区：驻留网格可能在 R+2..R+8，配置失效后仍需靠近时重网格化 */
   private deferredDirty = new Set<string>();
+  /**
+   * 脏队列构建池（性能）：派发前把 world.dirty 全量转 DirtyEntry[]，快速移动时
+   * dirty 常驻数十条 —— 每帧等量新建 entry 与解析数组会给 GC 叠加稳定压力。
+   * entry 与列表按下标复用（仅本函数内消费，无跨帧引用）。
+   */
+  private dirtyPool: DirtyEntry[] = [];
+  private dirtyListBuf: DirtyEntry[] = [];
+  private dirtyKeyTmp: [number, number, number] = [0, 0, 0];
 
   // ---- 地形生成 Worker 池（与网格化池相互独立，避免互相抢活）----
   private genWorkers: Worker[] = [];
@@ -494,9 +515,9 @@ export class ChunkManager implements System {
   private readonly sortIntervalSec: number;
   private backpressureAcc = 0;
   private sortDirty = true;
-  /** 列级「是否已有任意 section 网格」：meshCount / 诊断统计用，避免每次遍历 5 个 section */
+  /** 列级「是否已有任意 section 网格」：meshCount / 诊断统计用，避免每次遍历全部 section */
   private readonly meshedColumns = new Set<string>();
-  /** 自愈扫描节流：每 0.25s 一次，不必每帧翻 512 列 × 5 段 */
+  /** 自愈扫描节流：每 0.25s 一次，不必每帧翻 512 列 × 16 段 */
   private healAcc = 0;
   /** 卸载扫描节流：与自愈同频，驻留策略不必每帧重算 */
   private evictAcc = 0;
@@ -789,7 +810,7 @@ export class ChunkManager implements System {
   get meshCount() {
     return this.meshedColumns.size;
   }
-  /** 已网格化的 section 数（诊断用：一列最多 5 个） */
+  /** 已网格化的 section 数（诊断用：一列最多 SECTIONS 个，当前为 16） */
   get sectionMeshCount() {
     return this.meshes.size;
   }
@@ -1001,6 +1022,37 @@ export class ChunkManager implements System {
     return list;
   }
 
+  /** 首次网格化前判断 section 自身是否全空；全空段不可能产生属于本段的面。 */
+  private isEmptySection(cx: number, cz: number, sy: number): boolean {
+    const chunk = this.world.getChunk(cx, cz);
+    if (!chunk?.generated) return false;
+    const y0 = sy * SECTION_HEIGHT;
+    for (let y = 0; y < SECTION_HEIGHT; y++) {
+      const wy = y0 + y;
+      if (wy >= WORLD_HEIGHT) break;
+      for (let z = 0; z < CHUNK_SIZE; z++) {
+        for (let x = 0; x < CHUNK_SIZE; x++) {
+          if (chunk.getBlockId(x, wy, z) !== 0) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /** 记录一个无几何空段，保持自愈扫描 / 卸载 / 诊断的既有记账语义。 */
+  private rememberEmptySection(key: string, cx: number, cz: number): void {
+    const old = this.meshes.get(key);
+    if (old) {
+      this.residentQuads -= old.quads;
+      this.residentVertices -= old.quads * 4;
+      this.disposeMeshes(old);
+    }
+    this.meshes.set(key, { quads: 0 });
+    const firstOfColumn = !this.meshedColumns.has(chunkKey(cx, cz));
+    this.meshedColumns.add(chunkKey(cx, cz));
+    if (firstOfColumn) this.events.emit('chunk:meshed', { cx, cz });
+  }
+
   /**
    * 请求一个区块的网格；同一 key 在途时复用记录（代次去重）。
    * wantPromise=false（流式调度的常态）时不分配 Promise，只有预载等待才要。
@@ -1009,6 +1061,13 @@ export class ChunkManager implements System {
     const key = sectionKey(cx, sy, cz);
     const existing = this.inFlight.get(key);
     if (existing) return wantPromise ? (existing.promise ?? this.adoptInFlight(existing)) : null;
+    // 高度扩到 256 后，地表以上绝大多数 section 全是空气。邻列生成 / 光照传播
+    // 会反复把这些段标脏；只要本段仍无方块，就不可能产生属于本段的面，
+    // 直接清掉可能存在的旧空记录并记账，不再发送快照或空 Worker 任务。
+    if (this.isEmptySection(cx, cz, sy)) {
+      this.rememberEmptySection(key, cx, cz);
+      return wantPromise ? Promise.resolve() : null;
+    }
     const generation = ++this.generation;
     const configRevision = this.configRevision;
     let resolve: () => void = () => {};
@@ -1273,7 +1332,7 @@ export class ChunkManager implements System {
     this.residentVertices += quads * 4;
     this.meshedColumns.add(chunkKey(cx, cz));
     this.sortDirty = true;
-    // 事件保持「每列一次」的旧语义：插件监听它做区块级刷新，5 段各发一次会放大 5 倍
+    // 事件保持「每列一次」的旧语义：插件监听它做区块级刷新，各 section 各发一次会放大通知量
     if (firstOfColumn) this.events.emit('chunk:meshed', { cx, cz });
   }
 
@@ -1485,17 +1544,15 @@ export class ChunkManager implements System {
       const camX = this.camera ? this.camera.position.x : 0;
       const camZ = this.camera ? this.camera.position.z : 0;
 
-      interface DirtyEntry {
-        x: number;
-        sy: number;
-        z: number;
-        d2: number;
-        refresh: boolean;
-        out: boolean;
-      }
-      const list: DirtyEntry[] = [];
+      // 池化构建：list 与 entry 全部按下标复用（见 dirtyPool 注释），逐键解析写入暂存数组
+      const list = this.dirtyListBuf;
+      list.length = 0;
+      let slot = 0;
       for (const key of this.world.dirty) {
-        const [x, sy, z] = parseSectionKey(key);
+        parseSectionKeyInto(key, this.dirtyKeyTmp);
+        const x = this.dirtyKeyTmp[0];
+        const sy = this.dirtyKeyTmp[1];
+        const z = this.dirtyKeyTmp[2];
         if (Math.abs(x - cx) > margin || Math.abs(z - cz) > margin) {
           // 远处脏标记暂存而非丢弃：invalidateConfig / 光照 flush 会标记缓冲区里的驻留
           // 网格，直接丢弃会让它们一直用旧几何，走近也不会修复（已有网格不触发自愈）。
@@ -1508,14 +1565,16 @@ export class ChunkManager implements System {
         const dz = z * CHUNK_SIZE + 8 - camZ;
         const dist = Math.hypot(dx, dz);
         const dot = dist > 1e-6 ? (dx * fwdX + dz * fwdZ) / dist : 1;
-        list.push({
-          x,
-          sy,
-          z,
-          d2: (x - cx) ** 2 + (z - cz) ** 2,
-          refresh: this.meshes.has(key),
-          out: dot < VIEW_DOT_THRESHOLD,
-        });
+        let it = this.dirtyPool[slot];
+        if (!it) it = this.dirtyPool[slot] = { x: 0, sy: 0, z: 0, d2: 0, refresh: false, out: false };
+        it.x = x;
+        it.sy = sy;
+        it.z = z;
+        it.d2 = (x - cx) ** 2 + (z - cz) ** 2;
+        it.refresh = this.meshes.has(key);
+        it.out = dot < VIEW_DOT_THRESHOLD;
+        list.push(it);
+        slot++;
       }
       list.sort(
         (a, b) => (a.refresh ? 1 : 0) - (b.refresh ? 1 : 0) || (a.out ? 1 : 0) - (b.out ? 1 : 0) || a.d2 - b.d2,
@@ -1609,7 +1668,7 @@ export class ChunkManager implements System {
       this.world.light.invalidate(chunk.cx, chunk.cz);
       this.world.unloadChunk(key);
       for (let sy = 0; sy < SECTIONS; sy++) this.world.dirty.delete(sectionKey(chunk.cx, sy, chunk.cz));
-      // deferredDirty 存的是 section key，卸载时要整列 5 个都清掉
+      // deferredDirty 存的是 section key，卸载时要整列全部 section 都清掉
       for (let sy = 0; sy < SECTIONS; sy++) this.deferredDirty.delete(sectionKey(chunk.cx, sy, chunk.cz));
       this.events.emit('chunk:unloaded', { cx: chunk.cx, cz: chunk.cz });
     }
@@ -1685,7 +1744,7 @@ export class ChunkManager implements System {
         const colX = cx + dx;
         const colZ = cz + dz;
         for (let sy = 0; sy < SECTIONS; sy++) this.world.dirty.delete(sectionKey(colX, sy, colZ));
-        // 一列 5 个 section 都完成才算这一列预载完成，进度按列走
+        // 一列全部 section 都完成才算这一列预载完成，进度按列走
         const parts: Promise<void>[] = [];
         for (let sy = 0; sy < SECTIONS; sy++) {
           parts.push(this.requestMesh(colX, colZ, sy, true) as Promise<void>);

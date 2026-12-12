@@ -84,7 +84,7 @@ export class PerfService implements Disposable {
 
   /** 设置整帧预算 ms；<=0 表示不统计超预算帧 */
   setBudget(ms: number): void {
-    this.budgetMs = ms > 0 ? ms : 0;
+    this.budgetMs = Math.max(0, ms);
   }
 
   get budget(): number {

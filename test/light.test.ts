@@ -23,7 +23,8 @@ describe('light', () => {
     const { BlockRegistry, registerBuiltinBlocks } = await import('../src/world/blocks');
 
     const CS = 16;
-    const H = 80;
+    // 替身缓冲必须与生产世界同高；旧硬编码 80 会在 WORLD_HEIGHT=256 时越界写入。
+    const H = (await import('../src/core/types')).WORLD_HEIGHT;
     const SURFACE = 32;
 
     const reg = new BlockRegistry();

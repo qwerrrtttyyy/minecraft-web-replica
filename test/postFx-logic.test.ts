@@ -1,11 +1,13 @@
 /**
  * 后处理（流光）纯逻辑回归：不触碰 WebGL / Chromium，只验证预设参数与 mood 平滑。
  */
+
+import type { Camera, Scene, WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { PostFxMood } from '../src/gfx/postFx';
 import { POST_FX_PRESET_PARAMS, PostFX } from '../src/gfx/postFx';
 
-const fake = {} as any;
+const fake = {};
 
 function mood(daylight: number, darkness: number, flash: number): PostFxMood {
   return { daylight, weatherDarkness: darkness, flash };
@@ -32,7 +34,7 @@ describe('POST_FX_PRESET_PARAMS', () => {
 
 describe('PostFX mood smoothing', () => {
   function activeFx() {
-    const fx = new PostFX(fake, fake, fake);
+    const fx = new PostFX(fake as unknown as WebGLRenderer, fake as unknown as Scene, fake as unknown as Camera);
     fx.active = true; // 未进入 composer 时 PostFX 静默忽略 mood
     return fx;
   }

@@ -26,6 +26,12 @@ export const SUITES = [
   // ---- 1. 静态门禁 ----
   { id: 'version', group: 'gate', cmd: 'npm run check:version', label: '双轨版本一致性' },
   { id: 'docs', group: 'gate', cmd: 'npm run check:docs', label: '文档一致性门禁' },
+  {
+    id: 'mods-static',
+    group: 'gate',
+    cmd: 'npm run check:mods',
+    label: 'mod 声明 / 生成物同步 / 图集容量预检',
+  },
   { id: 'suites-check', group: 'gate', cmd: 'node scripts/run-verify.mjs --check', label: '测试清单自检' },
   { id: 'ci-suites', group: 'gate', cmd: 'npm run test:ci-suites', label: 'CI 链覆盖守卫' },
   {
@@ -111,6 +117,18 @@ export const SUITES = [
     group: 'engine',
     cmd: 'npm run test:texture-spec',
     label: '纹理 spec 校验 / 参数化 painter 确定性 / 图集容量守卫',
+  },
+  {
+    id: 'mods',
+    group: 'engine',
+    cmd: 'npm run test:mods',
+    label: 'mod 分发层：schema / 生成器幂等 / 端到端注册 / 存档往返 / 图集预检',
+  },
+  {
+    id: 'planet',
+    group: 'engine',
+    cmd: 'npm run test:planet',
+    label: '行星拓扑 / 接缝生成与光照 / 环游 / 存档 / DOM 创建',
   },
   { id: 'retention', group: 'engine', cmd: 'npm run test:retention', label: '区块驻留 / 配置竞态' },
   { id: 'terrain-system', group: 'engine', cmd: 'npm run test:terrain-system', label: '方块表 / 群系 / 矿脉 139 组' },
@@ -204,6 +222,12 @@ export const SUITES = [
     cmd: 'npm run test:distant-horizon',
     label: '遥远的地平线：远山/礁屿群系 / 方块段 303~306 / 超视距 LOD',
   },
+  {
+    id: 'continent',
+    group: 'gameplay',
+    cmd: 'npm run test:continent',
+    label: '大陆：256 格高度 / 稀有大陆 / 3 高地群系 / 四种生物',
+  },
   { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
   { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
   { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归 + A2-6 穿戴闭环' },
@@ -244,6 +268,7 @@ export const MANUAL = {
   'test:armor': 'test:equipment 的兼容别名，同一脚本不重复跑',
   'test:content': '旧内容回归需要 three 运行时依赖，历史上未挂链；补了单组入口，验证通过前不进全量',
   'test:jei:vitest': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
+  'test:post-fx-logic': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
   'test:coverage':
     'test:vitest 的覆盖率变体（vitest run --coverage），CI 阶段 5 用它产出 lcov，本地全量仍走 test:vitest',
   'test:experiment': '手动 3D 实验，非回归断言',
@@ -262,6 +287,7 @@ export const TOOLS = [
   'test/tuning-baseline.mjs',
   'test/tuning-nodebench.mjs',
   'test/mesher-fixture.ts',
+
   'test/experiment-post.mjs',
 ];
 

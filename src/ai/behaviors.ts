@@ -137,6 +137,113 @@ export const scorpionBehavior = {
   },
 } as const;
 
+/** 雪豹：云峰上的伏击捕食者；近距离追击，远处沿山脊漫游 */
+export const snowLeopardBehavior = {
+  root: {
+    type: 'selector',
+    name: 'snow_leopard_root',
+    recheck: true,
+    children: [
+      {
+        type: 'sequence',
+        name: 'ambush',
+        children: [
+          {
+            type: 'condition',
+            name: 'prey_near',
+            nodeType: 'DistanceLt',
+            target: 'player',
+            dist: 20,
+            horizontal: true,
+          },
+          {
+            type: 'parallel',
+            name: 'pounce',
+            children: [
+              {
+                type: 'action',
+                name: 'chase',
+                nodeType: 'ChasePlayer',
+                speed: 1.85,
+                stopDist: 0,
+                speedFar: 1.85,
+                speedClose: 2.15,
+                closeDist: 3,
+              },
+              { type: 'action', name: 'attack', nodeType: 'AttackPlayer', damage: 4, cooldown: 1.2, attackRange: 1.9 },
+            ],
+            // 追击仍在 Running 时，攻击够不到只是暂时失败；两个都失败才退出伏击。
+            failureCount: 2,
+          },
+        ],
+      },
+      {
+        type: 'action',
+        name: 'stalk',
+        nodeType: 'Wander',
+        speed: 1.25,
+        idleMin: 2.5,
+        idleMax: 5,
+        walkMin: 2.5,
+        walkMax: 5,
+      },
+    ],
+  },
+} as const;
+
+/** 金雕：宽翼盘旋；玩家靠近时俯冲，垂直判定由实体攻击逻辑限制 */
+export const goldenEagleBehavior = {
+  root: {
+    type: 'selector',
+    name: 'golden_eagle_root',
+    recheck: true,
+    children: [
+      {
+        type: 'sequence',
+        name: 'dive',
+        children: [
+          {
+            type: 'condition',
+            name: 'target_near',
+            nodeType: 'DistanceLt',
+            target: 'player',
+            dist: 14,
+            horizontal: true,
+          },
+          {
+            type: 'parallel',
+            name: 'dive_attack',
+            children: [
+              {
+                type: 'action',
+                name: 'chase',
+                nodeType: 'ChasePlayer',
+                speed: 2.2,
+                stopDist: 0,
+                speedFar: 1.9,
+                speedClose: 2.4,
+                closeDist: 2,
+              },
+              { type: 'action', name: 'attack', nodeType: 'AttackPlayer', damage: 2, cooldown: 1.4, attackRange: 1.7 },
+            ],
+            failureCount: 2,
+          },
+        ],
+      },
+      {
+        type: 'action',
+        name: 'soar',
+        nodeType: 'Wander',
+        speed: 1.5,
+        idleMin: 2,
+        idleMax: 4,
+        walkMin: 3,
+        walkMax: 6,
+      },
+    ],
+  },
+} as const;
+
 export const zombieBehavior = {
   root: {
     type: 'selector',

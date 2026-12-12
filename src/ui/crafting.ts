@@ -47,6 +47,11 @@ export interface CraftingHost {
   onCrafted(recipe: Recipe, result: RecipeResult): void;
   /** 用户关闭合成界面（回到菜单或继续游戏） */
   onClose(): void;
+  /**
+   * 一键整理背包（存在时标题栏显示「整理」按钮）；缺省表示宿主不支持，UI 不渲染入口。
+   * 排序只影响展示与存档顺序，数量与键集合不变。
+   */
+  sortMaterials?(): void;
 }
 
 const h = (tag: string, cls?: string, text?: string): HTMLElement => {
@@ -86,13 +91,25 @@ export class CraftingPanel {
 
     const head = h('div', 'crafting-head');
     this.titleEl = h('div', 'panel-title', '工作台');
+    if (host.sortMaterials) {
+      const sort = h('button', 'mc-btn-small crafting-sort', '整理') as HTMLButtonElement;
+      sort.addEventListener('pointerdown', (e) => e.stopPropagation());
+      sort.addEventListener('click', (e) => {
+        e.stopPropagation();
+        host.sortMaterials!();
+        this.refresh();
+      });
+      head.append(this.titleEl, sort);
+    } else {
+      head.append(this.titleEl);
+    }
     const close = h('button', 'mc-btn-small crafting-close', '✕') as HTMLButtonElement;
     close.addEventListener('pointerdown', (e) => e.stopPropagation());
     close.addEventListener('click', (e) => {
       e.stopPropagation();
       this.host.onClose();
     });
-    head.append(this.titleEl, close);
+    head.append(close);
     panel.appendChild(head);
 
     const body = h('div', 'crafting-body');

@@ -52,10 +52,16 @@ const files = tsFiles(path.join(root, 'src'));
 const versionLiteral = /(['"])(\d+\.\d+\.\d+)\1/g;
 /** 插件 manifest 的 `version: 'X.Y.Z'` 是组件自身版本，不是项目版本，予以豁免 */
 const componentVersion = /\bversion\s*[:=]\s*['"]\d+\.\d+\.\d+['"]/;
+/**
+ * 生成物豁免：`src/plugins/generated.ts` 里的 `"version"` 是**各个 mod 自己的版本号**，
+ * 与引擎版本无关；它不能手改（`check:mods` 校验生成物与 `mods/<id>/mod.json` 逐字节一致）。
+ */
+const GENERATED_MODS = 'src/plugins/generated.ts';
 const leaks = [];
 let skipped = 0;
 for (const file of files) {
-  if (path.relative(root, file).replace(/\\/g, '/') === 'src/core/version.ts') continue;
+  const rel = path.relative(root, file).replace(/\\/g, '/');
+  if (rel === 'src/core/version.ts' || rel === GENERATED_MODS) continue;
   const text = readFileSync(file, 'utf8');
   for (const line of text.split(/\r?\n/)) {
     for (const match of line.matchAll(versionLiteral)) {

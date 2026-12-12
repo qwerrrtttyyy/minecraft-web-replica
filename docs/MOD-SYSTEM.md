@@ -38,6 +38,19 @@
 | **冲突策略** | **默认报错 + 显式 override**：registry 层 `register(entry, { override: true })`；manifest 声明覆盖是 P2。`priority` 只影响加载顺序，**不产生覆盖语义**。 | 静默覆盖是 mod 生态最经典的事故源：两个 mod 都改同一配方，谁赢取决于加载顺序，玩家查不出来。显式声明让冲突在注册时炸掉，而不是在运行时表现成「数值不对」。     | 两个 mod 想改同一条目时必须有一个声明 override，否则加载失败；P2 之前没有 manifest 层，只能靠代码里传 `override`。                                                                                 |
 | **存档迁移** | **直接升 v3，不兼容 v2**。v2 及更早判为 `legacy`（不是 `corrupt`），备份后新建世界。                                                                     | v2 的 `edits` 存的是数字 id，与 palette 索引无法混用；写一个 v2→v3 转换器要猜「当时的 id 现在叫什么」，而方块表已经改过多次，猜错比不转更糟。                  | 老存档不能续玩。所以 `legacy` 必须与 `corrupt` 分开处理：备份原档 + 明确告知，不能当损坏静默丢掉。                                                                                                 |
 
+**插件可见面（v1.6.6 治理收口）**：`scopeAPI` 给每个插件一份按权限裁剪的 API 副本，除
+命名空间白名单外还有两条硬性收窄：
+
+- **顶层方法必须显式分类**：要么挂进 `WRITE_CAPABILITIES`，要么列入 `SAFE_TOP_LEVEL`
+  （`version` / `release` / `batch` / `batchAsync`——纯读或无副作用机制）。新增顶层方法
+  不落任何一类会被 `test/permission-table-check.cjs` 直接拦下；该脚本现覆盖**全部 16 个
+  命名空间**的方法级双向分类（写集合必须入表、只读集合不得入表、未分类即失败）。
+- **`api.engine` 只保留只读诊断视图**（`isMobile / fps / elapsed / basePixelRatio /
+  aaMode`，活值转发）：引擎句柄（`scene` / `renderer` / `camera` / `systems`）与写入口
+  （`dispose` / `start` / `setQualityScale` / `onRawFrame` / `paused` / `cameraOwner`…）
+  一律不可见。旧实现把整个 Engine 实例整段复制给插件，零权限即可销毁引擎、注入每帧钩子
+  或篡改渲染状态。字段清单（`ENGINE_VIEW_KEYS`）与 `CraftAPI.EngineView` 由机械校验双向锁定。
+
 ---
 
 ## 3. 关键时序（最容易出错的地方）
@@ -47,7 +60,8 @@
 ```
 loadSaveResult(provider)          // 读档：只拿到 palette 名字，还没有方块注册表
   └─ world.stageEdits(palette, edits)   // 阶段一：暂存原名，不解析
-plugins.registerBuiltin + enable  // mod / 内置内容在这里注册（方块、配方、熔炼…）
+plugins.registerBuiltin + enable  // 内置插件（可信，可拿 BuiltinDeps）
+plugins.register + enable         // 数据 mod（公开 register，不打 trusted，同一位置）
   └─ world.commitStagedEdits()    // 阶段二：注册完成后把原名解析成数字 id
       └─ smelting.restore(...)    // 熔炉实例恢复（判据读 world.edits）
           └─ smelting.degradeUnknownSlots(...)  // 材料校验：必须在注册之后
@@ -60,9 +74,11 @@ plugins.registerBuiltin + enable  // mod / 内置内容在这里注册（方块�
    解析不到的条目进 `unresolved`，**该格保持 air 但不丢名字**。
 3. **熔炉材料校验同理**。`degradeUnknownSlots`（`src/main.ts` 启动序列末尾）必须晚于所有内容注册；
    早一步就会把 mod 材料判成未知、清空槽位，再被自动保存固化 —— 这是丢档，不是显示错误。
-4. **推论（最重要的一条）**：构建期 mod 必须走 **builtin 的启动注册路径**
-   （`registerBuiltin` + 在 `commitStagedEdits` 之前 `enable`），
-   不能依赖运行期 `CraftAPI.plugins.enable`。后者必然晚于 `degradeUnknownSlots`。
+4. **推论（最重要的一条）**：构建期 mod 必须在**与内置插件相同的启动位置**注册并启用
+   （组装根里 `plugins.register(def)` + `enable(id)`，位置在 `commitStagedEdits` 之前），
+   不能依赖运行期 `CraftAPI.plugins.enable`——后者必然晚于 `degradeUnknownSlots`。
+   注意 mod **不走** `registerBuiltin`：那条路径会给 id 打 trusted 标记、让插件拿到
+   `BuiltinDeps`（HUD / World / saveNow 等宿主能力），数据 mod 不该有这种能力。
    将来真要支持运行期加载，正解是把降级**整体后移**到「所有 mod 注册完成」之后，
    而不是给降级加白名单。
 
@@ -74,6 +90,17 @@ plugins.registerBuiltin + enable  // mod / 内置内容在这里注册（方块�
 | 熔炉校验提到注册之前       | 熔炉空着，材料凭空消失，且再也找不回           | 判未知 → 清槽 → 自动保存把清空固化             |
 | mod 走运行期 `enable`      | 首次载档正常，第二次进游戏熔炉空了             | 首次是降级前注册、二次是降级后才注册，时序不同 |
 | 注册晚于首个 `initialLoad` | 方块在存档里存在，但区块里画不出来             | 差分只在区块生成时落到 `chunk.data`            |
+
+**注册刷新的合并（v1.6.6）**：每次 `registerBlock` / `registerTile` 都会立即触发一次宿主刷新
+（HUD 面板重建 + `ChunkManager.invalidateConfig` —— 全部网格重排 + 配置下发 Worker），
+每个数据表注册（配方 / 熔炼 / 燃料 / 食物 / 可燃）触发 `rebuildContentIndex`
+（JEI 倒排表 + 合成面板全量重建）。批量注册 mod 内容时，默认成本是「注册数 × 全量重建」。
+`CraftAPI.batch` / `batchAsync` 把一批注册合并成末尾一次刷新：
+
+- 注册表写入仍**逐条同步生效**，被延迟的只是消费方刷新，批次内读取注册表 / 存档不受影响；
+- **嵌套批次**只在最外层结束时刷新；`steps` 抛错也会刷新已执行的注册；权限逐项生效；
+- 插件启用路径由宿主统一套用 `batchAsync`（对异步 setup 同样安全）；mod 自身做连续注册时，
+  同步批量包 `batch`、含 `await` 的包 `batchAsync` 即可，通常无需自己处理刷新时机。
 
 ---
 
@@ -95,18 +122,20 @@ plugins.registerBuiltin + enable  // mod / 内置内容在这里注册（方块�
 
 ## 5. 已落地的阶段与 commit
 
-| 阶段 | commit    | 解决的核心问题                                                                             | 关键文件                                                                  |
-| ---- | --------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| P0-a | `e5e7ac8` | 存档 v3：palette 命名空间 + 两阶段解析 + 缺 mod 降级                                       | `src/save/save.ts`、`src/world/world.ts`、`src/main.ts`                   |
-| P0-b | `24234d8` | chunk 存储访问器收口：调用方不再直接摸 `chunk.data/sky/block`，为换存储铺路                | `src/world/world.ts`、`src/world/light.ts`、`test/storage-access.test.ts` |
-| P0-c | `f71e0f2` | 方块注册表命名空间解析 + mod 方块 id 自动分配（`MOD_BLOCK_ID_START` 现为 295，容量 65241） | `src/world/blocks.ts`、`test/block-registry-namespace.test.ts`            |
-| P0-d | `71e2c55` | 方块 id 16 位（`Uint16Array`）+ 图集 64×64：天花板从「id 槽位」换成「图集格数」            | `src/world/world.ts`、`src/world/blocks.ts`、`src/gfx/atlas.ts`           |
-| P1a  | `260f853` | 配方 / 熔炼 / 燃料 / 食物 / 可燃表的数据表注册口；`priority` 决定匹配顺序                  | `src/core/registry.ts`、`src/player/crafting.ts`、`src/core/tuning.ts`    |
-| P1b  | `e0cbe59` | 纹理注册口 + `TileSpec` 参数化 DSL；`registerTile` 同时接受 painter 与 spec                | `src/gfx/tileSpec.ts`、`src/gfx/atlas.ts`、`test/texture-spec.test.ts`    |
+| 阶段 | commit    | 解决的核心问题                                                                             | 关键文件                                                                      |
+| ---- | --------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| P0-a | `e5e7ac8` | 存档 v3：palette 命名空间 + 两阶段解析 + 缺 mod 降级                                       | `src/save/save.ts`、`src/world/world.ts`、`src/main.ts`                       |
+| P0-b | `24234d8` | chunk 存储访问器收口：调用方不再直接摸 `chunk.data/sky/block`，为换存储铺路                | `src/world/world.ts`、`src/world/light.ts`、`test/storage-access.test.ts`     |
+| P0-c | `f71e0f2` | 方块注册表命名空间解析 + mod 方块 id 自动分配（`MOD_BLOCK_ID_START` 现为 295，容量 65241） | `src/world/blocks.ts`、`test/block-registry-namespace.test.ts`                |
+| P0-d | `71e2c55` | 方块 id 16 位（`Uint16Array`）+ 图集 64×64：天花板从「id 槽位」换成「图集格数」            | `src/world/world.ts`、`src/world/blocks.ts`、`src/gfx/atlas.ts`               |
+| P1a  | `260f853` | 配方 / 熔炼 / 燃料 / 食物 / 可燃表的数据表注册口；`priority` 决定匹配顺序                  | `src/core/registry.ts`、`src/player/crafting.ts`、`src/core/tuning.ts`        |
+| P1b  | `e0cbe59` | 纹理注册口 + `TileSpec` 参数化 DSL；`registerTile` 同时接受 painter 与 spec                | `src/gfx/tileSpec.ts`、`src/gfx/atlas.ts`、`test/texture-spec.test.ts`        |
+| P2   | `e540fe5` | `mods/` 扫描 + `mod.json` schema + 构建期生成 + CI 静态校验 + demo mod                     | `src/core/modManifest.ts`、`src/plugins/dataMod.ts`、`scripts/check-mods.mjs` |
 
 P0 三块合起来解决「id 冲突 + 存档不可移植」，P0-d 把 id 空间真正打开（P1b 的容量守卫随之从
 1024 格改判 4096 格），P1a/P1b 解决「mod 能声明什么」。
 P1a 之后熔炉未知材料降级为空槽、JEI 索引可重建；P1b 之后 mod 方块能有自己的外观。
+P2 之后第三方只需往 `mods/` 里放声明就能加内容，`manifest` 成为冲突（`override`）与权限的唯一声明处。
 
 **P1 之后 mod 实际能注册什么**（`src/core/registry.ts` 的统一入口 + 各表自己的校验）：
 
@@ -119,6 +148,45 @@ P1a 之后熔炉未知材料降级为空槽、JEI 索引可重建；P1b 之后 m
 | 燃料 / 食物 / 可燃表 | 名字 → 数值                    | 报错（`override` 可改） | 条目不存在，按「无此特性」处理      |
 
 `priority` 只管匹配顺序（同一输入有多条配方时先试谁），**不构成覆盖**；改既有条目必须显式 `override`。
+
+### 5.1 P2 分发层：`mods/<id>/mod.json`
+
+数据 mod 只有声明、没有代码。构建期 `scripts/generate-mods.mjs` 扫描 `mods/*/mod.json`，
+按 id 升序渲染成 `src/plugins/generated.ts`。生成物**提交进仓库**（可 diff、可 review），
+`npm run check:mods` 校验它与源逐字节一致 —— 手改生成物即失败。
+`package.json` 的 `prebuild` 挂着同一个脚本，所以 `npm run build` 与 CI 阶段 3 都会先重新生成。
+
+| 字段                             | 必填 | 说明                                                                                               |
+| -------------------------------- | ---- | -------------------------------------------------------------------------------------------------- |
+| `id`                             | ✓    | `^[a-z0-9][a-z0-9._:-]{1,63}$`，且必须等于目录名                                                   |
+| `name`                           | ✓    | 展示名                                                                                             |
+| `version` / `description`        |      | 透传给插件 manifest                                                                                |
+| `apiVersion`                     |      | semver 范围；引擎 `PLUGIN_API_VERSION = 2.1.0`，demo 写 `^2.1.0`（写 `^1.0.0` 会被注册拒绝）       |
+| `permissions`                    |      | 13 项插件权限的子集，未知项构建期报错                                                              |
+| `overrides`                      |      | `<目标名>#<字段>`，字段限 `food_value` / `flammable` / `fuel` / `smelt` / `recipe`                 |
+| `tiles`                          |      | tile 名 → `TileSpec`（`base` / `noise` / `patterns`），名字必须带 `<modid>:`                       |
+| `blocks`                         |      | 声明式方块：`name` + `tiles{top,bottom?,side?}` 必填，其余字段（`shape` / `hardness` / …）有默认值 |
+| `recipes`                        |      | `Recipe`：`{ id, label, pattern? \| shapeless?, result: { material, count }, priority? }`          |
+| `smelting`                       |      | `SmeltEntry`：`{ id, output }`（**没有** count 字段，字段名是 `id` 不是 `input`）                  |
+| `fuels` / `foods` / `flammables` |      | `{ id, units }` / `{ id, food, saturation }` / `{ id, chance }`                                    |
+
+**命名规则**：所有 mod 内容名（tile / 方块 / 配方 id / 材料名）必须带 `<modid>:` 前缀，
+与内置裸名区分。`overrides` 的目标是唯一例外 —— 它指向既有条目，允许 `minecraft:stone` 形式，
+`minecraft:` 前缀在生成时归一成内置裸名 `stone`。
+
+**setup 由生成器合成**：`src/plugins/dataMod.ts` 的 `compileDataMod(manifest)` 把声明编译成
+`{ manifest, setup(ctx) }`，`setup` 内部按 **tile → block → 配方 → 熔炼 → 燃料 → 食物 → 可燃表**
+的固定顺序调用 `ctx.api.registerXxx`（`registerBlock` 会校验纹理已注册，顺序不能换）。
+`overrides` 里的条目注册时带 `{ override: true, source: <modid> }`，其余条目只带 `source`。
+`setup` 会再校验一次 manifest，失败即抛，由 `PluginService` 把该 mod 标成 `failed`（失败隔离，
+不会拖垮整局游戏）。
+
+**构建期校验（`npm run check:mods`）**：JSON 与必填字段、id 格式与目录一致、跨 mod 重名、
+内容名前缀、权限白名单、tile 引用、override 目标存在与字段合法、生成物同步、图集容量预检
+（已用 + mod tile + `ATLAS_MIN_FREE_TILES` ≤ `ATLAS_CAPACITY`）。脚本自带 7 组坏样本自检。
+
+**注册路径**：组装根对 mod 调 `plugins.register(def)` + `enable(id)`，**不是** `registerBuiltin` ——
+后者会打 trusted 标记、让插件拿到 `BuiltinDeps`，数据 mod 不该有宿主能力。
 
 ---
 

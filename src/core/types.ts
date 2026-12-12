@@ -13,7 +13,13 @@ export interface Vec3Like {
 
 /** 体素世界尺寸常量 */
 export const CHUNK_SIZE = 16;
-export const WORLD_HEIGHT = 80;
+/**
+ * 世界的硬工程边界：16 × 16 = 256 格。
+ * 这不是“无限高度”：区块 data / sky / block 采用连续定长缓冲，存档、光照 BFS、
+ * 网格快照与联机坐标都需要一个可校验的上界。大陆山体通常停在 y≈170 以下，
+ * 顶部保留 80+ 格用于建筑、飞行与防止树冠 / 密度地形越过边界。
+ */
+export const WORLD_HEIGHT = 256;
 export const SEA_LEVEL = 30;
 /** 网格化 / 剔除的竖向分段高度：16³ section 是渲染粒度的基本单位 */
 export const SECTION_HEIGHT = 16;
@@ -87,9 +93,17 @@ export const parseBlockKey = (key: string): [number, number, number] | null => {
 export const sectionKey = (cx: number, sy: number, cz: number) => `${cx},${sy},${cz}`;
 /** sectionKey 的逆向解析：同样避开 split，热路径只做 slice */
 export const parseSectionKey = (key: string): [number, number, number] => {
+  const out: [number, number, number] = [0, 0, 0];
+  parseSectionKeyInto(key, out);
+  return out;
+};
+/** 可复用的写入版：每帧脏队列构建逐个解析、复用暂存数组，避免等量分配 */
+export const parseSectionKeyInto = (key: string, out: [number, number, number]): void => {
   const i = key.indexOf(',');
   const j = key.indexOf(',', i + 1);
-  return [+key.slice(0, i), +key.slice(i + 1, j), +key.slice(j + 1)];
+  out[0] = +key.slice(0, i);
+  out[1] = +key.slice(i + 1, j);
+  out[2] = +key.slice(j + 1);
 };
 /** 世界 y 坐标 → section 下标 */
 export const sectionOfY = (y: number) => Math.floor(y / SECTION_HEIGHT);

@@ -1,6 +1,7 @@
 import { type BlockId, CHUNK_SIZE, clamp, lerp, mulberry32, SEA_LEVEL, smoothstep, WORLD_HEIGHT } from '../core/types';
 import { villageHash } from '../core/village';
 import { Noise } from './noise';
+import { PlanetTopology } from './planet';
 import {
   buildLamp,
   buildStructure,
@@ -54,6 +55,13 @@ import {
 
 /** 单个生成阶段的执行器：改写列数据，runStage 只负责按世界类型查表调度，无 per-type if。 */
 export type StageRunner = (this: DefaultGenerator, ctx: GenContext, data: Uint16Array) => void;
+
+/** 大陆板块构造场（每列缓存）：mask 为板块权重，ridge / plateau 只在核心内有效 */
+interface ContinentalField {
+  mask: number;
+  ridge: number;
+  plateau: number;
+}
 
 /** 单区块生成的共享上下文：列信息、高度网格与坐标换算只构建一次 */
 interface GenContext {
@@ -118,6 +126,10 @@ export class DefaultGenerator implements IWorldGenerator {
   private readonly densityB: Noise;
   private readonly oceanDepth: Noise;
   private readonly floe: Noise;
+  // 1.7.0 大陆：超低频板块 + 山系脊线 + 高原面。独立噪声实例保证旧噪声序列不变。
+  private readonly continentalPlate: Noise;
+  private readonly continentalRidge: Noise;
+  private readonly continentalPlateau: Noise;
   private readonly ids: Record<string, number>;
   private readonly profiles: Record<BiomeId, ResolvedProfile>;
   /** 候选格成村判定缓存（每个候选格只做一次整村判定） */
@@ -151,6 +163,9 @@ export class DefaultGenerator implements IWorldGenerator {
     return { seed: this.seed, ids: { ...this.ids, ...this.resolvedNames }, options: this.opt };
   }
 
+  /** 大陆板块构造场（缓存）：mask / ridge / plateau，三者只在大陆核心内有效 */
+  private readonly continentalCache = new Map<string, ContinentalField>();
+
   /** 构造期解析出的全部「源名→id」（含别名表未覆盖的 oak_log 等源名），供 workerConfig 往返 */
   private readonly resolvedNames: Record<string, BlockId> = {};
   private readonly heightCache = new Map<string, number>();
@@ -158,6 +173,8 @@ export class DefaultGenerator implements IWorldGenerator {
 
   /** 标记本生成器可由 Worker 逐位复刻（自定义生成器无此标记，调用方须回退主线程同步生成） */
   readonly supportsWorkerGeneration = true;
+
+  readonly planet: PlanetTopology;
 
   constructor(
     readonly seed: number,
@@ -176,7 +193,9 @@ export class DefaultGenerator implements IWorldGenerator {
       densityTerrain: this.terrainMode === 'density',
       treeDensity: { ...DEFAULT_TERRAIN.treeDensity, ...options.treeDensity },
     };
-    const n = (salt: number) => new Noise(seed ^ salt);
+    this.planet = new PlanetTopology(this.opt.planet);
+    const size = this.planet.sizeBlocks;
+    const n = (salt: number) => new Noise(seed ^ salt, size, size);
     this.warpNoise = n(0x1a2b3c4d);
     this.continent = n(0x9e3779b9);
     this.hills = n(0x7f4a7c15);
@@ -192,6 +211,9 @@ export class DefaultGenerator implements IWorldGenerator {
     // 深邃之海：海沟深度场与浮冰分布场
     this.oceanDepth = n(0x0cea7ea);
     this.floe = n(0x51ce5e);
+    this.continentalPlate = n(0x1c0a7e);
+    this.continentalRidge = n(0x5ea1c0de);
+    this.continentalPlateau = n(0xc0a57e11);
 
     const id = (name: string): BlockId => {
       const v = ids.byNameGet(name)?.id ?? 0;
@@ -322,6 +344,8 @@ export class DefaultGenerator implements IWorldGenerator {
   // ---------- 确定性哈希 ----------
 
   private hash2i(x: number, z: number, salt: number): number {
+    x = this.planet.wrapBlock(x);
+    z = this.planet.wrapBlock(z);
     let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(this.seed ^ salt, 144665)) | 0;
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     h ^= h >>> 16;
@@ -346,25 +370,70 @@ export class DefaultGenerator implements IWorldGenerator {
   private warped(x: number, z: number): [number, number] {
     const a = this.opt.warp;
     return [
-      x + a * this.warpNoise.noise2(x / 140 + 11, z / 140 - 7),
-      z + a * this.warpNoise.noise2(x / 140 - 53, z / 140 + 29),
+      x + a * this.warpNoise.planet2(x / 140 + 11, z / 140 - 7, 140),
+      z + a * this.warpNoise.planet2(x / 140 - 53, z / 140 + 29, 140),
     ];
+  }
+
+  /**
+   * 大陆域：超低频板块噪声决定“哪里有大陆”，脊线 / 高原噪声只在板块内部生效。
+   * 空间尺度约 2,000~4,000 格；阈值较高，因此不是每个出生区旁边都有大陆。
+   * 出生保底半径内强制为 0，过渡带使用 smoothstep，避免新场破坏旧种子的出生地形。
+   */
+  private continentalField(x: number, z: number, wx: number, wz: number): ContinentalField {
+    const key = `${x},${z}`;
+    const cached = this.continentalCache.get(key);
+    if (cached) return cached;
+    const strength = this.opt.continents ?? 1;
+    let field: ContinentalField = { mask: 0, ridge: 0, plateau: 0 };
+    if (strength > 0) {
+      const distance = Math.hypot(x, z);
+      const farFromSpawn = smoothstep(180, 650, distance);
+      if (farFromSpawn > 0) {
+        // 扭曲坐标让海岸线与山系不沿噪声网格重复；第二组频率负责大陆内部的半岛 / 海湾。
+        const plate = this.continentalPlate.fbm2(wx / 820 + 71, wz / 820 - 43, 4);
+        const shelf = this.continentalPlate.noise2(wx / 260 - 19, wz / 260 + 31) * 0.16;
+        const mask = smoothstep(0.34, 0.6, plate + shelf) * farFromSpawn * strength;
+        if (mask > 0) {
+          const ridgeN = this.continentalRidge.ridged2(wx / 310 - 11, wz / 310 + 27, 4);
+          const range = smoothstep(0.48, 0.72, ridgeN);
+          const plateauN = this.continentalPlateau.fbm2(wx / 370 + 13, wz / 370 + 61, 3);
+          const plateau = smoothstep(0.12, 0.42, plateauN);
+          field = { mask, ridge: range * mask, plateau: plateau * mask };
+        }
+      }
+    }
+    evictOldest(this.continentalCache);
+    this.continentalCache.set(key, field);
+    return field;
   }
 
   private rawHeight(x: number, z: number, wx: number, wz: number): number {
     const o = this.opt;
-    const cont = this.continent.fbm2(wx / 220, wz / 220, 3);
-    const detail = this.hills.fbm2(wx / 52 + 37, wz / 52 - 11, 3);
-    const ridge = this.mountain.ridged2(wx / 190 - 90, wz / 190 + 40, 3);
+    const cont = this.continent.planetFbm2(wx / 220, wz / 220, 3, 2, 0.5, 220);
+    const detail = this.hills.planetFbm2(wx / 52 + 37, wz / 52 - 11, 3, 2, 0.5, 52);
+    const ridge = this.mountain.planetRidged2(wx / 190 - 90, wz / 190 + 40, 3, 2, 0.5, 190);
     const mountMask = smoothstep(0.4, 0.72, ridge) * smoothstep(-0.16, 0.2, cont);
 
     let h = o.baseHeight + cont * o.continentAmp + detail * o.hillAmp;
     h += mountMask * (o.mountainLift + ridge * o.mountainRidgeAmp);
 
+    // 大陆不是把旧地形统一抬高：陆架、高原面与脊线山系分别建模，
+    // 边缘只抬到海平面附近，形成海岸 / 丘陵，内部才出现 100+ 的高原与云峰。
+    const continental = this.continentalField(x, z, wx, wz);
+    const heightScale = o.continentHeight ?? 1;
+    if (continental.mask > 0 && heightScale > 0) {
+      const core = smoothstep(0.35, 0.9, continental.mask);
+      const shelfLift = 8 + core * 18;
+      const plateauLift = continental.plateau * (30 + 20 * core);
+      const mountainLift = continental.ridge * (42 + 58 * core);
+      h += (shelfLift + plateauLift + mountainLift) * heightScale;
+    }
+
     // 河道：|n|≈0 的等值线形成蜿蜒低谷。
     // 按「距海平面的高度」平滑淡出，让河谷在海岸自然收口，
     // 而不是用硬阈值在海床上切出一条笔直深沟。
-    const river = 1 - Math.abs(this.river.noise2(wx / 110, wz / 110));
+    const river = 1 - Math.abs(this.river.planet2(wx / 110, wz / 110, 110));
     if (river > 0.93) {
       const landFade = smoothstep(SEA_LEVEL - 1, SEA_LEVEL + 4, h);
       h -= ((river - 0.93) / 0.07) * o.riverDepth * landFade;
@@ -372,16 +441,24 @@ export class DefaultGenerator implements IWorldGenerator {
 
     // 出生点保底陆地：把低洼处平滑抬到「海平面 + spawnUplift」。
     // max(0, …) 保证只抬不压、任意 seed 都落在陆地；半径用噪声扰动，岛岸不是正圆。
-    const wobble = 1 + 0.35 * this.biomeJitter.noise2(x / 45 + 9, z / 45 - 4);
+    const wobble = 1 + 0.35 * this.biomeJitter.planet2(x / 45 + 9, z / 45 - 4, 45);
     const radius = o.spawnRadius * wobble;
-    const r2 = (x * x + z * z) / (radius * radius);
+    const r2 = this.planet.enabled
+      ? this.planet.spawnDistance(x, z) ** 2 / (radius * radius)
+      : (x * x + z * z) / (radius * radius);
     const target = SEA_LEVEL + o.spawnUplift;
     h += Math.max(0, (target - h) * Math.exp(-1.5 * r2));
 
-    return clamp(Math.floor(h), 4, H - 14);
+    // 旧地形在 H=80 时被截到 66；提高世界高度后必须显式保留这个上限，
+    // 否则普通山脉会无故长到 200+。只有下面的大陆抬升允许突破旧边界。
+    const continentalCap = 188 * (o.continentHeight ?? 1);
+    const cap = 66 + smoothstep(0.05, 0.75, continental.mask) * Math.max(0, continentalCap - 66);
+    return clamp(Math.floor(h), 4, Math.min(H - 14, cap));
   }
 
   private height(x: number, z: number): number {
+    x = this.planet.wrapBlock(x);
+    z = this.planet.wrapBlock(z);
     const key = `${x},${z}`;
     const cached = this.heightCache.get(key);
     if (cached !== undefined) return cached;
@@ -398,7 +475,9 @@ export class DefaultGenerator implements IWorldGenerator {
    */
   private flowerLift(wx: number, wz: number, biome: BiomeId): number {
     if (biome !== 'flower_forest') return 0;
-    const n = this.biomeJitter.fbm2(wx / 11 + 333, wz / 11 - 77, 2);
+    wx = this.planet.wrapBlock(wx);
+    wz = this.planet.wrapBlock(wz);
+    const n = this.biomeJitter.planetFbm2(wx / 11 + 333, wz / 11 - 77, 2, 2, 0.5, 11);
     if (n <= 0.18) return 0;
     return Math.min(3, 1 + Math.floor((n - 0.18) * 6));
   }
@@ -406,6 +485,8 @@ export class DefaultGenerator implements IWorldGenerator {
   /** 公开的地形高度（供水面/出生点/实体生成使用，含花丘抬升与海洋深度场，不受树冠影响） */
   surfaceHeight(x: number, z: number): number {
     if (this.isFlat) return FLAT_GROUND;
+    x = this.planet.wrapBlock(x);
+    z = this.planet.wrapBlock(z);
     return Math.min(H - 2, this.base(x, z).height + this.flowerLift(x, z, this.biomeAt(x, z)));
   }
 
@@ -414,6 +495,8 @@ export class DefaultGenerator implements IWorldGenerator {
     if (this.isFlat) {
       return { height: FLAT_GROUND, biome: 'plains', temperature: 0.5, humidity: 0.5 };
     }
+    x = this.planet.wrapBlock(x);
+    z = this.planet.wrapBlock(z);
     const key = `${x},${z}`;
     const cached = this.baseCache.get(key);
     if (cached) return cached;
@@ -423,14 +506,15 @@ export class DefaultGenerator implements IWorldGenerator {
     // biome 判定、柱状填充与公开高度读的都是这里的最终 seabed；气候场（温度 / 湿度）不受影响。
     let seabed = height;
     if (height < SEA_LEVEL) {
-      const d = clamp(0.5 + this.oceanDepth.fbm2(x / 190 + 41, z / 190 - 63, 3) * 1.2, 0, 1);
+      const d = clamp(0.5 + this.oceanDepth.planetFbm2(x / 190 + 41, z / 190 - 63, 3, 2, 0.5, 190) * 1.2, 0, 1);
       const trench = smoothstep(0.58, 0.82, d);
       seabed = Math.max(4, Math.round(lerp(height, 9, trench)));
     }
-    const temperature = clamp(0.5 + this.temperature.fbm2(x / 300 + 17, z / 300 - 29, 3) * 1.15, 0, 1);
-    const humidity = clamp(0.5 + this.humidity.fbm2(x / 240 - 71, z / 240 + 13, 3) * 1.15, 0, 1);
+    let temperature = clamp(0.5 + this.temperature.planetFbm2(x / 300 + 17, z / 300 - 29, 3, 2, 0.5, 300) * 1.15, 0, 1);
+    temperature = this.planet.temperature(temperature, x, z);
+    const humidity = clamp(0.5 + this.humidity.planetFbm2(x / 240 - 71, z / 240 + 13, 3, 2, 0.5, 240) * 1.15, 0, 1);
     // 抖动边界，避免群系分界出现笔直线
-    const jitter = this.biomeJitter.noise2(x / 22, z / 22) * 0.06;
+    const jitter = this.biomeJitter.planet2(x / 22, z / 22, 22) * 0.06;
     const t = clamp(temperature + jitter, 0, 1);
     const m = clamp(humidity + jitter, 0, 1);
     const alt = smoothstep(46, 60, seabed);
@@ -525,7 +609,17 @@ export class DefaultGenerator implements IWorldGenerator {
     // 其余群系零扰动。desert 仍是 94%，dunes 是 desert 的 6% 子集（旧 11 条谓词文本逐字保留）。
     if (biome === 'desert' && this.hash2i(x, z, 0x0d33) < 0.06) biome = 'desert_dunes';
 
-    const info: ColumnBase = { height: seabed, biome, temperature, humidity };
+    // 1.7.0 大陆高地：只改写大陆核心内的陆地，海洋细化与旧 30 群系级联均保持原样。
+    // 阈值同时看实际高度与构造场，避免普通孤山被误判为大陆，也避免高原被脊线噪声切碎。
+    const [wx, wz] = this.warped(x, z);
+    const continental = this.continentalField(x, z, wx, wz);
+    if (continental.mask > 0.45 && seabed > SEA_LEVEL + 3) {
+      if (seabed >= 112 || (continental.ridge > 0.16 && seabed > 90)) biome = 'cloud_peaks';
+      else if (seabed >= 76 && (continental.plateau > 0.1 || seabed >= 96)) biome = 'continental_plateau';
+      else if (seabed <= 92 && m > 0.32) biome = 'continental_forest';
+    }
+
+    const info: ColumnBase = { height: seabed, biome, temperature, humidity, continental: continental.mask };
     evictOldest(this.baseCache);
     this.baseCache.set(key, info);
     return info;
@@ -545,6 +639,8 @@ export class DefaultGenerator implements IWorldGenerator {
 
   /** 供 CraftAPI / 调试使用的完整列信息（height 取抬升后的地面，其余字段来自气候 base） */
   columnInfo(x: number, z: number): ColumnInfo {
+    x = this.planet.wrapBlock(x);
+    z = this.planet.wrapBlock(z);
     const b = this.base(x, z);
     return { x, z, ...b, height: this.surfaceHeight(x, z), slope: this.slopeAt(x, z) };
   }
@@ -564,6 +660,8 @@ export class DefaultGenerator implements IWorldGenerator {
 
   /** 一次算出 (16+2×PAD)² 列的地形信息；坡度由高度网格差分，避免逐列重算高度 */
   private buildContext(cx: number, cz: number): GenContext {
+    cx = this.planet.wrapChunk(cx);
+    cz = this.planet.wrapChunk(cz);
     const x0 = cx * CS;
     const z0 = cz * CS;
     const cols: ColumnInfo[] = new Array(GRID * GRID);
@@ -675,7 +773,7 @@ export class DefaultGenerator implements IWorldGenerator {
           c.biome === 'desert' ||
           c.biome === 'deep_ocean' ||
           c.biome === 'skerry';
-        const snowy = c.biome === 'alpine' || c.biome === 'snowpeak';
+        const snowy = c.biome === 'alpine' || c.biome === 'snowpeak' || c.biome === 'cloud_peaks';
         const steep = c.slope > 0.58;
 
         // 陡坡露石只作用于非沙质 / 非雪线群系（与旧行为一致）
@@ -736,8 +834,8 @@ export class DefaultGenerator implements IWorldGenerator {
             // 否则会形成被海水压住的空气袋（玩家游过突然能呼吸、渲染出现水下空洞）
             const fade = h >= SEA_LEVEL ? smoothstep(minCover, minCover + 5, cover) : 0;
             if (fade > 0 && y > 3 && cover > 3) {
-              const n1 = this.cave.noise3(wx / 26, y / 11, wz / 26);
-              const n2 = this.cave2.noise3(wx / 16 + 50, y / 13, wz / 16 - 30);
+              const n1 = this.cave.planet3(wx / 26, y / 11, wz / 26, 26);
+              const n2 = this.cave2.planet3(wx / 16 + 50, y / 13, wz / 16 - 30, 16);
               const tunnel = 1 - Math.abs(n1);
               if (tunnel > lerp(1.1, 0.905, fade) || n2 > lerp(1.1, 0.6, fade)) id = 0;
             }
@@ -832,6 +930,8 @@ export class DefaultGenerator implements IWorldGenerator {
       { id: I.redstone, min: 5, max: 22, count: 6, size: 5, salt: 0x77a },
       { id: I.lapis, min: 6, max: 32, count: 4, size: 5, salt: 0x88b },
       { id: I.emerald, min: 8, max: 42, count: 6, size: 4, salt: 0x99c, biome: 'alpine' },
+      // 大陆云峰也产绿宝石；独立矿脉序列，不改旧高山矿脉的随机数。
+      { id: I.emerald, min: 8, max: 42, count: 4, size: 4, salt: 0x1a7c, biome: 'cloud_peaks' },
       { id: I.granite, min: 5, max: 44, count: 8, size: 8, salt: 0xaad },
       // 矿产扩充：银偏中深层、锡偏浅中层，均受 oreRichness 统一控制
       { id: I.silver, min: 6, max: 30, count: 6, size: 5, salt: 0xbbe },
@@ -976,22 +1076,26 @@ export class DefaultGenerator implements IWorldGenerator {
 
     for (let gz = gz0; gz <= gz1; gz++) {
       for (let gx = gx0; gx <= gx1; gx++) {
-        const rDen = this.hash2i(gx, gz, 0x7a1c);
-        const rJx = this.hash2i(gx, gz, 0x1b33);
-        const rJz = this.hash2i(gx, gz, 0x2c47);
+        const hgx = this.planet.wrapGrid(gx, TREE_CELL);
+        const hgz = this.planet.wrapGrid(gz, TREE_CELL);
+        const rDen = this.hash2i(hgx, hgz, 0x7a1c);
+        const rJx = this.hash2i(hgx, hgz, 0x1b33);
+        const rJz = this.hash2i(hgx, hgz, 0x2c47);
         const wx = gx * TREE_CELL + 1 + ((rJx * (TREE_CELL - 2)) | 0);
         const wz = gz * TREE_CELL + 1 + ((rJz * (TREE_CELL - 2)) | 0);
-        const b = this.base(wx, wz);
+        const cwx = this.planet.wrapBlock(wx);
+        const cwz = this.planet.wrapBlock(wz);
+        const b = this.base(cwx, cwz);
         const density = this.opt.treeDensity[b.biome] ?? 0;
         if (density <= 0 || rDen > density) continue;
         if (b.height <= SEA_LEVEL || b.height + 14 >= H) continue;
-        if (this.slopeAt(wx, wz) > 0.45) continue;
+        if (this.slopeAt(cwx, cwz) > 0.45) continue;
 
-        const species = this.pickTreeSpecies(b.biome, this.hash2i(gx, gz, 0x2f61));
+        const species = this.pickTreeSpecies(b.biome, this.hash2i(hgx, hgz, 0x2f61));
         if (!species) continue;
 
         // 同一棵树在任何区块里都用同一随机序列，保证跨区块裁剪结果一致
-        const rng = mulberry32((Math.imul(wx, 73856093) ^ Math.imul(wz, 19349663) ^ this.seed) | 0);
+        const rng = mulberry32((Math.imul(cwx, 73856093) ^ Math.imul(cwz, 19349663) ^ this.seed) | 0);
         const shape = buildTree(species, rng);
         const baseY = groundAt(wx, wz) + 1;
         let maxDy = 0;
@@ -999,8 +1103,10 @@ export class DefaultGenerator implements IWorldGenerator {
         if (baseY + maxDy >= H) continue;
 
         for (const blk of shape) {
-          const lx = wx + blk.dx - x0;
-          const lz = wz + blk.dz - z0;
+          const bx = wx + blk.dx;
+          const bz = wz + blk.dz;
+          const lx = bx - x0;
+          const lz = bz - z0;
           const yy = baseY + blk.dy;
           if (lx < 0 || lx >= CS || lz < 0 || lz >= CS || yy < 1 || yy >= H) continue;
           if (blk.kind === 'log') {
@@ -1008,7 +1114,7 @@ export class DefaultGenerator implements IWorldGenerator {
             continue;
           }
           // 树冠不覆盖地形、不覆盖其他树干；只写入空气
-          if (yy <= groundAt(wx + blk.dx, wz + blk.dz)) continue;
+          if (yy <= groundAt(bx, bz)) continue;
           const j = idx(lx, yy, lz);
           if (data[j] === 0) data[j] = leafOf(species);
         }
@@ -1083,7 +1189,7 @@ export class DefaultGenerator implements IWorldGenerator {
           }
           // 冰冻海洋：海面浮冰——低频噪声铺成片，内部混霜冰、边缘退化成薄冰，冰下保持水体
           if (c.biome === 'frozen_ocean' && I.ice) {
-            const floeN = this.floe.fbm2(wx / 64 + 11, wz / 64 - 7, 2);
+            const floeN = this.floe.planetFbm2(wx / 64 + 11, wz / 64 - 7, 2, 2, 0.5, 64);
             const surf = idx(lx, SEA_LEVEL, lz);
             if (floeN > 0.12 && data[surf] === I.water) {
               if (floeN > 0.2) {
@@ -1228,16 +1334,20 @@ export class DefaultGenerator implements IWorldGenerator {
     const gz1 = Math.floor((wz + r) / FLOWER_CELL);
     for (let gz = gz0; gz <= gz1; gz++) {
       for (let gx = gx0; gx <= gx1; gx++) {
-        if (this.hash2i(gx, gz, 0x7b0c) >= profile.flowerBedChance) continue;
-        const cx = gx * FLOWER_CELL + 1 + ((this.hash2i(gx, gz, 0x7b0d) * (FLOWER_CELL - 2)) | 0);
-        const cz = gz * FLOWER_CELL + 1 + ((this.hash2i(gx, gz, 0x7b0e) * (FLOWER_CELL - 2)) | 0);
-        const d = Math.max(Math.abs(wx - cx), Math.abs(wz - cz));
+        const hgx = this.planet.wrapGrid(gx, FLOWER_CELL);
+        const hgz = this.planet.wrapGrid(gz, FLOWER_CELL);
+        if (this.hash2i(hgx, hgz, 0x7b0c) >= profile.flowerBedChance) continue;
+        const cx = hgx * FLOWER_CELL + 1 + ((this.hash2i(hgx, hgz, 0x7b0d) * (FLOWER_CELL - 2)) | 0);
+        const cz = hgz * FLOWER_CELL + 1 + ((this.hash2i(hgx, hgz, 0x7b0e) * (FLOWER_CELL - 2)) | 0);
+        const dx = this.planet.blockDelta(wx, cx);
+        const dz = this.planet.blockDelta(wz, cz);
+        const d = Math.max(Math.abs(dx), Math.abs(dz));
         if (d > r) continue;
         // 边缘稀疏：花圃轮廓不是方块，边缘按概率留白
         if (d === r && this.hash2i(wx, wz, 0x7b0f) < 0.45) continue;
         // 18% 的植株换成另一花色，避免整片颜色过于机械
         const mixed = this.hash2i(wx, wz, 0x7b10) < 0.18;
-        const pick = (mixed ? this.hash2i(wx, wz, 0x7b11) : this.hash2i(gx, gz, 0x7b12)) * profile.flowerBedTotal;
+        const pick = (mixed ? this.hash2i(wx, wz, 0x7b11) : this.hash2i(hgx, hgz, 0x7b12)) * profile.flowerBedTotal;
         let acc = 0;
         for (const pl of profile.flowerBedPlants) {
           acc += pl.weight;
@@ -1277,9 +1387,11 @@ export class DefaultGenerator implements IWorldGenerator {
       const gz1 = Math.floor((z0 + CS + cell) / cell);
       for (let gz = gz0; gz <= gz1; gz++) {
         for (let gx = gx0; gx <= gx1; gx++) {
-          if (this.hash2i(gx, gz, salt) >= STRUCTURE_CHANCE[kind]) continue;
-          const wx = gx * cell + 1 + ((this.hash2i(gx, gz, salt + 1) * (cell - 2)) | 0);
-          const wz = gz * cell + 1 + ((this.hash2i(gx, gz, salt + 2) * (cell - 2)) | 0);
+          const hgx = this.planet.wrapGrid(gx, cell);
+          const hgz = this.planet.wrapGrid(gz, cell);
+          if (this.hash2i(hgx, hgz, salt) >= STRUCTURE_CHANCE[kind]) continue;
+          const wx = gx * cell + 1 + ((this.hash2i(hgx, hgz, salt + 1) * (cell - 2)) | 0);
+          const wz = gz * cell + 1 + ((this.hash2i(hgx, hgz, salt + 2) * (cell - 2)) | 0);
           // 深邃之海：沉船 / 海底遗迹走独立的水下放置路径（不掏空、不整平、覆盖水体）
           if (kind === 'shipwreck' || kind === 'ocean_ruins') {
             this.placeUnderwaterStructure(kind, wx, wz, ctx, data);
@@ -1316,7 +1428,11 @@ export class DefaultGenerator implements IWorldGenerator {
               const bx = wx + dx;
               const bz = wz + dz;
               const b = this.biomeAt(bx, bz);
-              if (b === 'ocean' || b === 'beach' || (kind === 'village_house' && Math.hypot(bx, bz) <= 16)) {
+              if (
+                b === 'ocean' ||
+                b === 'beach' ||
+                (kind === 'village_house' && this.planet.spawnDistance(bx, bz) <= 16)
+              ) {
                 unsuitable = true;
                 break;
               }
@@ -1331,10 +1447,8 @@ export class DefaultGenerator implements IWorldGenerator {
             // 地下结构先掏空包围盒（基岩 y=0 不动），否则墙会被地形吞掉
             for (let dz = 0; dz < shape.depth; dz++) {
               for (let dx = 0; dx < shape.width; dx++) {
-                const bx = wx + dx;
-                const bz = wz + dz;
-                const lx = bx - x0;
-                const lz = bz - z0;
+                const lx = wx + dx - x0;
+                const lz = wz + dz - z0;
                 if (lx < 0 || lx >= CS || lz < 0 || lz >= CS) continue;
                 for (let y = Math.max(1, baseY); y < Math.min(H, baseY + shape.height); y++) {
                   data[idx(lx, y, lz)] = 0;
@@ -1421,19 +1535,37 @@ export class DefaultGenerator implements IWorldGenerator {
    */
   villageAt(gx: number, gz: number): VillageLayout | null {
     if (this.isFlat) return null;
-    const key = `${gx},${gz}`;
-    const cached = this.villageCache.get(key);
-    if (cached !== undefined) return cached;
-    const layout = this.resolveVillage(gx, gz);
-    evictOldest(this.villageCache);
-    this.villageCache.set(key, layout);
-    return layout;
+    // 行星世界把结构网格坐标归一化到规范格，接缝两侧共用同一份村庄布局；
+    // 经典世界 wrapGrid 是恒等映射，行为与主线一致。
+    const canonicalGx = this.planet.wrapGrid(gx, VILLAGE.cell);
+    const canonicalGz = this.planet.wrapGrid(gz, VILLAGE.cell);
+    const key = `${canonicalGx},${canonicalGz}`;
+    let layout: VillageLayout | null | undefined = this.villageCache.get(key);
+    if (layout === undefined) {
+      layout = this.resolveVillage(canonicalGx, canonicalGz);
+      evictOldest(this.villageCache);
+      this.villageCache.set(key, layout);
+    }
+    if (!layout) return null;
+    const dx = (gx - canonicalGx) * VILLAGE.cell;
+    const dz = (gz - canonicalGz) * VILLAGE.cell;
+    if (dx === 0 && dz === 0) return layout;
+    return {
+      ...layout,
+      radius: layout.radius ?? 0,
+      cx: layout.cx + dx,
+      cz: layout.cz + dz,
+      houses: layout.houses.map((house) => ({ ...house, x: house.x + dx, z: house.z + dz })),
+      lamps: layout.lamps.map((lamp) => ({ x: lamp.x + dx, z: lamp.z + dz })),
+    };
   }
 
   private resolveVillage(gx: number, gz: number): VillageLayout | null {
+    gx = this.planet.wrapGrid(gx, VILLAGE.cell);
+    gz = this.planet.wrapGrid(gz, VILLAGE.cell);
     if (villageHash(this.seed, gx, gz, VILLAGE.salt) >= VILLAGE.chance) return null;
     const layout = villageLayout(gx, gz, this.seed);
-    if (Math.hypot(layout.cx, layout.cz) <= VILLAGE.spawnClear) return null;
+    if (this.planet.spawnDistance(layout.cx, layout.cz) <= VILLAGE.spawnClear) return null;
     const centerBiome = this.biomeAt(layout.cx, layout.cz);
     if (centerBiome === 'ocean' || centerBiome === 'beach') return null;
     if (this.surfaceHeight(layout.cx, layout.cz) <= SEA_LEVEL) return null;

@@ -54,7 +54,6 @@ globalThis.localStorage = {
 const { DEFAULT_OPTIONS, OPTIONS_KEY, loadOptions, persistOptions, normalizeOptions, qualityScale } =
   loadTs('src/core/options.ts');
 const { FireSystem } = loadTs('src/world/fire.ts');
-const { AIR } = loadTs('src/world/blocks.ts');
 
 // ---- A. options 持久化闭环 ----
 ok(

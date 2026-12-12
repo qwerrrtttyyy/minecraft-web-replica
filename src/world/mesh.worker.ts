@@ -78,7 +78,7 @@ const runMesh = (msg: Extract<WorkerRequest, { type: 'mesh' }>) => {
 /** 跑一次地形生成：整块 data 转移回主线程，不在 Worker 内保留区块状态 */
 const runGen = (msg: Extract<WorkerRequest, { type: 'gen' }>) => {
   try {
-    // 16 位方块 id：整列 16×16×80 = 20480 格 → 40KB
+    // 16 位方块 id：整列 16×16×256 = 65536 格 → 128KB
     const data = new Uint16Array(CHUNK_SIZE * CHUNK_SIZE * WORLD_HEIGHT);
     generator!.generateChunk(msg.cx, msg.cz, data);
     post(

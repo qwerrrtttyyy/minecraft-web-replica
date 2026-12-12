@@ -15,6 +15,7 @@
 | [GEO-UPDATE-PLAN.md](GEO-UPDATE-PLAN.md)           | 地脉苏醒调度与版本轨草案（已实现，保留作沿革参考）                                 |
 | [EXPERIMENTS.md](EXPERIMENTS.md)                   | 3D 优化的受控实验：设置 / 原始数据 / 结论与复现                                    |
 | [RUST_PLUGIN_V2.md](RUST_PLUGIN_V2.md)             | Rust 插件 V2：两种 WASM 载体、编译层服务注册、worldgen:column 矿脉扩展             |
+| [TECHNICAL-PURGE-PLAN.md](TECHNICAL-PURGE-PLAN.md) | 技术整肃计划：死代码 / 未使用导入 / 版本与测试口径清理，P0~P4 分期任务与验收标准   |
 | [agent/RUNBOOK.md](agent/RUNBOOK.md)               | 运作手册：开发流程、基线命令、运行时诊断、常见问题                                 |
 | [agent/tasks/](agent/tasks/)                       | 任务卡（`touch.allow` / `outputs` 契约），用 `python3 docs/agent/validate.py` 校验 |
 | [agents/issue-tracker.md](agents/issue-tracker.md) | Issue / 规格的存放位置与 `gh` CLI 操作手册                                         |

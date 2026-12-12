@@ -74,7 +74,7 @@ class FakeHost {
     return true;
   }
 
-  canProduce(material: MaterialId): boolean {
+  canProduce(_material: MaterialId): boolean {
     if (this.produceOk === null) return true;
     return this.produceOk;
   }

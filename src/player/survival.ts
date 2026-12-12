@@ -2,6 +2,7 @@ import { foodValueOf, NEW_ITEMS, WARMTH } from '../core/tuning';
 import { type BlockId, clamp, type GameMode, type Vec3Like } from '../core/types';
 import type { EventService } from '../services/events';
 import { type DamageKind, EXTENSION_POINTS } from '../services/plugins/extensions';
+import { altitudeExhaustionScale } from '../world/altitude';
 import type { BlockRegistry } from '../world/blocks';
 import { EQUIPMENT } from './equipment';
 
@@ -139,6 +140,14 @@ export const ITEMS: Record<string, ItemDefinition> = {
   pufferfish: foodDef('pufferfish', { label: '河豚', tile: 'pufferfish' }),
   cooked_cod: foodDef('cooked_cod', { label: '烤鳕鱼', tile: 'cooked_cod' }),
   cooked_salmon: foodDef('cooked_salmon', { label: '烤鲑鱼', tile: 'cooked_salmon' }),
+  // ---- 1.7.0 大陆：猎物肉 / 毛皮 / 牛角 / 金雕爪 ----
+  venison: foodDef('venison', { label: '鹿肉', tile: 'venison' }),
+  cooked_venison: foodDef('cooked_venison', { label: '烤鹿肉', tile: 'cooked_venison' }),
+  bison_meat: foodDef('bison_meat', { label: '野牛肉', tile: 'bison_meat' }),
+  cooked_bison_meat: foodDef('cooked_bison_meat', { label: '烤野牛肉', tile: 'cooked_bison_meat' }),
+  fur: { name: 'fur', label: '毛皮', tile: 'fur' },
+  horn: { name: 'horn', label: '牛角', tile: 'horn' },
+  eagle_talon: { name: 'eagle_talon', label: '金雕爪', tile: 'eagle_talon' },
   ...EQUIP_ITEMS,
 };
 
@@ -169,6 +178,8 @@ export interface SurvivalContext {
   underwater: boolean;
   /** 深邃之海：玩家处于气泡柱内——水下也能快速回氧（缺省视为不在柱内） */
   inBubbleColumn?: boolean;
+  /** 1.7.0 大陆：脚部海拔；缺省 0，旧测试与插件调用保持原有消耗 */
+  altitude?: number;
 }
 
 export class SurvivalState {
@@ -274,6 +285,47 @@ export class SurvivalState {
       if (this.registry.get(id).id === id) ids.push(id);
     }
     return ids;
+  }
+
+  /**
+   * 一键整理：把背包按「方块（id 升序）→ 物品（键名字典序）→ 未知键」重排，
+   * 纯确定性排序（无随机源），用于合成界面「整理」按钮。已按该顺序排列时为无操作。
+   */
+  sortInventory(): void {
+    if (!this.isSurvival) return;
+    const entries = [...this.inventory.entries()];
+    if (entries.length < 2) return;
+    const rankOf = (key: string): { kind: number; num: number; name: string } => {
+      if (key.startsWith('b:')) {
+        const n = Number(key.slice(2));
+        return { kind: 0, num: Number.isInteger(n) ? n : Number.MAX_SAFE_INTEGER, name: '' };
+      }
+      if (key.startsWith('i:')) return { kind: 1, num: 0, name: key.slice(2) };
+      return { kind: 2, num: 0, name: key };
+    };
+    entries.sort((a, b) => {
+      const ra = rankOf(a[0]);
+      const rb = rankOf(b[0]);
+      if (ra.kind !== rb.kind) return ra.kind - rb.kind;
+      if (ra.num !== rb.num) return ra.num - rb.num;
+      return ra.name < rb.name ? -1 : ra.name > rb.name ? 1 : 0;
+    });
+    let changed = false;
+    let i = 0;
+    for (const [key] of this.inventory) {
+      if (entries[i][0] !== key) {
+        changed = true;
+        break;
+      }
+      i++;
+    }
+    if (!changed) return;
+    // Map 的遍历序即插入序，UI 直接按序渲染；整表重插并逐条广播，监听方只需刷新
+    this.inventory.clear();
+    for (const [key, count] of entries) {
+      this.inventory.set(key, count);
+      this.events.emit('inventory:change', { key, count });
+    }
   }
 
   // ---------- 生命 ----------
@@ -391,9 +443,10 @@ export class SurvivalState {
     let drain = 0;
     if (ctx.mining) drain += 0.09;
     if (ctx.moving) drain += ctx.sprinting ? 0.2 : 0.06;
-    // 温暖达标时消耗降低（PR5 轻量温暖增益）：同样动作积累的 exhaustion 更少
-    const exhaustionScale = this.warmth >= WARMTH.regenThreshold ? WARMTH.exhaustionScale : 1;
-    this.exhaustion += drain * exhaustionScale * dt;
+    // 温暖达标时消耗降低（PR5 轻量温暖增益）；大陆高原再叠加体力消耗。
+    const warmthScale = this.warmth >= WARMTH.regenThreshold ? WARMTH.exhaustionScale : 1;
+    const altitudeScale = altitudeExhaustionScale(ctx.altitude ?? 0);
+    this.exhaustion += drain * warmthScale * altitudeScale * dt;
     while (this.exhaustion >= 4) {
       this.exhaustion -= 4;
       // 饱和度优先充当缓冲：先扣 saturation，耗尽后才扣 hunger。

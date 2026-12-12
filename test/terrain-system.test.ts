@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'vitest';
+import type { World } from '../src/world/world';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 void __dirname;
@@ -39,7 +40,7 @@ describe('terrain-system', () => {
     const THREE = await import('three');
 
     // C02：复用堆肥桶段落创建的 EntityManager 实例，供新动物注册断言使用
-    let mobs: any;
+    let mobs: EntityManager;
 
     const log = (...a) => console.log(...a);
     let passed = 0;
@@ -787,7 +788,7 @@ describe('terrain-system', () => {
         ok(
           '旧 11 条谓词文本逐字存在',
           oldAt.every((i) => i >= 0),
-          OLD_PREDICATES.map((s, i) => `${i}:${oldAt[i]}`).join(' '),
+          OLD_PREDICATES.map((_s, i) => `${i}:${oldAt[i]}`).join(' '),
         );
         ok(
           '旧 11 条谓词相对顺序不变',
@@ -1241,7 +1242,7 @@ describe('terrain-system', () => {
         reg.byNameGet('composter').drops.some((d) => d.name === 'self'),
       );
 
-      mobs = new EntityManager({}, new THREE.Scene(), { on() {} }, 1);
+      mobs = new EntityManager({} as unknown as World, new THREE.Scene(), { on() {} }, 1);
       ok(
         '猪 / 羊掉落肥料、骷髅掉落骨粉',
         mobs.getType('pig').drops.some((d) => d.name === 'item:fertilizer') &&

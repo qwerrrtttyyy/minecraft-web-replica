@@ -23,10 +23,8 @@ describe('ocean', () => {
     const { SurvivalState } = await import('../src/player/survival');
     const { EventBus } = await import('../src/core/events');
 
-    let passed = 0;
     function ok(label: string, cond: unknown, detail = ''): void {
       assert.ok(cond, `${label}${detail ? ` — ${detail}` : ''}`);
-      passed++;
     }
 
     const reg = new BlockRegistry();

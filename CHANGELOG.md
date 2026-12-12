@@ -4,7 +4,54 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [1.6.7-alpha.1] 集成内容（剩余全部分支） - 2026-12-12
+
+本次集成分支 `integrate/all-remaining-20261212` 逐提交接入 5 股工作（每个提交保留原作者与来源）：
+
+- `feat/api-governance-perf`：`d3c9e38` `1403ec8` `fa0639e` `06b8e65` `99fa712`（API 治理 / 熔炉与脏队列性能 / 背包一键整理）
+- `feat/mod-dispatch`：`e540fe5` `93fbcae`（数据 mod P2：`mods/*/mod.json` + 构建期生成 + CI 静态校验 + demo mod）
+- `feat/continent-1.7.0`：`609b351` `ecec248`（大陆高地 / 生物 / 世界高度 256）
+- `feat/planet-world-1.7.0`（PR #99）：`623a47d` `4f4edaf` `04ba967` `1f49df7` `cb5fbb4`（有限行星世界 / 双轴环游 / 纬度气候）
+- `feat/83-cleanup` 的 `c4b06bf` 已在主线，cherry-pick 为空，跳过。
+
+关键冲突决策：
+
+- 公共文件一律以主线为底：主线方块 id 段（至 306）、插件段 307~314、mod 起点 315 全部保留；旧分支的版本号 / 文档表格不回写。
+- `WORLD_HEIGHT` 80 → 256 连同存档、section、光照与联机坐标一起接入；群系真源 35 → 38，配套文档计数同步。
+- 行星世界身份握手移植到主线多访客会话之上（HELLO / WELCOME 携带种子 + 尺寸，不一致只定向拒绝该访客）。
+- 版本按「迭代版号不快进」回退到 `1.6.7-alpha.1` 轨道（`test:geology` 版本守卫），RELEASE 保持 `v1`。
+
+### 大陆主题（集成中）
+
+- 世界高度 80 → 256（16 个 16³ section），配套存档 / 光照 BFS / 网格快照 / 联机坐标边界同步收口。
+- 稀有大陆板块与 3 个高地群系（高地 / 云峰 / 大陆森林）落地到 `BIOME_PROFILES`，方块 id 账本不变。
+- 新增麋鹿 / 野牛 / 雪豹 / 金雕四种生物与 7 张追加在末尾的物品图标；野牛数值按草原体型 + 大陆生命 / 敌对合并，兼顾两套测试口径。
+- 新增 `test:continent`（12 项）挂入 verify 与 CI 阶段 6。
+
+### 行星式世界（集成中）
+
+- **世界类型与尺寸**：创建世界可选择经典无限或行星模式；行星提供 13,440 / 26,880 / 53,760 格三档边长，尺寸随 v3 存档保存。旧档缺省为无限世界，经典地形噪声与固定种子哈希保持不变。
+- **双轴环绕拓扑**：X/Z 均为有限周期，跨越边界不重置镜头或打断物理。方块、区块、编辑差分、植物与熔炉状态使用规范坐标；区块加载 / 卸载、网格最近副本、光照 BFS、边界 AO、爆炸、掉落、实体 AI 与村庄生成使用同一套环形距离。
+- **闭合地形与结构**：大陆、丘陵、山脉、河流、温湿度、洞穴与密度场使用整数晶格周期噪声；树木、花丛、矿石、结构候选格和村庄按各自网格周期规范化，跨接缝的树冠、建筑与布局保持一致。
+- **纬度气候与环游**：沿 Z 轴形成极地—温带—赤道—温带—极地的闭合温度梯度，与天气、寒冷、中暑及干燥系统共用 `columnInfo`。HUD 显示规范坐标、气候带和 16×16 扇区探索；完成纬线 / 经线环游时提示、播音效、发出事件并持久化。
+- **存档 / 联机 / 插件**：新增可选 `world` 与 `journey` 存档字段；联机 HELLO / WELCOME 校验种子、类型与尺寸，不同世界停止编辑同步；`CraftAPI.world` 新增 `info / canonical / distance / latitude`，事件表新增 `planet:sector / planet:journey`。
+- **无新增方块 id**：复用现有方块与结构色板，内置最大 id 仍为 280，mod 分配起点仍为 281。
+
+### 验证
+
+- 新增 `test:planet`（15 项，含 DOM 冒烟）与 `test:continent`（16 项）；挂入 verify / verify:node / CI。
+- 本轮可执行局部门禁全部通过（typecheck、check:version、check:docs、test:permtable、test:planet、test:continent、test:multiplayer-session）；全量 `npm run verify` 需 GPU 环境执行。
+
 ## [Unreleased]
+
+### 技术整肃（本计划）
+
+- 新增 `docs/TECHNICAL-PURGE-PLAN.md`：技术整肃计划，按 P0~P4 分期清理死代码、未使用导入/参数、版本与测试口径漂移、孤儿测试脚本，收口 `check:docs` / `verify:check` / `verify:node` 门禁；整肃期不新增方块 id、不新增群系、不改存档字段、不改 `RELEASE`。
+- `docs/README.md` 活文档索引登记 `TECHNICAL-PURGE-PLAN.md`。
+- 测试层 `as any` / 未使用导入清理：8 个测试文件（atlas-equivalence / postFx-logic / services /
+  plugin-v2 / planet / entity-model-share / smelting / terrain-system）改用具体类型或
+  `unknown` 收窄、`let mobs: any` 收窄为 `EntityManager`、删除非法的局部变量
+  `import type`，Biome 全量检查 444 文件 0 诊断；`npm run typecheck` 与 affected 测试全绿。
 
 ### 架构整理
 
@@ -259,6 +306,107 @@
 - `test:terrain-system` 扩为 **143 组**（**30 群系**，新增荒原 / 枯木林 / 盐碱滩）；`test:ids` 账本更新为「内置 252 / 最大 280 / 插件 28 种 / mod 起点 281 / 容量 65255」。
 - `check-docs` 群系计数口径同步为 30（README / ARCHITECTURE / TESTING / AGENTS），并新增「CHANGELOG 已记录荒芜的大陆」「verify 链包含 test:wasteland」断言。
 - 地形回归适配：`test:mesher-hotspot` 顶点数基线随 seed 2026 出生区新群系更新（opaque 133020 → 133324，其余通道不变）；`test:structure` / `test:botany-rules` / `test:block-registry-namespace` / `test:tropic` 的 id 预算与结构 kinds 断言同步（256~280 被内置占满后 mod 起点后移到 281）。
+## [1.6.6] 精细化 API 治理与性能提升 - 2026-12-06
+
+工程向迭代：收窄公开契约、把批量注册的刷新成本从「注册数 × 全量重建」降为常数次。
+
+### 新增功能
+
+- **`api.batch(steps)` 注册事务**：一批连续 `register*` 只在退出时刷新一次。默认每次
+  `registerBlock / registerTile` 都会触发宿主刷新（全量重建 Worker 网格配置 + 下发所有
+  Worker + 重排全部已入网区块），每次数据表注册都会重建 JEI 倒排表与合成面板；批量注册
+  mod 内容时这是「注册数 × 全量重建」。批次内注册表写入仍逐条同步生效，被延迟的只是消费方
+  刷新；嵌套批次只在最外层结束刷新，`steps` 抛错也会在 `finally` 中刷新已执行部分；权限
+  逐项生效（未声明权限的写入口依旧抛错）。
+- **`api.batchAsync(steps)` 异步注册事务**：与 `batch` 同语义，但批次覆盖到 Promise
+  settle——`batch` 的 `finally` 在 `steps` 返回 Promise 时就执行，`await` 之后的注册不会被
+  合并。插件启用路径统一改用 `batchAsync`，异步 setup 场景真实受益（此前同步 `batch`
+  包不住 async setup 中 await 后的注册）；resolve / reject / 同步抛错都会刷新已执行部分。
+- **plugins 权限收口**：`reload` / `enableAll` / `install` 三个写入口原本只靠
+  `PluginService` 里的手写 deny 桩兜底，现统一登记进 `WRITE_CAPABILITIES['plugins:manage']`
+  并删除手写兜底——写入口只剩权限表一个事实来源。`test/permission-table-check.cjs` 新增
+  「plugins 命名空间全量覆盖」校验：表内每个方法必须显式归入 write / readonly，未分类即失败，
+  防止再长出绕过权限表的旁路。
+- **返回类型精确化**：`world.raycast()` 由 `unknown` 改为 `RayHit | null`，
+  `entities.spawn()` 由 `unknown` 改为 `Entity | null`，与运行时实现一致，便于 mod 类型推导。
+- **`events.scope(ns, options)` 契约落地**：`options`（含 `canEmit`）不再被静默丢弃，与
+  `EventChannelOptions` 的类型承诺一致；插件裁剪路径仍按 `api:emit` 权限强制约束（不变）。
+- **photo 视图治理口径**：`CraftAPI.photo` 注释明确其不对插件开放——不在 `scopeAPI` 的
+  顶层白名单与各命名空间内，插件侧副本拿不到该视图，仅供宿主与调试视图（F3 / 设置页）使用。
+- **`api.engine` 收窄为只读诊断视图**：旧实现把整个 Engine 实例整段复制给插件，零权限即可
+  `dispose()` / `start()`、注入 `onRawFrame` 每帧钩子、拿 `scene` / `renderer` / `camera` /
+  `systems`、改 `paused` / `cameraOwner`。现只保留 `isMobile / fps / elapsed /
+  basePixelRatio / aaMode` 五个只读标量（活值转发，不是快照），其余一律不可见；
+  宿主（`window.CraftAPI`）仍是完整实例，收窄只发生在插件视图。字段清单 `ENGINE_VIEW_KEYS`
+  与 `CraftAPI.EngineView` 由机械校验双向锁定。
+- **权限表机械校验推广到全量**：`test/permission-table-check.cjs` 从「settings / input /
+  save / plugins 四个命名空间」扩到**全部 16 个命名空间 + 顶层方法**的双向分类——写集合
+  必须入对应权限、只读集合不得入表、未分类即失败；顶层方法必须挂权限或列入
+  `SAFE_TOP_LEVEL`（version / release / batch / batchAsync）。新增 API 方法时静默漏权会直接 CI 失败。
+- **背包一键整理**：合成界面标题栏新增「整理」按钮，把生存背包按「方块（id 升序）→
+  物品（键名字典序）→ 未知键」重排（`SurvivalState.sortInventory`，纯确定性排序）；
+  只影响展示与存档顺序，数量与键集合不变，已按该顺序排列时为无操作。按钮经
+  `CraftingHost.sortMaterials?()` 可选回调下发，宿主不支持时不渲染入口。行为由
+  `test/inventory-sort.test.ts` 五项回归锁定。
+
+### 性能
+
+- **熔炉面板背包格签名去重**：主循环每帧调 `refresh()`，原实现每帧清空重绑
+  全部背包格 DOM（数十次创建 + 事件监听）。现按材料列表签名（JSON 序列化）
+  跳过未变化的重建；数量 / 种类变化仍立即重建。烧炉面板开启期间不再有
+  持续布局抖动（行为由 `test/furnace.test.ts` 五项回归锁定）。
+- **脏队列构建池化**：`ChunkManager` 派发前把 `world.dirty` 转 `DirtyEntry[]`，
+  entry 与列表按下标复用、解析走新的 `parseSectionKeyInto` 暂存数组，消除
+  快速移动时每帧等量分配。合成微基准（min-of-7）：dirty=64 时
+  0.049 → 0.034 ms/帧，分配 128 → 0/帧。
+- **AI 每帧上下文复用**：`AIService.update` 原实现每个 AIComponent 每帧新建
+  `TickContext` 字面量 + `rng` 闭包。现按实体 WeakMap 缓存复用，仅首帧创建，
+  后续逐帧只更新会变化的字段（`playerPos / daylight / playerDead / api / dt`）。
+  行为树节点都在 tick 内即时读取 ctx、无跨帧持有（已核对 actions / conditions /
+  decorators / composites / Perception），行为不变。
+- **AI 黑板条件写**：`onGround / hp / maxHp` 原每帧无条件 `map.set`，改为值变化
+  才写回，去掉每帧固定 Map 写。
+- **AI 帧上下文对象复用**：`main.ts` 原每帧向 `aiService.update` 传新字面量
+  `{ playerPos, daylight, playerDead }`，改为主循环外复用同一对象逐帧覆写
+  （`update` 只读取、不持有该引用）。
+- **`processEdges` 去中间数组**：原实现 `input.consumeEdges().filter(...)` 每帧
+  产生过滤用中间数组，过滤条件内联进遍历。
+- **风场写回复用**：`WindSystem.update` 每帧调 `sampleWind` 生成新采样对象，改为
+  `sampleWindInto` 写回既有 `current`；关闭风场分支同样写回 `ZERO_WIND` 字段而非
+  展开新对象。消费方只读字段，引用语义不变。
+- **网格快照邻居数组复用**：`buildMeshSnapshot` 的 3×3 邻居暂存数组由每次调用
+  `new Array(9)` 改为模块级单例复用（唯一调用方 `chunkManager` 同步串行调用，
+  用前 `fill(null)` 清空）。
+
+### 兼容性
+
+- 非批处理路径行为逐项不变；插件视图白名单同步加入 `batch` / `batchAsync`。
+- plugins 管理面方法集合不变（`reload` / `enableAll` / `install` 仍在白名单内），仅拦截
+  来源由手写 deny 桩换成权限表；已声明 `plugins:manage` 的插件行为不变。
+- **`api.engine` 是破坏性收窄**：第三方 mod 若读取过引擎句柄（`scene` / `renderer` /
+  `dispose` 等）会拿到 `undefined`；项目内置插件与示例均未使用，正常 mod 只读诊断字段即可平滑迁移。
+- **与 main（1.6.5 荒芜的大陆）合流**：main 已占用 `1.6.5`，本工程迭代顺延为
+  **`1.6.6`**；合流时同步收口 main 带出的两处欠账——`world.getGenPayload` 补入只读
+  分类（权限表与 `permission-table-check.cjs` 同步）、main 新增的 `experiment-post.mjs`
+  探针与 `test:post-fx-logic` 入口补登进 verify 清单（否则清单自检失败）。
+- 不改世界状态、方块 id、存档格式与联机协议；无新增依赖。
+
+### 验证
+
+- `test/services.test.ts` 扩到 **72 项**全过：注册事务（同步基线 / 混合合并与返回值透传 /
+  嵌套批次 / 异常 finally / 插件可见性与权限逐项 / 同步 setup 启用零改动受益 / 异步 setup
+  启用 / `batchAsync` 覆盖 await 后注册与 reject / `batchAsync` 同步抛错 / `batchAsync`
+  插件可见）+ plugins 管理面 `reload` / `enableAll` / `install` 权限约束 +
+  engine 只读视图（活值转发、句柄不可见）用例。
+- `test/permission-table-check.cjs`：**68 条权限路径 · 16 个命名空间全量分类 · 顶层 16 项**全过
+  （含 engine 视图与 EngineView interface 双向一致）。
+- `npm run test:vitest` 全量 **511 项 / 79 文件**全过（含新增 `test/furnace.test.ts` 五项、
+  `test/inventory-sort.test.ts` 五项；rebase 到 main 后总口径随之扩大）；
+  `typecheck` 0 error；`biome check` 0 error；`build` 单文件产物通过；
+  `check:version` / `check:docs` / `run-verify --check`（77 用例 / 7 分组 / 11 手动入口清单自检）全过。
+  上述每帧小分配清理（AI / 风场 / 快照 / 边沿过滤）与背包整理落地后同样重跑了
+  typecheck / biome / vitest 全量 / build / permission-table-check / check:version /
+  check:docs / run-verify --check，全部通过；小分配清理为行为保持型改动，由既有 AI 与交互用例兜底。
 
 ## [1.6.5-alpha.2] 飘摇的植物 - 2026-12-06
 

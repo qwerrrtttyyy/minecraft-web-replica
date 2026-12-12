@@ -11,6 +11,7 @@
  * loadSaveResult / quarantine），不在测试里自证刚构造的数组。
  */
 import { describe, expect, it } from 'vitest';
+import { WORLD_HEIGHT } from '../src/core/types';
 import { LocalStorageProvider, loadSaveResult, parseSaveFile, type SaveData } from '../src/save/save';
 import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
 import { World } from '../src/world/world';
@@ -217,7 +218,9 @@ describe('save v3 palette', () => {
       {
         furnaces: {
           v: 1,
-          cells: [{ pos: [0, 80, 0], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }],
+          cells: [
+            { pos: [0, WORLD_HEIGHT, 0], input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 },
+          ],
         },
       },
       '熔炉 y=WORLD_HEIGHT 应拒绝',

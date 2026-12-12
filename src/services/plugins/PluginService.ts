@@ -115,11 +115,16 @@ const WRITE_CAPABILITIES: Record<PluginPermission, readonly string[][]> = {
     ['input', 'setBinding'],
     ['input', 'resetBindings'],
   ],
+  // 含 reload / enableAll / install：三者都能加载或重跑第三方代码，与 register 同级；
+  // 由 test/permission-table-check.cjs 的 plugins 命名空间全量校验机械保证不漏项。
   'plugins:manage': [
     ['plugins', 'register'],
     ['plugins', 'enable'],
     ['plugins', 'disable'],
     ['plugins', 'unload'],
+    ['plugins', 'reload'],
+    ['plugins', 'enableAll'],
+    ['plugins', 'install'],
   ],
   'botany:register': [
     ['botany', 'registerPlant'],
@@ -139,6 +144,21 @@ const WRITE_CAPABILITIES: Record<PluginPermission, readonly string[][]> = {
   ],
   'events:subscribe': [['on'], ['off']],
 };
+
+/**
+ * 顶层白名单中无副作用 / 纯读的方法（v1.6.6）：不受 WRITE_CAPABILITIES 约束是
+ * *显式决定*——version/release 是版本号，batch/batchAsync 只是刷新合并机制，
+ * 自身不写任何状态。新增顶层方法必须二选一：挂进 WRITE_CAPABILITIES，或加入本
+ * 清单并写明理由；由 test/permission-table-check.cjs 机械固化，防止「顶层漏权」。
+ */
+export const SAFE_TOP_LEVEL = ['version', 'release', 'batch', 'batchAsync'] as const;
+
+/**
+ * engine 只读诊断视图字段（v1.6.6 治理收口）：旧实现把整个 Engine 句柄整段复制给
+ * 插件（零权限即可 dispose()/start()、注入 onRawFrame、拿 scene/renderer/camera/
+ * systems、改 paused/cameraOwner）。现只转发这几个只读标量，其余一律不可见。
+ */
+export const ENGINE_VIEW_KEYS = ['isMobile', 'fps', 'elapsed', 'basePixelRatio', 'aaMode'] as const;
 
 /** 在白名单副本上打 deny 桩（副本原型是 Object.prototype，桩之外爬不到原对象） */
 const denyPath = (root: Record<string, unknown>, path: readonly string[], permission: PluginPermission): void => {
@@ -202,6 +222,8 @@ const API_TOP_LEVEL = [
   'registerFood',
   'registerFlammable',
   'setGenerator',
+  'batch',
+  'batchAsync',
   'on',
   'off',
   'emit',
@@ -246,7 +268,17 @@ const API_NAMESPACES: Readonly<Record<string, readonly string[]>> = {
     'pollinate',
   ],
   diagnostics: ['run', 'last'],
-  world: ['seed', 'getBlock', 'setBlock', 'decorate', 'surfaceHeight', 'biomeAt', 'terrain', 'raycast'],
+  world: [
+    'seed',
+    'getBlock',
+    'setBlock',
+    'decorate',
+    'getGenPayload',
+    'surfaceHeight',
+    'biomeAt',
+    'terrain',
+    'raycast',
+  ],
   player: ['position', 'teleport', 'setFly', 'setCamera', 'break', 'place', 'selectedBlock'],
   time: ['get', 'set', 'setDayLength', 'text'],
   entities: ['spawn', 'list'],
@@ -287,11 +319,12 @@ const API_NAMESPACES: Readonly<Record<string, readonly string[]>> = {
   ],
   // 不透明门面：整段复制（见 OPAQUE_NAMESPACES）
   blocks: [],
-  engine: [],
+  // 引擎只读诊断视图（v1.6.6）：句柄与写入口不开放，字段清单见 ENGINE_VIEW_KEYS
+  engine: [...ENGINE_VIEW_KEYS],
 };
 
-/** 不透明门面（注册表 / 引擎）：整段复制，不按成员白名单裁剪。 */
-const OPAQUE_NAMESPACES = new Set(['blocks', 'engine']);
+/** 不透明门面（方块注册表）：整段复制，register 单独门禁（见 scopeAPI）。 */
+const OPAQUE_NAMESPACES = new Set(['blocks']);
 
 /** 只挑白名单成员，保留 getter/setter 描述符与 bind 后的函数。 */
 function pickAllowed(src: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
@@ -341,6 +374,19 @@ export function scopeAPI(base: CraftAPI, permissions: PluginPermission[] = [], c
       : () => deny('blocks:register');
   }
 
+  // engine 视图：ENGINE_VIEW_KEYS 的活值转发（Engine 字段是普通实例属性，
+  // 走 copyObject/pickAllowed 只会拿到调用时刻的快照，诊断读数就失去意义）。
+  // 引擎句柄（scene/renderer/camera/systems）与写入口（dispose/start/setQualityScale/
+  // onRawFrame/onAfterRender/paused/cameraOwner/qualityScale）不在清单内，一律不可见。
+  if (base.engine) {
+    const engineSrc = base.engine as unknown as Record<string, unknown>;
+    const engineView: Record<string, unknown> = {};
+    for (const key of ENGINE_VIEW_KEYS) {
+      Object.defineProperty(engineView, key, { get: () => engineSrc[key], enumerable: true });
+    }
+    rec.engine = engineView;
+  }
+
   // 事件视图：api:emit 必须同时约束 ctx.events.emit 与 api.events.scope(...).emit，
   // 否则插件可以绕开权限直接派发事件（例如触发 core:autosave 误标脏）。
   // M24：canEmit 只来自权限表，忽略调用方传入的 options——未授权插件
@@ -360,14 +406,9 @@ export function scopeAPI(base: CraftAPI, permissions: PluginPermission[] = [], c
     api.off = (<K extends keyof GameEvents>(type: K, fn: (p: GameEvents[K]) => void) =>
       base.off(type, fn)) as CraftAPI['off'];
   }
-  // v2：插件管理面默认只读；写操作需 plugins:manage（避免插件互相劫持）。
-  // rec.plugins 是白名单副本，补上 denyPath 未覆盖的三个写方法。
-  if (!perms.has('plugins:manage') && rec.plugins) {
-    const plugins = rec.plugins as Record<string, unknown>;
-    for (const m of ['reload', 'enableAll', 'install']) {
-      plugins[m] = () => deny('plugins:manage');
-    }
-  }
+  // 插件管理面的写入口统一由 WRITE_CAPABILITIES['plugins:manage'] 拦截
+  // （含 reload / enableAll / install），不再另留手写兜底——单一事实来源，
+  // 漏项由 test/permission-table-check.cjs 的 plugins 全量校验报出。
   return api;
 }
 
@@ -870,7 +911,16 @@ export class PluginService implements Disposable {
         rec.teardown.push(activation.teardown);
         rec.carrier = activation.info;
       } else {
-        const setupResult = await withSetupTimeout(def.setup!(ctx), timeoutMs, id);
+        // 插件启用即一次注册事务：setup 内的连续 register* 只在结束时刷新一次，
+        // 避免批量 mod 内容把「全量配置重建 + 面板重建」乘以注册条数。
+        // 注册表写入仍逐条同步生效；抛错也会刷新已执行部分（batch 的 finally）。
+        // batchAsync：异步 setup 在 await 之后继续注册时批次依然有效（batch 的
+        // finally 会在 Promise 返回时就退出，覆盖不到 await 之后的注册）。
+        const setupResult = await withSetupTimeout(
+          base.batchAsync(() => Promise.resolve(def.setup!(ctx))),
+          timeoutMs,
+          id,
+        );
         result = setupResult as void | (() => void);
       }
       if (rec.epoch !== epoch || this.disposed) {

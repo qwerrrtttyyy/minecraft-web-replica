@@ -210,11 +210,6 @@ describe('背包取放闭环：取料 → 合成 → 产出', () => {
     if (material.startsWith('item:')) return `i:${material.slice(5)}`;
     return `b:${id(material)}`;
   };
-  const materialOf = (key: string): string | null => {
-    if (key.startsWith('i:')) return `item:${key.slice(2)}`;
-    const num = Number(key.slice(2));
-    return reg.get(num).id === num ? reg.get(num).name : null;
-  };
   const host = {
     take: (material: string) => {
       const key = keyOf(material);

@@ -4,6 +4,7 @@ import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } fro
 import { isPlainRecord } from '../services/plugins/saveBag';
 import { MAX_BLOCK_ID } from '../world/blocks';
 import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
+import { isPlanetSize, type PlanetJourneySave, type WorldDescriptor } from '../world/planet';
 import { isTerrainMode, isWorldType, type TerrainMode, type WorldType } from '../world/worldTypes';
 
 /**
@@ -46,6 +47,10 @@ export interface SaveData {
   dayCount?: number;
   /** 累计游玩秒数（暂停 / 菜单不流失，流浪商人窗口等派生用）；旧档缺省 0 */
   playTime?: number;
+  /** 世界形态：无限地形或有限行星；旧档缺省按无限世界处理 */
+  world?: WorldDescriptor;
+  /** 行星探索进度（星区访问与航线完成记录）；旧档缺省为空进度 */
+  journey?: PlanetJourneySave;
   /** v1.6：植物能量 / 土壤养分快照（旧档缺省，植物从初始能量起步）；v2 追加品系表 */
   botany?: PlantSaveV1 | PlantSaveV2;
   /** 熔炉方块实体快照（旧档缺省即无运行中的熔炉） */
@@ -117,7 +122,7 @@ const isBotanySave = (v: unknown): boolean => {
     if (!Array.isArray(p) || p.length !== 6) return false;
     // x / z 支持负数（世界允许负坐标），y 限定在有效高度内，id 1..MAX_BLOCK_ID（16 位）
     if (!p.slice(0, 4).every((n) => Number.isInteger(n))) return false;
-    if ((p[1] as number) < 1 || (p[1] as number) > 79) return false;
+    if ((p[1] as number) < 1 || (p[1] as number) >= WORLD_HEIGHT) return false;
     if ((p[3] as number) <= 0 || (p[3] as number) > MAX_BLOCK_ID) return false;
     if (!finite(p[4]) || (p[4] as number) < 0 || (p[4] as number) > 100) return false;
     if (p[5] !== 0 && p[5] !== 1) return false;
@@ -125,7 +130,7 @@ const isBotanySave = (v: unknown): boolean => {
   for (const s of b.soil) {
     if (!Array.isArray(s) || s.length !== 4) return false;
     if (!s.slice(0, 3).every((n) => Number.isInteger(n))) return false;
-    if ((s[1] as number) < 0 || (s[1] as number) > 79) return false;
+    if ((s[1] as number) < 0 || (s[1] as number) >= WORLD_HEIGHT) return false;
     if (!finite(s[3]) || (s[3] as number) < 0 || (s[3] as number) > 100) return false;
   }
   // 品系表：[锚点x, 锚点y, 锚点z, STRAIN_ORDER 下标]，坐标 / 下标必须是整数。
@@ -136,7 +141,7 @@ const isBotanySave = (v: unknown): boolean => {
     for (const e of b.strains) {
       if (!Array.isArray(e) || e.length !== 4) return false;
       if (!e.every((n) => Number.isInteger(n))) return false;
-      if ((e[1] as number) < 1 || (e[1] as number) > 79) return false;
+      if ((e[1] as number) < 1 || (e[1] as number) >= WORLD_HEIGHT) return false;
       if ((e[3] as number) < 0) return false;
     }
   }
@@ -175,6 +180,28 @@ const isFurnaceSave = (v: unknown): boolean => {
     if (!finite(burnMax) || (burnMax as number) < 0) return false;
     if (!finite(progress) || (progress as number) < 0 || (progress as number) > 60) return false;
   }
+  return true;
+};
+
+/** 世界描述符：旧档可缺省；存在时只接受约定的 infinite / planet 两种精确形状。 */
+const isWorldDescriptorSave = (v: unknown): v is WorldDescriptor => {
+  if (!isPlainRecord(v)) return false;
+  const keys = Object.keys(v);
+  if (v.type === 'infinite') return keys.length === 1;
+  if (v.type === 'planet') {
+    return keys.length === 2 && typeof v.size === 'number' && isPlanetSize(v.size);
+  }
+  return false;
+};
+
+/** 行星旅程：v1 的星区编号为 0..255，航线 id 最长 12 个字符。 */
+const isPlanetJourneySave = (v: unknown): v is PlanetJourneySave => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const j = v as Record<string, unknown>;
+  if (j.v !== 1 || !Array.isArray(j.sectors) || !Array.isArray(j.lines)) return false;
+  // 用 for...of 而非 every：稀疏数组的空洞在 every 中会被跳过，载入后却会读出 undefined。
+  for (const sector of j.sectors) if (!intIn(sector, 0, 255)) return false;
+  for (const line of j.lines) if (typeof line !== 'string' || line.length > 12) return false;
   return true;
 };
 
@@ -282,6 +309,8 @@ export function validateSave(data: unknown): data is SaveData {
   // v1.6 生态字段为可选，旧档缺省仍通过
   if (d.dayCount !== undefined && !intIn(d.dayCount, 0, Number.MAX_SAFE_INTEGER)) return false;
   if (d.playTime !== undefined && (!finite(d.playTime) || d.playTime < 0)) return false;
+  if (d.world !== undefined && !isWorldDescriptorSave(d.world)) return false;
+  if (d.journey !== undefined && !isPlanetJourneySave(d.journey)) return false;
   if (d.botany !== undefined && !isBotanySave(d.botany)) return false;
   // 熔炉字段为可选，旧档缺省仍通过
   if (d.furnaces !== undefined && !isFurnaceSave(d.furnaces)) return false;

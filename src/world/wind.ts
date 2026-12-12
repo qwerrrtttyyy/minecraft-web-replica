@@ -32,6 +32,14 @@ export interface WindSample extends WindVector {
 /** 无风 / 关闭风场时的中性采样：保留最小强度，植物不会完全僵死 */
 export const ZERO_WIND: WindSample = Object.freeze({ dx: 1, dz: 0, strength: 0.18, gust: 0 });
 
+/** 写入目标视图：WindSample 字段声明为 readonly，运行期系统写回既有对象时用它 */
+interface WindSampleTarget {
+  dx: number;
+  dz: number;
+  strength: number;
+  gust: number;
+}
+
 /** 风场数值中心：季节基准 / 强度上下限 / 阵风周期 */
 export const WIND = {
   minStrength: 0.16,
@@ -126,6 +134,21 @@ export function sampleWind(seed: number, season: string, day: number, elapsedSec
   };
 }
 
+/** 可复用的写入版：WindSystem.update 每帧调用，写回既有对象避免每帧新分配 */
+export function sampleWindInto(
+  out: WindSampleTarget,
+  seed: number,
+  season: string,
+  day: number,
+  elapsedSec: number,
+): void {
+  const dir = windDirectionAt(season, day);
+  out.dx = dir.dx;
+  out.dz = dir.dz;
+  out.strength = windStrengthAt(seed, day, elapsedSec, season);
+  out.gust = windGustAt(seed, day, elapsedSec);
+}
+
 /** 风场运行时系统：按主循环推进并暴露 current 给 shader / 粒子 / 生态规则 */
 export class WindSystem implements System {
   readonly name = 'wind';
@@ -151,10 +174,15 @@ export class WindSystem implements System {
     if (!(dt > 0)) return;
     this.elapsed += Math.min(dt, 0.25);
     if (!this.enabled) {
-      this.current = { ...ZERO_WIND };
+      // 写回既有 current（消费方只读字段，引用稳定性不变）
+      const w = this.current as unknown as WindSampleTarget;
+      w.dx = ZERO_WIND.dx;
+      w.dz = ZERO_WIND.dz;
+      w.strength = ZERO_WIND.strength;
+      w.gust = ZERO_WIND.gust;
       return;
     }
     const { dayCount } = this.opts.getTime();
-    this.current = sampleWind(this.opts.seed, this.opts.season(dayCount), dayCount, this.elapsed);
+    sampleWindInto(this.current, this.opts.seed, this.opts.season(dayCount), dayCount, this.elapsed);
   }
 }

@@ -1,4 +1,11 @@
-import { makeNoiseFunctions, makePermutation, type NoiseBackend, type NoiseFunctions } from './noiseMath';
+import {
+  makeNoiseFunctions,
+  makePeriodicNoiseFunctions,
+  makePermutation,
+  type NoiseBackend,
+  type NoiseFunctions,
+  type PeriodicNoiseFunctions,
+} from './noiseMath';
 
 /**
  * 可播种的 2D / 3D 值噪声 + 分形叠加（fBm）。
@@ -26,11 +33,17 @@ export function getNoiseBackendFactory(): NoiseBackendFactory | null {
 export class Noise {
   private perm: Uint8Array;
   private js: NoiseFunctions;
+  private periodic: PeriodicNoiseFunctions | null;
   private backend: NoiseBackend | null;
+  readonly periodX: number;
+  readonly periodZ: number;
 
-  constructor(seed: number) {
+  constructor(seed: number, periodX = 0, periodZ = periodX) {
     this.perm = makePermutation(seed);
     this.js = makeNoiseFunctions(this.perm);
+    this.periodX = periodX;
+    this.periodZ = periodZ;
+    this.periodic = periodX > 0 ? makePeriodicNoiseFunctions(this.perm) : null;
     let backend: NoiseBackend | null = null;
     if (backendFactory) {
       try {
@@ -74,6 +87,50 @@ export class Noise {
   fbm3(x: number, y: number, z: number, octaves: number, lacunarity = 2, gain = 0.5): number {
     const b = this.backend;
     return b ? b.fbm3(x, y, z, octaves, lacunarity, gain) : this.js.fbm3(x, y, z, octaves, lacunarity, gain);
+  }
+
+  /**
+   * 行星 X/Z 周期噪声。x/z 与经典调用一样是「世界坐标 / period」后的域坐标，
+   * period 是特征波长（如 140、220）。px 取最接近 size/period 的整数晶格数，
+   * fx 再把波长微调为 size/px，保证世界边长恰好闭合。
+   */
+  private scalePlanet(x: number, z: number, period: number): [number, number, number, number] | null {
+    if (this.periodX <= 0 || period <= 0) return null;
+    const px = Math.round(this.periodX / period);
+    const pz = Math.round(this.periodZ / period);
+    const fx = (px * period) / this.periodX;
+    const fz = (pz * period) / this.periodZ;
+    return [x * fx, z * fz, px, pz];
+  }
+
+  planet2(x: number, z: number, period = 1): number {
+    const p = this.scalePlanet(x, z, period);
+    if (!p || !this.periodic) return this.js.noise2(x, z);
+    return this.periodic.noise2(p[0], p[1], p[2], p[3]);
+  }
+
+  planetFbm2(x: number, z: number, octaves: number, lacunarity = 2, gain = 0.5, period = 1): number {
+    const p = this.scalePlanet(x, z, period);
+    if (!p || !this.periodic) return this.js.fbm2(x, z, octaves, lacunarity, gain);
+    return this.periodic.fbm2(p[0], p[1], octaves, lacunarity, gain, p[2], p[3]);
+  }
+
+  planetRidged2(x: number, z: number, octaves: number, lacunarity = 2, gain = 0.5, period = 1): number {
+    const p = this.scalePlanet(x, z, period);
+    if (!p || !this.periodic) return this.js.ridged2(x, z, octaves, lacunarity, gain);
+    return this.periodic.ridged2(p[0], p[1], octaves, lacunarity, gain, p[2], p[3]);
+  }
+
+  planet3(x: number, y: number, z: number, period = 1): number {
+    const p = this.scalePlanet(x, z, period);
+    if (!p || !this.periodic) return this.js.noise3(x, y, z);
+    return this.periodic.noise3(p[0], y, p[1], p[2], p[3]);
+  }
+
+  planetFbm3(x: number, y: number, z: number, octaves: number, lacunarity = 2, gain = 0.5, period = 1): number {
+    const p = this.scalePlanet(x, z, period);
+    if (!p || !this.periodic) return this.js.fbm3(x, y, z, octaves, lacunarity, gain);
+    return this.periodic.fbm3(p[0], y, p[1], octaves, lacunarity, gain, p[2], p[3]);
   }
 }
 

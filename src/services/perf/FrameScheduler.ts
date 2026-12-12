@@ -161,7 +161,7 @@ export class FrameScheduler implements Disposable {
 
   /** 运行时改软帧预算；<=0 关闭裁剪（回到逐帧等价）。预算下推给观测层，保持单一来源。 */
   setBudget(ms: number): void {
-    this.budgetMs = ms > 0 ? ms : 0;
+    this.budgetMs = Math.max(0, ms);
     this.perf?.setBudget(this.budgetMs);
   }
 

@@ -2,6 +2,7 @@
  * 迁移自 test/photo-check.cjs（#54）：断言语义不变，直吃 src TS，无 CJS 快照依赖。
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'vitest';
@@ -267,8 +268,6 @@ describe('photo', () => {
 
     {
       // issue #60：photo:enter / photo:exit 生命周期事件
-      const fs = await import('fs');
-      const path = await import('path');
       const modeSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'photo', 'PhotoMode.ts'), 'utf8');
       const mainSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.ts'), 'utf8');
       const apiSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'api', 'CraftAPI.ts'), 'utf8');
@@ -291,7 +290,7 @@ describe('photo', () => {
       ok('main 组装时把根 events 服务传入 PhotoMode', /new PhotoMode\(\{[\s\S]*?events,\s*\n\s*\}\);/.test(mainSource));
       ok(
         'CraftAPI events 命名空间复用 EventService.scope（通道作用域，dispose 清理）',
-        /scope:\s*\(ns\)\s*=>\s*d\.events\.scope\(ns\)/.test(apiSource),
+        /scope:\s*\(ns,\s*options\)\s*=>\s*d\.events\.scope\(ns,\s*options\)/.test(apiSource),
       );
       ok('photo:* 经注入服务 emit，未另起事件总线', !/new EventService|new EventBus/.test(modeSource));
       ok(

@@ -8,11 +8,13 @@ import {
   crabBehavior,
   creeperBehavior,
   fishBehavior,
+  goldenEagleBehavior,
   parrotBehavior,
   pigBehavior,
   scorpionBehavior,
   sheepBehavior,
   skeletonBehavior,
+  snowLeopardBehavior,
   spiderBehavior,
   squidBehavior,
   traderBehavior,
@@ -37,7 +39,7 @@ import {
   type RandomTickSpeed,
 } from './core/options';
 import { BREED, GEO, NEW_MOBS } from './core/tuning';
-import { type BlockId, blockKey, clamp, type GameMode } from './core/types';
+import { type BlockId, blockKey, clamp, type GameMode, WORLD_HEIGHT } from './core/types';
 import { RELEASE, VERSION } from './core/version';
 import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from './core/village';
 import { createBench } from './diagnostics/bench';
@@ -70,7 +72,7 @@ import { boxIntersectsBlock } from './player/physics';
 import { type HotbarState, Player } from './player/player';
 import { filterFurnaceSaves, Smelting } from './player/smelting';
 import { ITEMS, MAX_HEALTH, MAX_HUNGER, parseKey, type Stack, SurvivalState } from './player/survival';
-import { builtinPlugins } from './plugins/builtin';
+import { builtinPlugins, modPlugins } from './plugins/builtin';
 import type { BuiltinDeps } from './plugins/builtin/deps';
 // Rust 插件 V2（v1.6.3 实验性）：两种 WASM 载体 + 编译层服务清单，仅实验开关开启时启用
 import { createRustV2Services, rustV2Plugins } from './plugins/rustV2';
@@ -97,6 +99,7 @@ import { JeiPanel } from './ui/jei';
 import { createOrientationGate } from './ui/orientationGate';
 import { TradePanel } from './ui/trade';
 import { WasmRuntime } from './wasm/runtime';
+import { altitudeColdPenalty } from './world/altitude';
 import { AriditySystem } from './world/aridity';
 import { AIR, BlockRegistry, registerBuiltinBlocks } from './world/blocks';
 import { Botany } from './world/botany';
@@ -124,6 +127,7 @@ import {
 import { GeologySystem, type GeoPhase } from './world/geology';
 import { HeatSystem } from './world/heat';
 import { HeatWaveSystem } from './world/heatWave';
+import { normalizeWorldDescriptor, PlanetJourney, type WorldDescriptor } from './world/planet';
 import { SandStormSystem } from './world/sandStorm';
 import { WarmthSystem } from './world/warmth';
 import type { WeatherKind } from './world/weather';
@@ -270,6 +274,7 @@ async function boot() {
   sessionStorage.removeItem('mc-ts-new-autostart');
   const pendingWorldTypeRaw = sessionStorage.getItem('mc-ts-new-world-type');
   const pendingTerrainRaw = sessionStorage.getItem('mc-ts-new-terrain');
+  const pendingWorldRaw = sessionStorage.getItem('mc-ts-new-world');
   // H02：卸载镜像（同步写 localStorage）可能比主后端最后一次自动保存更新
   if (saved && pendingSeed === null) {
     try {
@@ -287,6 +292,7 @@ async function boot() {
   }
   let seed: number;
   let gameMode: GameMode = saved?.mode ?? 'survival';
+  let worldDescriptor: WorldDescriptor = normalizeWorldDescriptor(saved?.world);
   if (pendingSeed !== null) {
     // 允许种子 0：只有无法解析成有限数字时才回退随机种子
     const parsedSeed = Number(pendingSeed);
@@ -295,8 +301,16 @@ async function boot() {
     sessionStorage.removeItem('mc-ts-new-mode');
     sessionStorage.removeItem('mc-ts-new-world-type');
     sessionStorage.removeItem('mc-ts-new-terrain');
+    sessionStorage.removeItem('mc-ts-new-world');
     saved = null;
     gameMode = pendingModeRaw === 'creative' ? 'creative' : 'survival';
+    let pendingWorld: unknown;
+    try {
+      pendingWorld = pendingWorldRaw ? JSON.parse(pendingWorldRaw) : undefined;
+    } catch {
+      pendingWorld = undefined;
+    }
+    worldDescriptor = normalizeWorldDescriptor(pendingWorld);
   } else {
     seed = saved?.seed ?? randomSeed();
   }
@@ -447,8 +461,10 @@ async function boot() {
     worldType,
     terrainMode,
     densityTerrain: terrainMode === 'density',
+    planet: worldDescriptor,
   });
-  const world = new World(registry, generator, events, extensions);
+  const world = new World(registry, generator, events, extensions, worldDescriptor);
+  const journey = new PlanetJourney(world.planet, saved?.journey);
   // 联机（v1.6.0-beta.3）经 TOKENS.World 取用世界实例：宿主侧挂 editHook 广播本机编辑，
   // 访客侧用 applyRemoteEdit 回放。核心本身不感知联机是否存在。
   container.provide(TOKENS.World, world);
@@ -498,29 +514,32 @@ async function boot() {
   // 篮球复用实体系统的 spawn / raycast / despawn（disposeModel 自动释放 GPU 资源）
   registerBasketball(entities, buildBasketball);
   // 内置生物行为树：原有 4 种 + 内容更新新增 3 种
-  aiService.registerType('pig', pigBehavior as any);
-  aiService.registerType('sheep', sheepBehavior as any);
-  aiService.registerType('zombie', zombieBehavior as any);
-  aiService.registerType('skeleton', skeletonBehavior as any);
-  aiService.registerType('creeper', creeperBehavior as any);
-  aiService.registerType('spider', spiderBehavior as any);
-  aiService.registerType('squid', squidBehavior as any);
+  aiService.registerType('pig', pigBehavior);
+  aiService.registerType('sheep', sheepBehavior);
+  aiService.registerType('zombie', zombieBehavior);
+  aiService.registerType('skeleton', skeletonBehavior);
+  aiService.registerType('creeper', creeperBehavior);
+  aiService.registerType('spider', spiderBehavior);
+  aiService.registerType('squid', squidBehavior);
   // 愿春风永续：蜜蜂访花行为树
-  aiService.registerType('bee', beeBehavior as any);
-  aiService.registerType('crab', crabBehavior as any);
-  aiService.registerType('parrot', parrotBehavior as any);
+  aiService.registerType('bee', beeBehavior);
+  aiService.registerType('crab', crabBehavior);
+  aiService.registerType('parrot', parrotBehavior);
   // 荒芜的大陆：秃鹫盘旋 / 蝎子夜行追击行为树
-  aiService.registerType('vulture', vultureBehavior as any);
-  aiService.registerType('scorpion', scorpionBehavior as any);
+  aiService.registerType('vulture', vultureBehavior);
+  aiService.registerType('scorpion', scorpionBehavior);
+  // 大陆：雪豹伏击 / 金雕俯冲；麋鹿与野牛复用实体层的逃跑 / 反击。
+  aiService.registerType('snow_leopard', snowLeopardBehavior);
+  aiService.registerType('golden_eagle', goldenEagleBehavior);
   // 深邃之海：鱼类巡游行为树（速度取各自 NEW_MOBS 数值）
-  aiService.registerType('cod', fishBehavior(NEW_MOBS.cod.speed) as any);
-  aiService.registerType('salmon', fishBehavior(NEW_MOBS.salmon.speed) as any);
-  aiService.registerType('tropical_fish', fishBehavior(NEW_MOBS.tropical_fish.speed) as any);
-  aiService.registerType('pufferfish', fishBehavior(NEW_MOBS.pufferfish.speed) as any);
+  aiService.registerType('cod', fishBehavior(NEW_MOBS.cod.speed));
+  aiService.registerType('salmon', fishBehavior(NEW_MOBS.salmon.speed));
+  aiService.registerType('tropical_fish', fishBehavior(NEW_MOBS.tropical_fish.speed));
+  aiService.registerType('pufferfish', fishBehavior(NEW_MOBS.pufferfish.speed));
   // 1.6.3 村民与村庄：白天村界内走停、夜晚回村中心
-  aiService.registerType('villager', villagerBehavior as any);
+  aiService.registerType('villager', villagerBehavior);
   // 1.6.3 流浪商人：只在到访落点附近徘徊
-  aiService.registerType('trader', traderBehavior as any);
+  aiService.registerType('trader', traderBehavior);
 
   // ---- 生存状态 ----
   const survival = new SurvivalState(events, registry, extensions);
@@ -631,7 +650,7 @@ async function boot() {
   const isSheltered = (): boolean => {
     const p = player.pos;
     const by = Math.floor(p.y + 2);
-    return by < 80 && registry.get(world.getBlock(Math.floor(p.x), by, Math.floor(p.z))).solid;
+    return by >= 0 && by < WORLD_HEIGHT && registry.get(world.getBlock(Math.floor(p.x), by, Math.floor(p.z))).solid;
   };
   // 极寒寒潮（1.6.1-alpha.1）：seed + 游戏日确定性派生，预警 → 极寒 → 消退 → 平静。
   // 不新增存档字段：回档后由已入档的 seed + dayCount 自然复现。
@@ -717,7 +736,7 @@ async function boot() {
         isSheltered(),
         settings.weather,
         coldWaveIntensity(),
-      ),
+      ) + altitudeColdPenalty(player.pos.y, isSheltered()),
   });
   // 天候系统（四季与天候内容更新）：确定性天气 + 统一变暗真源。
   // 当前快照写在 weather.current 上，方块光 / 实体光 / 寒冷 / 粒子共用同一份。
@@ -739,6 +758,7 @@ async function boot() {
       sheltered: isSheltered(),
       enabled: settings.weather,
       wave: coldWaveIntensity(),
+      altitudePenalty: altitudeColdPenalty(player.pos.y, isSheltered()),
     }),
     hurt: (amount, cause, kind) => {
       survival.damage(amount, cause, false, kind);
@@ -990,6 +1010,8 @@ async function boot() {
       // sky.update 即使冻结 dayTime 也会推进 localTime；跨日时存档天数同样取进入前快照
       dayCount: photo?.active && photo.savedDayCount !== null ? photo.savedDayCount : sky.dayCount,
       playTime: world.playTime,
+      world: world.planet.descriptor,
+      journey: journey.serialize(),
       botany: botany.serializeEcology(),
       furnaces: { v: 1, cells: smelting.serialize() },
       // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
@@ -1181,6 +1203,9 @@ async function boot() {
     },
     onClose() {
       closeCrafting();
+    },
+    sortMaterials(): void {
+      survival.sortInventory();
     },
   };
 
@@ -2095,7 +2120,7 @@ async function boot() {
   async function newWorld(
     s?: number,
     m?: GameMode,
-    nextWorldType: WorldType = 'default',
+    nextWorldTypeOrDescriptor: WorldType | WorldDescriptor = 'default',
     nextTerrainMode: TerrainMode = 'heightfield',
   ) {
     drops.clear();
@@ -2105,6 +2130,16 @@ async function boot() {
     suppressUnloadSave = true;
     sessionStorage.setItem('mc-ts-new-seed', String(s ?? randomSeed()));
     sessionStorage.setItem('mc-ts-new-mode', m ?? 'survival');
+    const nextWorldType: WorldType =
+      typeof nextWorldTypeOrDescriptor === 'string' ? nextWorldTypeOrDescriptor : 'default';
+    sessionStorage.setItem(
+      'mc-ts-new-world',
+      JSON.stringify(
+        normalizeWorldDescriptor(
+          typeof nextWorldTypeOrDescriptor === 'string' ? { type: 'infinite' } : nextWorldTypeOrDescriptor,
+        ),
+      ),
+    );
     sessionStorage.setItem('mc-ts-new-world-type', nextWorldType);
     sessionStorage.setItem('mc-ts-new-terrain', nextWorldType === 'flat' ? 'heightfield' : nextTerrainMode);
     sessionStorage.setItem('mc-ts-new-autostart', '1');
@@ -2725,6 +2760,13 @@ async function boot() {
   // 保证 worldgen:column 扩展点及时挂上；非实验模式则跳过（载体门控也会拒绝 enable）。
   await syncRustV2(settings.experimental);
 
+  // 构建期合入的数据 mod：走公开 register()，**不打 trusted**（拿不到 BuiltinDeps，
+  // 权限按 manifest 裁剪）。注册位置必须与内置插件相同——都在下面的 commitStagedEdits
+  // 与熔炉 degradeUnknownSlots 之前，否则 mod 方块 / 熔炼材料会被判未知并清空槽位（丢档）。
+  // 顺序：内置先启用，mod 随后（mod 可能依赖内置注册的方块 / 配方）。
+  for (const def of modPlugins) plugins.register(def);
+  await Promise.all(modPlugins.map((p) => plugins.enable(p.manifest.id)));
+
   // 插件方块此时已注册：热键栏按完整注册表复解析一次，
   // 修复插件方块在载档早解析阶段被判未知而清空的问题。
   if (loadedHotbar) {
@@ -2751,10 +2793,11 @@ async function boot() {
   // 熔炉槽的材料合法性校验同样必须推迟到这里：载档时 registry 里还没有 mod 条目，
   // 早一步校验就会把 mod 材料判成未知、清空槽位，并被随后的自动保存固化（丢档）。
   //
-  // 注册时机约束（改动前必读）：上面 plugins.registerBuiltin + enable 是
-  // 唯一在本次降级之前完成 setup 的插件入口，因此「构建期合入的 mod」必须走同一条
-  // builtin 启动注册路径；运行期经 CraftAPI.plugins.enable 启用的 mod 必然晚于这里，
-  // 其配方 / 熔炼材料会被判未知并清空槽位。详见 docs/experience/plugin-save.md。
+  // 注册时机约束（改动前必读）：上面 builtinPlugins + modPlugins 的 register / enable 是
+  // 唯一在本次降级之前完成 setup 的插件入口，因此「构建期合入的 mod」必须走同一条启动
+  // 注册路径（mod 用公开 register()，不打 trusted，但位置与内置相同）；运行期经
+  // CraftAPI.plugins.enable 启用的 mod 必然晚于这里，其配方 / 熔炼材料会被判未知并清空槽位。
+  // 详见 docs/experience/plugin-save.md 与 docs/MOD-SYSTEM.md §3。
   const furnaceWarnings: string[] = [];
   const degradedSlots = smelting.degradeUnknownSlots(furnaceWarnings);
   if (degradedSlots > 0) {
@@ -2767,12 +2810,12 @@ async function boot() {
   function processEdges() {
     // 摄影模式期间只保留进出与调试边沿：滚轮的 slot 边沿不能改玩家快捷栏，
     // 其余 gameplay 边沿也不能在玩家冻结时改动角色 / 打开面板。
-    const edges = input
-      .consumeEdges()
-      .filter((e) => !photo?.active || e.type === 'photo' || e.type === 'pause' || e.type === 'debug');
+    const edges = input.consumeEdges();
     // Esc 与 pointerlockchange 可能同帧产生两个 pause 边沿，去重避免菜单闪开又自动关闭
     let pauseHandled = false;
+    // 过滤直接写在遍历里（原实现每帧 filter 出中间数组）
     for (const e of edges) {
+      if (photo?.active && e.type !== 'photo' && e.type !== 'pause' && e.type !== 'debug') continue;
       if (e.type === 'pause') {
         if (pauseHandled) continue;
         pauseHandled = true;
@@ -2932,6 +2975,9 @@ async function boot() {
     ].join('\n');
   }
 
+  // AI 每帧帧上下文复用对象（AIService.update 只读取、不持有）：避免每帧新建字面量
+  const aiFrameCtx = { playerPos: player.pos, daylight: 1, playerDead: false };
+
   // ---- 系统注册 ----
   scheduler.add({ name: 'edges', phase: 'input', priority: 0, update: () => processEdges() });
   if (photo) {
@@ -3056,7 +3102,10 @@ async function boot() {
         hud.setAttackCharge(player.isDrawingBow ? player.bowCharge : player.attackCharge);
         // 以下系统会改世界：联机访客跳过本地推进，避免两端各跑一条时间线而分歧
         if (worldSimulationPolicy.simulateWorldSystems) {
-          aiService.update(dt, { playerPos: player.pos, daylight: sky.daylight, playerDead: survival.dead });
+          aiFrameCtx.playerPos = player.pos;
+          aiFrameCtx.daylight = sky.daylight;
+          aiFrameCtx.playerDead = survival.dead;
+          aiService.update(dt, aiFrameCtx);
           entities.update(dt, {
             playerPos: player.pos,
             daylight: sky.daylight,

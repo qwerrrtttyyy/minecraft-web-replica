@@ -44,7 +44,7 @@ export class LightEngine {
   private touched = new Set<string>();
   /**
    * 本轮光照实际改动的 y 范围：flush 只标脏覆盖这段的 section，
-   * 避免「改一格就把整列 5 段全部重网格」。BFS 弹出/直写时都会更新。
+   * 避免「改一格就把整列全部 section 重网格」。BFS 弹出/直写时都会更新。
    */
   private touchedY0 = WORLD_HEIGHT;
   private touchedY1 = -1;
@@ -248,9 +248,10 @@ export class LightEngine {
     // 方块光：移除旧光源，或遮挡变强时清掉本格残留光
     if (oldDef.lightEmission > 0 || newCost > oldCost) this.removeLight(false, x, y, z);
     if (newDef.lightEmission > 0) {
-      const chunk = this.chunkAt(x >> 4, z >> 4);
+      const { cx, cz, lx, lz } = this.cell(x, z);
+      const chunk = this.chunkAt(cx, cz);
       if (chunk && chunk.lit) {
-        chunk.setBlockLight(x & 15, y, z & 15, newDef.lightEmission);
+        chunk.setBlockLight(lx, y, lz, newDef.lightEmission);
         this.markTouched(chunk.cx, chunk.cz, y);
         this.blockQ.push(x, y, z, newDef.lightEmission);
       }
@@ -299,7 +300,19 @@ export class LightEngine {
     if (y > this.touchedY1) this.touchedY1 = y;
   }
 
+  /** 旧测试存根没有 chunkCoords：保留原来的算术（含 >>4 / &15 语义）。 */
+  private cell(x: number, z: number): { cx: number; cz: number; lx: number; lz: number } {
+    const coords = this.world.chunkCoords?.(x, z);
+    if (coords) return coords;
+    return { cx: x >> 4, cz: z >> 4, lx: x & 15, lz: z & 15 };
+  }
+
   private chunkAt(cx: number, cz: number): Chunk | undefined {
+    const planet = this.world.planet;
+    if (planet?.enabled) {
+      cx = planet.wrapChunk(cx);
+      cz = planet.wrapChunk(cz);
+    }
     if (cx === this.cacheCx && cz === this.cacheCz) return this.cacheChunk;
     this.cacheCx = cx;
     this.cacheCz = cz;
@@ -370,9 +383,10 @@ export class LightEngine {
       if (y < this.touchedY0) this.touchedY0 = y;
       if (y > this.touchedY1) this.touchedY1 = y;
       if (level <= 1) continue;
-      const sc = this.chunkAt(x >> 4, z >> 4);
+      const source = this.cell(x, z);
+      const sc = this.chunkAt(source.cx, source.cz);
       if (!sc || !sc.lit) continue;
-      const cur = sky ? sc.getSkyLight(x & 15, y, z & 15) : sc.getBlockLight(x & 15, y, z & 15);
+      const cur = sky ? sc.getSkyLight(source.lx, y, source.lz) : sc.getBlockLight(source.lx, y, source.lz);
       if (cur < level) continue;
       for (let d = 0; d < DIRS.length; d++) {
         const dir = DIRS[d];
@@ -383,10 +397,11 @@ export class LightEngine {
         const ny = y + dy;
         const nz = z + dz;
         if (ny < 0 || ny >= H) continue;
-        const nc = this.chunkAt(nx >> 4, nz >> 4);
+        const target = this.cell(nx, nz);
+        const nc = this.chunkAt(target.cx, target.cz);
         if (!nc || !nc.lit) continue;
-        const nlx = nx & 15;
-        const nlz = nz & 15;
+        const nlx = target.lx;
+        const nlz = target.lz;
         const cost = this.opacity(nc.getBlockId(nlx, ny, nlz));
         if (cost >= 16) continue;
         const next = level - cost;
@@ -434,10 +449,11 @@ export class LightEngine {
 
   /** 标准「移除 + 边界重扩散」 */
   private removeLight(sky: boolean, x: number, y: number, z: number) {
-    const chunk = this.chunkAt(x >> 4, z >> 4);
+    const start = this.cell(x, z);
+    const chunk = this.chunkAt(start.cx, start.cz);
     if (!chunk || !chunk.lit) return;
-    const lx = x & 15;
-    const lz = z & 15;
+    const lx = start.lx;
+    const lz = start.lz;
     const level = sky ? chunk.getSkyLight(lx, y, lz) : chunk.getBlockLight(lx, y, lz);
     if (level === 0) return;
     if (sky) chunk.setSkyLight(lx, y, lz, 0);
