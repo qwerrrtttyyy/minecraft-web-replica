@@ -40,7 +40,6 @@ import {
 } from './core/options';
 import { BREED, GEO, NEW_MOBS } from './core/tuning';
 import { type BlockId, blockKey, clamp, type GameMode, WORLD_HEIGHT } from './core/types';
-import { normalizeWorldDescriptor, PlanetJourney, type WorldDescriptor } from './world/planet';
 import { RELEASE, VERSION } from './core/version';
 import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from './core/village';
 import { createBench } from './diagnostics/bench';
@@ -128,6 +127,7 @@ import {
 import { GeologySystem, type GeoPhase } from './world/geology';
 import { HeatSystem } from './world/heat';
 import { HeatWaveSystem } from './world/heatWave';
+import { normalizeWorldDescriptor, PlanetJourney, type WorldDescriptor } from './world/planet';
 import { SandStormSystem } from './world/sandStorm';
 import { WarmthSystem } from './world/warmth';
 import type { WeatherKind } from './world/weather';
@@ -514,32 +514,32 @@ async function boot() {
   // 篮球复用实体系统的 spawn / raycast / despawn（disposeModel 自动释放 GPU 资源）
   registerBasketball(entities, buildBasketball);
   // 内置生物行为树：原有 4 种 + 内容更新新增 3 种
-  aiService.registerType('pig', pigBehavior as any);
-  aiService.registerType('sheep', sheepBehavior as any);
-  aiService.registerType('zombie', zombieBehavior as any);
-  aiService.registerType('skeleton', skeletonBehavior as any);
-  aiService.registerType('creeper', creeperBehavior as any);
-  aiService.registerType('spider', spiderBehavior as any);
-  aiService.registerType('squid', squidBehavior as any);
+  aiService.registerType('pig', pigBehavior);
+  aiService.registerType('sheep', sheepBehavior);
+  aiService.registerType('zombie', zombieBehavior);
+  aiService.registerType('skeleton', skeletonBehavior);
+  aiService.registerType('creeper', creeperBehavior);
+  aiService.registerType('spider', spiderBehavior);
+  aiService.registerType('squid', squidBehavior);
   // 愿春风永续：蜜蜂访花行为树
-  aiService.registerType('bee', beeBehavior as any);
-  aiService.registerType('crab', crabBehavior as any);
-  aiService.registerType('parrot', parrotBehavior as any);
+  aiService.registerType('bee', beeBehavior);
+  aiService.registerType('crab', crabBehavior);
+  aiService.registerType('parrot', parrotBehavior);
   // 荒芜的大陆：秃鹫盘旋 / 蝎子夜行追击行为树
-  aiService.registerType('vulture', vultureBehavior as any);
-  aiService.registerType('scorpion', scorpionBehavior as any);
+  aiService.registerType('vulture', vultureBehavior);
+  aiService.registerType('scorpion', scorpionBehavior);
   // 大陆：雪豹伏击 / 金雕俯冲；麋鹿与野牛复用实体层的逃跑 / 反击。
-  aiService.registerType('snow_leopard', snowLeopardBehavior as any);
-  aiService.registerType('golden_eagle', goldenEagleBehavior as any);
+  aiService.registerType('snow_leopard', snowLeopardBehavior);
+  aiService.registerType('golden_eagle', goldenEagleBehavior);
   // 深邃之海：鱼类巡游行为树（速度取各自 NEW_MOBS 数值）
-  aiService.registerType('cod', fishBehavior(NEW_MOBS.cod.speed) as any);
-  aiService.registerType('salmon', fishBehavior(NEW_MOBS.salmon.speed) as any);
-  aiService.registerType('tropical_fish', fishBehavior(NEW_MOBS.tropical_fish.speed) as any);
-  aiService.registerType('pufferfish', fishBehavior(NEW_MOBS.pufferfish.speed) as any);
+  aiService.registerType('cod', fishBehavior(NEW_MOBS.cod.speed));
+  aiService.registerType('salmon', fishBehavior(NEW_MOBS.salmon.speed));
+  aiService.registerType('tropical_fish', fishBehavior(NEW_MOBS.tropical_fish.speed));
+  aiService.registerType('pufferfish', fishBehavior(NEW_MOBS.pufferfish.speed));
   // 1.6.3 村民与村庄：白天村界内走停、夜晚回村中心
-  aiService.registerType('villager', villagerBehavior as any);
+  aiService.registerType('villager', villagerBehavior);
   // 1.6.3 流浪商人：只在到访落点附近徘徊
-  aiService.registerType('trader', traderBehavior as any);
+  aiService.registerType('trader', traderBehavior);
 
   // ---- 生存状态 ----
   const survival = new SurvivalState(events, registry, extensions);
@@ -2130,7 +2130,8 @@ async function boot() {
     suppressUnloadSave = true;
     sessionStorage.setItem('mc-ts-new-seed', String(s ?? randomSeed()));
     sessionStorage.setItem('mc-ts-new-mode', m ?? 'survival');
-    const nextWorldType: WorldType = typeof nextWorldTypeOrDescriptor === 'string' ? nextWorldTypeOrDescriptor : 'default';
+    const nextWorldType: WorldType =
+      typeof nextWorldTypeOrDescriptor === 'string' ? nextWorldTypeOrDescriptor : 'default';
     sessionStorage.setItem(
       'mc-ts-new-world',
       JSON.stringify(

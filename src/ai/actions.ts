@@ -484,7 +484,7 @@ export class EmitEvent extends Node {
 export class SetBlackboard extends Node {
   readonly key: string;
   readonly value: unknown;
-  constructor(config: any = '', value?: unknown) {
+  constructor(config: NodeConfig | string = '', value?: unknown) {
     super();
     if (typeof config === 'object' && config !== null) {
       this.key = cfg(config, 'key', '');
@@ -528,7 +528,7 @@ export class BreakBlock extends Node {
   readonly x: number;
   readonly y: number;
   readonly z: number;
-  constructor(config: any = 0, y?: number, z?: number) {
+  constructor(config: NodeConfig | number = 0, y?: number, z?: number) {
     super();
     if (typeof config === 'object' && config !== null) {
       this.x = cfg(config, 'x', 0);
@@ -552,7 +552,7 @@ export class PlaceBlock extends Node {
   readonly y: number;
   readonly z: number;
   readonly blockId: number;
-  constructor(config: any = 0, y?: number, z?: number, blockId?: number) {
+  constructor(config: NodeConfig | number = 0, y?: number, z?: number, blockId?: number) {
     super();
     if (typeof config === 'object' && config !== null) {
       this.x = cfg(config, 'x', 0);
@@ -576,7 +576,7 @@ export class PlaceBlock extends Node {
 export class PlaySound extends Node {
   readonly sound: string;
   readonly volume: number;
-  constructor(config: any = '', volume?: number) {
+  constructor(config: NodeConfig | string = '', volume?: number) {
     super();
     if (typeof config === 'object' && config !== null) {
       this.sound = cfg(config, 'sound', '');

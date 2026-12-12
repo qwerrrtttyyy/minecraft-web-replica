@@ -21,7 +21,7 @@ describe('smelting', () => {
     const assert = await import('node:assert');
     const { SurvivalState } = await import('../src/player/survival');
     const { BlockRegistry, registerBuiltinBlocks } = await import('../src/world/blocks');
-    const { Smelting, SMELT_SECONDS, SMELT_RECIPES, FUEL_UNITS, fuelUnitsOf, smeltOutputOf } = await import(
+    const { Smelting, SMELT_SECONDS, SMELT_RECIPES, fuelUnitsOf, smeltOutputOf } = await import(
       '../src/player/smelting'
     );
     const { EventService } = await import('../src/services/events/index');
@@ -88,21 +88,22 @@ describe('smelting', () => {
     ok('非燃料投不进去', smelting.putFuelFrom(survival, 0, 0, 0, 'stone', 1, { kind: 'item', id: 'stone' }) === 0);
     ok(
       '换一种燃料被拒（槽内已有煤）',
-      (survival.addItem('stick', 1),
-      smelting.putFuelFrom(survival, 0, 0, 0, 'stick', 1, { kind: 'item', id: 'stick' }) === 0),
+      smelting.putFuelFrom(survival, 0, 0, 0, 'stick', 1, { kind: 'item', id: 'stick' }) === 0,
     );
+    survival.addItem('stick', 1);
 
     // ---- 3. putInput / tick 状态机 ----
     ok(
       '投不进不可烧炼材料',
-      (survival.addItem('apple', 1),
-      smelting.putInput(survival, 1, 0, 0, 'apple', 1, { kind: 'item', id: 'apple' }) === 0),
+      smelting.putInput(survival, 1, 0, 0, 'apple', 1, { kind: 'item', id: 'apple' }) === 0,
     );
+    survival.addItem('apple', 1);
     survival.addItem('raw_iron', 5);
     ok('投入 5 个粗铁', smelting.putInput(survival, 1, 0, 0, 'raw_iron', 5, { kind: 'item', id: 'raw_iron' }) === 5);
 
     const cell1 = smelting.cell(1, 0, 0);
-    ok('无燃料时 tick 不推进', (smelting.tick(SMELT_SECONDS), cell1.output === null && cell1.progress === 0));
+    smelting.tick(SMELT_SECONDS);
+    ok('无燃料时 tick 不推进', cell1.output === null && cell1.progress === 0);
 
     // 给 1 号炉配燃料：木炭（物品燃料，8 件 = 80s，远够烧 1 件）
     survival.addItem('charcoal', 1);

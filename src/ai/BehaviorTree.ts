@@ -38,7 +38,7 @@ export interface NodeConfig {
   type?: string;
   name?: string;
   nodeType?: string;
-  children?: NodeConfig[];
+  children?: readonly NodeConfig[];
   child?: NodeConfig;
   [key: string]: unknown;
 }

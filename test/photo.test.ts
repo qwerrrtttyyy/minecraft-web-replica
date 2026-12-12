@@ -2,6 +2,7 @@
  * 迁移自 test/photo-check.cjs（#54）：断言语义不变，直吃 src TS，无 CJS 快照依赖。
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'vitest';
@@ -267,8 +268,6 @@ describe('photo', () => {
 
     {
       // issue #60：photo:enter / photo:exit 生命周期事件
-      const fs = await import('fs');
-      const path = await import('path');
       const modeSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'photo', 'PhotoMode.ts'), 'utf8');
       const mainSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.ts'), 'utf8');
       const apiSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'api', 'CraftAPI.ts'), 'utf8');

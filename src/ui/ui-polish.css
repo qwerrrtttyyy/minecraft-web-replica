@@ -443,12 +443,12 @@
  * §6 减少动效偏好：尊重系统设置，关闭所有装饰性动画与过渡
  * ============================================================================ */
 @media (prefers-reduced-motion: reduce) {
-  #ui *,
-  #ui *::before,
-  #ui *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  #ui#ui#ui *,
+  #ui#ui#ui *::before,
+  #ui#ui#ui *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
   }
 }

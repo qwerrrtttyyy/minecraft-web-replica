@@ -5,8 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { type APIDeps, createCraftAPI } from '../src/api/CraftAPI';
 import * as shim from '../src/core/events';
-import { recipeRegistry } from '../src/player/crafting';
 import { WORLD_HEIGHT } from '../src/core/types';
+import { recipeRegistry } from '../src/player/crafting';
 import { LocalStorageProvider, normalizeSave, sanitizeFurnaceSlots, validateSave } from '../src/save/save';
 import { EventChannel } from '../src/services/events/EventChannel';
 import { EventService } from '../src/services/events/EventService';
@@ -1101,15 +1101,6 @@ describe('存档校验', () => {
   });
 
   it('validateSave 拒绝结构损坏的熔炉字段', () => {
-    const mk = (): any => ({
-      pos: [1, 2, 3],
-      input: null,
-      fuel: null,
-      output: null,
-      burn: 0,
-      burnMax: 0,
-      progress: 0,
-    });
     const bad: ((d: any) => void)[] = [
       (d) => {
         d.furnaces = { v: 2, cells: [] };

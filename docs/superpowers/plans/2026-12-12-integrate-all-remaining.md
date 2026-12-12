@@ -33,11 +33,13 @@
 ### Task 1: 准备工作区与集成分支
 
 **Files:**
+
 - Backup: `/tmp/opencode/integration-backup-20261212/`（两个过时 sway 文件的备份）
 - Remove: `src/plugins/builtin/botanySway.ts`、`test/sway-plants.test.ts`（过时副本，主线已有更新版）
 - Create: 分支 `integrate/all-remaining-20261212`
 
 **Interfaces:**
+
 - Consumes: 已 fetch 的 `origin/main`（`87b8c01`）；用户已批准设计与「新 PR 取代 #99」。
 - Produces: 干净工作区上的新分支，HEAD = `origin/main`。
 
@@ -75,10 +77,12 @@ Expected: 分支基于 `87b8c01`，最上面两个提交是规划/设计文档�
 ### Task 2: 接入 #83 后续 docs 守卫（1 提交）
 
 **Files:**
+
 - Cherry-pick: `c4b06bf`
 - Modify（冲突时）: `scripts/check-docs.mjs`、`src/world/generator.ts`、`src/world/terrainTypes.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1 的干净集成分支（已含 #97 拆分与 #98 修复）。
 - Produces: check-docs 的 BiomeId 真源分叉守卫，主线 terrainTypes 拆分不被回退。
 
@@ -101,10 +105,12 @@ Commit: `git cherry-pick --continue`（若无需解冲突则 cherry-pick 已自�
 ### Task 3: 接入 API 治理与性能（5 提交）
 
 **Files:**
+
 - Cherry-pick（按顺序）: `d3c9e38`、`1403ec8`、`fa0639e`、`06b8e65`、`99fa712`
 - Modify（冲突时）: `src/api/CraftAPI.ts`、`src/services/plugins/PluginService.ts`、`src/main.ts`、`src/core/version.ts`、`package.json`、`README.md`、`CHANGELOG.md`、`docs/ARCHITECTURE.md`、`docs/MOD-SYSTEM.md`、`scripts/test-suites.mjs`
 
 **Interfaces:**
+
 - Consumes: Task 2 的集成分支。
 - Produces: API 治理/权限表、背包一键整理、性能改动；新增测试套件已在 verify 清单登记。
 
@@ -129,11 +135,13 @@ Commit: cherry-pick 自带提交；额外修正用独立提交 `fix(api): resolv
 ### Task 4: 接入 Mod 分发层 P2（2 提交）
 
 **Files:**
+
 - Cherry-pick（按顺序）: `e540fe5`、`93fbcae`
 - Create（来自分支）: `src/core/modManifest.ts`、`src/plugins/dataMod.ts`、`src/plugins/generated.ts`、`mods/demo/mod.json`、`scripts/check-mods.mjs`、`scripts/generate-mods.mjs`、`scripts/mod-schema.mjs`、`test/mods.test.ts`
 - Modify（冲突时）: `src/main.ts`、`src/plugins/builtin/index.ts`、`package.json`、`docs/MOD-SYSTEM.md`、`docs/TESTING.md`、`scripts/test-suites.mjs`、`.github/workflows/verify.yml`
 
 **Interfaces:**
+
 - Consumes: Task 3 的集成分支。
 - Produces: mod.json manifest 校验、构建期生成器、静态校验脚本、demo mod；verify 清单含 mods 套件。
 
@@ -156,11 +164,13 @@ Commit: cherry-pick 自带提交；额外修正用独立提交 `fix(mods): resol
 ### Task 5: 接入大陆主题（2 提交）
 
 **Files:**
+
 - Cherry-pick（按顺序）: `609b351`、`ecec248`
 - Create（来自分支）: `src/world/altitude.ts`、`src/world/cold.ts`、`test/continent.test.ts`
 - Modify（冲突时）: `src/core/types.ts`（`WORLD_HEIGHT = 256`）、`src/gfx/atlas.ts`、`src/world/generator.ts`、`src/world/world.ts`、`src/world/chunkManager.ts`、`src/world/light.ts`、`src/world/mesh.worker.ts`、`src/main.ts`、`src/entity/*`、`src/player/*`、`src/ai/behaviors.ts`、`src/diagnostics/RuntimeDiagnostics.ts`、`package.json`、`docs/*`、`scripts/test-suites.mjs`
 
 **Interfaces:**
+
 - Consumes: Task 4 的集成分支。
 - Produces: 大陆群系/生物/物品图标；`WORLD_HEIGHT = 256` 且配套完整。
 
@@ -187,11 +197,13 @@ Commit: cherry-pick 自带提交；额外修正用独立提交 `fix(continent): 
 ### Task 6: 接入行星式世界 PR #99（5 提交）
 
 **Files:**
+
 - Cherry-pick（按顺序）: `623a47d`、`4f4edaf`、`04ba967`、`1f49df7`、`cb5fbb4`
 - Create（来自分支）: `src/world/planet.ts`、`test/planet.test.ts`
 - Modify（冲突时）: `src/world/world.ts`、`src/world/generator.ts`、`src/world/soil.ts`、`src/world/chunkRetention.ts`、`src/world/light.ts`、`src/world/noise.ts`、`src/world/noiseMath.ts`、`src/main.ts`、`src/api/CraftAPI.ts`、`src/save/save.ts`、`src/services/replay/*`、`src/ui/hud.ts`、`src/ui/styles.css`、`test/multiplayer-session.test.ts`、`docs/TESTING.md`、`package.json`、`scripts/test-suites.mjs`
 
 **Interfaces:**
+
 - Consumes: Task 5 的集成分支（大陆群系已在）。
 - Produces: 有限行星世界 / 双轴环游 / 纬度气候；与大陆内容共存于世界创建流程。
 
@@ -214,9 +226,11 @@ Commit: cherry-pick 自带提交；额外修正用独立提交 `fix(planet): res
 ### Task 7: 统一版本 / 文档 / 全量验证
 
 **Files:**
+
 - Modify: `src/core/version.ts`、`package.json`、`README.md`、`CHANGELOG.md`、`docs/TESTING.md`、`scripts/test-suites.mjs`（如需补登记）
 
 **Interfaces:**
+
 - Consumes: Task 6 的集成分支（5 股全部接入）。
 - Produces: 三处版本一致为 1.7.0；verify 全绿的可交付分支。
 
@@ -246,6 +260,7 @@ git commit -m "chore(release): 集成 1.7.0（全量验证通过）"
 **Files:** 无代码改动；`gh` CLI 与 PR 正文。
 
 **Interfaces:**
+
 - Consumes: Task 7 全绿的集成分支。
 - Produces: 对 `main` 的新 PR；#99 仍开放，待新 PR 合并后关闭。
 

@@ -7,6 +7,7 @@ export interface EntityLike {
   id: number;
   pos: { x: number; y: number; z: number };
   type: { id: string };
+  aiComponent?: AIComponent;
 }
 
 /** 挂在实体上的 AI 运行时：行为树 + 黑板 + 启停开关。 */

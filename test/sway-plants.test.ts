@@ -64,7 +64,7 @@ function makeCtx(
       writes.push({ x, y, z, id: bid, kind });
       return true;
     },
-    get: (x, y, z) => {
+    get: (_x, y, _z) => {
       if (y <= 20) return 1; // 地面
       return 0; // 其余全空
     },

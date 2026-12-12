@@ -787,7 +787,7 @@ describe('terrain-system', () => {
         ok(
           '旧 11 条谓词文本逐字存在',
           oldAt.every((i) => i >= 0),
-          OLD_PREDICATES.map((s, i) => `${i}:${oldAt[i]}`).join(' '),
+          OLD_PREDICATES.map((_s, i) => `${i}:${oldAt[i]}`).join(' '),
         );
         ok(
           '旧 11 条谓词相对顺序不变',

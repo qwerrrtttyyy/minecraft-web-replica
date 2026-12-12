@@ -148,7 +148,6 @@ describe('content-update', () => {
     }
 
     // ---- 5. 箭矢飞行 / 命中 / 生命周期 ----
-    const fired = [];
     const arrowEvents = [];
     const atlasStub = {
       texture: null,

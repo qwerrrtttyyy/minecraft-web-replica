@@ -425,7 +425,6 @@ const installMinimalSystems = (page) =>
 const setFrozen = (page, frozen) =>
   page.evaluate((frozen) => {
     const mc = window.__mc;
-    const e = mc.engine;
     if (frozen) {
       if (!window.__expSysBackup) {
         window.__expSysBackup = mc.schedulerStats().slots.map((s) => [s.name, s.enabled]);

@@ -1,7 +1,7 @@
 import { mulberry32 } from '../core/types';
 import { AIComponent, type EntityLike } from './AIComponent';
 import { hashSeed } from './AIContext';
-import { BehaviorTree } from './BehaviorTree';
+import { BehaviorTree, type NodeConfig } from './BehaviorTree';
 import type { TickContext } from './Node';
 
 /** AI 服务：批量更新所有 AIComponent，支持分帧预算、启停与热重载。 */
@@ -23,7 +23,7 @@ export class AIService {
         blockDelta(from: number, to: number): number;
       };
     },
-    private readonly events: { emit: (...args: any[]) => void },
+    private readonly events: { emit(type: string, payload: unknown): void },
     private api: unknown,
     private readonly seed: number,
   ) {}
@@ -33,7 +33,7 @@ export class AIService {
   }
 
   /** 注册某种生物的行为树 JSON 配置。 */
-  registerType(typeId: string, json: { root: any }): void {
+  registerType(typeId: string, json: { root?: NodeConfig }): void {
     this.trees.set(typeId, BehaviorTree.fromJSON(json));
   }
 
@@ -43,13 +43,13 @@ export class AIService {
     if (!tree) return;
     const comp = new AIComponent(entity, tree, this.seed);
     this.components.set(entity, comp);
-    (entity as any).aiComponent = comp;
+    entity.aiComponent = comp;
   }
 
   /** 从实体上卸载 AI。 */
   detach(entity: EntityLike): void {
     this.components.delete(entity);
-    (entity as any).aiComponent = undefined;
+    entity.aiComponent = undefined;
   }
 
   private frameCtx: { playerPos: { x: number; y: number; z: number }; daylight: number; playerDead: boolean } = {
@@ -127,7 +127,7 @@ export class AIService {
   }
 
   /** 热重载某种生物的行为树 JSON（不影响运行中实例的运行时状态，新 tick 应用新配置）。 */
-  reloadConfig(typeId: string, json: { root: any }): void {
+  reloadConfig(typeId: string, json: { root?: NodeConfig }): void {
     this.trees.set(typeId, BehaviorTree.fromJSON(json));
   }
 

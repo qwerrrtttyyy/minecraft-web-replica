@@ -680,8 +680,8 @@ describe('mesher', () => {
       // tile 映射：slab 顶面用 campfire_top，侧面用 campfire_side
       const cfg = makeConfig(reg, false);
       const slab = collect(meshChunk(new SnapshotMeshSource(cfg, snap)), 5, 10, 5);
-      const topU = cfg.uv['campfire_top'][0];
-      const sideU = cfg.uv['campfire_side'][0];
+      const topU = cfg.uv.campfire_top[0];
+      const sideU = cfg.uv.campfire_side[0];
       ok(
         'slab 顶面 / 侧面 tile 正确',
         slab.some((q) => q.maxY === 10.5 && q.minY === 10.5 && q.tileU === topU) &&

@@ -145,20 +145,20 @@ register ──► registered ──► enable ──► [递归启用依赖] �
                                               (teardown + 订阅清理)
 ```
 
-| 权限               | 放行能力                                                                                                                    |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `world:write`      | `world.setBlock` / `decorate` / `tnt.ignite` / `entities.spawn`                                                             |
-| `player:write`     | `player.teleport` / `setFly` / `break` / `place` / `setCamera`；`survival.setMode` / `respawn` / `give` / `damage` / `heal` |
-| `save:write`       | `save.export` / `import` / `exportFile` / `importFile` / `setProvider`                                                      |
-| `api:emit`         | `CraftAPI.emit`、`ctx.events.emit`、`api.events.scope(...).emit`                                                            |
-| `blocks:register`  | `registerBlock` / `registerTile` / `registerEntity` / `setGenerator` / `blocks.register`                                    |
-| `recipes:register` | `registerRecipe` / `registerSmelt` / `registerFuel`（数据表注册口）                                                         |
-| `tuning:register`  | `registerFood` / `registerFlammable`（数值注册口）                                                                          |
-| `time:write`       | `time.set` / `time.setDayLength`                                                                                            |
+| 权限               | 放行能力                                                                                                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `world:write`      | `world.setBlock` / `decorate` / `tnt.ignite` / `entities.spawn`                                                                                                                    |
+| `player:write`     | `player.teleport` / `setFly` / `break` / `place` / `setCamera`；`survival.setMode` / `respawn` / `give` / `damage` / `heal`                                                        |
+| `save:write`       | `save.export` / `import` / `exportFile` / `importFile` / `setProvider`                                                                                                             |
+| `api:emit`         | `CraftAPI.emit`、`ctx.events.emit`、`api.events.scope(...).emit`                                                                                                                   |
+| `blocks:register`  | `registerBlock` / `registerTile` / `registerEntity` / `setGenerator` / `blocks.register`                                                                                           |
+| `recipes:register` | `registerRecipe` / `registerSmelt` / `registerFuel`（数据表注册口）                                                                                                                |
+| `tuning:register`  | `registerFood` / `registerFlammable`（数值注册口）                                                                                                                                 |
+| `time:write`       | `time.set` / `time.setDayLength`                                                                                                                                                   |
 | `settings:write`   | `settings.*`（渲染距离 / 灵敏度 / FOV / 声音 / 音量 / 画质 / 粒子 / 自动跳跃 / 调试面板 / 贪婪合并 / mesher 线程 / 自动保存间隔 / 导入设置）；`input.setBinding` / `resetBindings` |
-| `plugins:manage`   | `plugins.register` / `enable` / `disable` / `unload` / `reload` / `enableAll` / `install`（`list` / `get` / `stats` 只读）    |
-| `wasm:use`         | `wasm.setEnabled` / `call` / `callModule` / `registerModule` / `unregisterModule`                                             |
-| `botany:register`  | `botany.registerPlant` / `unregisterPlant` / `registerRule` / `unregisterRules` / `pollinate`                                |
+| `plugins:manage`   | `plugins.register` / `enable` / `disable` / `unload` / `reload` / `enableAll` / `install`（`list` / `get` / `stats` 只读）                                                         |
+| `wasm:use`         | `wasm.setEnabled` / `call` / `callModule` / `registerModule` / `unregisterModule`                                                                                                  |
+| `botany:register`  | `botany.registerPlant` / `unregisterPlant` / `registerRule` / `unregisterRules` / `pollinate`                                                                                      |
 
 未声明的写能力在插件上下文里会抛错（读能力默认全开）。上表与
 `PluginService.ts` 的 `WRITE_CAPABILITIES` 是同一事实的两种呈现，由

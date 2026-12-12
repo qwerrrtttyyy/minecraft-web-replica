@@ -250,7 +250,7 @@ describe('structure', () => {
 
     // 5) 生成级：确定性 / 结构确实落地 / 跨区块边界连续
     {
-      const idx = (x, y, z) => (y * CS + z) * CS + x;
+      const _idx = (x, y, z) => (y * CS + z) * CS + x;
       const make = (seed) => {
         const reg = new BlockRegistry();
         registerBuiltinBlocks(reg);

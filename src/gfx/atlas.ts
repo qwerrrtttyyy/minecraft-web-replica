@@ -3652,7 +3652,7 @@ export class TextureAtlas {
             [5, 6],
             [9, 6],
           ] as const) {
-            for (let k = 0; k < 5; k++) p.set(x0 + k, y0 + k > 11 ? 11 : y0 + k, jitter(0x6a4a2a, rng, 5));
+            for (let k = 0; k < 5; k++) p.set(x0 + k, Math.min(11, y0 + k), jitter(0x6a4a2a, rng, 5));
           }
         }
       };
