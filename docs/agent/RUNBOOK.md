@@ -7,6 +7,16 @@
 3. 改完后按顺序跑回归（见下），提交前必须 `npm run verify` 全绿
 4. 提交信息说明「修了什么 / 为什么」，不要只写「update」
 
+## 最高原则：产品高于测试
+
+测试是手段，产品的真实正确性与体验才是目的。当测试断言与产品应有行为冲突时，
+先判定哪一方正确：产品对、测试错就修正测试（含快照 / 夹具）；产品错就修产品。
+严禁为了让测试 / `verify` 变绿而篡改产品逻辑、放宽断言、加 `@ts-ignore` / `.skip` /
+静默吞错或砍掉真实功能。`verify` 必须全绿，但「绿」必须来自正确的产品行为与正确的测试，
+不得靠放水换取——用错误的方式「通过」比诚实地失败更糟。
+
+此原则高于下方所有流程铁律：流程是为了交付正确的产品，不是反过来。
+
 ## 合并与发布纪律（铁律）
 
 1. **版本 bump = 同 commit 改断言**：任何推进 `VERSION`（`src/core/version.ts` /
@@ -40,10 +50,13 @@
 
 ## 已知技术债
 
-- **Node 版本**：CI 与工作流固定 `node-version: '20'`。本地使用 Node 22/24 时，
-  新版 `@types/node` 会把 `Uint8Array<ArrayBufferLike>` 判为不兼容 `BufferSource`
-  （`src/wasm/kernel.ts`、`src/services/plugins/carriers/index.ts` 报 TS2345），
-  这是本地环境噪声、不是源码问题。下次依赖冲突时一并评估升级 Node 20 → 22。
+- **Node 版本（v1.6.8 已升级 20 → 22）**：CI 与三个工作流（verify / pages / showcase）统一
+  `node-version: '22'`，`package.json.engines.node` 为 `>=22`。历史 TS2345 的根因是
+  `Uint8Array<ArrayBufferLike>` 不兼容 `BufferSource`，已通过显式 `as ArrayBuffer`
+  收窄修复（`src/wasm/kernel.ts` 的 `compileRaw`、`src/services/plugins/carriers/index.ts`
+  的 `toBytes` 返回 `Uint8Array<ArrayBuffer>`），Node 22 下 `typecheck` / `build` 全绿。
+  另：`package-lock.json` 的历史 resolved URL 指向已失效的腾讯 http 镜像（npm 10 拒绝
+  remote fetch），已统一改写为官方 `https://registry.npmjs.org/`，`npm ci` 可复现。
 
 ## 基线命令
 

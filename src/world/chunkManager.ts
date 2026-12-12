@@ -1086,7 +1086,7 @@ export class ChunkManager implements System {
       try {
         this.applySync(cx, sy, cz);
       } catch (e) {
-        console.error(`[m[m[mesher] 主线程网格化失败 (${cx},${sy},${cz})，跳过该分段：`, e);
+        console.error(`[mesher] 主线程网格化失败 (${cx},${sy},${cz})，跳过该分段：`, e);
       }
       this.inFlight.delete(key);
       resolve();
@@ -1269,7 +1269,7 @@ export class ChunkManager implements System {
         try {
           this.applySync(msg.cx, msg.sy ?? 0, msg.cz);
         } catch (e) {
-          console.error(`[m[m[mesher] 主线程补算失败 (${msg.cx}, ${msg.cz})，跳过该区块：`, e);
+          console.error(`[mesher] 主线程补算失败 (${msg.cx}, ${msg.cz})，跳过该区块：`, e);
         }
       }
       rec.resolve();

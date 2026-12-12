@@ -188,6 +188,11 @@ src/
 15. **大二进制不入库**：>1MB 的媒体 / 产物不提交 git；演示动画用 WebP
     （`docs/assets/showcase.webp`），否则放 Release / Artifacts。详见
     [docs/experience/experiment-diagnostics.md](docs/experience/experiment-diagnostics.md)。
+16. **产品高于测试（最高原则）**：测试是手段，产品的真实正确性与体验才是目的。
+    当测试断言与产品应有行为冲突时先判对错——产品对、测试错就修正测试（含快照 / 夹具），
+    产品错就修产品；禁止为让测试变绿而篡改产品逻辑、放宽断言、加 `@ts-ignore` / `.skip` /
+    静默吞错或砍掉真实功能。`verify` 必须全绿，但「绿」必须来自正确的产品行为与正确的测试，
+    不得靠放水换取。
 
 ---
 

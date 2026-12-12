@@ -78,6 +78,26 @@ interface GenContext {
 const CACHE_LIMIT = 8192;
 
 /**
+ * 列缓存 key：把整数 (x, z) 打包成单个数值，避免每列 `` `${x},${z}` `` 的字符串分配
+ * （generateChunk 每区块访问数百列，字符串分配是稳定 GC 压力源）。
+ *
+ * 打包范围 ±2^21（±209 万格）——远超任何玩法 / 远景 LOD 的坐标；
+ * 跨距 KEY_SPAN 必须为 (2 * KEY_BIAS + 1)，使低位 (z + KEY_BIAS) 的上界 KEY_BIAS*2
+ * 严格小于跨距、不会向高位进位；若取 KEY_BIAS*2 会在 z=+KEY_BIAS 边界与下一行串列。
+ * 结果落在 [0, 2^42] 内，小于 Number.MAX_SAFE_INTEGER(2^53)，完全无损且无碰撞。
+ * 越界坐标（理论不存在，防御性）回退字符串 key，数值与字符串永不相等，共存于同一 Map 不冲突。
+ */
+const KEY_BIAS = 1 << 21;
+const KEY_SPAN = KEY_BIAS * 2 + 1;
+export type ColumnKey = number | string;
+export const columnKey = (x: number, z: number): ColumnKey => {
+  if (!Number.isInteger(x) || !Number.isInteger(z) || x < -KEY_BIAS || x > KEY_BIAS || z < -KEY_BIAS || z > KEY_BIAS) {
+    return `${x},${z}`;
+  }
+  return (x + KEY_BIAS) * KEY_SPAN + (z + KEY_BIAS);
+};
+
+/**
  * 缓存超限时淘汰最旧的四分之一，而不是整表清空。
  * 整表清空会把邻区块仍会复用的高度/群系全部丢掉，制造周期性噪声重算尖峰。
  */
@@ -168,8 +188,8 @@ export class DefaultGenerator implements IWorldGenerator {
 
   /** 构造期解析出的全部「源名→id」（含别名表未覆盖的 oak_log 等源名），供 workerConfig 往返 */
   private readonly resolvedNames: Record<string, BlockId> = {};
-  private readonly heightCache = new Map<string, number>();
-  private readonly baseCache = new Map<string, ColumnBase>();
+  private readonly heightCache = new Map<ColumnKey, number>();
+  private readonly baseCache = new Map<ColumnKey, ColumnBase>();
 
   /** 标记本生成器可由 Worker 逐位复刻（自定义生成器无此标记，调用方须回退主线程同步生成） */
   readonly supportsWorkerGeneration = true;
@@ -459,7 +479,7 @@ export class DefaultGenerator implements IWorldGenerator {
   private height(x: number, z: number): number {
     x = this.planet.wrapBlock(x);
     z = this.planet.wrapBlock(z);
-    const key = `${x},${z}`;
+    const key = columnKey(x, z);
     const cached = this.heightCache.get(key);
     if (cached !== undefined) return cached;
     const [wx, wz] = this.warped(x, z);
@@ -497,7 +517,7 @@ export class DefaultGenerator implements IWorldGenerator {
     }
     x = this.planet.wrapBlock(x);
     z = this.planet.wrapBlock(z);
-    const key = `${x},${z}`;
+    const key = columnKey(x, z);
     const cached = this.baseCache.get(key);
     if (cached) return cached;
 
