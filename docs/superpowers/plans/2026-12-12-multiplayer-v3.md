@@ -160,3 +160,16 @@
 - **护甲贡献**：新增扩展点 `player:state-snapshot`，`core:armor` 注册处理器把 `min(20, armorPoints)`
   填进载荷——护甲首次进入联机状态帧，且仍以插件形式实现。
 - **验证**：`test/multiplayer-player-state.test.ts`（5 例）已登记进 verify / verify:node、测试清单 kernel 组与 CI 阶段 4。
+
+### PR-4a 战斗帧搬运层（feat/multiplayer-v3，未合并）
+
+- **协议 v6**：新增 `ATTACK_INTENT` / `DAMAGE` / `ENTITY_HURT` / `PLAYER_DEATH`（JSON 控制面），
+  全部带结构校验的解码器（坏包丢弃）；任务卡校验同步到版本 6。
+- **会话层**：`HostSession` 收 ATTACK_INTENT（`onAttackIntent`）并新增 `publishDamage` /
+  `publishEntityHurt` / `publishPlayerDeath`；`GuestSession` 新增 `sendAttackIntent` 与
+  `onDamage` / `onEntityHurt` / `onPlayerDeath` 出口。
+- **链路层**：`MultiplayerLink` 暴露 `onGuestAttack` / `sendAttackIntent`（访客侧）、
+  `sendDamage` / `sendEntityHurt` / `sendPlayerDeath`（宿主侧）与三个远端事件订阅口；
+  链路只搬运，仲裁由装配根注入（下一步接线）。
+- **验证**：`test/multiplayer-combat-protocol.test.ts`（4 例）已登记进 verify / verify:node、
+  测试清单 kernel 组与 CI 阶段 4。

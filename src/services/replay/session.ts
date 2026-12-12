@@ -26,19 +26,31 @@ import { decodeEntityDespawn, decodeEntityMove, decodeEntitySpawn, type EntityNe
 import type { OutboundClass } from './outboundBudget';
 import { decodePositionsMessage, encodePositionsMessage, type NetPosition } from './position';
 import {
+  type AttackIntentBody,
+  type DamageBody,
+  decodeAttackIntent,
   decodeControl,
+  decodeDamage,
   decodeEditsMessage,
+  decodeEntityHurt,
   decodeMembersMessage,
   decodeMessage,
+  decodePlayerDeath,
   decodePlayerState,
+  type EntityHurtBody,
+  encodeAttackIntentMessage,
   encodeControl,
+  encodeDamageMessage,
   encodeEditsMessage,
+  encodeEntityHurtMessage,
   encodeMembersMessage,
   encodeMessage,
   encodePendingEditsMessage,
+  encodePlayerDeathMessage,
   encodePlayerStateMessage,
   HELLO_BODY,
   MESSAGE_TYPE,
+  type PlayerDeathBody,
   type PlayerStateBody,
   PROGRESS_BODY,
   type RoomMember,
@@ -106,6 +118,11 @@ export interface HostSessionOptions {
    * 宿主据此维护各 peer 的权威状态表。
    */
   readonly onPeerState?: (peerId: string, state: PlayerStateBody) => void;
+  /**
+   * 攻击意图出口（v6）：访客上报 ATTACK_INTENT 时调用（from = 提交者）。
+   * 宿主据此在本地做权威近战结算，结果经 ENTITY_HURT / DAMAGE 广播。
+   */
+  readonly onAttackIntent?: (from: string, intent: AttackIntentBody) => void;
 }
 
 export class HostSession {
@@ -133,6 +150,7 @@ export class HostSession {
   private readonly sendOut: OutboundSender | undefined;
   private readonly onUnknownType: HostSessionOptions['onUnknownType'];
   private readonly onPeerState: HostSessionOptions['onPeerState'];
+  private readonly onAttackIntent: HostSessionOptions['onAttackIntent'];
   private closed = false;
 
   constructor(opts: HostSessionOptions) {
@@ -143,6 +161,7 @@ export class HostSession {
     this.sendOut = opts.sendOut;
     this.onUnknownType = opts.onUnknownType;
     this.onPeerState = opts.onPeerState;
+    this.onAttackIntent = opts.onAttackIntent;
     this.capacity = opts.capacity ?? DEFAULT_ROOM_CAPACITY;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
@@ -288,6 +307,9 @@ export class HostSession {
     } else if (msg.type === MESSAGE_TYPE.PLAYER_STATE) {
       const state = decodePlayerState(msg);
       if (state) this.onPeerState?.(state.id || from, state);
+    } else if (msg.type === MESSAGE_TYPE.ATTACK_INTENT) {
+      const intent = decodeAttackIntent(msg);
+      if (intent) this.onAttackIntent?.(from, intent);
     } else {
       this.onUnknownType?.(from, msg.type, msg.body);
     }
@@ -297,6 +319,26 @@ export class HostSession {
   publishState(state: PlayerStateBody): void {
     if (this.closed) return;
     this.transport.send(encodePlayerStateMessage(MESSAGE_TYPE.PLAYER_STATE, state));
+  }
+
+  // ---------- v6 战斗广播（宿主 → 全员） ----------
+
+  /** 伤害结算：受害者为目标玩家标识；宿主已本地落账，这里只负责告知两端 */
+  publishDamage(body: DamageBody): void {
+    if (this.closed) return;
+    this.transport.send(encodeDamageMessage(MESSAGE_TYPE.DAMAGE, body));
+  }
+
+  /** 实体受伤：netId + 实际伤害 + 是否致死（致死方的消失帧由实体同步另行发出） */
+  publishEntityHurt(body: EntityHurtBody): void {
+    if (this.closed) return;
+    this.transport.send(encodeEntityHurtMessage(MESSAGE_TYPE.ENTITY_HURT, body));
+  }
+
+  /** 玩家死亡：位置 + keepInventory，接收端复用本地重生流程 */
+  publishPlayerDeath(body: PlayerDeathBody): void {
+    if (this.closed) return;
+    this.transport.send(encodePlayerDeathMessage(MESSAGE_TYPE.PLAYER_DEATH, body));
   }
 
   /** 访客提交一条编辑：分配 seq → 写进宿主世界 → 广播给所有人（含提交者） */
@@ -382,6 +424,12 @@ export interface GuestSessionOptions {
   readonly onUnknownType?: (from: string, type: number, body: Uint8Array) => void;
   /** 玩家状态出口（v5）：收到他端（含宿主）的 PLAYER_STATE 时调用；本端自己的回帧已被过滤 */
   readonly onRemoteState?: (id: string, state: PlayerStateBody) => void;
+  /** 伤害结算出口（v6）：宿主广播的 DAMAGE 帧到达时调用 */
+  readonly onDamage?: (body: DamageBody) => void;
+  /** 实体受伤出口（v6）：宿主广播的 ENTITY_HURT 帧到达时调用 */
+  readonly onEntityHurt?: (body: EntityHurtBody) => void;
+  /** 玩家死亡出口（v6）：宿主广播的 PLAYER_DEATH 帧到达时调用 */
+  readonly onPlayerDeath?: (body: PlayerDeathBody) => void;
 }
 
 export class GuestSession {
@@ -404,6 +452,9 @@ export class GuestSession {
   private readonly onEntityEvent: GuestSessionOptions['onEntityEvent'];
   private readonly onUnknownType: GuestSessionOptions['onUnknownType'];
   private readonly onRemoteState: GuestSessionOptions['onRemoteState'];
+  private readonly onDamage: GuestSessionOptions['onDamage'];
+  private readonly onEntityHurt: GuestSessionOptions['onEntityHurt'];
+  private readonly onPlayerDeath: GuestSessionOptions['onPlayerDeath'];
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
@@ -414,6 +465,9 @@ export class GuestSession {
     this.onEntityEvent = opts.onEntityEvent;
     this.onUnknownType = opts.onUnknownType;
     this.onRemoteState = opts.onRemoteState;
+    this.onDamage = opts.onDamage;
+    this.onEntityHurt = opts.onEntityHurt;
+    this.onPlayerDeath = opts.onPlayerDeath;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
 
@@ -455,6 +509,12 @@ export class GuestSession {
   publishState(state: PlayerStateBody): void {
     if (this.closed) return;
     this.transport.send(encodePlayerStateMessage(MESSAGE_TYPE.PLAYER_STATE, state));
+  }
+
+  /** 攻击意图出口（v6）：只发给宿主，由宿主做权威近战结算 */
+  sendAttackIntent(intent: AttackIntentBody): void {
+    if (this.closed) return;
+    this.transport.send(encodeAttackIntentMessage(MESSAGE_TYPE.ATTACK_INTENT, intent));
   }
 
   /** 心跳：告诉宿主「我应用到第几条了」，宿主据此补发丢掉的帧 */
@@ -562,6 +622,21 @@ export class GuestSession {
         const state = decodePlayerState(msg);
         // 自己的回帧（宿主会转发回来）直接忽略，避免预测值被回声覆盖
         if (state && state.id !== this.peerId) this.onRemoteState?.(state.id, state);
+        break;
+      }
+      case MESSAGE_TYPE.DAMAGE: {
+        const body = decodeDamage(msg);
+        if (body) this.onDamage?.(body);
+        break;
+      }
+      case MESSAGE_TYPE.ENTITY_HURT: {
+        const body = decodeEntityHurt(msg);
+        if (body) this.onEntityHurt?.(body);
+        break;
+      }
+      case MESSAGE_TYPE.PLAYER_DEATH: {
+        const body = decodePlayerDeath(msg);
+        if (body) this.onPlayerDeath?.(body);
         break;
       }
       case MESSAGE_TYPE.BYE:

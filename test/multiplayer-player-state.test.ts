@@ -85,8 +85,8 @@ const makeLinks = (registry: NetRegistry) => {
 };
 
 describe('PLAYER_STATE 协议（v5）', () => {
-  it('信封版本为 5，帧可往返编解码', () => {
-    expect(PROTOCOL_VERSION).toBe(5);
+  it('信封版本与帧格式：PLAYER_STATE 可往返编解码', () => {
+    expect(PROTOCOL_VERSION).toBe(6);
     const body = { id: 'g-1', hp: 12, food: 17, armor: 8 };
     const msg = decodeMessage(encodePlayerStateMessage(MESSAGE_TYPE.PLAYER_STATE, body));
     expect(msg?.type).toBe(MESSAGE_TYPE.PLAYER_STATE);

@@ -29,7 +29,7 @@ import { DEFAULT_PEER, HostTransport } from './hostTransport';
 import { OutboundBudget, type OutboundStats } from './outboundBudget';
 import { acquireWorldSimulation } from './policy';
 import type { NetPosition } from './position';
-import type { PlayerStateBody } from './protocol';
+import type { AttackIntentBody, DamageBody, EntityHurtBody, PlayerDeathBody, PlayerStateBody } from './protocol';
 import { decodeSignals, encodeSignals, ManualSignaling, type SignalMessage } from './rtcTransport';
 import { DEFAULT_ROOM_CAPACITY, GuestSession, HostSession } from './session';
 import type { NetTransport } from './transport';
@@ -243,6 +243,11 @@ export class MultiplayerLink {
   /** 远端玩家状态表（v5）：键 = 对端 id */
   private readonly remotePlayerStates = new Map<string, PlayerStateSample>();
   private readonly playerStateListeners = new Set<(id: string, state: PlayerStateSample) => void>();
+  // v6 战斗事件订阅者：宿主侧收访客攻击意图，访客侧收宿主广播的结算结果
+  private readonly guestAttackListeners = new Set<(from: string, intent: AttackIntentBody) => void>();
+  private readonly damageListeners = new Set<(body: DamageBody) => void>();
+  private readonly entityHurtListeners = new Set<(body: EntityHurtBody) => void>();
+  private readonly playerDeathListeners = new Set<(body: PlayerDeathBody) => void>();
   /** 本端位置采样源（插件从 Player 接入）；null 表示不同步位置 */
   private positionProvider: (() => PositionSample | null) | null = null;
   /** 上次实际发出去的快照，用于变化过滤 */
@@ -328,6 +333,8 @@ export class MultiplayerLink {
         this.acceptRemoteState(peerId, state);
         this.host?.publishState({ ...state, id: peerId });
       },
+      // 攻击意图：交给外部仲裁器（core:multiplayer 装配根钩子）处理
+      onAttackIntent: (from, intent) => this.emitGuestAttack(from, intent),
     });
     host.onNotice = (line) => this.log(line);
     this.host = host;
@@ -364,6 +371,9 @@ export class MultiplayerLink {
       onEntityEvent: (event) => this.emitEntityEvent(event),
       onUnknownType: (from, type, body) => this.registry.dispatchCustom(from, type, body),
       onRemoteState: (id, state) => this.acceptRemoteState(id, state),
+      onDamage: (body) => this.emitRemoteDamage(body),
+      onEntityHurt: (body) => this.emitRemoteEntityHurt(body),
+      onPlayerDeath: (body) => this.emitRemotePlayerDeath(body),
     });
     this.guest = session;
     this.priorHook = world.editHook;
@@ -456,6 +466,73 @@ export class MultiplayerLink {
     const body: PlayerStateBody = { ...state, id: this.selfPeerId };
     if (this.host) this.host.publishState(body);
     else this.guest?.publishState(body);
+  }
+
+  // ---------- v6 战斗事件（链路只搬运，仲裁由装配根注入） ----------
+
+  /** 宿主侧：订阅访客攻击意图；返回退订函数 */
+  onGuestAttack(listener: (from: string, intent: AttackIntentBody) => void): () => void {
+    this.guestAttackListeners.add(listener);
+    return () => {
+      this.guestAttackListeners.delete(listener);
+    };
+  }
+
+  /** 访客侧：上报一次攻击意图给宿主（未加入时静默丢弃） */
+  sendAttackIntent(intent: AttackIntentBody): void {
+    if (!this.isActive || !this.guest) return;
+    this.guest.sendAttackIntent(intent);
+  }
+
+  /** 宿主侧：广播伤害结算 / 实体受伤 / 玩家死亡（未开房时静默丢弃） */
+  sendDamage(body: DamageBody): void {
+    this.host?.publishDamage(body);
+  }
+
+  sendEntityHurt(body: EntityHurtBody): void {
+    this.host?.publishEntityHurt(body);
+  }
+
+  sendPlayerDeath(body: PlayerDeathBody): void {
+    this.host?.publishPlayerDeath(body);
+  }
+
+  /** 订阅宿主广播的伤害 / 实体受伤 / 玩家死亡（两端通用） */
+  onRemoteDamage(listener: (body: DamageBody) => void): () => void {
+    this.damageListeners.add(listener);
+    return () => {
+      this.damageListeners.delete(listener);
+    };
+  }
+
+  onRemoteEntityHurt(listener: (body: EntityHurtBody) => void): () => void {
+    this.entityHurtListeners.add(listener);
+    return () => {
+      this.entityHurtListeners.delete(listener);
+    };
+  }
+
+  onRemotePlayerDeath(listener: (body: PlayerDeathBody) => void): () => void {
+    this.playerDeathListeners.add(listener);
+    return () => {
+      this.playerDeathListeners.delete(listener);
+    };
+  }
+
+  private emitGuestAttack(from: string, intent: AttackIntentBody): void {
+    for (const l of [...this.guestAttackListeners]) l(from, intent);
+  }
+
+  private emitRemoteDamage(body: DamageBody): void {
+    for (const l of [...this.damageListeners]) l(body);
+  }
+
+  private emitRemoteEntityHurt(body: EntityHurtBody): void {
+    for (const l of [...this.entityHurtListeners]) l(body);
+  }
+
+  private emitRemotePlayerDeath(body: PlayerDeathBody): void {
+    for (const l of [...this.playerDeathListeners]) l(body);
   }
 
   /** 收到的远端状态入表并通知订阅者；宿主侧同时转发给其他端（表内只留数值，不带 id） */
@@ -698,6 +775,10 @@ export class MultiplayerLink {
     this.stopEntitySync?.();
     this.stopEntitySync = null;
     this.entityListeners.clear();
+    this.guestAttackListeners.clear();
+    this.damageListeners.clear();
+    this.entityHurtListeners.clear();
+    this.playerDeathListeners.clear();
     this.releaseSimulation?.();
     this.releaseSimulation = null;
     this.stopPlayerStatePump();

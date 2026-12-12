@@ -147,19 +147,36 @@ export { CHUNK_SIZE, createReassembler, needsChunking, splitFrame } from './repl
 export type { NetEdit, RemoteWorld } from './replay/editLog';
 /** v1.6.0-beta.3 联机基础：序号化编辑日志、传输抽象、协议与会话状态机 */
 export { EditLog } from './replay/editLog';
-export type { LinkStatus, LinkWorld, TransportFactory } from './replay/linkup';
+export type { LinkStatus, LinkWorld, PlayerStateSample, TransportFactory } from './replay/linkup';
 export { MultiplayerLink, trimSignalsWhenConnected } from './replay/linkup';
 export type { WorldSimulationPolicy } from './replay/policy';
 export { acquireWorldSimulation, worldSimulationPolicy } from './replay/policy';
-export type { PendingEdit } from './replay/protocol';
+export type {
+  AttackIntentBody,
+  DamageBody,
+  EntityHurtBody,
+  PendingEdit,
+  PlayerDeathBody,
+  PlayerStateBody,
+} from './replay/protocol';
 export {
+  decodeAttackIntent,
   decodeControl,
+  decodeDamage,
   decodeEditsMessage,
+  decodeEntityHurt,
   decodeMessage,
+  decodePlayerDeath,
+  decodePlayerState,
+  encodeAttackIntentMessage,
   encodeControl,
+  encodeDamageMessage,
   encodeEditsMessage,
+  encodeEntityHurtMessage,
   encodeMessage,
   encodePendingEditsMessage,
+  encodePlayerDeathMessage,
+  encodePlayerStateMessage,
   MESSAGE_TYPE,
   PROGRESS_BODY,
   PROTOCOL_VERSION,

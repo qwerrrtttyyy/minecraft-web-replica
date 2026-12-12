@@ -1,0 +1,177 @@
+/**
+ * v6 战斗帧回归：协议编解码 + 链路搬运（意图上报 / 结算广播）。
+ *
+ * 这里只验证「链路搬运」——宿主仲裁本身由装配根注入，见 core:multiplayer 接线。
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { NetRegistry } from '../src/services/net/NetRegistry';
+import { type LinkWorld, MultiplayerLink } from '../src/services/replay/linkup';
+import {
+  decodeAttackIntent,
+  decodeDamage,
+  decodeEntityHurt,
+  decodeMessage,
+  decodePlayerDeath,
+  encodeAttackIntentMessage,
+  encodeDamageMessage,
+  encodeEntityHurtMessage,
+  encodePlayerDeathMessage,
+  MESSAGE_TYPE,
+} from '../src/services/replay/protocol';
+import type { MessageHandler, NetTransport } from '../src/services/replay/transport';
+
+const stubWorld = (): LinkWorld => ({ applyRemoteEdit: () => true });
+const flush = async (ms = 20): Promise<void> => {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+};
+
+class Endpoint implements NetTransport {
+  readonly sent: Uint8Array[] = [];
+  private handler: MessageHandler | null = null;
+  private closed = false;
+
+  constructor(
+    readonly selfId: string,
+    private readonly deliverTo: (from: string, data: Uint8Array) => void,
+  ) {}
+
+  send(data: Uint8Array): void {
+    if (this.closed) return;
+    this.sent.push(data.slice());
+    this.deliverTo(this.selfId, data);
+  }
+
+  onMessage(handler: MessageHandler): void {
+    this.handler = handler;
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  receive(from: string, data: Uint8Array): void {
+    this.handler?.(from, data);
+  }
+}
+
+const makePair = (): { registry: NetRegistry; host: Endpoint; guest: Endpoint } => {
+  let host: Endpoint | null = null;
+  let guest: Endpoint | null = null;
+  host = new Endpoint('host', (from, data) => queueMicrotask(() => guest?.receive(from, data)));
+  guest = new Endpoint('guest', (from, data) => queueMicrotask(() => host?.receive(from, data)));
+  const registry = new NetRegistry();
+  registry.registerTransport('test:pair', (req) => (req.selfId === 'host' ? host! : guest!));
+  return { registry, host, guest };
+};
+
+const makeLinks = (registry: NetRegistry) => {
+  const opts = {
+    registry,
+    transport: 'test:pair',
+    pumpIntervalMs: 0,
+    positionIntervalMs: 0,
+    playerStateIntervalMs: 0,
+  };
+  return { host: new MultiplayerLink(opts), guest: new MultiplayerLink(opts) };
+};
+
+describe('v6 战斗协议编解码', () => {
+  it('四种帧均可往返；坏包一律拒绝', () => {
+    const intent = { targetKind: 'mob' as const, targetId: 'm-1', yaw: 0.5, pitch: -0.2, charge: 1, toolId: 'i:sword' };
+    expect(decodeAttackIntent(decodeMessage(encodeAttackIntentMessage(MESSAGE_TYPE.ATTACK_INTENT, intent))!)).toEqual(
+      intent,
+    );
+    expect(
+      decodeAttackIntent(
+        decodeMessage(encodeAttackIntentMessage(MESSAGE_TYPE.ATTACK_INTENT, { ...intent, targetKind: 'x' }))!,
+      ),
+    ).toBeNull();
+
+    const damage = { target: 'g-1', amount: 4, kind: 'attack' as const, source: 'i:sword' };
+    expect(decodeDamage(decodeMessage(encodeDamageMessage(MESSAGE_TYPE.DAMAGE, damage))!)).toEqual(damage);
+    expect(
+      decodeDamage(decodeMessage(encodeDamageMessage(MESSAGE_TYPE.DAMAGE, { ...damage, amount: Number.NaN }))!),
+    ).toBeNull();
+
+    const hurt = { netId: 'm-1', amount: 6, kind: 'attack' as const, source: 'i:sword', fatal: true };
+    expect(decodeEntityHurt(decodeMessage(encodeEntityHurtMessage(MESSAGE_TYPE.ENTITY_HURT, hurt))!)).toEqual(hurt);
+
+    const death = { id: 'g-1', x: 1.5, y: 40, z: -2, keepInventory: true };
+    expect(decodePlayerDeath(decodeMessage(encodePlayerDeathMessage(MESSAGE_TYPE.PLAYER_DEATH, death))!)).toEqual(
+      death,
+    );
+    expect(
+      decodePlayerDeath(
+        decodeMessage(encodePlayerDeathMessage(MESSAGE_TYPE.PLAYER_DEATH, { ...death, keepInventory: 1 }))!,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('v6 战斗帧链路搬运', () => {
+  it('访客攻击意图上达宿主（onGuestAttack）', async () => {
+    const { registry } = makePair();
+    const links = makeLinks(registry);
+    const seen: { from: string; intent: unknown }[] = [];
+    links.host.onGuestAttack((from, intent) => seen.push({ from, intent }));
+
+    links.host.hostRoom(stubWorld());
+    links.guest.joinRoom(stubWorld(), '');
+    await flush();
+
+    const intent = { targetKind: 'player' as const, targetId: 'host', yaw: 0, pitch: 0, charge: 0.8, toolId: null };
+    links.guest.sendAttackIntent(intent);
+    await flush();
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0].intent).toEqual(intent);
+
+    links.host.dispose();
+    links.guest.dispose();
+  });
+
+  it('未加入时 sendAttackIntent 静默丢弃（不报错、不出帧）', () => {
+    const { registry, guest } = makePair();
+    const link = new MultiplayerLink({
+      registry,
+      transport: 'test:pair',
+      pumpIntervalMs: 0,
+      positionIntervalMs: 0,
+      playerStateIntervalMs: 0,
+    });
+    expect(() =>
+      link.sendAttackIntent({ targetKind: 'mob', targetId: 'm', yaw: 0, pitch: 0, charge: 1, toolId: null }),
+    ).not.toThrow();
+    expect(guest.sent).toHaveLength(0);
+    link.dispose();
+  });
+
+  it('宿主广播 DAMAGE / ENTITY_HURT / PLAYER_DEATH 全部到达访客侧订阅者', async () => {
+    const { registry } = makePair();
+    const links = makeLinks(registry);
+    const damages: unknown[] = [];
+    const hurts: unknown[] = [];
+    const deaths: unknown[] = [];
+    links.guest.onRemoteDamage((b) => damages.push(b));
+    links.guest.onRemoteEntityHurt((b) => hurts.push(b));
+    links.guest.onRemotePlayerDeath((b) => deaths.push(b));
+
+    links.host.hostRoom(stubWorld());
+    links.guest.joinRoom(stubWorld(), '');
+    await flush();
+
+    links.host.sendDamage({ target: 'guest', amount: 3, kind: 'attack', source: 'i:sword' });
+    links.host.sendEntityHurt({ netId: 'm-1', amount: 6, kind: 'attack', source: 'i:sword', fatal: false });
+    links.host.sendPlayerDeath({ id: 'guest', x: 0, y: 40, z: 0, keepInventory: false });
+    await flush();
+
+    expect(damages).toEqual([{ target: 'guest', amount: 3, kind: 'attack', source: 'i:sword' }]);
+    expect(hurts).toEqual([{ netId: 'm-1', amount: 6, kind: 'attack', source: 'i:sword', fatal: false }]);
+    expect(deaths).toEqual([{ id: 'guest', x: 0, y: 40, z: 0, keepInventory: false }]);
+
+    links.host.dispose();
+    links.guest.dispose();
+  });
+});

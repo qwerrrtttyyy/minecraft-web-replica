@@ -57,6 +57,8 @@ export const SUITES = [
   { id: 'plugin-v2', group: 'kernel', cmd: 'npm run test:plugin-v2', label: '插件体系 v2' },
   { id: 'plugin-ui-caps', group: 'kernel', cmd: 'npm run test:plugin-ui-caps', label: '插件 UI / 帧循环能力' },
   { id: 'plugin-net-caps', group: 'kernel', cmd: 'npm run test:plugin-net-caps', label: '网络扩展点 / 插件门控' },
+  { id: 'multiplayer-state', group: 'kernel', cmd: 'npm run test:multiplayer-state', label: '玩家状态同步（v5）' },
+  { id: 'multiplayer-combat', group: 'kernel', cmd: 'npm run test:multiplayer-combat', label: '战斗帧搬运（v6）' },
   { id: 'plugin-carrier', group: 'kernel', cmd: 'npm run test:plugin-carrier', label: '插件载体 / ABI' },
   {
     id: 'plugin-rust-v2',
