@@ -45,7 +45,7 @@ import type {
   PlayerStateBody,
 } from './protocol';
 import { decodeSignals, encodeSignals, ManualSignaling, type SignalMessage } from './rtcTransport';
-import { DEFAULT_ROOM_CAPACITY, GuestSession, HostSession } from './session';
+import { DEFAULT_ROOM_CAPACITY, GuestSession, HostSession, type SessionWorld } from './session';
 import type { NetTransport } from './transport';
 
 export type LinkRole = 'none' | 'host' | 'guest';
@@ -92,8 +92,7 @@ const NO_SLOW_PEERS: ReadonlySet<string> = new Set<string>();
  * 编排只需要世界的两个面：本机编辑外发钩子、远端编辑回放入口。
  * `World` 天然满足；测试用存根也能满足，避免把整个引擎拖进单测。
  */
-export interface LinkWorld {
-  applyRemoteEdit(k: string, id: BlockId, opts?: { persist?: boolean }): boolean;
+export interface LinkWorld extends SessionWorld {
   editHook?: ((k: string, id: BlockId, source: EditSource) => void) | undefined;
   /** 握手身份（可选）：世界种子与行星描述，缺省时按旧版兼容不校验 */
   generator?: { readonly seed?: number } | undefined;

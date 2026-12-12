@@ -539,7 +539,7 @@ export class HostSession {
 
 export interface GuestSessionOptions {
   readonly transport: NetTransport;
-  /** 回放目标世界（写面只需 `applyRemoteEdit`） */
+  /** 回放目标世界（`applyRemoteEdit` 必需，身份字段可选） */
   readonly world: SessionWorld;
   /** 加入时的自我介绍，默认 'guest' */
   readonly name?: string;
@@ -602,6 +602,7 @@ export class GuestSession {
   private readonly onPickupGranted: GuestSessionOptions['onPickupGranted'];
   private readonly onPong: GuestSessionOptions['onPong'];
   private readonly onKicked: GuestSessionOptions['onKicked'];
+  private welcomed = false;
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
@@ -781,10 +782,14 @@ export class GuestSession {
             `世界不一致，已停止同步：local=${identityText(this.worldIdentity)} host=${identityText(remoteWorld)}`,
           );
         }
+        this.welcomed = true;
         break;
       }
       case MESSAGE_TYPE.EDIT:
       case MESSAGE_TYPE.SNAPSHOT: {
+        // 正常流程先收到 WELCOME；没有 WELCOME 的旧链路 / 丢包场景仍允许直接回放。
+        // 一旦收到过携带不一致身份的 WELCOME，worldMismatch 会在上方拦截所有后续帧。
+        if (this.welcomed && this.worldMismatch) return;
         let edits: ReturnType<typeof decodeEditsMessage> = null;
         try {
           edits = decodeEditsMessage(msg);
