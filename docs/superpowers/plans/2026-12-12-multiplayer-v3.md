@@ -263,3 +263,10 @@
 - 意义：C2 清扫现在有可复现的同一行输出口径；多访客 arm 只需在同一探针下加联机负载即可横向比较。
 - PR-6c 后复跑 `npm run verify:browser`：**19 PASS / 0 FAIL / 0 DRY-RUN**（含新采样项；
   本次探针行：帧 avg 99.1 / p95 187.4ms，热点 warmth 0.8 · chunks 0.6 · gameplay 0.6）。
+
+### 修复：访客掉线清理远端状态表（feat/multiplayer-v3，未合并）
+
+- 问题：`pumpOnce` 的死链分支只删 `remotePositions`，`remotePlayerStates` 没有出口；
+  而远端 HUD 的行正是靠「状态表消失」剔除，所以已离开的访客会一直挂在右上角。
+- 修复：同步 `delete(peerId)`，与位置表同口径；`test/multiplayer-player-state.test.ts`
+  补回归用例（把宿主侧 peer 通道置为 closed → `link.pump()` → 表项消失，6/6 通过）。
