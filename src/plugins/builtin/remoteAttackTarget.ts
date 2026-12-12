@@ -15,8 +15,11 @@ export interface RemoteAimInput {
   readonly dir: AimVec3;
   /** 远端玩家：peerId → 脚底位置 */
   readonly players: ReadonlyMap<string, AimVec3>;
-  /** 远端实体：netId → 目标点（生物 / 掉落物共用镜像池） */
-  readonly mobs: ReadonlyMap<string, AimVec3>;
+  /**
+   * 远端实体遍历（netId + 目标点）：用回调而非 Map，避免按住攻击键时每帧造垃圾。
+   * 真实实现由 `RemoteEntityPool.eachTarget` 提供。
+   */
+  readonly forEachMob: (fn: (id: string, pos: AimVec3) => void) => void;
 }
 
 export interface RemoteAttackTarget {
@@ -52,6 +55,6 @@ export function pickRemoteTarget(input: RemoteAimInput): RemoteAttackTarget | nu
     best = { kind, id, x: px, z: pz };
   };
   for (const [id, pos] of input.players) consider('player', id, pos.x, pos.y + 1.2, pos.z);
-  for (const [id, pos] of input.mobs) consider('mob', id, pos.x, pos.y + 0.8, pos.z);
+  input.forEachMob((id, pos) => consider('mob', id, pos.x, pos.y + 0.8, pos.z));
   return best;
 }

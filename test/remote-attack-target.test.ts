@@ -13,7 +13,7 @@ const base: RemoteAimInput = {
   eye: { x: 0, y: 1.6, z: 0 },
   dir: { x: 0, y: 0, z: -1 },
   players: new Map(),
-  mobs: new Map(),
+  forEachMob: () => {},
 };
 
 describe('pickRemoteTarget（访客攻击目标准星）', () => {
@@ -21,6 +21,13 @@ describe('pickRemoteTarget（访客攻击目标准星）', () => {
     expect(pickRemoteTarget({ ...base, role: 'host' })).toBeNull();
     expect(pickRemoteTarget({ ...base, isActive: false })).toBeNull();
   });
+
+  /** 把 Map 包成回调，模拟 RemoteEntityPool.eachTarget 的调用形态 */
+  const mobSource = (entries: Record<string, { x: number; y: number; z: number }>) => {
+    return (fn: (id: string, pos: { x: number; y: number; z: number }) => void): void => {
+      for (const [id, pos] of Object.entries(entries)) fn(id, pos);
+    };
+  };
 
   it('正前方的远端玩家被选中（含垂直判定）', () => {
     const got = pickRemoteTarget({
@@ -34,7 +41,7 @@ describe('pickRemoteTarget（访客攻击目标准星）', () => {
     const got = pickRemoteTarget({
       ...base,
       players: new Map([['g-far', { x: 0, y: 0, z: -4 }]]),
-      mobs: new Map([['m-near', { x: 0, y: 0, z: -2 }]]),
+      forEachMob: mobSource({ 'm-near': { x: 0, y: 0, z: -2 } }),
     });
     expect(got?.kind).toBe('mob');
     expect(got?.id).toBe('m-near');

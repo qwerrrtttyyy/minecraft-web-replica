@@ -120,7 +120,10 @@ const runAim = (mobCount: number, rounds: number): number => {
     eye: { x: 0, y: 1.6, z: 0 },
     dir: { x: 0, y: 0, z: -1 },
     players,
-    mobs,
+    // 与真实路径同形：回调遍历（RemoteEntityPool.eachTarget），不构造 Map
+    forEachMob: (fn: (id: string, pos: { x: number; y: number; z: number }) => void): void => {
+      for (const [id, pos] of mobs) fn(id, pos);
+    },
   };
   for (let i = 0; i < 1000; i++) pickRemoteTarget(input); // 预热
   const t0 = performance.now();

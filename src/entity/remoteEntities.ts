@@ -58,13 +58,12 @@ export class RemoteEntityPool {
   }
 
   /**
-   * 供联机攻击判定（v6）：netId → 最新目标点。命中检测在访客本地做，
-   * 因此宿主只需要在收到意图后按 netId 复核并结算。
+   * 供联机攻击 / 拾取判定（v6）：零分配遍历最新目标点。
+   * 这两个调用点在访客侧都是高频（按住攻击键每帧、每 250ms 一次），
+   * 因此刻意不返回 Map——避免每帧造垃圾。宿主收到意图后仍按 netId 复核结算。
    */
-  snapshot(): ReadonlyMap<string, THREE.Vector3> {
-    const out = new Map<string, THREE.Vector3>();
-    for (const [id, entry] of this.entries) out.set(id, entry.pos);
-    return out;
+  eachTarget(fn: (netId: string, pos: THREE.Vector3) => void): void {
+    for (const [id, entry] of this.entries) fn(id, entry.pos);
   }
 
   /** 宿主权威：新建一个远端实体（生物 / 掉落物） */

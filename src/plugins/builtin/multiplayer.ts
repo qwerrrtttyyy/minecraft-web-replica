@@ -169,8 +169,8 @@ export const multiplayerPlugin: PluginDefinition = {
       const origin = d.player.pos;
       let bestNetId: string | null = null;
       let bestDistSq = 1.8 * 1.8;
-      for (const [netId, pos] of entityPool.snapshot()) {
-        if (pickedPending.has(netId)) continue;
+      entityPool.eachTarget((netId, pos) => {
+        if (pickedPending.has(netId)) return;
         const dx = pos.x - origin.x;
         const dy = pos.y - origin.y;
         const dz = pos.z - origin.z;
@@ -179,11 +179,12 @@ export const multiplayerPlugin: PluginDefinition = {
           bestDistSq = distSq;
           bestNetId = netId;
         }
-      }
-      if (!bestNetId) return;
-      pickedPending.add(bestNetId);
-      setTimeout(() => pickedPending.delete(bestNetId), 1500);
-      link.sendPickupIntent({ dropNetId: bestNetId });
+      });
+      const target = bestNetId;
+      if (!target) return;
+      pickedPending.add(target);
+      setTimeout(() => pickedPending.delete(target), 1500);
+      link.sendPickupIntent({ dropNetId: target });
     }, 250) as unknown as number;
     const offPickupGranted = link.onRemotePickupGranted((body) => {
       if (link.role !== 'guest' || body.by !== link.selfId) return;
@@ -229,7 +230,7 @@ export const multiplayerPlugin: PluginDefinition = {
         eye: remoteEye,
         dir: remoteDir,
         players: link.getRemotePositions(),
-        mobs: entityPool.snapshot(),
+        forEachMob: (fn) => entityPool.eachTarget(fn),
       });
     };
     d.player.onRemoteAttack = (target) => {

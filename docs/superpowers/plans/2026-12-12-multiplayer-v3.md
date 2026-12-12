@@ -270,3 +270,11 @@
   而远端 HUD 的行正是靠「状态表消失」剔除，所以已离开的访客会一直挂在右上角。
 - 修复：同步 `delete(peerId)`，与位置表同口径；`test/multiplayer-player-state.test.ts`
   补回归用例（把宿主侧 peer 通道置为 closed → `link.pump()` → 表项消失，6/6 通过）。
+
+### 性能整理：准星/拾取热路径零分配（feat/multiplayer-v3，未合并）
+
+- `RemoteEntityPool.snapshot()`（每次调用 new 一个 Map）改为 `eachTarget(fn)` 零分配遍历。
+  使用点都在访客侧高频路径：按住攻击键时每帧的准星解析、每 250ms 的拾取扫描——原实现
+  会在移动端制造每帧垃圾。
+- `pickRemoteTarget` 的输入从 `mobs: Map` 改为 `forEachMob` 回调；基线脚本同步改为回调形态后
+  复测（实体数 0/8/32：约 0.14~0.6µs/次，与改造前同量级，但不再有分配）。
