@@ -400,3 +400,10 @@
   并补回归断言。
 - **逐帧分配**：镜像池 update 的死亡动画循环无条件复制 `[...entries]`；改为先探测确有
   死亡实体才复制（无死亡时零分配）。
+
+### 审查项修复：面板成员行复用（feat/multiplayer-v3，未合并）
+
+- `renderPeerStats` 改为**跨刷新复用行节点与「移出」按钮**，只更新文本；成员离开才移除节点。
+  消除原先每 300ms replaceChildren 重建导致「按下瞬间点击被吞」的问题。
+- dispose 清理复用节点。新增 `test/multiplayer-panel-reuse.test.ts`（jsdom，2 例）：
+  同一按钮引用保持、点击调用 kickPeer、访客侧无按钮、离开成员行被清。

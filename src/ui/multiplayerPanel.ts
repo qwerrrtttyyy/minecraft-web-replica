@@ -51,6 +51,11 @@ export class MultiplayerPanel {
   private memberEl!: HTMLElement;
   /** 成员状态行（生命 / 饥饿 / 护甲 / RTT），随 PLAYER_STATE 刷新 */
   private statsEl!: HTMLElement;
+  /** 复用的行节点：避免每 300ms 重建导致「移出」按钮被吞点击 */
+  private readonly peerRows = new Map<
+    string,
+    { row: HTMLElement; label: HTMLElement; btn: HTMLButtonElement | null }
+  >();
   private shortCodeEl!: HTMLElement;
   private qrBox!: HTMLElement;
   /** 多访客：每位访客一份待发信令（避免把 A 的 answer 发给了 B） */
@@ -152,6 +157,8 @@ export class MultiplayerPanel {
   dispose(): void {
     window.clearInterval(this.timer);
     this.timer = 0;
+    for (const entry of this.peerRows.values()) entry.row.remove();
+    this.peerRows.clear();
   }
 
   private onHostClick(): void {
@@ -271,36 +278,54 @@ export class MultiplayerPanel {
     );
   }
 
-  /** 每人一行：名字 + 三围 + RTT；房主额外给「移出」按钮（v9 权限只在宿主侧出现） */
+  /**
+   * 每人一行：名字 + 三围 + RTT；房主额外给「移出」按钮（v9 权限只在宿主侧出现）。
+   * 行节点与按钮跨刷新复用，只更新文本——否则 300ms 一重建会吞掉按下瞬间的点击。
+   */
   private renderPeerStats(
     ids: readonly (readonly [string, string])[],
     pings: ReadonlyMap<string, number>,
     canKick: boolean,
   ): void {
     const states = this.link.getPlayerStates();
-    const rows = ids.map(([id, name]) => {
+    const wanted = new Set<string>();
+    const ordered: HTMLElement[] = [];
+    for (const [id, name] of ids) {
+      wanted.add(id);
+      let entry = this.peerRows.get(id);
+      if (!entry) {
+        const row = document.createElement('div');
+        row.className = 'mp-peer-row';
+        const label = document.createElement('span');
+        row.append(label);
+        entry = { row, label, btn: null };
+        this.peerRows.set(id, entry);
+      }
       const st = states.get(id);
       const rtt = pings.get(id);
       const vital = st ? ` ❤${st.hp}/20 🍗${st.food}/20 🛡${st.armor}/20` : '';
       const ping = rtt === undefined ? '' : ` · ${Math.round(rtt)}ms`;
-      const row = document.createElement('div');
-      row.className = 'mp-peer-row';
-      const label = document.createElement('span');
-      label.textContent = `${name}${vital}${ping}`;
-      row.append(label);
-      if (canKick) {
+      entry.label.textContent = `${name}${vital}${ping}`;
+      if (canKick && !entry.btn) {
         const btn = document.createElement('button');
         btn.className = 'mp-btn';
         btn.textContent = '移出';
-        btn.onclick = () => {
-          this.link.kickPeer(id);
-          this.refresh();
-        };
-        row.append(btn);
+        btn.onclick = () => this.link.kickPeer(id);
+        entry.row.append(btn);
+        entry.btn = btn;
+      } else if (!canKick && entry.btn) {
+        entry.btn.remove();
+        entry.btn = null;
       }
-      return row;
-    });
-    this.statsEl.replaceChildren(...rows);
+      ordered.push(entry.row);
+    }
+    // 已离开的成员：清掉行节点，避免残留
+    for (const [id, entry] of [...this.peerRows]) {
+      if (wanted.has(id)) continue;
+      entry.row.remove();
+      this.peerRows.delete(id);
+    }
+    this.statsEl.replaceChildren(...ordered);
   }
 
   /** 宿主：房间短码（口头核对用）。访客：留空 */
