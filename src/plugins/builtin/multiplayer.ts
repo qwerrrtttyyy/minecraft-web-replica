@@ -165,7 +165,7 @@ export const multiplayerPlugin: PluginDefinition = {
     // 访客侧：走近远端掉落物自动发起拾取（对齐原作靠近即入包的手感）；回执本人入包
     const pickedPending = new Set<string>();
     const pickupTimer = setInterval(() => {
-      if (link.role !== 'guest' || !link.isActive) return;
+      if (paused || link.role !== 'guest' || !link.isActive) return;
       const origin = d.player.pos;
       let bestNetId: string | null = null;
       let bestDistSq = 1.8 * 1.8;
@@ -192,9 +192,14 @@ export const multiplayerPlugin: PluginDefinition = {
     });
 
     // ---- v6 生物 → 远端玩家：宿主侧周期扫描并广播伤害（权威在宿主） ----
+    // 暂停 / 菜单时实体模拟不推进，扫描也必须停——否则访客会在宿主暂停期间持续掉血
+    let paused = false;
+    const offPause = ctx.events.on('game:pause', ({ paused: p }) => {
+      paused = p;
+    });
     const mobCooldowns = new Map<string, number>();
     const mobTimer = setInterval(() => {
-      if (link.role !== 'host' || !link.isActive) return;
+      if (paused || link.role !== 'host' || !link.isActive) return;
       const victims = [...link.getRemotePositions()]
         .filter(([id]) => id !== 'host')
         .map(([id, p]) => ({ id, x: p.x, y: p.y, z: p.z }));
@@ -287,6 +292,7 @@ export const multiplayerPlugin: PluginDefinition = {
 
     ctx.onDispose(() => {
       offGuestAttack();
+      offPause();
       offLocalDamage();
       offLocalDeath();
       offGuestDeath();
