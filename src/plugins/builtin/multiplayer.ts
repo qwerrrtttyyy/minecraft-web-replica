@@ -328,12 +328,22 @@ export function arbitrateGuestAttack(
   from: string,
   intent: AttackIntentBody,
 ): void {
+  // 宿主复核攻击距离：访客只能打到自己附近的靶（防远距挂死，权威在宿主）
+  const attacker = link.getRemotePositions().get(from);
+  if (!attacker) return;
+  const REACH_SQ = 4.5 * 4.5;
+  const inReach = (x: number, y: number, z: number): boolean => {
+    const dx = x - attacker.x;
+    const dz = z - attacker.z;
+    const dy = Math.abs(y - attacker.y);
+    return dx * dx + dz * dz <= REACH_SQ && dy <= 2.5;
+  };
+
   if (intent.targetKind === 'mob') {
     const mob = entities.entities.find((e) => e.netId === intent.targetId && !e.dead);
-    if (!mob) return;
-    const attacker = link.getRemotePositions().get(from);
+    if (!mob || !inReach(mob.pos.x, mob.pos.y, mob.pos.z)) return;
     const amount = resolveAttack(ext, intent.toolId, mob.type.id, intent.charge);
-    mob.hurt(amount, attacker?.x, attacker?.z, knockbackOf(intent.toolId));
+    mob.hurt(amount, attacker.x, attacker.z, knockbackOf(intent.toolId));
     link.sendEntityHurt({
       netId: intent.targetId,
       amount,
@@ -343,6 +353,8 @@ export function arbitrateGuestAttack(
     });
     return;
   }
+  // 打玩家：目标必须在线（宿主或某个远端访客），否则丢弃
+  if (intent.targetId !== 'host' && !link.getRemotePositions().has(intent.targetId)) return;
   const amount = resolveAttack(ext, intent.toolId, 'player', intent.charge);
   link.sendDamage({ target: intent.targetId, amount, kind: 'attack', source: `player:${from}` });
   if (intent.targetId === 'host') survival.damage(amount, '联机玩家', true, 'attack');

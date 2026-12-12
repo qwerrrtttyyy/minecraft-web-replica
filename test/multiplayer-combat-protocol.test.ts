@@ -154,19 +154,26 @@ describe('v6 战斗帧链路搬运', () => {
 
   it('宿主仲裁：打生物本地化结算并广播；打玩家广播 DAMAGE，目标为宿主时就地落账', () => {
     const hurt = vitest.fn();
-    const mob = { netId: 'm-1', dead: false, type: { id: 'zombie' }, hurt };
+    const mob = { netId: 'm-1', pos: { x: 0, y: 0, z: 2 }, dead: false, type: { id: 'zombie' }, hurt };
     const entities = { entities: [mob] } as unknown as EntityManager;
     const damage = vitest.fn();
+    const playerDamage = vitest.fn();
     const entityHurt = vitest.fn();
+    /** 攻击者站在 (1, 0, 0)；目标在 (0, 0, 2)，水平距离 √5 < 4.5 */
+    const remotes = new Map([
+      ['g-1', { x: 1, y: 0, z: 0 }],
+      ['g-2', { x: 9, y: 0, z: 9 }],
+    ]);
     const link = {
       isActive: true,
       role: 'host',
       selfId: 'host',
-      getRemotePositions: () => new Map([['g-1', { x: 1, z: 2 }]]),
+      getRemotePositions: () => remotes,
       sendDamage: (b: unknown) => damage(b),
       sendEntityHurt: (b: unknown) => entityHurt(b),
     } as unknown as MultiplayerLink;
-    const survival = { damage } as unknown as SurvivalState;
+    // 宿主本地落账走 SurvivalState.damage，与广播的 sendDamage 分开记账
+    const survival = { damage: playerDamage } as unknown as SurvivalState;
     const ext = new ExtensionRegistry();
 
     arbitrateGuestAttack(link, ext, entities, survival, 'g-1', {
@@ -202,6 +209,42 @@ describe('v6 战斗帧链路搬运', () => {
       toolId: null,
     });
     expect(damage).toHaveBeenCalledWith(expect.objectContaining({ target: 'host', kind: 'attack' }));
+    // 目标就是宿主：广播之外还要就地落账（护甲管道在 SurvivalState 内生效）
+    expect(playerDamage).toHaveBeenCalledTimes(1);
+    expect(playerDamage.mock.calls[0][0]).toBeGreaterThan(0);
+
+    // 距离复核：攻击者不在场（掉线/无位置）直接丢弃
+    arbitrateGuestAttack(link, ext, entities, survival, 'offline', {
+      targetKind: 'mob',
+      targetId: 'm-1',
+      yaw: 0,
+      pitch: 0,
+      charge: 1,
+      toolId: null,
+    });
+    expect(hurt).toHaveBeenCalledTimes(1);
+
+    // 打玩家：目标不在线（既非宿主也不在远端表）时丢弃
+    arbitrateGuestAttack(link, ext, entities, survival, 'g-1', {
+      targetKind: 'player',
+      targetId: 'ghost',
+      yaw: 0,
+      pitch: 0,
+      charge: 1,
+      toolId: null,
+    });
+    expect(damage).toHaveBeenCalledTimes(1);
+
+    // 在线访客作为目标：正常广播（由对方自行落账）
+    arbitrateGuestAttack(link, ext, entities, survival, 'g-1', {
+      targetKind: 'player',
+      targetId: 'g-2',
+      yaw: 0,
+      pitch: 0,
+      charge: 1,
+      toolId: null,
+    });
+    expect(damage).toHaveBeenLastCalledWith(expect.objectContaining({ target: 'g-2', kind: 'attack' }));
   });
 
   it('访客死亡宣告上达宿主；宿主可据此标记该 peer 死亡', async () => {
