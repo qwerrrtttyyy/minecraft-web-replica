@@ -49,6 +49,8 @@ export class MultiplayerPanel {
   private statusEl!: HTMLElement;
   private logEl!: HTMLElement;
   private memberEl!: HTMLElement;
+  /** 成员状态行（生命 / 饥饿 / 护甲 / RTT），随 PLAYER_STATE 刷新 */
+  private statsEl!: HTMLElement;
   private shortCodeEl!: HTMLElement;
   private qrBox!: HTMLElement;
   /** 多访客：每位访客一份待发信令（避免把 A 的 answer 发给了 B） */
@@ -117,8 +119,10 @@ export class MultiplayerPanel {
     this.statusEl = h('div', 'cooking-note', '');
     this.logEl = h('div', 'mp-log', '');
     this.memberEl = h('div', 'cooking-note', '');
+    this.statsEl = h('div', 'mp-peer-stats', '');
+    this.statsEl.style.cssText = 'display:flex;flex-direction:column;gap:2px;font-size:11px';
     this.peerBox = h('div', 'mp-peers');
-    this.root.append(this.statusEl, this.memberEl, this.logEl, this.peerBox);
+    this.root.append(this.statusEl, this.memberEl, this.statsEl, this.logEl, this.peerBox);
 
     this.root.appendChild(
       h(
@@ -256,9 +260,27 @@ export class MultiplayerPanel {
       // 访客侧的成员表只有宿主：单独显示宿主的 RTT，避免「房间里 0 人」的误导
       const hostRtt = pings.get('host');
       this.memberEl.textContent = hostRtt === undefined ? '' : `宿主 ${Math.round(hostRtt)}ms`;
+      this.renderPeerStats([['host', '宿主']], pings);
       return;
     }
     this.memberEl.textContent = `在线 ${s.members.length}${cap} 人：${names}`;
+    this.renderPeerStats(
+      s.members.map((m) => [m.id, m.name] as const),
+      pings,
+    );
+  }
+
+  /** 每人一行：名字 + 三围 + RTT（数据未到就只显名字） */
+  private renderPeerStats(ids: readonly (readonly [string, string])[], pings: ReadonlyMap<string, number>): void {
+    const states = this.link.getPlayerStates();
+    const rows = ids.map(([id, name]) => {
+      const st = states.get(id);
+      const rtt = pings.get(id);
+      const vital = st ? ` ❤${st.hp}/20 🍗${st.food}/20 🛡${st.armor}/20` : '';
+      const ping = rtt === undefined ? '' : ` · ${Math.round(rtt)}ms`;
+      return h('div', 'mp-peer-row', `${name}${vital}${ping}`);
+    });
+    this.statsEl.replaceChildren(...rows);
   }
 
   /** 宿主：房间短码（口头核对用）。访客：留空 */

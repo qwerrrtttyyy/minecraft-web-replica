@@ -358,3 +358,14 @@
 - **实测提速**（基线脚本内新旧同测）：50 实体 3.0×、200 实体 5.4×；200 实体单 tick
   约 119µs → 22µs。数据见 `docs/EXPERIMENTS.md` §16 场景 E。
 - 附带修正：探测定时器不再在开房瞬间多发一帧 PING（原先让若干单测多出一帧）。
+
+### PR-11 成员状态面板 + 镜像受击反馈（feat/multiplayer-v3，未合并）
+
+- **成员状态行**：联机面板新增 `mp-peer-stats` 列表——每位成员一行
+  `名字 ❤hp/20 🍗food/20 🛡armor/20 · RTTms`（宿主侧全员；访客侧显示宿主）。
+  数据源为既有 `getPlayerStates()` + `getPings()`，随面板 300ms 轮询刷新。
+- **镜像受击反馈**：`RemoteEntityPool.flash(netId)` 让对应镜像短促放大（220ms、+16%），
+  由 `link.onRemoteEntityHurt` 驱动——宿主的 ENTITY_HURT 现在在远端可见。
+  仅脉冲期改缩放，结束自动归位，无常态开销。
+- **测试**：`test/remote-entity-flash.test.ts`（2 例），登记进 verify / verify:node、
+  清单 kernel 组与 CI 阶段 4。

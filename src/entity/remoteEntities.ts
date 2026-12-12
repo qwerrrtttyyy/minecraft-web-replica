@@ -33,7 +33,15 @@ interface Entry {
   targetYaw: number;
   /** 动画相位：只在有位移时累加，停住即停腿 */
   animPhase: number;
+  /** 基础缩放（受击反馈只会临时偏离它） */
+  baseScale: number;
+  /** 受击反馈截止时刻（performance.now() 毫秒） */
+  hitUntil: number;
 }
+
+/** 受击反馈时长与幅度：短促的放大脉冲，避免遮挡模型本体 */
+const HIT_FLASH_MS = 220;
+const HIT_SCALE_BOOST = 1.16;
 
 /** 与玩家侧一致：新位置趋近速率 */
 const APPROACH_RATE = 12;
@@ -76,6 +84,8 @@ export class RemoteEntityPool {
       pos: new THREE.Vector3(event.x, event.y, event.z),
       targetYaw: event.yaw,
       animPhase: 0,
+      baseScale: like.object.scale.x || 1,
+      hitUntil: 0,
     });
     const entry = this.entries.get(event.netId)!;
     this.scene.add(like.object);
@@ -101,10 +111,21 @@ export class RemoteEntityPool {
     }
   }
 
+  /**
+   * 受击反馈（v6 联机）：把对应镜像短暂放大，让「打中了」在远端可见。
+   * 幂等——同一实体重复触发只延长到当前时刻 + FLASH 时长。
+   */
+  flash(netId: string): void {
+    const entry = this.entries.get(netId);
+    if (!entry) return;
+    entry.hitUntil = (globalThis.performance?.now?.() ?? Date.now()) + HIT_FLASH_MS;
+  }
+
   update(dt: number): void {
     if (!(dt > 0)) return;
     const alpha = 1 - Math.exp(-APPROACH_RATE * dt);
     const twoPi = Math.PI * 2;
+    const now = (globalThis.performance?.now?.() ?? Date.now()) as number;
     for (const entry of this.entries.values()) {
       const obj = entry.like.object;
       const prevX = obj.position.x;
@@ -119,6 +140,10 @@ export class RemoteEntityPool {
 
       const speed = Math.hypot(obj.position.x - prevX, obj.position.z - prevZ) / Math.max(dt, 1e-4);
       if (speed > ANIM_SPEED) entry.animPhase += dt * 7;
+      // 受击脉冲：仅在放大期间设置，结束后归位（不做每帧 setScalar 的常态开销）
+      const flashing = now < entry.hitUntil;
+      const targetScale = entry.baseScale * (flashing ? HIT_SCALE_BOOST : 1);
+      if (Math.abs(obj.scale.x - targetScale) > 1e-4) obj.scale.setScalar(targetScale);
       entry.like.animate?.(entry.animPhase, speed > ANIM_SPEED);
     }
   }

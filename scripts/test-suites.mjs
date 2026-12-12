@@ -63,6 +63,7 @@ export const SUITES = [
   { id: 'multiplayer-aim', group: 'kernel', cmd: 'npm run test:multiplayer-aim', label: '访客准星目标解析（v6）' },
   { id: 'multiplayer-mob', group: 'kernel', cmd: 'npm run test:multiplayer-mob', label: '生物→远端玩家威胁（v6）' },
   { id: 'logging', group: 'kernel', cmd: 'npm run test:logging', label: '统一日志工具' },
+  { id: 'mirror-flash', group: 'kernel', cmd: 'npm run test:mirror-flash', label: '镜像受击反馈（v6）' },
   { id: 'plugin-carrier', group: 'kernel', cmd: 'npm run test:plugin-carrier', label: '插件载体 / ABI' },
   {
     id: 'plugin-rust-v2',
