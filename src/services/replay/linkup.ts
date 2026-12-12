@@ -29,6 +29,7 @@ import { DEFAULT_PEER, HostTransport } from './hostTransport';
 import { OutboundBudget, type OutboundStats } from './outboundBudget';
 import { acquireWorldSimulation } from './policy';
 import type { NetPosition } from './position';
+import type { PlayerStateBody } from './protocol';
 import { decodeSignals, encodeSignals, ManualSignaling, type SignalMessage } from './rtcTransport';
 import { DEFAULT_ROOM_CAPACITY, GuestSession, HostSession } from './session';
 import type { NetTransport } from './transport';
@@ -138,6 +139,8 @@ export interface MultiplayerLinkOptions {
   readonly pumpIntervalMs?: number;
   /** 位置采样间隔（毫秒）：生产默认 66（约 15Hz）；单测传 0 关掉定时器，手动调 `samplePosition()` */
   readonly positionIntervalMs?: number;
+  /** 玩家状态上报间隔（毫秒，v5）：生产默认 500（2Hz）；单测传 0 关掉定时器 */
+  readonly playerStateIntervalMs?: number;
   /**
    * 出站预算（PR-4）：非关键帧的 per-peer 窗口配额。默认已启用（1s 窗口 / 64KiB）；
    * 传 `{ maxBytesPerWindow: 0 }` 可关闭限制（仅计数）。
@@ -158,6 +161,16 @@ export interface HostEntitySource {
   setMobDespawned(cb: ((netId: string) => void) | null): void;
   setDropSpawned(cb: ((d: DropLike) => void) | null): void;
   setDropRemoved(cb: ((netId: string) => void) | null): void;
+}
+
+/**
+ * 玩家状态采样值（v5）：宿主与访客同源，只做表现同步，不参与世界权威。
+ * 护甲点数由 core:armor 经 `player:state-snapshot` 管道贡献。
+ */
+export interface PlayerStateSample {
+  readonly hp: number;
+  readonly food: number;
+  readonly armor: number;
 }
 
 /** 本端位置采样值（渲染层从 Player 每帧读） */
@@ -219,6 +232,17 @@ export class MultiplayerLink {
   private capacity = 0;
   private pumpTimer = 0;
   private positionTimer = 0;
+  /** 玩家状态上报间隔（v5）：0 表示关闭定时器 */
+  private readonly playerStateIntervalMs: number;
+  /** 玩家状态上报定时器（v5）；未接入采样源或未开房时不启动 */
+  private playerStateTimer = 0;
+  /** 本端在对端眼里的标识：宿主 'host'，访客为加入时的信标 */
+  private selfPeerId = 'host';
+  private playerStateProvider: (() => PlayerStateSample | null) | null = null;
+  private lastSentState: PlayerStateSample | null = null;
+  /** 远端玩家状态表（v5）：键 = 对端 id */
+  private readonly remotePlayerStates = new Map<string, PlayerStateSample>();
+  private readonly playerStateListeners = new Set<(id: string, state: PlayerStateSample) => void>();
   /** 本端位置采样源（插件从 Player 接入）；null 表示不同步位置 */
   private positionProvider: (() => PositionSample | null) | null = null;
   /** 上次实际发出去的快照，用于变化过滤 */
@@ -238,6 +262,7 @@ export class MultiplayerLink {
     this.transportId = opts.transport ?? DEFAULT_TRANSPORT_ID;
     this.pumpIntervalMs = opts.pumpIntervalMs ?? 500;
     this.positionIntervalMs = opts.positionIntervalMs ?? 66;
+    this.playerStateIntervalMs = opts.playerStateIntervalMs ?? 500;
     this.roomOptions = opts.room;
     this.outboundBudget = new OutboundBudget(opts.outbound ?? {});
   }
@@ -255,6 +280,7 @@ export class MultiplayerLink {
   /** 创建房间：本机成为宿主，之后本机的一切方块改动都会广播给所有访客 */
   hostRoom(world: LinkWorld, opts?: RoomOptions): void {
     if (this.isActive) return;
+    this.selfPeerId = 'host';
     this.world = world;
     const capacity = opts?.capacity ?? this.roomOptions?.capacity;
     this.capacity = capacity ?? DEFAULT_ROOM_CAPACITY;
@@ -297,6 +323,11 @@ export class MultiplayerLink {
         world.applyRemoteEdit(k, id, { persist: source === 'persist' });
       },
       onUnknownType: (from, type, body) => this.registry.dispatchCustom(from, type, body),
+      // 访客上报的状态入表并转发给其他端（回给提交者的那一份由访客自行忽略）
+      onPeerState: (peerId, state) => {
+        this.acceptRemoteState(peerId, state);
+        this.host?.publishState({ ...state, id: peerId });
+      },
     });
     host.onNotice = (line) => this.log(line);
     this.host = host;
@@ -307,6 +338,7 @@ export class MultiplayerLink {
     world.editHook = this.publisher;
     this.startPump();
     this.syncPositionPump(); // provider 可能先于开房注册
+    this.syncPlayerStatePump();
     this.log(`房间已创建（上限 ${capacity ?? 8} 人，等待对方加入）`);
   }
 
@@ -319,6 +351,7 @@ export class MultiplayerLink {
     this.world = world;
     // 先建传输（注册信令回调），再投递对方消息，顺序不能反
     const tag = newGuestTag();
+    this.selfPeerId = tag;
     const transport = this.createTransport('guest', true, tag);
     const session = new GuestSession({
       transport,
@@ -330,6 +363,7 @@ export class MultiplayerLink {
       },
       onEntityEvent: (event) => this.emitEntityEvent(event),
       onUnknownType: (from, type, body) => this.registry.dispatchCustom(from, type, body),
+      onRemoteState: (id, state) => this.acceptRemoteState(id, state),
     });
     this.guest = session;
     this.priorHook = world.editHook;
@@ -343,6 +377,7 @@ export class MultiplayerLink {
     this.log('已加入：本机只接收世界的权威变化');
     this.startPump();
     this.syncPositionPump();
+    this.syncPlayerStatePump();
     return count;
   }
 
@@ -354,6 +389,80 @@ export class MultiplayerLink {
     this.positionProvider = provider;
     this.lastSent = null;
     this.syncPositionPump();
+  }
+
+  // ---------- 玩家状态（v5） ----------
+
+  /**
+   * 接入本端玩家状态源（宿主与访客都适用，v5）。返回 null 表示不同步。
+   * 采样值只取生命 / 饥饿 / 护甲；`id` 由链路填（宿主 'host'，访客为本端信标）。
+   */
+  setPlayerStateProvider(provider: (() => PlayerStateSample | null) | null): void {
+    this.playerStateProvider = provider;
+    this.lastSentState = null;
+    this.syncPlayerStatePump();
+  }
+
+  /** 远端玩家状态表（键 = 对端 id；不含本端） */
+  getPlayerStates(): ReadonlyMap<string, PlayerStateSample> {
+    return this.remotePlayerStates;
+  }
+
+  /** 订阅远端玩家状态变化（ HUD 用）；返回退订函数 */
+  onPlayerState(listener: (id: string, state: PlayerStateSample) => void): () => void {
+    this.playerStateListeners.add(listener);
+    return () => {
+      this.playerStateListeners.delete(listener);
+    };
+  }
+
+  private emitPlayerState(id: string, state: PlayerStateSample): void {
+    for (const listener of [...this.playerStateListeners]) listener(id, state);
+  }
+
+  /** 按当前状态（有无采样源 / 是否已开房）启停玩家状态定时器 */
+  private syncPlayerStatePump(): void {
+    if (!this.playerStateProvider || !this.isActive || this.playerStateIntervalMs <= 0) {
+      this.stopPlayerStatePump();
+      return;
+    }
+    if (this.playerStateTimer === 0) {
+      this.playerStateTimer = setInterval(
+        () => this.samplePlayerState(),
+        this.playerStateIntervalMs,
+      ) as unknown as number;
+    }
+  }
+
+  private stopPlayerStatePump(): void {
+    if (this.playerStateTimer !== 0) {
+      clearInterval(this.playerStateTimer);
+      this.playerStateTimer = 0;
+    }
+  }
+
+  /** 采一次本端状态：与上次相同则不发（变化触发 + 低频兜底由定时器周期保证） */
+  private samplePlayerState(): void {
+    const sample = this.playerStateProvider?.();
+    if (!sample) return;
+    const state: PlayerStateSample = {
+      hp: Math.round(sample.hp),
+      food: Math.round(sample.food),
+      armor: Math.round(sample.armor),
+    };
+    const last = this.lastSentState;
+    if (last && last.hp === state.hp && last.food === state.food && last.armor === state.armor) return;
+    this.lastSentState = state;
+    const body: PlayerStateBody = { ...state, id: this.selfPeerId };
+    if (this.host) this.host.publishState(body);
+    else this.guest?.publishState(body);
+  }
+
+  /** 收到的远端状态入表并通知订阅者；宿主侧同时转发给其他端（表内只留数值，不带 id） */
+  private acceptRemoteState(id: string, state: PlayerStateSample): void {
+    const sample: PlayerStateSample = { hp: state.hp, food: state.food, armor: state.armor };
+    this.remotePlayerStates.set(id, sample);
+    this.emitPlayerState(id, sample);
   }
 
   /** 按当前状态（有无采样源 / 是否已开房）启停位置定时器 */
@@ -591,6 +700,9 @@ export class MultiplayerLink {
     this.entityListeners.clear();
     this.releaseSimulation?.();
     this.releaseSimulation = null;
+    this.stopPlayerStatePump();
+    this.remotePlayerStates.clear();
+    this.lastSentState = null;
     // 自定义消息通道随链路关闭失效：先卸载发送口，避免下一间房串用旧传输
     if (this.customSender) {
       this.registry.detachSender(this.customSender);

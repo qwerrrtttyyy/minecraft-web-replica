@@ -30,13 +30,16 @@ import {
   decodeEditsMessage,
   decodeMembersMessage,
   decodeMessage,
+  decodePlayerState,
   encodeControl,
   encodeEditsMessage,
   encodeMembersMessage,
   encodeMessage,
   encodePendingEditsMessage,
+  encodePlayerStateMessage,
   HELLO_BODY,
   MESSAGE_TYPE,
+  type PlayerStateBody,
   PROGRESS_BODY,
   type RoomMember,
   WELCOME_BODY,
@@ -98,6 +101,11 @@ export interface HostSessionOptions {
    * 自定义消息由此进入插件订阅者。未注入时静默忽略（保持既有行为）。
    */
   readonly onUnknownType?: (from: string, type: number, body: Uint8Array) => void;
+  /**
+   * 玩家状态出口（v5）：访客上报的 PLAYER_STATE 到达时调用（已解包，id 取帧内 id，缺失则用 from）。
+   * 宿主据此维护各 peer 的权威状态表。
+   */
+  readonly onPeerState?: (peerId: string, state: PlayerStateBody) => void;
 }
 
 export class HostSession {
@@ -124,6 +132,7 @@ export class HostSession {
   private readonly onPeerPosition: HostSessionOptions['onPeerPosition'];
   private readonly sendOut: OutboundSender | undefined;
   private readonly onUnknownType: HostSessionOptions['onUnknownType'];
+  private readonly onPeerState: HostSessionOptions['onPeerState'];
   private closed = false;
 
   constructor(opts: HostSessionOptions) {
@@ -133,6 +142,7 @@ export class HostSession {
     this.onPeerPosition = opts.onPeerPosition;
     this.sendOut = opts.sendOut;
     this.onUnknownType = opts.onUnknownType;
+    this.onPeerState = opts.onPeerState;
     this.capacity = opts.capacity ?? DEFAULT_ROOM_CAPACITY;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
@@ -275,9 +285,18 @@ export class HostSession {
       for (const p of positions) this.onPeerPosition?.(p.id || from, p);
       // 同一 body 原样重封成 POSITION 广播——省一次重编码，也保证帧格式一致
       this.out(encodeMessage(MESSAGE_TYPE.POSITION, msg.body), 'position');
+    } else if (msg.type === MESSAGE_TYPE.PLAYER_STATE) {
+      const state = decodePlayerState(msg);
+      if (state) this.onPeerState?.(state.id || from, state);
     } else {
       this.onUnknownType?.(from, msg.type, msg.body);
     }
+  }
+
+  /** 本机玩家状态出口：宿主广播（v5） */
+  publishState(state: PlayerStateBody): void {
+    if (this.closed) return;
+    this.transport.send(encodePlayerStateMessage(MESSAGE_TYPE.PLAYER_STATE, state));
   }
 
   /** 访客提交一条编辑：分配 seq → 写进宿主世界 → 广播给所有人（含提交者） */
@@ -361,6 +380,8 @@ export interface GuestSessionOptions {
    * `from` 由传输层标注（真实 RTC 下是宿主 peerId）。
    */
   readonly onUnknownType?: (from: string, type: number, body: Uint8Array) => void;
+  /** 玩家状态出口（v5）：收到他端（含宿主）的 PLAYER_STATE 时调用；本端自己的回帧已被过滤 */
+  readonly onRemoteState?: (id: string, state: PlayerStateBody) => void;
 }
 
 export class GuestSession {
@@ -382,6 +403,7 @@ export class GuestSession {
   private readonly onRemotePosition: GuestSessionOptions['onRemotePosition'];
   private readonly onEntityEvent: GuestSessionOptions['onEntityEvent'];
   private readonly onUnknownType: GuestSessionOptions['onUnknownType'];
+  private readonly onRemoteState: GuestSessionOptions['onRemoteState'];
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
@@ -391,6 +413,7 @@ export class GuestSession {
     this.onRemotePosition = opts.onRemotePosition;
     this.onEntityEvent = opts.onEntityEvent;
     this.onUnknownType = opts.onUnknownType;
+    this.onRemoteState = opts.onRemoteState;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
 
@@ -426,6 +449,12 @@ export class GuestSession {
     const batch = this.outgoing;
     this.outgoing = [];
     this.transport.send(encodePendingEditsMessage(MESSAGE_TYPE.CLIENT_EDIT, batch));
+  }
+
+  /** 本机玩家状态出口：上报给宿主（v5）；seq 无关，宿主负责转发 */
+  publishState(state: PlayerStateBody): void {
+    if (this.closed) return;
+    this.transport.send(encodePlayerStateMessage(MESSAGE_TYPE.PLAYER_STATE, state));
   }
 
   /** 心跳：告诉宿主「我应用到第几条了」，宿主据此补发丢掉的帧 */
@@ -527,6 +556,12 @@ export class GuestSession {
       case MESSAGE_TYPE.ENTITY_MOVE: {
         const records = decodeEntityMove(msg);
         if (records) this.onEntityEvent?.({ kind: 'move', records });
+        break;
+      }
+      case MESSAGE_TYPE.PLAYER_STATE: {
+        const state = decodePlayerState(msg);
+        // 自己的回帧（宿主会转发回来）直接忽略，避免预测值被回声覆盖
+        if (state && state.id !== this.peerId) this.onRemoteState?.(state.id, state);
         break;
       }
       case MESSAGE_TYPE.BYE:

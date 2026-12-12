@@ -147,3 +147,16 @@
 - **示例**：`src/plugins/example/netCaps.ts`（`demo:net-caps`）注册占位传输与 JSON 自定义消息并订阅。
 - **验证**：`test/plugin-net-capabilities.test.ts`（13 例，含两端到端收发）已登记进 verify / verify:node、
   `scripts/test-suites.mjs`（kernel 组）与 CI 阶段 4；既有 8 个联机测试文件 121 例无回归。
+
+### PR-3 玩家状态（feat/multiplayer-v3，未合并）
+
+- **协议 v5**：`PROTOCOL_VERSION = 5`，新增 `PLAYER_STATE`（JSON 控制面：`id` + hp / food / armor）；
+  两端同版本，旧帧照旧丢弃并计数。
+- **链路**：`MultiplayerLink.setPlayerStateProvider()` 接入本端采样；`HostSession` / `GuestSession`
+  分别开 `onPeerState` / `onRemoteState` 口；宿主把访客上报的状态入 per-peer 权威表并转发给其他端
+  （回给提交者的那一份由访客按 id 自行忽略）。变化触发 + 2Hz 兜底，`dispose` 清表停表。
+- **远端 HUD**：`plugins/builtin/multiplayerStates.ts` 挂 `above-hotbar-right`，订阅状态变化逐行刷新，
+  掉线行由定时器摘除；纯表现层，不参与权威。
+- **护甲贡献**：新增扩展点 `player:state-snapshot`，`core:armor` 注册处理器把 `min(20, armorPoints)`
+  填进载荷——护甲首次进入联机状态帧，且仍以插件形式实现。
+- **验证**：`test/multiplayer-player-state.test.ts`（5 例）已登记进 verify / verify:node、测试清单 kernel 组与 CI 阶段 4。

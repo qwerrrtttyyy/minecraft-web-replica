@@ -546,10 +546,10 @@ CHECKS = [
     ),
     (
         "protocol",
-        "N04：信封协议版本 4（多访客）且包含 CLIENT_EDIT / PROGRESS / MEMBERS / ROOM_CLOSED",
-        lambda: "PROTOCOL_VERSION = 4" in read("src/services/replay/protocol.ts")
+        "N04：信封协议版本 5（多访客 + 玩家状态）且包含 CLIENT_EDIT / PROGRESS / MEMBERS / ROOM_CLOSED / PLAYER_STATE",
+        lambda: "PROTOCOL_VERSION = 5" in read("src/services/replay/protocol.ts")
         and all(s in read("src/services/replay/protocol.ts")
-                for s in ("CLIENT_EDIT", "PROGRESS", "MEMBERS", "ROOM_CLOSED")),
+                for s in ("CLIENT_EDIT", "PROGRESS", "MEMBERS", "ROOM_CLOSED", "PLAYER_STATE")),
     ),
     (
         "resync",

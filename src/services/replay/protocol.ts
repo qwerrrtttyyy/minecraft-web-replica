@@ -21,10 +21,11 @@ import type { NetEdit } from './editLog';
  * （见 `editsToRecords` / `decodeEditsMessage`），旧版帧不再兼容。
  * v4：多访客「独乐不如众乐」——新增 MEMBERS / ROOM_CLOSED 控制帧，
  * POSITION / CLIENT_POSITION 位置帧（布局见 position.ts），
- * 以及 ENTITY_SPAWN / ENTITY_DESPAWN / ENTITY_MOVE 实体帧（布局见 entitySync.ts）；
+ * 以及 ENTITY_SPAWN / ENTITY_DESPAWN / ENTITY_MOVE 实体帧（布局见 entitySync.ts）。
+ * v5：玩家级联机——新增 PLAYER_STATE 帧（生命 / 饥饿 / 护甲值，宿主持有各 peer 的权威表）。
  * 两端须同版本（旧版帧照旧被丢弃并计数）。
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 export const MESSAGE_TYPE = {
   HELLO: 1,
   WELCOME: 2,
@@ -55,6 +56,12 @@ export const MESSAGE_TYPE = {
   ENTITY_DESPAWN: 13,
   /** 实体批量位移增量（宿主权威，只发变化的） */
   ENTITY_MOVE: 14,
+  /**
+   * 玩家状态（v5）：body 为 JSON（布局见 `PlayerStateBody`）。
+   * 双向：访客上报自己的生命 / 饥饿 / 护甲，宿主转发给其他端；
+   * 宿主自己也以同一帧型广播本机状态。接收端按 `id` 归入 per-peer 状态表。
+   */
+  PLAYER_STATE: 15,
 } as const;
 
 const MAGIC_0 = 0x4d; /* 'M' */
@@ -209,6 +216,31 @@ export function decodeMembersMessage(msg: DecodedMessage): RoomMember[] | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * 玩家状态帧载荷（v5）。数值一律取整，避免浮点漂移导致「变化检测」误判；
+ * `armor` 由 core:armor 经 player:state-snapshot 管道贡献（无护甲插件时为 0）。
+ */
+export interface PlayerStateBody {
+  /** 来源标识：宿主为 'host'，访客为本端信标（HostSession 用 `from` 兼作兜底） */
+  readonly id: string;
+  readonly hp: number;
+  readonly food: number;
+  readonly armor: number;
+}
+
+/** 编码一条 PLAYER_STATE 帧（JSON 控制面，低频小消息） */
+export function encodePlayerStateMessage(type: number, body: PlayerStateBody): Uint8Array {
+  return encodeControl(type, body);
+}
+
+/** 解出 PLAYER_STATE 载荷；结构不符返回 null（调用方丢弃该帧） */
+export function decodePlayerState(msg: DecodedMessage): PlayerStateBody | null {
+  const body = decodeControl<Partial<PlayerStateBody>>(msg);
+  if (!body || typeof body.id !== 'string') return null;
+  if (![body.hp, body.food, body.armor].every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+  return { id: body.id, hp: body.hp as number, food: body.food as number, armor: body.armor as number };
 }
 
 /** 仅供测试与自检：给定 id 列表构造持久编辑 */

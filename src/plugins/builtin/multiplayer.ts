@@ -2,8 +2,10 @@ import { RemoteEntityPool } from '../../entity/remoteEntities';
 import { RemotePlayerRenderer } from '../../entity/remotePlayers';
 import { DEFAULT_TRANSPORT_ID, TOKENS } from '../../services';
 import type { PluginDefinition } from '../../services/plugins';
+import { EXTENSION_POINTS, type PlayerStatePayload } from '../../services/plugins/extensions';
 import { type HostEntitySource, MultiplayerLink } from '../../services/replay/linkup';
 import { MultiplayerPanel } from '../../ui/multiplayerPanel';
+import { createRemotePlayerStates } from './multiplayerStates';
 
 /**
  * 内置插件：联机（v1.6.0-beta.3 基础协作；v1.7.1-alpha.1「独乐不如众乐」多访客房间）。
@@ -73,6 +75,17 @@ export const multiplayerPlugin: PluginDefinition = {
       moving: Math.hypot(d.player.vel.x, d.player.vel.z) > 0.6,
     }));
 
+    // 玩家状态同步（v5）：本端采样经 player:state-snapshot 管道补齐护甲点数后上报；
+    // 远端状态表变化时刷新右上角 HUD（纯表现层，不参与权威）。
+    link.setPlayerStateProvider(() => {
+      const base = { hp: d.survival.health, food: d.survival.hunger, armor: 0 };
+      if (!ctx.extensions.has(EXTENSION_POINTS.PLAYER_STATE_SNAPSHOT)) return base;
+      const { payload } = ctx.extensions.reduce<PlayerStatePayload>(EXTENSION_POINTS.PLAYER_STATE_SNAPSHOT, base);
+      return { hp: Math.round(payload.hp), food: Math.round(payload.food), armor: Math.round(payload.armor) };
+    });
+    const stateHud =
+      typeof document !== 'undefined' ? createRemotePlayerStates(link, panelHost.anchor('above-hotbar-right')) : null;
+
     // 远端实体镜像（PR-3）：访客侧只按网络帧增删 / 插值，不本地推进 AI。
     // 建模工厂由组装根注入（生物复用同款 MobModel 构建器，掉落物复用共享网格）。
     const entityPool = new RemoteEntityPool(d.scene, d.createRemoteEntityObject);
@@ -115,6 +128,7 @@ export const multiplayerPlugin: PluginDefinition = {
     };
 
     ctx.onDispose(() => {
+      stateHud?.dispose();
       unregister();
       removeFrameSystem();
       removeEntityFrameSystem();

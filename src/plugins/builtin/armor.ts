@@ -5,6 +5,7 @@ import type { PluginContext, PluginDefinition } from '../../services/plugins';
 import {
   type DamageIncomingPayload,
   EXTENSION_POINTS,
+  type PlayerStatePayload,
   type PluginSavePayload,
   type UseItemPayload,
 } from '../../services/plugins/extensions';
@@ -90,6 +91,12 @@ export const armorPlugin: PluginDefinition = {
       lastIncoming = payload.amount;
       return { amount: payload.amount * (1 - 0.04 * points) };
     });
+
+    // ---- 联机状态贡献（v5）：把护甲点数交给玩家状态帧（无此插件时 armor 为 0） ----
+    ctx.extensions.register<PlayerStatePayload>(EXTENSION_POINTS.PLAYER_STATE_SNAPSHOT, 'core:armor', (payload) => ({
+      ...payload,
+      armor: Math.min(20, equipment.armorPoints),
+    }));
 
     // ---- 受击扣甲耐久：每槽 max(1, floor(原伤害 / 4))；原伤害取管道入参 ----
     ctx.events.on('survival:damage', ({ amount, kind }) => {
