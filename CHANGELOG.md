@@ -4,6 +4,14 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [1.6.7-alpha.2] 合并剩余 PR 并回退版本 - 2026-12-12
+
+- 并入 PR #100（地形生成器版本显示、地形提速、Node 22 升级）、PR #102（联机插件化 v3：能力开放 / 协议 v5-v9 / 日志工具 / 性能与权限）、PR #101（集成 1.7.0 全量剩余分支，Supersedes #99，draft 保留）；
+- 版本按「迭代版号不快进」回退到 `1.6.7-alpha.2` 轨道，RELEASE 保持 `v1`；
+- 修复 `scripts/mod-schema.mjs` PERMISSIONS 镜像未随 multiplayer-v3 同步新增 5 项权限（ui:panel / ui:hud / loop:frame / net:transport / net:message），导致 `test/mods.test.ts` 白名单一致性失败，已补齐（13→18 项）；
+- 修复 `src/services/plugins/PluginService.ts` setup 走 `base.batchAsync` 退回直接调用，兼容测试替身未暴露 batchAsync 的情况；
+- 验证：typecheck 0 error；check:version 双轨一致；multiplayer/plugin/mods/generator/save 233/234 通过；全量 verify 需 GPU 环境。
+
 ## [1.6.7-alpha.1] 集成内容（剩余全部分支） - 2026-12-12
 
 本次集成分支 `integrate/all-remaining-20261212` 逐提交接入 5 股工作（每个提交保留原作者与来源）：
