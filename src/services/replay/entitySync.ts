@@ -153,6 +153,110 @@ export function encodeEntityDespawn(kind: number, netId: string): Uint8Array | n
   return encodeMessage(MESSAGE_TYPE.ENTITY_DESPAWN, body);
 }
 
+// ---------- v8 批量生成 / 移除（把 50ms 窗口内的事件合成一帧，省帧头与调用次数） ----------
+
+const encodeOneSpawn = (body: Uint8Array, o: number, event: EntitySpawnEvent): number | null => {
+  const idBytes = textEncoder.encode(event.netId);
+  const typeBytes = textEncoder.encode(event.typeId);
+  if (idBytes.length > 255 || typeBytes.length > 255) return null;
+  body[o] = event.kind;
+  o = writeString(body, o + 1, event.netId) ?? -1;
+  if (o < 0) return null;
+  o = writeString(body, o, event.typeId) ?? -1;
+  if (o < 0) return null;
+  writeI16(body, o, quantizeAxis(event.x));
+  writeI16(body, o + 2, quantizeAxis(event.z));
+  body[o + 4] = quantizeY(event.y);
+  body[o + 5] = encodeYaw(event.yaw);
+  body[o + 6] = event.baby ? 1 : 0;
+  return o + 7;
+};
+
+export function encodeEntitySpawnBatch(events: readonly EntitySpawnEvent[]): Uint8Array | null {
+  if (events.length === 0 || events.length > 255) return null;
+  let need = 1;
+  for (const e of events) need += 8 + Math.max(1, e.netId.length * 3) + Math.max(1, e.typeId.length * 3);
+  const body = new Uint8Array(need);
+  body[0] = events.length;
+  let o = 1;
+  for (const e of events) {
+    const next = encodeOneSpawn(body, o, e);
+    if (next === null) return null;
+    o = next;
+  }
+  return encodeMessage(MESSAGE_TYPE.ENTITY_SPAWN_BATCH, o === 1 ? body.subarray(0, 0) : body.subarray(0, o));
+}
+
+export function decodeEntitySpawnBatch(msg: DecodedMessage): EntitySpawnEvent[] | null {
+  const body = msg.body;
+  if (body.length < 1) return null;
+  const count = body[0];
+  if (count === 0) return [];
+  const out: EntitySpawnEvent[] = [];
+  let o = 1;
+  for (let i = 0; i < count; i++) {
+    const kind = body[o];
+    if (kind !== ENTITY_KIND.MOB && kind !== ENTITY_KIND.DROP) return null;
+    o += 1;
+    const id = readString(body, o);
+    if (!id) return null;
+    o = id.next;
+    const type = readString(body, o);
+    if (!type) return null;
+    o = type.next;
+    if (o + 7 > body.length) return null;
+    out.push({
+      kind,
+      netId: id.s,
+      typeId: type.s,
+      x: dequantizeAxis(readI16(body, o)),
+      z: dequantizeAxis(readI16(body, o + 2)),
+      y: body[o + 4],
+      yaw: decodeYaw(body[o + 5]),
+      baby: body[o + 6] !== 0,
+    });
+    o += 7;
+  }
+  if (o !== body.length) return null;
+  return out;
+}
+
+export function encodeEntityDespawnBatch(events: readonly EntityDespawnEvent[]): Uint8Array | null {
+  if (events.length === 0 || events.length > 255) return null;
+  let need = 1;
+  for (const e of events) need += 1 + 1 + Math.max(1, e.netId.length * 3);
+  const body = new Uint8Array(need);
+  body[0] = events.length;
+  let o = 1;
+  for (const e of events) {
+    body[o] = e.kind;
+    const next = writeString(body, o + 1, e.netId);
+    if (next === null) return null;
+    o = next;
+  }
+  return encodeMessage(MESSAGE_TYPE.ENTITY_DESPAWN_BATCH, body.subarray(0, o));
+}
+
+export function decodeEntityDespawnBatch(msg: DecodedMessage): EntityDespawnEvent[] | null {
+  const body = msg.body;
+  if (body.length < 1) return null;
+  const count = body[0];
+  if (count === 0) return [];
+  const out: EntityDespawnEvent[] = [];
+  let o = 1;
+  for (let i = 0; i < count; i++) {
+    const kind = body[o];
+    if (kind !== ENTITY_KIND.MOB && kind !== ENTITY_KIND.DROP) return null;
+    o += 1;
+    const id = readString(body, o);
+    if (!id) return null;
+    o = id.next;
+    out.push({ kind, netId: id.s });
+  }
+  if (o !== body.length) return null;
+  return out;
+}
+
 export function decodeEntityDespawn(msg: DecodedMessage): EntityDespawnEvent | null {
   const body = msg.body;
   if (body.length < 2) return null;

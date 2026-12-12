@@ -19,10 +19,14 @@ import { DEFAULT_TRANSPORT_ID, encodeCustomMessage, type NetCustomSender, NetReg
 import {
   type DropLike,
   ENTITY_KIND,
+  type EntityDespawnEvent,
   type EntityNetEvent,
   type EntityPos,
+  type EntitySpawnEvent,
   encodeEntityDespawn,
+  encodeEntityDespawnBatch,
   encodeEntitySpawn,
+  encodeEntitySpawnBatch,
   HostEntityBroadcaster,
   type MobLike,
 } from './entitySync';
@@ -152,6 +156,8 @@ export interface MultiplayerLinkOptions {
   readonly playerStateIntervalMs?: number;
   /** 时延探测间隔（毫秒，v7）：生产默认 1000；单测传 0 关掉 */
   readonly pingIntervalMs?: number;
+  /** v9：被宿主踢出时的回调（原因来自 KICK 帧体） */
+  readonly onKicked?: (reason: string) => void;
   /**
    * 出站预算（PR-4）：非关键帧的 per-peer 窗口配额。默认已启用（1s 窗口 / 64KiB）；
    * 传 `{ maxBytesPerWindow: 0 }` 可关闭限制（仅计数）。
@@ -223,6 +229,9 @@ export class MultiplayerLink {
   private readonly transportFactory: TransportFactory | undefined;
   /** 网络扩展点（v3 PR-2）：传输按 id 解析，自定义消息经它分发 */
   private readonly registry: NetRegistry;
+  /** v9：被踢出原因（面板可显式提示），disposed 后清空 */
+  private kickedReason: string | null = null;
+  private readonly onKickedCb: ((reason: string) => void) | undefined;
   /** 本次链路使用的传输 id（默认 'rtc'） */
   private readonly transportId: string;
   private transport: NetTransport | null = null;
@@ -251,6 +260,11 @@ export class MultiplayerLink {
   private readonly playerStateIntervalMs: number;
   /** 玩家状态上报定时器（v5）；未接入采样源或未开房时不启动 */
   private playerStateTimer = 0;
+  /** v8：生成 / 移除批量窗口（毫秒），窗口内事件合并成一帧 */
+  private static readonly ENTITY_BATCH_MS = 50;
+  private readonly pendingSpawns: EntitySpawnEvent[] = [];
+  private readonly pendingDespawns: EntityDespawnEvent[] = [];
+  private entityBatchTimer = 0;
   /** 时延探测间隔（v7）：0 表示关闭定时器 */
   private readonly pingIntervalMs: number;
   /** 时延探测定时器（v7） */
@@ -293,6 +307,7 @@ export class MultiplayerLink {
     this.transportFactory = opts.transportFactory;
     this.registry = opts.registry ?? new NetRegistry();
     this.transportId = opts.transport ?? DEFAULT_TRANSPORT_ID;
+    this.onKickedCb = opts.onKicked;
     this.pumpIntervalMs = opts.pumpIntervalMs ?? 500;
     this.positionIntervalMs = opts.positionIntervalMs ?? 66;
     this.playerStateIntervalMs = opts.playerStateIntervalMs ?? 500;
@@ -414,6 +429,12 @@ export class MultiplayerLink {
       onPlayerDeath: (body) => this.emitRemotePlayerDeath(body),
       onPickupGranted: (body) => this.emitRemotePickupGranted(body),
       onPong: (from, nonce) => this.acceptPong(from || 'host', nonce),
+      onKicked: (reason) => {
+        this.kickedReason = reason;
+        this.log(`被房主移出：${reason}`);
+        this.dispose();
+        this.onKickedCb?.(reason);
+      },
     });
     this.guest = session;
     this.priorHook = world.editHook;
@@ -591,6 +612,36 @@ export class MultiplayerLink {
     this.host?.publishPlayerDeath(body);
   }
 
+  // ---------- v9 房间权限 ----------
+
+  /** 被踢原因（面板显式提示用）；正常游玩为 null */
+  getKickedReason(): string | null {
+    return this.kickedReason;
+  }
+
+  /**
+   * 房主移出指定访客。权限：仅宿主、且链路活跃；否则返回 false（权威边界与
+   * 攻击仲裁一致——客户端不能越权操作）。
+   */
+  kickPeer(peerId: string, reason = '被房主移出'): boolean {
+    if (!this.isActive || !this.host) {
+      this.log('只有房主可以移出成员');
+      return false;
+    }
+    try {
+      this.host.kickPeer(peerId, reason);
+    } catch (e) {
+      this.log(`移出失败：${String(e)}`);
+      return false;
+    }
+    if (this.transport instanceof HostTransport) this.transport.removePeer(peerId);
+    this.remotePositions.delete(peerId);
+    this.remotePlayerStates.delete(peerId);
+    this.pings.delete(peerId);
+    this.log(`已移出 ${peerId}：${reason}`);
+    return true;
+  }
+
   // ---------- v6 联机拾取 ----------
 
   /** 宿主侧：订阅访客的拾取意图；返回退订函数 */
@@ -731,32 +782,89 @@ export class MultiplayerLink {
     else t?.send(data);
   }
 
+  /** v8：生成事件入队（窗口内合并成一帧，省帧头与逐条调用） */
+  private queueEntitySpawn(event: EntitySpawnEvent): void {
+    if (!this.isActive) return;
+    this.pendingSpawns.push(event);
+    if (this.entityBatchTimer === 0) {
+      this.entityBatchTimer = setInterval(
+        () => this.flushEntityBatch(),
+        MultiplayerLink.ENTITY_BATCH_MS,
+      ) as unknown as number;
+    }
+  }
+
+  /** v8：移除事件入队 */
+  private queueEntityDespawn(event: EntityDespawnEvent): void {
+    if (!this.isActive) return;
+    this.pendingDespawns.push(event);
+    if (this.entityBatchTimer === 0) {
+      this.entityBatchTimer = setInterval(
+        () => this.flushEntityBatch(),
+        MultiplayerLink.ENTITY_BATCH_MS,
+      ) as unknown as number;
+    }
+  }
+
+  /** v8：冲刷批量窗口；单条仍用单帧编码器（避免为小改动多绕一层） */
+  private flushEntityBatch(): void {
+    const spawns = this.pendingSpawns.splice(0);
+    const despawns = this.pendingDespawns.splice(0);
+    if (spawns.length === 1) {
+      const e = spawns[0];
+      const frame = encodeEntitySpawn(e.kind, e.netId, e.typeId, e, e.yaw, { baby: e.baby });
+      if (frame) this.sendEntityFrame(frame);
+    } else if (spawns.length > 1) {
+      const frame = encodeEntitySpawnBatch(spawns);
+      if (frame) this.sendEntityFrame(frame);
+    }
+    if (despawns.length === 1) {
+      const frame = encodeEntityDespawn(despawns[0].kind, despawns[0].netId);
+      if (frame) this.sendEntityFrame(frame);
+    } else if (despawns.length > 1) {
+      const frame = encodeEntityDespawnBatch(despawns);
+      if (frame) this.sendEntityFrame(frame);
+    }
+    if (this.pendingSpawns.length === 0 && this.pendingDespawns.length === 0 && this.entityBatchTimer !== 0) {
+      clearInterval(this.entityBatchTimer);
+      this.entityBatchTimer = 0;
+    }
+  }
+
   /**
-   * 接线宿主实体源（PR-3）：生成 / 移除即时发帧，位移增量交给广播器周期扫描。
+   * 接线宿主实体源（v6 起）：生成 / 移除经批量窗口发帧，位移增量交给广播器周期扫描。
    * 仅在「已是宿主且活跃」时生效；返回反接线函数（把钩子还原为 null）。
    * 幂等：重复调用（如多次点「开房」）不会叠加 broadcaster 定时器。
    */
   syncHostEntities(source: HostEntitySource): () => void {
     if (!this.isActive || !this.host) return () => {};
     if (this.stopEntitySync) return this.stopEntitySync;
-    source.setMobSpawned((e) => {
-      const frame = encodeEntitySpawn(ENTITY_KIND.MOB, e.netId, e.typeId, e.pos, e.yaw, {
+    source.setMobSpawned((e) =>
+      this.queueEntitySpawn({
+        kind: ENTITY_KIND.MOB,
+        netId: e.netId,
+        typeId: e.typeId,
+        x: e.pos.x,
+        y: e.pos.y,
+        z: e.pos.z,
+        yaw: e.yaw,
         baby: !!e.baby,
-      });
-      if (frame) this.sendEntityFrame(frame);
-    });
-    source.setMobDespawned((netId) => {
-      const frame = encodeEntityDespawn(ENTITY_KIND.MOB, netId);
-      if (frame) this.sendEntityFrame(frame);
-    });
-    source.setDropSpawned((d) => {
-      const frame = encodeEntitySpawn(ENTITY_KIND.DROP, d.netId, d.name, d.pos, 0);
-      if (frame) this.sendEntityFrame(frame);
-    });
-    source.setDropRemoved((netId) => {
-      const frame = encodeEntityDespawn(ENTITY_KIND.DROP, netId);
-      if (frame) this.sendEntityFrame(frame);
-    });
+      }),
+    );
+    source.setMobDespawned((netId) => this.queueEntityDespawn({ kind: ENTITY_KIND.MOB, netId }));
+    source.setDropSpawned((d) =>
+      this.queueEntitySpawn({
+        kind: ENTITY_KIND.DROP,
+        netId: d.netId,
+        typeId: d.name,
+        x: d.pos.x,
+        y: d.pos.y,
+        z: d.pos.z,
+        yaw: 0,
+        baby: false,
+      }),
+    );
+    source.setDropRemoved((netId) => this.queueEntityDespawn({ kind: ENTITY_KIND.DROP, netId }));
     const broadcaster = new HostEntityBroadcaster((data) => this.sendEntityFrame(data), {
       eachMob: source.eachMob,
       eachDrop: source.eachDrop,
@@ -764,6 +872,12 @@ export class MultiplayerLink {
     broadcaster.start();
     const stop = (): void => {
       broadcaster.stop();
+      // v8：停掉批量窗口定时器，并把窗口内剩余事件立刻冲出去（不丢事件）
+      if (this.entityBatchTimer !== 0) {
+        clearInterval(this.entityBatchTimer);
+        this.entityBatchTimer = 0;
+      }
+      this.flushEntityBatch();
       source.setMobSpawned(null);
       source.setMobDespawned(null);
       source.setDropSpawned(null);
@@ -925,6 +1039,7 @@ export class MultiplayerLink {
     this.remotePositions.clear();
     this.stopEntitySync?.();
     this.stopEntitySync = null;
+    this.kickedReason = null;
     this.entityListeners.clear();
     this.guestAttackListeners.clear();
     this.damageListeners.clear();

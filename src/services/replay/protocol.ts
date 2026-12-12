@@ -27,9 +27,11 @@ import type { NetEdit } from './editLog';
  * v6：战斗与实体交互——新增 ATTACK_INTENT / DAMAGE / ENTITY_HURT / PLAYER_DEATH，
  * 近战结算统一由宿主仲裁后广播。
  * v7：延迟测量——PING / PONG 带 nonce 对时，宿主据此得到每个 peer 的 RTT。
+ * v8：实体生成 / 移除批量帧——把一个刷新窗口内的事件合成一帧，省帧头与调用次数。
+ * v9：房间权限——KICK 帧（宿主 → 目标访客），被踢方自行退出并给出原因。
  * 两端须同版本（旧版帧照旧被丢弃并计数）。
  */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 9;
 export const MESSAGE_TYPE = {
   HELLO: 1,
   WELCOME: 2,
@@ -95,6 +97,12 @@ export const MESSAGE_TYPE = {
   PING: 23,
   /** 时延应答（v7）：原样带回请求方的 nonce */
   PONG: 24,
+  /** 批量生成（v8）：若干 EntitySpawnEvent 记录；配合即时性较弱的刷怪 / 掉落潮 */
+  ENTITY_SPAWN_BATCH: 25,
+  /** 批量移除（v8）：若干 {kind, netId} 记录 */
+  ENTITY_DESPAWN_BATCH: 26,
+  /** 踢出房间（v9）：宿主 → 单个访客；body 为 JSON `{reason}`，被踢方自退 */
+  KICK: 27,
 } as const;
 
 const MAGIC_0 = 0x4d; /* 'M' */
@@ -392,6 +400,19 @@ export function decodePickupGranted(msg: DecodedMessage): PickupGrantedBody | nu
   }
   if (typeof b.count !== 'number' || !Number.isInteger(b.count) || b.count <= 0) return null;
   return { dropNetId: b.dropNetId, name: b.name, count: b.count, by: b.by };
+}
+
+/** 踢出原因（KICK）：控制面文案，便于本地化与日志 */
+export interface KickBody {
+  readonly reason: string;
+}
+
+export const encodeKickMessage = (type: number, body: KickBody): Uint8Array => encodeJson(type, body);
+
+export function decodeKick(msg: DecodedMessage): KickBody | null {
+  const b = decodeJson<KickBody>(msg);
+  if (!b || typeof b.reason !== 'string') return null;
+  return { reason: b.reason };
 }
 
 /** 时延探测载荷（v7） */

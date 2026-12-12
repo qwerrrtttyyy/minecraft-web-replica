@@ -22,7 +22,14 @@
 import { type BlockId, type EditSource, parseBlockKey } from '../../core/types';
 import { MAX_BLOCK_ID } from '../../world/blocks';
 import { EditLog, type NetEdit } from './editLog';
-import { decodeEntityDespawn, decodeEntityMove, decodeEntitySpawn, type EntityNetEvent } from './entitySync';
+import {
+  decodeEntityDespawn,
+  decodeEntityDespawnBatch,
+  decodeEntityMove,
+  decodeEntitySpawn,
+  decodeEntitySpawnBatch,
+  type EntityNetEvent,
+} from './entitySync';
 import type { OutboundClass } from './outboundBudget';
 import { decodePositionsMessage, encodePositionsMessage, type NetPosition } from './position';
 import {
@@ -33,6 +40,7 @@ import {
   decodeDamage,
   decodeEditsMessage,
   decodeEntityHurt,
+  decodeKick,
   decodeMembersMessage,
   decodeMessage,
   decodePickupGranted,
@@ -46,6 +54,7 @@ import {
   encodeDamageMessage,
   encodeEditsMessage,
   encodeEntityHurtMessage,
+  encodeKickMessage,
   encodeMembersMessage,
   encodeMessage,
   encodePendingEditsMessage,
@@ -137,6 +146,8 @@ export interface HostSessionOptions {
   readonly onDeathNotice?: (from: string) => void;
   /** 时延应答出口（v7）：收到对应 PONG 时调用（from = 应答方） */
   readonly onPong?: (from: string, nonce: number) => void;
+  /** 踢出出口（v9）：被宿主移出时调用（reason 来自帧体） */
+  readonly onKicked?: (reason: string) => void;
 }
 
 export class HostSession {
@@ -346,6 +357,14 @@ export class HostSession {
     }
   }
 
+  /** v9：把指定 peer 踢出房间（先送 KICK，随后由链路断通道） */
+  kickPeer(peerId: string, reason: string): void {
+    if (this.closed) return;
+    const body = encodeKickMessage(MESSAGE_TYPE.KICK, { reason });
+    if (this.transport.sendTo) this.transport.sendTo(peerId, body);
+    else this.transport.send(body);
+  }
+
   // ---------- v7 时延探测 ----------
 
   /** 广播 PING（对时开始）；应答走 sendTo 定向回到来源 */
@@ -486,6 +505,8 @@ export interface GuestSessionOptions {
   readonly onPickupGranted?: (body: PickupGrantedBody) => void;
   /** 时延应答出口（v7）：收到对应 PONG 时调用（访客侧来自宿主） */
   readonly onPong?: (from: string, nonce: number) => void;
+  /** 踢出出口（v9）：被宿主移出时调用 */
+  readonly onKicked?: (reason: string) => void;
 }
 
 export class GuestSession {
@@ -513,6 +534,7 @@ export class GuestSession {
   private readonly onPlayerDeath: GuestSessionOptions['onPlayerDeath'];
   private readonly onPickupGranted: GuestSessionOptions['onPickupGranted'];
   private readonly onPong: GuestSessionOptions['onPong'];
+  private readonly onKicked: GuestSessionOptions['onKicked'];
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
@@ -528,6 +550,7 @@ export class GuestSession {
     this.onPlayerDeath = opts.onPlayerDeath;
     this.onPickupGranted = opts.onPickupGranted;
     this.onPong = opts.onPong;
+    this.onKicked = opts.onKicked;
     opts.transport.onMessage((from, data) => this.onMessage(from, data));
   }
 
@@ -691,6 +714,16 @@ export class GuestSession {
         if (event) this.onEntityEvent?.({ kind: 'despawn', event });
         break;
       }
+      case MESSAGE_TYPE.ENTITY_SPAWN_BATCH: {
+        const events = decodeEntitySpawnBatch(msg);
+        if (events) for (const event of events) this.onEntityEvent?.({ kind: 'spawn', event });
+        break;
+      }
+      case MESSAGE_TYPE.ENTITY_DESPAWN_BATCH: {
+        const events = decodeEntityDespawnBatch(msg);
+        if (events) for (const event of events) this.onEntityEvent?.({ kind: 'despawn', event });
+        break;
+      }
       case MESSAGE_TYPE.ENTITY_MOVE: {
         const records = decodeEntityMove(msg);
         if (records) this.onEntityEvent?.({ kind: 'move', records });
@@ -731,6 +764,11 @@ export class GuestSession {
       case MESSAGE_TYPE.PONG: {
         const pong = decodePing(msg);
         if (pong) this.onPong?.(from || 'host', pong.nonce);
+        break;
+      }
+      case MESSAGE_TYPE.KICK: {
+        const kick = decodeKick(msg);
+        if (kick) this.onKicked?.(kick.reason);
         break;
       }
       case MESSAGE_TYPE.BYE:

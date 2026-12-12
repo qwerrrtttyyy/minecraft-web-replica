@@ -260,25 +260,45 @@ export class MultiplayerPanel {
       // 访客侧的成员表只有宿主：单独显示宿主的 RTT，避免「房间里 0 人」的误导
       const hostRtt = pings.get('host');
       this.memberEl.textContent = hostRtt === undefined ? '' : `宿主 ${Math.round(hostRtt)}ms`;
-      this.renderPeerStats([['host', '宿主']], pings);
+      this.renderPeerStats([['host', '宿主']], pings, false);
       return;
     }
     this.memberEl.textContent = `在线 ${s.members.length}${cap} 人：${names}`;
     this.renderPeerStats(
       s.members.map((m) => [m.id, m.name] as const),
       pings,
+      true,
     );
   }
 
-  /** 每人一行：名字 + 三围 + RTT（数据未到就只显名字） */
-  private renderPeerStats(ids: readonly (readonly [string, string])[], pings: ReadonlyMap<string, number>): void {
+  /** 每人一行：名字 + 三围 + RTT；房主额外给「移出」按钮（v9 权限只在宿主侧出现） */
+  private renderPeerStats(
+    ids: readonly (readonly [string, string])[],
+    pings: ReadonlyMap<string, number>,
+    canKick: boolean,
+  ): void {
     const states = this.link.getPlayerStates();
     const rows = ids.map(([id, name]) => {
       const st = states.get(id);
       const rtt = pings.get(id);
       const vital = st ? ` ❤${st.hp}/20 🍗${st.food}/20 🛡${st.armor}/20` : '';
       const ping = rtt === undefined ? '' : ` · ${Math.round(rtt)}ms`;
-      return h('div', 'mp-peer-row', `${name}${vital}${ping}`);
+      const row = document.createElement('div');
+      row.className = 'mp-peer-row';
+      const label = document.createElement('span');
+      label.textContent = `${name}${vital}${ping}`;
+      row.append(label);
+      if (canKick) {
+        const btn = document.createElement('button');
+        btn.className = 'mp-btn';
+        btn.textContent = '移出';
+        btn.onclick = () => {
+          this.link.kickPeer(id);
+          this.refresh();
+        };
+        row.append(btn);
+      }
+      return row;
     });
     this.statsEl.replaceChildren(...rows);
   }

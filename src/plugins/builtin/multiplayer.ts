@@ -39,7 +39,12 @@ export const multiplayerPlugin: PluginDefinition = {
     // （'rtc' = 内置 WebRTC + 手工信令）；注册表经可信通道取用。
     const net = ctx.services.require(TOKENS.NetRegistry);
     const logger = ctx.services.optional(TOKENS.Log);
-    const link = new MultiplayerLink({ registry: net, transport: DEFAULT_TRANSPORT_ID });
+    const link = new MultiplayerLink({
+      registry: net,
+      transport: DEFAULT_TRANSPORT_ID,
+      // v9：被房主移出时给出明确日志（面板成员行也会显示「已移出」语义靠状态刷新）
+      onKicked: (reason) => ctx.log('被房主移出房间', reason),
+    });
     // 联机链路通知统一进日志工具（面板可查 / 可复制）
     if (logger) link.setLogSink((line) => logger.info('net', line));
     const panel = new MultiplayerPanel({

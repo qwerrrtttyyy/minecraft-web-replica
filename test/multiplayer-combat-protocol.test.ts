@@ -16,12 +16,14 @@ import {
   decodeAttackIntent,
   decodeDamage,
   decodeEntityHurt,
+  decodeKick,
   decodeMessage,
   decodePing,
   decodePlayerDeath,
   encodeAttackIntentMessage,
   encodeDamageMessage,
   encodeEntityHurtMessage,
+  encodeKickMessage,
   encodePingMessage,
   encodePlayerDeathMessage,
   MESSAGE_TYPE,
@@ -72,15 +74,16 @@ const makePair = (): { registry: NetRegistry; host: Endpoint; guest: Endpoint } 
   return { registry, host, guest };
 };
 
+const makeOpts = (registry: NetRegistry): Record<string, unknown> => ({
+  registry,
+  transport: 'test:pair',
+  pumpIntervalMs: 0,
+  positionIntervalMs: 0,
+  playerStateIntervalMs: 0,
+});
+
 const makeLinks = (registry: NetRegistry, extra: Record<string, unknown> = {}) => {
-  const opts = {
-    registry,
-    transport: 'test:pair',
-    pumpIntervalMs: 0,
-    positionIntervalMs: 0,
-    playerStateIntervalMs: 0,
-    ...extra,
-  };
+  const opts = { ...makeOpts(registry), ...extra };
   return { host: new MultiplayerLink(opts), guest: new MultiplayerLink(opts) };
 };
 
@@ -120,6 +123,50 @@ describe('v6 战斗协议编解码', () => {
       nonce: 42,
     });
     expect(decodePing(decodeMessage(encodePingMessage(MESSAGE_TYPE.PING, {}))!)).toBeNull();
+
+    // v9：KICK 原因往返
+    expect(decodeKick(decodeMessage(encodeKickMessage(MESSAGE_TYPE.KICK, { reason: '太吵了' }))!)).toEqual({
+      reason: '太吵了',
+    });
+    expect(decodeKick(decodeMessage(encodeKickMessage(MESSAGE_TYPE.KICK, {}))!)).toBeNull();
+  });
+});
+
+describe('v9 房间权限（KICK）', () => {
+  it('房主踢人：访客收到原因并自行退出；非宿主调用被拒', async () => {
+    const { registry } = makePair();
+    const links = makeLinks(registry);
+    let kicked: string | null = null;
+    // 把 onKicked 挂到访客侧链路上
+    const kickedLink = new MultiplayerLink({
+      registry,
+      transport: 'test:pair',
+      pumpIntervalMs: 0,
+      positionIntervalMs: 0,
+      playerStateIntervalMs: 0,
+      onKicked: (reason) => {
+        kicked = reason;
+      },
+    });
+    links.guest.dispose();
+
+    links.host.hostRoom(stubWorld());
+    kickedLink.joinRoom(stubWorld(), '');
+    await flush();
+
+    const memberId = links.host.status().members[0]?.id ?? '';
+    expect(memberId).not.toBe('');
+
+    // 权限：访客不能踢任何人
+    expect(kickedLink.kickPeer('host')).toBe(false);
+
+    expect(links.host.kickPeer(memberId, '测试移出')).toBe(true);
+    await flush();
+    expect(kicked).toBe('测试移出');
+    expect(kickedLink.isActive).toBe(false);
+    expect(links.host.getPlayerStates().has(memberId)).toBe(false);
+
+    links.host.dispose();
   });
 });
 

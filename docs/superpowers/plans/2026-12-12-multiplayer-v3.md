@@ -375,3 +375,20 @@
 - `RemoteEntityPool.kill(netId)`：致死一击（`ENTITY_HURT.fatal`）触发 500ms 倒地 + 下沉 +
   缩小动画；期间宿主随后发来的 `ENTITY_DESPAWN` 不抢拍（dying 守卫），播完才移除。
 - 普通伤害仍走 `flash()` 短促放大。测试补一条（倒地 → DESPAWN 不提前消失 → 动画结束移除）。
+
+### PR-13 协议 v8：实体生成 / 移除批量帧（feat/multiplayer-v3，未合并）
+
+- 新帧 `ENTITY_SPAWN_BATCH` / `ENTITY_DESPAWN_BATCH`；宿主把 **50ms 窗口**内的生成 /
+  移除事件合并成一帧（单条仍走单帧编码器），访客会话解包后逐条回调。反接线时冲刷窗口内
+  剩余事件，不丢。
+- 价值：刷怪潮 / 大面积清理时帧数下降明显，帧头与 per-frame 开销被摊薄。
+
+### PR-14 协议 v9 + 房间权限：KICK 与房主移出（feat/multiplayer-v3，未合并）
+
+- 新帧 `KICK`（宿主 → 单个访客，body `{reason}`）。
+- `HostTransport.removePeer()`（既有实现，含预算 forget）；`HostSession.kickPeer()`
+  定向发送（多访客走 `sendTo`）；访客会话解出后 **自退并回调 `onKicked(reason)`**。
+- 权限边界：`MultiplayerLink.kickPeer()` **仅宿主且链路活跃**可用，否则返回 false——
+  与攻击仲裁同一套「客户端不可越权」口径。
+- 面板：宿主侧成员行新增「移出」按钮；被踢方在日志工具留下原因（scope net/plugin）。
+- 测试：编解码 + 端到端（房主踢人 → 访客收因自退、非宿主调用被拒）；任务卡校验跟进 v9。
