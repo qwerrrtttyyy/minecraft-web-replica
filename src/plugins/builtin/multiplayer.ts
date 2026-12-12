@@ -38,7 +38,10 @@ export const multiplayerPlugin: PluginDefinition = {
     // v3（PR-2）：联机编排不再直接构造具体传输，改从网络扩展点按 id 解析
     // （'rtc' = 内置 WebRTC + 手工信令）；注册表经可信通道取用。
     const net = ctx.services.require(TOKENS.NetRegistry);
+    const logger = ctx.services.optional(TOKENS.Log);
     const link = new MultiplayerLink({ registry: net, transport: DEFAULT_TRANSPORT_ID });
+    // 联机链路通知统一进日志工具（面板可查 / 可复制）
+    if (logger) link.setLogSink((line) => logger.info('net', line));
     const panel = new MultiplayerPanel({
       link,
       onHost: (capacity) => {
@@ -312,6 +315,7 @@ export const multiplayerPlugin: PluginDefinition = {
       d.player.remoteAttackTarget = undefined;
       d.player.onRemoteAttack = undefined;
       stateHud?.dispose();
+      link.setLogSink(null);
       unregister();
       removeFrameSystem();
       removeEntityFrameSystem();

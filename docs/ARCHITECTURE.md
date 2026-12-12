@@ -219,6 +219,12 @@ CraftAPI.plugins.unload('demo:ore-notify');
 `main.ts` 只把 boot() 的局部依赖打包成 `BuiltinDeps` 注册进容器，插件通过
 `ctx.services.require(TOKENS.BuiltinDeps)` 取用，不再依赖 main 的作用域。
 
+**统一日志（v3）**：`TOKENS.Log`（`services/logging/LogService.ts`）提供内存环形缓冲、
+级别 / 作用域过滤、订阅与多出口（`consoleSink()` / 面板）。插件的 `ctx.log(...)` 已接入
+（scope `plugin:<id>`），联机链路通知经 `MultiplayerLink.setLogSink()` 汇入（scope `net`）；
+内置插件 `core:logs` 在暂停菜单提供「运行日志」面板（筛选 / 复制 / 清空）。所有插件可直接
+`ctx.services.require(TOKENS.Log)` 读写。
+
 ---
 
 ## 5. 从 v1.1.2 迁移

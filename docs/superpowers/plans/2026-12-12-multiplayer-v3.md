@@ -323,3 +323,14 @@
 **最终 HEAD 复验（d5d1112 + 限流修复后）**：`npm run verify:browser` 再跑一次仍为
 **19 PASS / 0 FAIL / 0 DRY-RUN**；探针行（无头软件 WebGL）：帧 avg 109.1 / p95 216.9 ms，
 热点 warmth 0.8 · gameplay 0.7 · chunks 0.4 · fire 0.4 —— CPU 侧系统仍全部 <1ms。
+
+### PR-7 统一日志工具（feat/multiplayer-v3，未合并）
+
+- **服务**：`src/services/logging/LogService.ts`——内存环形缓冲（默认 500，下限 16）、四级
+  （debug/info/warn/error）+ `minLevel`、作用域标签、订阅 + 多出口（sink），sink / listener
+  抛错被隔离；`consoleSink()` 按级别映射 console。令牌 `TOKENS.Log`（所有插件可取用）。
+- **接入**：`ctx.log` 由裸 console 改为写入 LogService（scope `plugin:<id>`）；
+  联机链路通知经 `MultiplayerLink.setLogSink()` 汇入（scope `net`）；装配根挂 console sink 并记一条 boot。
+- **面板**：内置插件 `core:logs` 注册暂停菜单「运行日志」——级别筛选、作用域过滤、
+  自动滚动、复制、清空（`plugins/builtin/logsPanel.ts`）。
+- **测试**：`test/logging-service.test.ts`（8 例），登记进 verify / verify:node、测试清单 kernel 组与 CI 阶段 4。

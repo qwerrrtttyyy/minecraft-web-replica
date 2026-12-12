@@ -3,6 +3,7 @@ import { PLUGIN_API_VERSION, UNSPECIFIED_PLUGIN_VERSION } from '../../core/versi
 import type { EventChannel, EventChannelOptions } from '../events/EventChannel';
 import type { AnyEventHandler, EventService } from '../events/EventService';
 import type { GameEvents } from '../events/GameEvents';
+import { LOG_TOKEN } from '../logging/LogService';
 import { NET_REGISTRY_TOKEN } from '../net/NetRegistry';
 import type { Disposable, ServiceContainer } from '../ServiceContainer';
 import { UI_CAPABILITIES_TOKEN, UI_CAPABILITY_PERMISSIONS, type UiCapabilities } from './capabilities';
@@ -614,6 +615,8 @@ export class PluginService implements Disposable {
     const hasNetCapability = Object.values(NET_CAPABILITY_PERMISSIONS).some((p) => perms.has(p));
     const allow = (key: string): boolean => {
       if (key === 'extensions') return true;
+      // 日志是良性设施：所有插件都可写 / 读（不进 BuiltinDeps）
+      if (key === LOG_TOKEN.key) return true;
       if (key === 'builtin-deps') return trusted;
       if (key === NET_REGISTRY_TOKEN.key) return trusted;
       if (key === UI_CAPABILITIES_TOKEN.key) return hasUiCapability;
@@ -643,6 +646,7 @@ export class PluginService implements Disposable {
         t.key === 'extensions' || (allow(t.key) && base.has(t as Parameters<ServiceContainer['has']>[0])),
       keys: () => [
         'extensions',
+        LOG_TOKEN.key,
         ...(trusted ? ['builtin-deps', NET_REGISTRY_TOKEN.key] : []),
         ...(hasUiCapability ? [UI_CAPABILITIES_TOKEN.key] : []),
         ...(hasNetCapability ? [NET_CAPABILITIES_TOKEN.key] : []),
@@ -891,7 +895,12 @@ export class PluginService implements Disposable {
         apiVersion: this.apiVersion,
         config,
         storage,
-        log: (...args: unknown[]) => console.log(`[plugin:${id}]`, ...args),
+        log: (...args: unknown[]) => {
+          // 统一进 LogService（内存环形缓冲 + 面板）；装配未注入时退回 console
+          const logger = this.services.optional(LOG_TOKEN);
+          if (logger) logger.info(`plugin:${id}`, ...args);
+          else console.log(`[plugin:${id}]`, ...args);
+        },
         onDispose: (fn) => rec.teardown.push(fn),
         provide: <T>(name: string, value: T): T => {
           rec.registry.set(name, value);

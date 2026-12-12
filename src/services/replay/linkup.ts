@@ -934,8 +934,20 @@ export class MultiplayerLink {
     this.customSender = sender;
   }
 
+  /** 可选日志出口：插件把它接到统一 LogService（v3 日志工具） */
+  private logSink: ((line: string) => void) | null = null;
+
+  setLogSink(sink: ((line: string) => void) | null): void {
+    this.logSink = sink;
+  }
+
   private log(line: string): void {
     this.logs.push(line);
     if (this.logs.length > LOG_LIMIT) this.logs.splice(0, this.logs.length - LOG_LIMIT);
+    try {
+      this.logSink?.(line);
+    } catch (e) {
+      console.error('[mp] 日志出口异常', e);
+    }
   }
 }

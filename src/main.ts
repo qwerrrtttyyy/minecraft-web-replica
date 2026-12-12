@@ -84,7 +84,7 @@ import {
   type SaveData,
   sanitizeFurnaceSlots,
 } from './save/save';
-import { createServices, type NetCapabilities, TOKENS, type UiCapabilities } from './services';
+import { consoleSink, createServices, type NetCapabilities, TOKENS, type UiCapabilities } from './services';
 import { PluginSaveBag } from './services/plugins/saveBag';
 // 联机：实体帧类型常量（PR-3）；火焰 / 作物 / 下落 / TNT 等确定性系统只在宿主侧推进（v1.6.0-beta.3）
 import { ENTITY_KIND } from './services/replay/entitySync';
@@ -170,7 +170,10 @@ async function boot() {
     return;
   }
 
-  const { container, events, plugins, extensions, perf, scheduler } = createServices();
+  const { container, events, plugins, extensions, perf, scheduler, log } = createServices();
+  // 统一日志：默认挂 console 出口（devtools 可见），其余出口由面板 / 测试按需添加
+  log.addSink(consoleSink('debug'));
+  log.info('boot', '启动', { mobile: engine.isMobile });
   // ---- 后处理链（v1.6.4「流光」）：默认 off，引擎直出；启用后接管渲染 ----
   // 惰性初始化：preset=off 时不分配任何渲染目标，切档才构建 composer。
   const postFx = new PostFX(engine.renderer, engine.scene, engine.camera, engine.aaMode === 'msaa' ? 4 : 0);

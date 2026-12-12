@@ -3,6 +3,7 @@ import type { BuiltinDeps } from '../plugins/builtin/deps';
 import type { WasmRuntime } from '../wasm/runtime';
 import type { World } from '../world/world';
 import { EventService } from './events';
+import { LOG_TOKEN, LogService } from './logging/LogService';
 import { registerBuiltinTransports } from './net/builtinTransports';
 import { NET_REGISTRY_TOKEN, NetRegistry } from './net/NetRegistry';
 import { FrameScheduler, PerfService } from './perf';
@@ -32,6 +33,8 @@ export const TOKENS = {
   NetRegistry: NET_REGISTRY_TOKEN,
   /** v3（PR-2）：第三方插件按权限取用的网络能力（传输工厂 / 自定义消息），scopeServices 负责裁剪 */
   NetCapabilities: NET_CAPABILITIES_TOKEN,
+  /** v3：统一日志服务（所有插件与内置模块可取用） */
+  Log: LOG_TOKEN,
   /** v1.6.0-beta.3：世界实例。联机插件经此挂载编辑外发钩子（editHook），不碰引擎内部 */
   World: token<World>('world'),
   /**
@@ -56,6 +59,8 @@ export interface Services {
   scheduler: FrameScheduler;
   /** v3（PR-2）：网络扩展点注册表（已含内置 rtc 传输） */
   net: NetRegistry;
+  /** v3：统一日志服务 */
+  log: LogService;
 }
 
 /**
@@ -72,6 +77,8 @@ export function createServices(options?: PluginServiceOptions): Services {
   // 网络扩展点：注册表先建，随后注册内置 'rtc' 传输（真实 WebRTC + 手工信令）
   const net = container.provide(TOKENS.NetRegistry, new NetRegistry());
   registerBuiltinTransports(net);
+  // 统一日志服务（环形缓冲 + 订阅 / 出口）；console sink 由装配根按需挂上
+  container.provide(TOKENS.Log, new LogService({ capacity: 500 }));
   // 性能监控服务先行创建，供调度器逐系统喂入耗时
   const perf = container.provide(TOKENS.Perf, new PerfService());
   const scheduler = container.provide(TOKENS.Scheduler, new FrameScheduler({ perf }));
@@ -89,11 +96,22 @@ export function createServices(options?: PluginServiceOptions): Services {
       wasmHost,
     }),
   );
-  return { container, events, plugins, extensions, perf, scheduler, net };
+  return {
+    container,
+    events,
+    plugins,
+    extensions,
+    perf,
+    scheduler,
+    net,
+    log: container.require(TOKENS.Log),
+  };
 }
 
 export type { EditSource } from '../core/types';
 export { EventService, EventService as EventBus } from './events';
+export type { LogEntry, LogLevel, LogSink } from './logging/LogService';
+export { consoleSink, formatLogArgs, LOG_LEVEL_WEIGHT, LOG_TOKEN, LogService } from './logging/LogService';
 export { registerBuiltinTransports } from './net/builtinTransports';
 export type {
   CustomMessageEvent,
