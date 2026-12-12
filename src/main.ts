@@ -110,6 +110,7 @@ import { DustStormSystem } from './world/dustStorm';
 import { seasonAt, weatherAt } from './world/ecology';
 import { FireSystem, isHeatBlock } from './world/fire';
 import { DefaultGenerator } from './world/generator';
+import { type GeneratorVersionId, generatorVersionLabel, resolveGeneratorVersion } from './world/generatorVersion';
 import {
   classifyZone,
   clearTransientWrites,
@@ -374,6 +375,14 @@ async function boot() {
     worldType = saved?.worldType ?? 'default';
     terrainMode = saved?.terrainMode ?? (settings.densityTerrain ? 'density' : 'heightfield');
   }
+  // 地形生成器版本：新世界按「创建选项 → 稳定版本」回推；继续游戏优先用存档显式 id，
+  // 但 id 与创建选项不一致时以选项为准（resolve 内部校验），避免坏档显示错版本。
+  const generatorVersion = resolveGeneratorVersion(
+    worldType,
+    terrainMode,
+    saved?.generatorVersion as GeneratorVersionId | undefined,
+  );
+  const generatorVersionText = generatorVersionLabel(generatorVersion);
   const packedLighting = qs.get('lighting') !== 'float2';
   let activeTexturePackName = '经典（程序化）';
   let texturePackImportSeq = 0;
@@ -971,6 +980,7 @@ async function boot() {
       mode: survival.mode,
       worldType,
       terrainMode,
+      generatorVersion: generatorVersion.id,
       palette,
       edits: entries,
       player: {
@@ -1190,6 +1200,7 @@ async function boot() {
     registry,
     hotbar,
     isMobile,
+    generatorVersionText,
     craftingHost,
     onCampfireClose: () => closeCampfire(),
     onStart: (cont, chosen) => {
@@ -2919,6 +2930,7 @@ async function boot() {
       `渲染距离: ${chunks.renderDistance}${isMobile ? '（移动端）' : ''}`,
       `远景: 最高脊 ${distant.maxRidge} 格 · 群系 ${distant.biomes.length} 种 · LOD ${distant.segments}×${distant.rings}`,
       `脱困次数: ${player.unstuckCount}  透明排序条目: ${chunks.transparentOrderCount}`,
+      `地形生成器: ${generatorVersionText} [${generatorVersion.id}] ${generatorVersion.stable ? '' : '(实验)'} · 族 ${generatorVersion.family}`,
       `实验: 地形 ${worldType === 'flat' ? 'flat' : terrainMode === 'density' ? 'density' : 'classic'} · 光照 ${chunks.lightingMode} (${chunks.vertexLightBytes} B/顶点) · 材质 ${activeTexturePackName}`,
     ].join('\n');
   }

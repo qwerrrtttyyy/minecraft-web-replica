@@ -8,7 +8,7 @@
 
 ## 开发环境
 
-- Node.js 20+（CI 使用 Node 20）
+- Node.js 22+（CI 与 `engines` 均要求 22；`npm ci` 可复现，typecheck / build 在 22 下全绿）
 - npm（仓库自带 `package-lock.json`，请用 `npm ci` 或 `npm install`）
 
 ```bash
@@ -36,6 +36,9 @@ npm run verify   # 全量核验，CI 要求 100% PASS
 改代码前请先读 [docs/PROJECT-EXPERIENCE.md](docs/PROJECT-EXPERIENCE.md)——
 它是本项目踩坑后固化的工程契约，摘要如下（违反这些规则的 PR 会被直接要求返工）：
 
+- **产品高于测试（最高原则）**：测试服务于产品，不是反过来。断言与产品应有行为冲突时，
+  产品对就修测试、产品错就修产品；禁止为让 `verify` 变绿而改产品逻辑、放宽断言、
+  加 `@ts-ignore` / `.skip` 或静默吞错。「绿」必须来自正确行为，不得靠放水换取。
 - **版本双轨单一来源**：`src/core/version.ts` 是唯一版本源。日常 PR **不要**改版本号
   （`VERSION` / `RELEASE` 的推进由维护者在里程碑提交中完成）。
 - **方块 id 只追加**：内置方块 id 1..118 不能调整或重排（旧存档 `edits` 差分会指向错误方块），

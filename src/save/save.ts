@@ -4,6 +4,7 @@ import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } fro
 import { isPlainRecord } from '../services/plugins/saveBag';
 import { MAX_BLOCK_ID } from '../world/blocks';
 import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
+import { type GeneratorVersionId, isGeneratorVersionId, resolveGeneratorVersion } from '../world/generatorVersion';
 import { isTerrainMode, isWorldType, type TerrainMode, type WorldType } from '../world/worldTypes';
 
 /**
@@ -25,6 +26,8 @@ export interface SaveData {
   worldType?: WorldType;
   /** 地形生成方式：经典高度场 / 3D 密度场（v1.7 起；旧档缺省 heightfield） */
   terrainMode?: TerrainMode;
+  /** 地形生成器版本 id（v1.6.8 起；旧档按 worldType + terrainMode 回推） */
+  generatorVersion?: GeneratorVersionId;
   /** [坐标, palette 索引] */
   edits: [string, number][];
   player: { x: number; y: number; z: number; yaw: number; pitch: number; fly: boolean };
@@ -219,6 +222,8 @@ export function validateSave(data: unknown): data is SaveData {
   // v1.7 世界创建选项为可选字段：旧档缺省按默认世界 / 高度场处理
   if (d.worldType !== undefined && !isWorldType(d.worldType)) return false;
   if (d.terrainMode !== undefined && !isTerrainMode(d.terrainMode)) return false;
+  // v1.6.8 生成器版本为可选字段：非法 id 视为坏档，缺省由 worldType + terrainMode 回推
+  if (d.generatorVersion !== undefined && !isGeneratorVersionId(d.generatorVersion)) return false;
   // palette：索引 → 方块名。名字必须是非空字符串（解析不到的 mod 方块也合法，
   // 由 World 的两阶段解析降级处理），索引必须在数组范围内，否则 edits 会指向 undefined。
   if (!Array.isArray(d.palette)) return false;
@@ -369,6 +374,10 @@ export function normalizeSave(raw: unknown): SaveData | null {
   // terrainMode 保留存档值（undefined 时由生成器默认 heightfield），避免把
   // 已载入存档的显式设置（如 density）静默覆盖回 heightfield。
   if (parsed.worldType === undefined) parsed.worldType = 'default';
+  // v1.6.8：旧档无生成器版本字段时，按世界类型 + 地形方式回推稳定版本，供 F3 / 关于页显示
+  if (parsed.generatorVersion === undefined) {
+    parsed.generatorVersion = resolveGeneratorVersion(parsed.worldType, parsed.terrainMode ?? 'heightfield').id;
+  }
   return parsed;
 }
 

@@ -114,6 +114,18 @@ export const SUITES = [
   },
   { id: 'retention', group: 'engine', cmd: 'npm run test:retention', label: '区块驻留 / 配置竞态' },
   { id: 'terrain-system', group: 'engine', cmd: 'npm run test:terrain-system', label: '方块表 / 群系 / 矿脉 139 组' },
+  {
+    id: 'generator-version',
+    group: 'engine',
+    cmd: 'npm run test:generator-version',
+    label: '地形生成器版本注册表 / 存档兼容',
+  },
+  {
+    id: 'terrain-cache-key',
+    group: 'engine',
+    cmd: 'npm run test:terrain-cache-key',
+    label: '地形列缓存数值 key 无碰撞 / 边界安全',
+  },
   { id: 'block-id-budget', group: 'engine', cmd: 'npm run test:ids', label: '方块 id 预算守卫' },
   {
     id: 'atlas-equivalence',

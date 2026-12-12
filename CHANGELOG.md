@@ -23,6 +23,45 @@
 - 水面观感升级：跟随 `vivid` 档启用；屏幕空间导数法线 + 双层正弦波纹、fresnel 加权天空反射、昼夜太阳色 pow140 波光、透明度随 fresnel 微调；`uVivid=0` 时与原实现逐像素一致。
 - 分两段合入：底座 `feat/post-fx`、水面 `feat/water-vivid`（均基于最新 main）。
 
+## [1.6.8-alpha.1] 生成器版本 · 地形提速 · Node 22 - 2026-12-11（预发布）
+
+本次为维护更新，四位一体：地形生成器版本化、地形生成提速、Node 工具链升级与文档对齐。
+不改任何地形算法的逐位输出，`gen-hash` / `terrain-system` 全绿。
+
+### 地形生成器版本（抽象层 + 显示）
+
+- **版本注册表**：新增 `src/world/generatorVersion.ts`——把每种地形组合登记为带版本号、
+  可枚举、可扩展的生成器身份（`classic-v1` / `density-v1` / `flat-v1` 三个稳定版，
+  另预留两个实验版）。这里是**身份 / 展示层**，不参与生成计算，逐位哈希不变。
+  新增算法版本只需在注册表追加一项并声明其 `worldType` + `terrainMode`。
+- **界面显示**：F3 调试面板新增「地形生成器：`名称 版本` [id]（族 …）」一行；
+  「关于本项目」页新增「地形生成器」字段。两者都从注册表派生，不硬编码。
+- **存档记录**：`SaveData` 新增可选 `generatorVersion` 字段，创建世界时写入；
+  旧档无此字段时按 `worldType` + `terrainMode` 回推稳定版本（schema 快照同步更新），
+  显式 id 非法或与世界选项冲突时以世界选项为准。校验失败按坏档处理。
+
+### 性能：地形列缓存数值 key
+
+- 生成器 `height()` / `base()` 的列缓存 key 由 `` `${x},${z}` `` 字符串改为无损数值打包
+  （±2^21 范围，越界回退字符串），消除每列字符串分配带来的 GC 压力。
+- 对照基准（同进程交替预热，8×8 区块 × 20 轮）：字符串 key ~62~64 ms/64 区块 →
+  数值 key ~52~56 ms/64 区块，**提速约 1.15~1.20×**；`gen-hash` 逐位哈希一致。
+- 新增 `test:terrain-cache-key`（4 项）：守护打包无碰撞 / 边界安全整数 / 越界回退；
+  基准数据记于 `docs/experience/performance-optimizations.md`。
+
+### Node 工具链：20 → 22
+
+- 三个 CI 工作流（`verify` / `pages` / `showcase`）`node-version` 统一升级到 `22`，
+  `package.json.engines.node` 设为 `>=22`。Node 22 下 `npm ci` / `typecheck` / `build` 全绿。
+- 修复 `package-lock.json`：历史 resolved URL 指向已失效的腾讯 http 镜像（npm 10 拒绝
+  remote fetch，`npm ci` 直接失败），统一改写为官方 `https://registry.npmjs.org/`，恢复可复现安装。
+- RUNBOOK 移除「Node 本地噪声」技术债条目，改为升级记录。
+
+### 验证
+
+- 新增 `test:generator-version`（7 项）、`test:terrain-cache-key`（4 项），挂入 `verify` / `verify:node`。
+- `npm run check:version` / `check:docs` / `check:ci` / `typecheck` / `build` 全绿。
+
 ## [1.6.7] 地脉苏醒（集成版） - 2026-12-06
 
 > 集成说明：本版把长期并行的 10 条功能线一次合入 `main`（#82 地形生成、#87 视觉精修、

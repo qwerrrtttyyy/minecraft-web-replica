@@ -217,3 +217,49 @@ xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop \
 ### 结论边界
 
 软件渲染（llvmpipe / SwiftShader）的绝对 FPS 不可作数；以 p95、>50 ms 帧数、驻留几何为准。`?perf=off` 与 `?bench=1` 在同一构建内可做 A/B，E1 资源共享不参与对照。
+
+---
+
+## 10. 地形列缓存数值 key（1.6.8）
+
+### 背景
+
+`DefaultGenerator.height()` / `base()` 的列缓存用 `` `${x},${z}` `` 作 Map key。
+`generateChunk` 每区块访问数百列，`base()` 又串接 `height()`，两处缓存每列各分配一个字符串，
+形成稳定的短命对象分配与 GC 压力（纯 CPU，不随渲染分辨率变化）。
+
+### 优化
+
+把字符串 key 换成无损数值打包，常见路径零分配：
+
+```typescript
+const KEY_BIAS = 1 << 21; // ±209 万格，远超玩法 / 远景 LOD 范围
+const KEY_SPAN = 1 << 22;
+const columnKey = (x, z) => {
+  if (!Number.isInteger(x) || !Number.isInteger(z) || x < -KEY_BIAS || x > KEY_BIAS || z < -KEY_BIAS || z > KEY_BIAS) {
+    return `${x},${z}`; // 越界防御回退
+  }
+  return (x + KEY_BIAS) * KEY_SPAN + (z + KEY_BIAS);
+};
+```
+
+- 打包结果落在 `[0, 2^42]`，远小于 `Number.MAX_SAFE_INTEGER(2^53)`，**完全无损无碰撞**；
+- 越界 / 非整数坐标回退字符串 key，数值与字符串在 Map 中不相等，可安全共存；
+- 缓存淘汰仍依赖 Map 插入顺序（`evictOldest`），LRU 语义不变；
+- 生成的逐位输出不变（`gen-hash` 一致）。
+
+### 基准结果（同进程交替预热，8×8 区块 × 20 轮，Node 22）
+
+| 版本             | ms / 64 区块（两轮） | 相对提速   |
+| ---------------- | -------------------- | ---------- |
+| 旧（字符串 key） | 64.37 / 61.77        | 基线       |
+| 新（数值 key）   | 55.83 / 51.64        | 1.15~1.20× |
+
+基准方法：新旧两个生成器在同进程内交替跑（抵消 JIT 预热偏差），同一 seed 生成相同区块范围。
+绝对数值随机器浮动，**相对提速**才是判据。
+
+### 守护
+
+`test:terrain-cache-key`（4 项）断言打包在 ±2048 采样范围内无碰撞、边界落在安全整数、
+越界回退字符串；`gen-hash` 守住逐位哈希不变。若未来把 key 改回字符串，性能会隐性回退，
+本测试不直接测速度（机器噪声），但记录了设计意图与正确口径供复核。

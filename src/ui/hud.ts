@@ -130,6 +130,8 @@ export interface HUDOptions {
   onResetBindings: () => void;
   isSurvival: () => boolean;
   getCount: (s: Stack) => number;
+  /** 关于页展示的地形生成器版本（由组装根从版本注册表派生；缺省时隐藏该行） */
+  generatorVersionText?: string;
 }
 
 const h = (tag: string, cls?: string, text?: string): HTMLElement => {
@@ -1696,6 +1698,7 @@ export class HUD {
     metaRow('正式里程碑', RELEASE);
     metaRow('迭代版本', VERSION);
     metaRow('插件 API 契约', PLUGIN_API_VERSION);
+    if (this.opts.generatorVersionText) metaRow('地形生成器', this.opts.generatorVersionText);
     panel.appendChild(meta);
 
     const body = h('div', 'about-text');
