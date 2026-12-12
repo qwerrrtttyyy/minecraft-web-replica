@@ -95,8 +95,14 @@ export const multiplayerPlugin: PluginDefinition = {
       typeof document !== 'undefined' ? createRemotePlayerStates(link, panelHost.anchor('above-hotbar-right')) : null;
 
     // ---- v6 宿主仲裁：访客的攻击意图在宿主本地结算，结果广播（星型权威） ----
+    // 客户端的出手间隔可以被伪造，宿主侧再按攻击者限流（防御性，不依赖客户端自律）
+    const ATTACK_MIN_GAP_SEC = 0.2;
+    const lastAttackAt = new Map<string, number>();
     const offGuestAttack = link.onGuestAttack((from, intent) => {
       if (!link.isActive || link.role !== 'host') return;
+      const now = performance.now() / 1000;
+      if (now - (lastAttackAt.get(from) ?? -Infinity) < ATTACK_MIN_GAP_SEC) return;
+      lastAttackAt.set(from, now);
       arbitrateGuestAttack(link, ctx.extensions, d.entities, d.survival, from, intent);
     });
     // 宿主自身受到的伤害 / 死亡也告知访客（表现层与死亡播报）
