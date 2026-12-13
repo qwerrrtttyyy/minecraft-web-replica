@@ -83,6 +83,12 @@ export interface GameEvents {
   'crafting:crafted': { recipe: string; result: string; count: number };
   /** 生存模式：空手右键营火，请求打开营火烤制界面（PR4） */
   'campfire:open': { x: number; y: number; z: number };
+  /** 农夫乐事：砧板切好一份食材（input → output 均为物品名） */
+  'kitchen:cut': { x: number; y: number; z: number; input: string; output: string };
+  /** 农夫乐事：汤锅放入 / 取回材料（count 为本次操作的份数） */
+  'kitchen:pot': { x: number; y: number; z: number; material: string; count: number };
+  /** 农夫乐事：汤锅出一道菜 */
+  'kitchen:cooked': { x: number; y: number; z: number; recipe: string; output: string; count: number };
   'game:start': { seed: number };
   /** 首次进入行星探索扇区；visited 为累计已访问扇区数 */
   'planet:sector': { index: number; visited: number };

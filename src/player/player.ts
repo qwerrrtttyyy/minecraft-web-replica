@@ -149,6 +149,8 @@ export class Player implements System, PhysicsBody {
   private lastEmitZ = 0;
   private eatTimer = 0;
   private botany: Botany | null = null;
+  /** 农夫乐事：厨房宿主（砧板 / 汤锅交互）由组装根注入；未注入时右键厨房方块走原流程 */
+  kitchen: import('./cooking').KitchenHost | null = null;
   /** 当前日照强度（组装根每帧回填），供 nightOnly 掉落判定使用 */
   daylight = 1;
   /** 掉落管理器由组装根注入；未注入时 collectDrops 不生成可见掉落物 */
@@ -823,6 +825,8 @@ export class Player implements System, PhysicsBody {
     if (this.tryFeedEntity()) return;
     // 交易：对准村民 / 流浪商人右键打开交易面板（优先于放置方块，避免误放）
     if (this.tryTrade()) return;
+    // 厨房：对准砧板 / 汤锅时右键一律交给宿主（优先于放置 / 进食，避免把菜放到锅里）
+    if (this.tryKitchen()) return;
     const stack = this.selectedStack();
     // 插件（如护甲右键穿戴）可声明已处理，截断默认放置 / 进食流程
     if (stack && resolveUseItem(this.extensions, stack)) return;
@@ -984,6 +988,21 @@ export class Player implements System, PhysicsBody {
     this.events.emit('trade:open', { entityId: target.id, kind });
     this.swing();
     return true;
+  }
+
+  /**
+   * 右键砧板 / 汤锅：把整次交互交给厨房宿主。
+   * 手持材料也走这里——否则玩家会把食材当方块放到案板上。
+   */
+  private tryKitchen(): boolean {
+    const hit = this.target;
+    if (!hit || !this.kitchen || !this.survival.isSurvival) return false;
+    const name = this.registry.get(hit.block).name;
+    const kind = name === 'cutting_board' ? 'board' : name === 'cooking_pot' ? 'pot' : null;
+    if (!kind) return false;
+    const handled = this.kitchen.use(kind, hit.x, hit.y, hit.z, this.selectedStack());
+    if (handled) this.swing();
+    return handled;
   }
 
   /**

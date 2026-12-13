@@ -235,6 +235,12 @@ export const SUITES = [
     label: '铜矿工艺与青铜时代：18 方块 / 青铜装备 / 合成与熔炼 / 铜氧化 / 孔雀石与青铜遗迹',
   },
   {
+    id: 'farmers-delight',
+    group: 'gameplay',
+    cmd: 'npm run test:farmers-delight',
+    label: '农夫乐事：16 方块 / 22 物品 / 4 配方 / 切配 / 汤锅严格匹配 / 存档 / 作物链 / 图集',
+  },
+  {
     id: 'sway-plants',
     group: 'gameplay',
     cmd: 'npm run test:sway-plants',

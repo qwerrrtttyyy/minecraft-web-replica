@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { GEO } from '../core/tuning';
 import { canPickup } from '../entity/basketball';
 import { canWritePlayerCamera } from '../photo/photoFrames';
+import { isHeatSource } from '../player/cooking';
 import { worldSimulationPolicy } from '../services/replay/policy';
 import { seasonAt, weatherAt } from '../world/ecology';
 import type { BaseParts } from './base';
@@ -39,7 +40,8 @@ export function registerFrameSystems(deps: FrameDeps): void {
   const { base, launch, worldParts, survivalParts, entityParts, systemParts, panels, session } = deps;
   const { engine, services, input, sound, particles, postFx, weatherParticles, qualityGovernor } = base;
   const { world, generator, chunks, sky } = worldParts;
-  const { survival, smelting } = survivalParts;
+  const { registry } = worldParts;
+  const { survival, smelting, cooking } = survivalParts;
   const { player, entities, drops, arrows, falling, tntList, aiService } = entityParts;
   const {
     fire,
@@ -243,6 +245,15 @@ export function registerFrameSystems(deps: FrameDeps): void {
         // 熔炉随游戏推进：燃烧 / 进度 / 产出（暂停时不推进，与昼夜同规则）
         smelting.tick(dt);
         furnacePanel.refresh();
+        // 汤锅（农夫乐事）：正下方是灶台 / 营火才受热；出菜发事件并标脏
+        cooking.tick(
+          dt,
+          (x, y, z) => isHeatSource(registry.get(world.getBlock(x, y - 1, z)).name),
+          (x, y, z, recipe) => {
+            services.events.emit('kitchen:cooked', { x, y, z, recipe: recipe.output, output: recipe.output, count: 1 });
+            session.markDirty();
+          },
+        );
       } else if (session.mode === 'title') {
         cinematic(t);
         if (worldSimulationPolicy.simulateWorldSystems) {
