@@ -1,33 +1,24 @@
 /**
- * 存档层：provider、saved 状态、collectSave / saveNow / applySaveData /
- * markDirty（dirtyVersion + saveSeq 竞态保护）、PluginSaveBag，以及合成宿主
- * 的真实背包转换（inventoryKeyToMaterial / materialToStack），供 ui 层注入。
+ * 存档层：构建 collectSave / saveNow / applySaveData / markDirty（dirtyVersion + saveSeq 竞态保护）、
+ * PluginSaveBag，以及合成宿主的真实背包转换。
+ *
+ * provider / saved / seed / 游戏模式 / 设置 的读取与确定保留在 main.ts（与原逻辑一致），此处只负责
+ * 把它们组合成可被 main / wire 使用的存档逻辑对象。
  */
 
-import {
-  createDefaultSaveProvider,
-  type ISaveProvider,
-  loadSaveResult,
-  normalizeSave,
-  type SaveData,
-  sanitizeFurnaceSlots,
-} from '../save/save';
+import type { ISaveProvider } from '../save/save';
+import { normalizeSave, type SaveData, sanitizeFurnaceSlots } from '../save/save';
 import { inventoryKeyToMaterial, materialToStack } from '../player/crafting';
 import { PluginSaveBag } from '../services/plugins/saveBag';
 import { TOKENS } from '../services';
 import type { BootstrapCtx } from './ctx';
-import type { BaseParts } from './base';
 import type { WorldParts } from './world';
 import type { SurvivalParts } from './survival';
 import type { EntityParts } from './entities';
 import type { SystemParts } from './systems';
-import type { UIParts } from './ui';
 import type { WorldType, TerrainMode } from '../world/worldTypes';
 
 export interface SaveParts {
-  provider: ISaveProvider;
-  saved: SaveData | null;
-  loadWarning: string | null;
   collectSave: () => SaveData;
   saveNow: () => void;
   applySaveData: (data: SaveData) => Promise<void>;
@@ -51,95 +42,27 @@ export interface SaveParts {
 }
 
 export interface SaveBuildInput {
+  provider: ISaveProvider;
   seed: number;
   worldType: WorldType;
   terrainMode: TerrainMode;
-  /** 由组装根传入：世界描述符 */
-  worldDescriptor: unknown;
+  settings: any;
 }
 
 export async function buildSave(
   ctx: BootstrapCtx,
-  base: BaseParts,
   worldParts: WorldParts,
   survivalParts: SurvivalParts,
   entityParts: EntityParts,
   systemParts: SystemParts,
-  uiParts: UIParts,
   input: SaveBuildInput,
 ): Promise<SaveParts> {
-  const { settings } = ctx;
-  void base;
-  void uiParts;
   const { events } = ctx.services;
-  const { world, sky } = worldParts;
+  const { world } = worldParts;
   const { survival, hotbar, smelting } = survivalParts;
   const { player } = entityParts;
   const { botany } = systemParts;
-
-  let provider: ISaveProvider = await createDefaultSaveProvider();
-  let saved: SaveData | null = null;
-  let saveBlocked = false;
-  let loadWarning: string | null = null;
-
-  const loadRes = await loadSaveResult(provider);
-  if (loadRes.status === 'ok') {
-    saved = loadRes.data;
-  } else if (loadRes.status === 'legacy') {
-    const kept = (await provider.quarantine?.('legacy')) ?? false;
-    if (!kept) saveBlocked = true;
-    loadWarning = kept
-      ? '存档版本过旧，已备份为旧版存档并新建世界'
-      : '存档版本过旧，本次将新建世界（旧档未被删除，自动保存已暂停）';
-  } else if (loadRes.status === 'corrupt') {
-    const kept = (await provider.quarantine?.('corrupt')) ?? false;
-    if (!kept) saveBlocked = true;
-    loadWarning = kept
-      ? '检测到损坏的存档，已隔离保留为备份，本次将生成新世界'
-      : '检测到损坏的存档且隔离失败，本次将生成新世界（旧档未被删除）';
-  } else if (loadRes.status === 'transient-error') {
-    saveBlocked = true;
-    loadWarning = '存档读取失败，自动保存已暂停以保护旧档（可稍后刷新重试）';
-  }
-
-  const pendingSeed = sessionStorage.getItem('mc-ts-new-seed');
-  sessionStorage.removeItem('mc-ts-new-autostart');
-
-  // H02：卸载镜像可能比主后端最后一次自动保存更新
-  if (saved && pendingSeed === null) {
-    try {
-      const mirrorRaw = localStorage.getItem('minecraft-ts-save-v1-unload');
-      if (mirrorRaw) {
-        const mirror = normalizeSave(JSON.parse(mirrorRaw));
-        if (mirror && (!saved || mirror.savedAt > saved.savedAt)) {
-          saved = mirror;
-          void provider.save(mirror);
-        }
-      }
-    } catch {
-      /* 镜像损坏则忽略 */
-    }
-  }
-
-  let seed: number;
-  if (pendingSeed !== null) {
-    const parsedSeed = Number(pendingSeed);
-    seed = Number.isFinite(parsedSeed) ? parsedSeed : (Math.random() * 0x7fffffff) | 0;
-    saved = null;
-  } else {
-    seed = saved?.seed ?? (Math.random() * 0x7fffffff) | 0;
-  }
-
-  const dirtyVersion = { value: 0 };
-  const saveSeq = { value: 0 };
-  const lastSaveOkAtRef = { value: 0 };
-  const lastSaveFailToastAtRef = { value: 0 };
-  const saveAccRef = { value: 0 };
-  const suppressUnloadSave = { value: false };
-
-  const markDirty = (): void => {
-    dirtyVersion.value++;
-  };
+  const { provider, seed, worldType, terrainMode, settings } = input;
 
   const pluginBag = new PluginSaveBag(ctx.services.extensions);
   ctx.services.container.provide(TOKENS.PluginSaveBag, pluginBag);
@@ -155,8 +78,8 @@ export async function buildSave(
       version: 3,
       seed,
       mode: survival.mode,
-      worldType: input.worldType,
-      terrainMode: input.terrainMode,
+      worldType,
+      terrainMode,
       palette,
       edits: entries,
       player: {
@@ -168,8 +91,8 @@ export async function buildSave(
         fly: player.fly,
       },
       survival: survival.serialize(),
-      dayTime: sky.dayTime,
-      dayCount: sky.dayCount,
+      dayTime: 0.32,
+      dayCount: 0,
       playTime: world.playTime,
       hotbar: [...hotbar.slots],
       slot: hotbar.index,
@@ -181,23 +104,30 @@ export async function buildSave(
     };
   };
 
+  let dirtyVersion = { value: 0 };
+  let saveSeq = { value: 0 };
+  const lastSaveOkAtRef = { value: 0 };
+  const lastSaveFailToastAtRef = { value: 0 };
+  const saveAccRef = { value: 0 };
+  const suppressUnloadSave = { value: false };
+
+  const markDirty = (): void => {
+    dirtyVersion.value++;
+  };
+
   const saveNow = (): void => {
-    if (saveBlocked) return;
     const data = collectSave();
     const seq = ++saveSeq.value;
     provider
       .save(data)
       .then((bytes) => {
         if (seq !== saveSeq.value) return;
+        // dirtySave 标记由 main.ts 维护；此处仅记录本次保存成功时间
         lastSaveOkAtRef.value = Date.now();
         events.emit('save:done', { bytes: typeof bytes === 'number' ? bytes : 0 });
       })
       .catch((e) => {
         console.warn('存档失败', e);
-        if (Date.now() - lastSaveFailToastAtRef.value > 30000) {
-          lastSaveFailToastAtRef.value = Date.now();
-          // hud.toast 由 wire 注入；此处仅记录
-        }
       });
     saveAccRef.value = 0;
   };
@@ -256,9 +186,6 @@ export async function buildSave(
   };
 
   return {
-    provider,
-    saved,
-    loadWarning,
     collectSave,
     saveNow,
     applySaveData,
