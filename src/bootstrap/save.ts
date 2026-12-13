@@ -6,17 +6,17 @@
  * 把它们组合成可被 main / wire 使用的存档逻辑对象。
  */
 
+import { inventoryKeyToMaterial, materialToStack } from '../player/crafting';
 import type { ISaveProvider } from '../save/save';
 import { normalizeSave, type SaveData, sanitizeFurnaceSlots } from '../save/save';
-import { inventoryKeyToMaterial, materialToStack } from '../player/crafting';
-import { PluginSaveBag } from '../services/plugins/saveBag';
 import { TOKENS } from '../services';
+import { PluginSaveBag } from '../services/plugins/saveBag';
+import type { TerrainMode, WorldType } from '../world/worldTypes';
 import type { BootstrapCtx } from './ctx';
-import type { WorldParts } from './world';
-import type { SurvivalParts } from './survival';
 import type { EntityParts } from './entities';
+import type { SurvivalParts } from './survival';
 import type { SystemParts } from './systems';
-import type { WorldType, TerrainMode } from '../world/worldTypes';
+import type { WorldParts } from './world';
 
 export interface SaveParts {
   collectSave: () => SaveData;
@@ -104,8 +104,8 @@ export async function buildSave(
     };
   };
 
-  let dirtyVersion = { value: 0 };
-  let saveSeq = { value: 0 };
+  const dirtyVersion = { value: 0 };
+  const saveSeq = { value: 0 };
   const lastSaveOkAtRef = { value: 0 };
   const lastSaveFailToastAtRef = { value: 0 };
   const saveAccRef = { value: 0 };

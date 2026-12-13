@@ -6,8 +6,8 @@
  * 完全一致。自身不触及 player/hud/chunks 等字段，避免循环依赖与类型脆弱。
  */
 
-import type { BootstrapCtx } from './ctx';
 import type { BaseParts } from './base';
+import type { BootstrapCtx } from './ctx';
 
 export interface FrameBuildInput {
   scheduler: {
@@ -66,9 +66,30 @@ export function registerFrameSystems(ctx: BootstrapCtx, base: BaseParts, input: 
   scheduler.add({ name: 'gameplay', phase: 'simulate', priority: 3, update: systems.gameplay });
   scheduler.add({ name: 'wind', phase: 'simulate', priority: 0, update: systems.wind });
   scheduler.add({ name: 'botany', phase: 'simulate', priority: 4, update: systems.botany });
-  scheduler.add({ name: 'particles', phase: 'simulate', priority: 5, tier: 'background', maxDeferFrames: 2, update: systems.particles });
-  scheduler.add({ name: 'flowerParticles', phase: 'simulate', priority: 5, tier: 'background', maxDeferFrames: 2, update: systems.flowerParticles });
-  scheduler.add({ name: 'weatherParticles', phase: 'simulate', priority: 6, tier: 'background', maxDeferFrames: 2, update: systems.weatherParticles });
+  scheduler.add({
+    name: 'particles',
+    phase: 'simulate',
+    priority: 5,
+    tier: 'background',
+    maxDeferFrames: 2,
+    update: systems.particles,
+  });
+  scheduler.add({
+    name: 'flowerParticles',
+    phase: 'simulate',
+    priority: 5,
+    tier: 'background',
+    maxDeferFrames: 2,
+    update: systems.flowerParticles,
+  });
+  scheduler.add({
+    name: 'weatherParticles',
+    phase: 'simulate',
+    priority: 6,
+    tier: 'background',
+    maxDeferFrames: 2,
+    update: systems.weatherParticles,
+  });
   scheduler.add({ name: 'fire', phase: 'simulate', priority: 7, update: systems.fire });
   scheduler.add({ name: 'warmth', phase: 'simulate', priority: 8, update: systems.warmth });
   scheduler.add({ name: 'cold', phase: 'simulate', priority: 9, update: systems.cold });

@@ -7,16 +7,16 @@
  * 绑定），因此本模块不依赖 main.ts 闭包，也不与 ui 模块循环依赖。
  */
 
-import { Input } from '../input/input';
+import type { Input } from '../input/input';
 import { isLockPauseEdge } from '../photo/photoFrames';
-import type { BootstrapCtx } from './ctx';
 import type { BaseParts } from './base';
-import type { WorldParts } from './world';
-import type { SurvivalParts } from './survival';
+import type { BootstrapCtx } from './ctx';
 import type { EntityParts } from './entities';
+import type { SaveParts } from './save';
+import type { SurvivalParts } from './survival';
 import type { SystemParts } from './systems';
 import type { UIParts } from './ui';
-import type { SaveParts } from './save';
+import type { WorldParts } from './world';
 
 export interface EdgesBuildInput {
   mode: () => 'title' | 'loading' | 'playing' | 'paused' | 'dead';

@@ -37,9 +37,11 @@
 ### Task 1: 创建 src/bootstrap/ctx.ts
 
 **Files:**
+
 - Create: `src/bootstrap/ctx.ts`
 
 **Interfaces:**
+
 - Consumes: 无（首个任务，定义基础类型）
 - Produces:
   - `export interface BootstrapCtx`：持有已建基础对象（engine、services、settings、perfProfile、benchMode、aaParam 等 URL 参数、worldType/terrainMode 等）。各 `buildXxx` 只读 ctx，不互相 import 实现。
@@ -51,22 +53,26 @@
 ### Task 2: 创建 src/bootstrap/base.ts（基础：Engine/services/settings/wasm/PostFX/粒子）
 
 **Files:**
+
 - Create: `src/bootstrap/base.ts`
 
 **Interfaces:**
+
 - Consumes: `BootstrapCtx`（来自 Task 1）
 - Produces: `export function buildBase(ctx: BootstrapCtx): BaseParts`，`BaseParts` 含 `engine`, `services` (`{container, events, plugins, extensions, perf, scheduler}`), `settings`, `perfProfile`, `benchMode`, `postFx`, `qualityGovernor`, `particles`, `weatherParticles`, `wasm`, `atlas`（先于 world 建，供 world 用）、`uiRoot`。
 
 - [ ] **Step 1: 写 `src/bootstrap/base.ts`**，把 main.ts 里 `new Engine`、URL 参数解析、`createServices()`、`new PostFX`、scheduler 预算、`new QualityGovernor`、`new Particles`、`new WeatherParticles`、`new WasmRuntime`、`wasm.init()`、`new TextureAtlas()` 搬迁，行为与签名不变。
-- [ ] **Step 2: 运行 `npm run typecheck`**，确认 base.ts 自身无类型错误（未被 main  import 前可能有未用导入警告，以 lint 为准）。
+- [ ] **Step 2: 运行 `npm run typecheck`**，确认 base.ts 自身无类型错误（未被 main import 前可能有未用导入警告，以 lint 为准）。
 - [ ] **Step 3: Commit** `git add src/bootstrap/ctx.ts src/bootstrap/base.ts && git commit -m "bootstrap: add ctx + base module"`
 
 ### Task 3: 创建 src/bootstrap/world.ts（世界：registry/atlas/generator/world/chunks/sky）
 
 **Files:**
+
 - Create: `src/bootstrap/world.ts`
 
 **Interfaces:**
+
 - Consumes: `BootstrapCtx`，`BaseParts`（engine, settings, atlas? — atlas 在 base 建，world 复用）
 - Produces: `export function buildWorld(ctx: BootstrapCtx, base: BaseParts): WorldParts`，`WorldParts` 含 `registry`, `generator`, `world`, `chunks`, `sky`, `journey`, `idOf`。
 
@@ -77,9 +83,11 @@
 ### Task 4: 创建 src/bootstrap/survival.ts（生存：survival/hotbar/smelting）
 
 **Files:**
+
 - Create: `src/bootstrap/survival.ts`
 
 **Interfaces:**
+
 - Consumes: `BootstrapCtx`, `BaseParts`, `WorldParts`（registry）
 - Produces: `export function buildSurvival(ctx, base, worldParts): SurvivalParts`，`SurvivalParts` 含 `survival`, `hotbar`, `smelting`, `creativeSlots`。
 
@@ -90,9 +98,11 @@
 ### Task 5: 创建 src/bootstrap/entities.ts（实体：entities/aiService/drops/arrows/falling/tnt）
 
 **Files:**
+
 - Create: `src/bootstrap/entities.ts`
 
 **Interfaces:**
+
 - Consumes: `BootstrapCtx`, `BaseParts`, `WorldParts`, `SurvivalParts`
 - Produces: `export function buildEntities(...): EntityParts`，`EntityParts` 含 `entities`, `aiService`, `drops`, `arrows`, `falling`, `tntList`。
 
@@ -103,9 +113,11 @@
 ### Task 6: 创建 src/bootstrap/systems.ts（运行系统：火/暖/寒/热/干旱/沙暴/地质/植物/风等）
 
 **Files:**
+
 - Create: `src/bootstrap/systems.ts`
 
 **Interfaces:**
+
 - Consumes: `BootstrapCtx`, `BaseParts`, `WorldParts`, `SurvivalParts`, `EntityParts`
 - Produces: `export function buildSystems(...): SystemParts`，含 `fire`, `warmth`, `cold`, `heat`, `aridity`, `desertHeat`, `weather`, `coldWave`, `heatWave`, `dustStorm`, `sandStorm`, `geology`, `wind`, `botany`, `flowerParticles`, `geoQueue` 及各强度闭包（`coldWaveIntensity` 等）、`geoTransient`/`geoDamageAcc`、`applyGeoWrite`/`enqueueGeoWrites`。
 
@@ -116,9 +128,11 @@
 ### Task 7: 创建 src/bootstrap/ui.ts（界面：hud/熔炉/交易/摄影/触控/面板宿主/JEI/裂纹/高亮）
 
 **Files:**
+
 - Create: `src/bootstrap/ui.ts`
 
 **Interfaces:**
+
 - Consumes: `BootstrapCtx`, `BaseParts`, `WorldParts`, `SurvivalParts`, `EntityParts`, `SystemParts`
 - Produces: `export function buildUI(...): UIParts`，含 `hud`, `furnacePanel`, `tradePanel`, `photo`, `touch`, `panelHost`, `jeiPanel`, `crackOverlay`, `highlight`，以及各面板的 open/close 函数（`openCampfire`/`closeCampfire`、`openFurnace`/`closeFurnace`、`openTrade`/`closeTrade`、`openCrafting`/`closeCrafting`、`openPalette`/`closePalette`、`openOptions`/`closeOptions`、`openMenu`/`resumeGame`、`quitToTitle` 等需与 main 状态机共享，见 Task 13 接口约定）。
 
@@ -129,9 +143,11 @@
 ### Task 8: 创建 src/bootstrap/save.ts（存档：provider/collectSave/saveNow/applySaveData/markDirty/pluginBag）
 
 **Files:**
+
 - Create: `src/bootstrap/save.ts`
 
 **Interfaces:**
+
 - Consumes: `BootstrapCtx`, `BaseParts`, `WorldParts`, `SurvivalParts`
 - Produces: `export function buildSave(...): SaveParts`，含 `provider`, `saved`, `loadWarning`, `collectSave`, `saveNow`, `applySaveData`, `markDirty`, `pluginBag`, `dirtyVersion`, `saveSeq`, `lastSaveOkAt`, `lastSaveFailToastAt`, `suppressUnloadSave`、`saveAcc`。
 
@@ -142,9 +158,11 @@
 ### Task 9: 创建 src/bootstrap/api.ts（CraftAPI 大适配器）
 
 **Files:**
+
 - Create: `src/bootstrap/api.ts`
 
 **Interfaces:**
+
 - Consumes: `BootstrapCtx`, `BaseParts`, `WorldParts`, `SurvivalParts`, `EntityParts`, `SystemParts`, `UIParts`, `SaveParts`
 - Produces: `export function buildApi(...): ApiParts`，含 `api`；并在 main.ts 里 `container.provide(TOKENS.CraftAPI, api)`、`window.CraftAPI = api`、`events.emit('service:ready', ...)`。
 
@@ -155,9 +173,11 @@
 ### Task 10: 创建 src/bootstrap/edges.ts（输入边缘处理 processEdges）
 
 **Files:**
+
 - Create: `src/bootstrap/edges.ts`
 
 **Interfaces:**
+
 - Consumes: `BootstrapCtx`, `BaseParts`, `WorldParts`, `SurvivalParts`, `EntityParts`, `SystemParts`, `UIParts`, `SaveParts`, `ApiParts`
 - Produces: `export function buildEdges(...): EdgesParts`，含 `processEdges` 函数；`processEdges` 读取 `input.consumeEdges()` 并分发，行为与 main.ts 原版逐字一致（pause/palette/jei/slot/camera/fly/pick/debug/hud/photo/tapBreak）。
 
@@ -168,9 +188,11 @@
 ### Task 11: 创建 src/bootstrap/wire.ts（跨模块事件订阅与回调接线）
 
 **Files:**
+
 - Create: `src/bootstrap/wire.ts`
 
 **Interfaces:**
+
 - Consumes: `BootstrapCtx` 与全部 `*Parts`
 - Produces: `export function wireAll(ctx, parts): void`，把 main.ts 中所有 `events.on(...)`、面板 open/close、系统与 sky/chunks/hud 的联动、`fire:ignite` 播放 `sound.crackle`、`block:break` 熔炉掉落/花瓣、`plant:bloom` 粒子、`geo:*` 事件、`cold:wave:*`、`weather:lightning`、`basketball:bounce`、`crafting:open`、`furnace:open`、`trade:open`、`campfire:open` 等逐一迁移；订阅集合与执行顺序与原版一致。
 
@@ -181,9 +203,11 @@
 ### Task 12: 创建 src/bootstrap/frame.ts（scheduler 系统注册）
 
 **Files:**
+
 - Create: `src/bootstrap/frame.ts`
 
 **Interfaces:**
+
 - Consumes: `BootstrapCtx`（scheduler）与全部 `*Parts`
 - Produces: `export function registerFrameSystems(ctx, parts): void`，把 main.ts 里全部 `scheduler.add({name, phase, priority, tier?, maxDeferFrames?, update})` 逐一迁移（edges/photo/sky/weather/light/coldWave/geology/chunks/gameplay/wind/botany/particles/flowerParticles/weatherParticles/fire/warmth/cold/ui/farplane/quality/post-fx），phase/priority/tier/maxDeferFrames 与 update 内容不变。
 
@@ -194,9 +218,11 @@
 ### Task 13: 重写 src/main.ts（composition root）
 
 **Files:**
+
 - Modify: `src/main.ts`
 
 **Interfaces:**
+
 - Consumes: `src/bootstrap/*` 所有模块
 - Produces: `main.ts` 只保留：uiRoot/orientation gate、URL 参数解析、`new Engine`（失败降级提示）、`createServices()`、`new PostFX`、scheduler 预算、quality governor、顺序调用 `buildBase/buildWorld/buildSurvival/buildEntities/buildSystems/buildUI/buildSave/buildApi/buildEdges` 填充 ctx、`wireAll`、`registerFrameSystems`、`engine.addSystem({name:'frame', update: scheduler.update})`、`chunks.initialLoad`、`startGame`/`showTitle`、`engine.start()`、`diagnostics.start()`、`benchMode` 基准、`pagehide`/`visibilitychange` 卸载保存、`teardown`、`__mc` 调试钩子（形状与全部字段不变）、`builtinPlugins`/`modPlugins` register/enable（启插件）、`syncRustV2`、commitStagedEdits/熔炉恢复顺序。
 
@@ -208,6 +234,7 @@
 ### Task 14: 全量验证与提交
 
 **Files:**
+
 - Modify: 无新增源码（如 typecheck 发现遗漏，在对应 Task 补齐）
 
 - [ ] **Step 1: 运行 `npm run typecheck`**，0 error。

@@ -7,15 +7,15 @@
  */
 
 import type { CraftAPI } from '../api/CraftAPI';
-import type { BootstrapCtx } from './ctx';
+import { RELEASE, VERSION } from '../core/version';
 import type { BaseParts } from './base';
-import type { WorldParts } from './world';
-import type { SurvivalParts } from './survival';
+import type { BootstrapCtx } from './ctx';
 import type { EntityParts } from './entities';
+import type { SaveParts } from './save';
+import type { SurvivalParts } from './survival';
 import type { SystemParts } from './systems';
 import type { UIParts } from './ui';
-import type { SaveParts } from './save';
-import { VERSION, RELEASE } from '../core/version';
+import type { WorldParts } from './world';
 
 const noop = (..._a: any[]): void => {
   /* 占位，下一版补全 */
@@ -75,13 +75,13 @@ export function buildApi(
     } as any,
     wasm: {
       status: () => 'fallback' as any,
-      stats: () => ({} as any),
+      stats: () => ({}) as any,
       benchmark: () => null,
       setEnabled: () => 'fallback' as any,
       listModules: () => [],
       call: () => 0,
       callModule: () => 0,
-      registerModule: () => ({} as any),
+      registerModule: () => ({}) as any,
       unregisterModule: () => false,
     } as any,
     extensions: {
@@ -97,7 +97,7 @@ export function buildApi(
       registerRule: noop,
       unregisterRules: () => 0,
       listRules: () => [],
-      stats: () => ({} as any),
+      stats: () => ({}) as any,
       nearestFlower: noopFn,
       pollinate: () => false,
       isFlower: () => false,
@@ -110,7 +110,7 @@ export function buildApi(
     // ---- world / player / time / settings / save / input（下一版补全）----
     world: {
       seed: () => 0,
-      info: () => ({} as any),
+      info: () => ({}) as any,
       canonical: () => ({ x: 0, z: 0 }),
       distance: () => 0,
       latitude: () => 0,

@@ -36,11 +36,13 @@
 ### Task 1: `pebble` 形状、6 种细节方块与 id 账本后移
 
 **Files:**
+
 - Create: `test/detail-blocks.test.ts`
 - Modify: `src/world/blocks.ts`, `src/world/meshTypes.ts`, `src/world/mesher.ts`, `src/gfx/atlas.ts`
 - Modify: `test/block-id-budget.test.ts`, `test/block-registry-namespace.test.ts`, `test/tropic.test.ts`, `test/wasteland.test.ts`, `test/desert.test.ts`, `test/snowpeak.test.ts`, `test/distant-horizon.test.ts`, `test/id-range-16bit.test.ts`
 
 **Interfaces:**
+
 - Consumes: `BlockRegistry` / `registerBuiltinBlocks`（`src/world/blocks.ts`）、`meshChunk(src: MeshSource, yBase, yCount)`（`src/world/mesher.ts`）、`buildMeshConfig`（`src/world/meshSource.ts`）、atlas painter 注册块（`src/gfx/atlas.ts` 第 4798 行 `eagle_talon` 之后、`let i = 0` 之前）。
 - Produces:
   - `BlockShape = 'cube' | 'cross' | 'slab' | 'candle' | 'pebble'`；`MeshBlockDef.shape` 同扩展；`needsSupport('pebble') === true`。
@@ -79,10 +81,12 @@ git commit -m "feat(detail): 新增 pebble 形状与 6 种细节方块，mod 起
 ### Task 2: 按群系在地表撒布细节方块
 
 **Files:**
+
 - Modify: `src/world/terrainTypes.ts`, `src/world/generator.ts`
 - Test: `test/detail-blocks.test.ts`（追加用例）
 
 **Interfaces:**
+
 - Consumes: Task 1 的 6 个方块名；`BiomeProfile` / `ResolvedProfile`（`src/world/terrainTypes.ts` 第 210 / 1113 行）、`DefaultGenerator`（`src/world/generator.ts`）。
 - Produces:
   - `BiomeProfile` 新增可选 `detailChance?: number` 与 `details?: readonly { name: string; weight: number }[]`。
@@ -120,10 +124,12 @@ git commit -m "feat(detail): 按群系在地表撒布小石子等细节方块"
 ### Task 3: 落叶氛围粒子层
 
 **Files:**
+
 - Create: `src/gfx/leafParticles.ts`, `test/leaf-particles.test.ts`
 - Modify: `src/main.ts`
 
 **Interfaces:**
+
 - Consumes: `System`（`src/core/types.ts`）、`seasonAt`（`src/world/ecology.ts`）、`generator.biomeAt?.(x, z)`、`world.surfaceHeight(x, z)`、`wind.current`、`sky.daylight`、`settings.particles`。
 - Produces（均从 `src/gfx/leafParticles.ts` 导出）：
   - `export interface LeafProbeResult { y: number; color: [number, number, number]; density: number }`
@@ -167,9 +173,11 @@ git commit -m "feat(detail): 新增随季节与群系变化的落叶氛围粒子
 ### Task 4: 三种小结构
 
 **Files:**
+
 - Modify: `src/world/structures.ts`, `test/structure.test.ts`
 
 **Interfaces:**
+
 - Consumes: `StructureTemplate` / `buildStructure` / `STRUCTURE_*` 六张表（`src/world/structures.ts`）；`DefaultGenerator` 的 `stageStructures` 已遍历 `STRUCTURE_KINDS`，无需改生成器。
 - Produces:
   - `StructureKind` 与 `STRUCTURE_KINDS` 追加 `stone_cairn`（石堆）、`wayside_shrine`（小神龛）、`trail_sign`（路牌）。
@@ -207,9 +215,11 @@ git commit -m "feat(detail): 新增石堆、小神龛与路牌三种小结构"
 ### Task 5: 补齐已有遗迹的细节
 
 **Files:**
+
 - Modify: `src/world/structures.ts`, `test/structure.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1 的 6 个细节方块；Task 4 的 `STRUCTURE_BLOCK_NAMES` 推导链。
 - Produces: `dungeon` / `mineshaft` / `shipwreck` / `ocean_ruins` / `tropical_ruin` / `wasteland_ruin` 六个 `buildStructure` 分支各追加 3~6 个细节方块：`pebble` / `rubble` 散落地面、`moss_patch` 贴苔墙角、`bone_scrap` 散落骸骨、`twig` / `leaf_litter` 只在陆地遗迹（dungeon / mineshaft / wasteland_ruin）出现。追加位置用现有确定性 `(dx + dy * 2) % 4` 一类跳格，不引入 `Math.random`。
 
@@ -243,10 +253,12 @@ git commit -m "feat(detail): 为六类遗迹补上碎石、苔斑与骨屑细节
 ### Task 6: 版本、测试入口与文档收口
 
 **Files:**
+
 - Modify: `src/core/version.ts`, `package.json`, `README.md`, `scripts/test-suites.mjs`, `.github/workflows/verify.yml`, `CHANGELOG.md`, `AGENTS.md`, `docs/TESTING.md`, `docs/experience/blocks-atlas.md`, `docs/README.md`, `docs/PROJECT-EXPERIENCE.md`
 - Test: `test/detail-update.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1~5 的全部产出。
 - Produces:
   - `VERSION = '1.6.7-alpha.2'`；`package.json.version = "1.6.7-alpha.2"`；README 的「当前非正式版」行同步；`RELEASE` 不变。

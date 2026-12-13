@@ -190,13 +190,14 @@ describe('photo', () => {
           /this\.savedDayCount\s*=\s*null/.test(modeSource),
       );
       ok('PhotoAPI 暴露 savedDayCount', /readonly savedDayCount\s*:\s*number\s*\|\s*null;/.test(apiSource));
+      const saveSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'bootstrap', 'save.ts'), 'utf8');
       ok(
         'collectSave 的 dayCount / dayTime 均取摄影前快照',
         /dayCount:\s*photo\?\.active\s*&&\s*photo\.savedDayCount\s*!==\s*null\s*\?\s*photo\.savedDayCount\s*:\s*sky\.dayCount/.test(
-          mainSource,
+          saveSource,
         ) &&
           /dayTime:\s*photo\?\.active\s*&&\s*photo\.savedDayTime\s*!==\s*null\s*\?\s*photo\.savedDayTime\s*:\s*sky\.dayTime/.test(
-            mainSource,
+            saveSource,
           ),
       );
     }

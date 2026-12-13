@@ -13,6 +13,7 @@
 ## 目标 / 非目标 / 反目标
 
 ### 目标
+
 1. 新增 `src/bootstrap/` 目录，按领域拆分组装根：`base`、`world`、`survival`、`entities`、`systems`、`ui`、`save`、`api`、`edges`、`wire`、`frame`、`ctx`。
 2. `main.ts` 只保留 composition root：创建 Engine/services、顺序调用各 bootstrap `build`、执行 `wire` 跨模块接线、注册 scheduler 系统、启动 engine、页卸载与 `__mc` 钩子。
 3. 各模块间依赖经显式 `BootstrapCtx` 与 `*Parts` 接口传递，不再依赖 `boot()` 闭包；插件通过 `ctx.services.require(TOKEN)` 取用，不 import 引擎内部实现。
@@ -20,54 +21,58 @@
 5. `npm run typecheck`、`npm run build`、`npm run verify` 全绿；无新增测试入口（重构不改行为，不新增断言）。
 
 ### 非目标
+
 - 不改方块 id、图集、Worker 快照契约、输入状态机规则（processEdges 搬家后行为不变）。
 - 不新增群系、方块、内容或存档字段。
 - 不改 `CraftAPI` 对外签名与 `window.CraftAPI` / `__mc` 形状（`__mc` 仍暴露 engine/player/world/chunks/sky/input/hud/entities/atlas/registry/sound/particles/postFx/tntList/survival/drops/botany/falling/arrows/fire/smelting/weather/cold/coldWave/weatherParticles/photo/worldType/terrainMode/services/events/plugins/api/wasm/perf/scheduler/diagnostics 及测试钩子）。
 - 不改 `test/` 既有用例。
 
 ### 反目标
+
 - 不按功能纵向切片（火焰/暖/寒等跨功能依赖多，极易制造循环引用，与单向原则打架）。
 - 不只提纯工具函数（上帝函数本体不动，核心问题未解决）。
 - 不在拆分阶段顺手改任何业务逻辑。
 
 ## 约束（硬规则，均遵守）
 
-| 规则 | 出处 | 本次如何满足 |
-| --- | --- | --- |
-| 方块 id 只追加 | blocks-atlas.md | 未动方块注册 |
-| 数据/渲染解耦，Worker 仅 import MeshSource/MeshSnapshot | worker-snapshot.md | 未动 mesher/Worker |
-| 输入状态机：暂停/死亡/返回标题 `input.reset()`，`keyup` 无条件处理 | plugin-save.md | processEdges 搬至 `edges.ts`，行为不变 |
-| 版本双轨，只动 VERSION，RELEASE 保持 v1 | version-release.md | 本次是重构，不推进版本 |
-| 插件只依赖 PluginContext，不 import 引擎内部 | ARCHITECTURE.md §3.3 | bootstrap 不改插件契约，BuiltinDeps 仍经 TOKENS.BuiltinDeps 提供 |
-| 存档竞态：dirtyVersion + saveSeq | plugin-save.md | collectSave/saveNow/markDirty 搬至 `save.ts`，逻辑不变 |
-| 新增纯逻辑测试入口登记 scripts/test-suites.mjs | AGENTS.md §4 | 本次不新增测试入口 |
+| 规则                                                               | 出处                 | 本次如何满足                                                     |
+| ------------------------------------------------------------------ | -------------------- | ---------------------------------------------------------------- |
+| 方块 id 只追加                                                     | blocks-atlas.md      | 未动方块注册                                                     |
+| 数据/渲染解耦，Worker 仅 import MeshSource/MeshSnapshot            | worker-snapshot.md   | 未动 mesher/Worker                                               |
+| 输入状态机：暂停/死亡/返回标题 `input.reset()`，`keyup` 无条件处理 | plugin-save.md       | processEdges 搬至 `edges.ts`，行为不变                           |
+| 版本双轨，只动 VERSION，RELEASE 保持 v1                            | version-release.md   | 本次是重构，不推进版本                                           |
+| 插件只依赖 PluginContext，不 import 引擎内部                       | ARCHITECTURE.md §3.3 | bootstrap 不改插件契约，BuiltinDeps 仍经 TOKENS.BuiltinDeps 提供 |
+| 存档竞态：dirtyVersion + saveSeq                                   | plugin-save.md       | collectSave/saveNow/markDirty 搬至 `save.ts`，逻辑不变           |
+| 新增纯逻辑测试入口登记 scripts/test-suites.mjs                     | AGENTS.md §4         | 本次不新增测试入口                                               |
 
 ## 方案（方案1，细化）
 
 新增 `src/bootstrap/`，每个文件负责一个领域，导出 `buildXxx(ctx): XxxParts`。`ctx` 是 `BootstrapCtx`，持有已建好的基础对象（engine、services、settings、URL 参数等），各模块只读 ctx 中已建对象，不互相直接 import 实现（跨模块引用在 `wire` 阶段通过 parts 对象完成）。
 
 两阶段：
+
 - **build**：各模块独立 `new` 自身对象，只依赖 ctx 中已建对象；返回 `XxxParts`。
 - **wire**：所有跨模块事件订阅、回调、交叉引用统一在 `wire.ts` 完成（如 `fire` 需 `hud.campfireOpen`、`warmth` 需 `survival` 与 `isHeatAt`、`geoQueue` 需 `world`/`registry` 等）。
 
 ### 模块划分与职责
 
-| 模块 | 文件 | 职责 | 返回 Parts 包含 |
-| --- | --- | --- | --- |
-| ctx | `ctx.ts` | `BootstrapCtx` 定义 + 各 `Parts` 接口 | — |
-| base | `base.ts` | Engine、services、Settings、URL 参数、wasm、PostFX、quality governor、particles/weatherParticles | engine, services, settings, perfProfile, benchMode, postFx, qualityGovernor, particles, weatherParticles, wasm, atlas? |
-| world | `world.ts` | BlockRegistry/registerBuiltinBlocks、TextureAtlas、DefaultGenerator、World、ChunkManager、Sky、PlanetJourney | registry, atlas, generator, world, chunks, sky, journey, idOf |
-| survival | `survival.ts` | SurvivalState、hotbar/creativeSlots、Smelting | survival, hotbar, smelting, craftingHost? |
-| entities | `entities.ts` | EntityManager、AIService、行为树注册、DropManager、ArrowManager、FallingSystem、TNT 列表 | entities, aiService, drops, arrows, falling, tntList |
-| systems | `systems.ts` | Fire/Warmth/Cold/Heat/Aridity/DesertHeat/Weather/ColdWave/HeatWave/DustStorm/SandStorm/Geology/Wind/Botany/FlowerParticles/GeoWriteQueue + 强度闭包 | fire, warmth, cold, heat, aridity, desertHeat, weather, coldWave, heatWave, dustStorm, sandStorm, geology, wind, botany, flowerParticles, geoQueue, *Intensity 闭包 |
-| ui | `ui.ts` | HUD、FurnacePanel、TradePanel、PhotoMode、TouchControls、PanelHost、JeiPanel、CrackOverlay、BlockHighlight + 各面板 open/close | hud, furnacePanel, tradePanel, photo, touch, panelHost, jeiPanel, crackOverlay, highlight, openMenu/resumeGame/... |
-| save | `save.ts` | 存档 provider、saved/loadWarning、collectSave/saveNow/applySaveData/markDirty/dirtyVersion/saveSeq、PluginSaveBag | provider, saved, loadWarning, collectSave, saveNow, applySaveData, markDirty, pluginBag, dirtyVersion/saveSeq |
-| api | `api.ts` | CraftAPI 大适配器 + window.CraftAPI 挂载 | api |
-| edges | `edges.ts` | processEdges 输入边缘处理 | processEdges |
-| wire | `wire.ts` | 所有跨模块事件订阅与回调接线（fire:ignite/extinguish、block:break 熔炉掉落/花瓣、plant:bloom、geo 事件、冷暖/天气/系统与 sky/chunks/hud 联动等） | — |
-| frame | `frame.ts` | 把各系统 update 注册到 scheduler（各 scheduler.add 调用） | — |
+| 模块     | 文件          | 职责                                                                                                                                                | 返回 Parts 包含                                                                                                                                                     |
+| -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ctx      | `ctx.ts`      | `BootstrapCtx` 定义 + 各 `Parts` 接口                                                                                                               | —                                                                                                                                                                   |
+| base     | `base.ts`     | Engine、services、Settings、URL 参数、wasm、PostFX、quality governor、particles/weatherParticles                                                    | engine, services, settings, perfProfile, benchMode, postFx, qualityGovernor, particles, weatherParticles, wasm, atlas?                                              |
+| world    | `world.ts`    | BlockRegistry/registerBuiltinBlocks、TextureAtlas、DefaultGenerator、World、ChunkManager、Sky、PlanetJourney                                        | registry, atlas, generator, world, chunks, sky, journey, idOf                                                                                                       |
+| survival | `survival.ts` | SurvivalState、hotbar/creativeSlots、Smelting                                                                                                       | survival, hotbar, smelting, craftingHost?                                                                                                                           |
+| entities | `entities.ts` | EntityManager、AIService、行为树注册、DropManager、ArrowManager、FallingSystem、TNT 列表                                                            | entities, aiService, drops, arrows, falling, tntList                                                                                                                |
+| systems  | `systems.ts`  | Fire/Warmth/Cold/Heat/Aridity/DesertHeat/Weather/ColdWave/HeatWave/DustStorm/SandStorm/Geology/Wind/Botany/FlowerParticles/GeoWriteQueue + 强度闭包 | fire, warmth, cold, heat, aridity, desertHeat, weather, coldWave, heatWave, dustStorm, sandStorm, geology, wind, botany, flowerParticles, geoQueue, *Intensity 闭包 |
+| ui       | `ui.ts`       | HUD、FurnacePanel、TradePanel、PhotoMode、TouchControls、PanelHost、JeiPanel、CrackOverlay、BlockHighlight + 各面板 open/close                      | hud, furnacePanel, tradePanel, photo, touch, panelHost, jeiPanel, crackOverlay, highlight, openMenu/resumeGame/...                                                  |
+| save     | `save.ts`     | 存档 provider、saved/loadWarning、collectSave/saveNow/applySaveData/markDirty/dirtyVersion/saveSeq、PluginSaveBag                                   | provider, saved, loadWarning, collectSave, saveNow, applySaveData, markDirty, pluginBag, dirtyVersion/saveSeq                                                       |
+| api      | `api.ts`      | CraftAPI 大适配器 + window.CraftAPI 挂载                                                                                                            | api                                                                                                                                                                 |
+| edges    | `edges.ts`    | processEdges 输入边缘处理                                                                                                                           | processEdges                                                                                                                                                        |
+| wire     | `wire.ts`     | 所有跨模块事件订阅与回调接线（fire:ignite/extinguish、block:break 熔炉掉落/花瓣、plant:bloom、geo 事件、冷暖/天气/系统与 sky/chunks/hud 联动等）    | —                                                                                                                                                                   |
+| frame    | `frame.ts`    | 把各系统 update 注册到 scheduler（各 scheduler.add 调用）                                                                                           | —                                                                                                                                                                   |
 
 `main.ts` 剩余职责（composition root，预计 <200 行）：
+
 1. 创建 uiRoot、orientation gate
 2. 解析 URL 参数，创建 Engine（失败降级提示）
 3. `createServices()`，创建 PostFX、设置 scheduler 预算、quality governor

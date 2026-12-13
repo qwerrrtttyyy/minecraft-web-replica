@@ -11,16 +11,15 @@
  * 不涉及 mode 状态机本身（startGame/openMenu/... 保留在 main.ts），也不新增任何业务逻辑。
  */
 
-
-import type { BootstrapCtx } from './ctx';
 import type { BaseParts } from './base';
-import type { WorldParts } from './world';
-import type { SurvivalParts } from './survival';
+import type { BootstrapCtx } from './ctx';
+import { buildEdges, type EdgesBuildInput } from './edges';
 import type { EntityParts } from './entities';
+import type { SaveParts } from './save';
+import type { SurvivalParts } from './survival';
 import type { SystemParts } from './systems';
 import type { UIParts } from './ui';
-import type { SaveParts } from './save';
-import { buildEdges, type EdgesBuildInput } from './edges';
+import type { WorldParts } from './world';
 
 /** main.ts 持有的状态机函数与 mode 读取器，由 wireAll 注入。 */
 export interface WireState {
@@ -74,13 +73,44 @@ export function wireAll(
   const { survival, hotbar, smelting } = survivalParts;
   const { entities, drops, arrows, falling, tntList, player } = entityParts;
   const {
-    fire, warmth, cold, heat, aridity, desertHeat, weather, coldWave, heatWave,
-    dustStorm, sandStorm, geology, wind, botany, flowerParticles, geoQueue,
-    applyGeoWrite, enqueueGeoWrites, coldWaveIntensity, heatWaveIntensity,
-    dustStormIntensity, sandStormIntensity,
+    fire,
+    warmth,
+    cold,
+    heat,
+    aridity,
+    desertHeat,
+    weather,
+    coldWave,
+    heatWave,
+    dustStorm,
+    sandStorm,
+    geology,
+    wind,
+    botany,
+    flowerParticles,
+    geoQueue,
+    applyGeoWrite,
+    enqueueGeoWrites,
+    coldWaveIntensity,
+    heatWaveIntensity,
+    dustStormIntensity,
+    sandStormIntensity,
   } = systemParts;
   const { hud, furnacePanel, tradePanel, photo, touch, panelHost, jeiPanel, crackOverlay, highlight } = uiParts;
-  const { collectSave, saveNow, applySaveData, markDirty, pluginBag, dirtyVersion, saveSeq, lastSaveOkAt, lastSaveFailToastAt, suppressUnloadSave, saveAcc, craftingHost: saveCraftingHost } = saveParts;
+  const {
+    collectSave,
+    saveNow,
+    applySaveData,
+    markDirty,
+    pluginBag,
+    dirtyVersion,
+    saveSeq,
+    lastSaveOkAt,
+    lastSaveFailToastAt,
+    suppressUnloadSave,
+    saveAcc,
+    craftingHost: saveCraftingHost,
+  } = saveParts;
   void ctx;
   void services;
   void events;
@@ -156,7 +186,10 @@ export function wireAll(
     isMobile,
     craftingHost: saveCraftingHost,
     onStart: (cont: boolean, chosen: string) => {
-      if (cont) { void state.startGame(true); return; }
+      if (cont) {
+        void state.startGame(true);
+        return;
+      }
       survival.mode = chosen as any;
       if (chosen === 'survival') {
         if (survival.countKey('i:apple') === 0) survival.addItem('apple', 2);
@@ -170,57 +203,154 @@ export function wireAll(
       player.setHeldStack(hotbar.slots[0]);
       void state.startGame(false);
     },
-    onNewWorld: () => { /* main 处理 location.reload */ },
+    onNewWorld: () => {
+      /* main 处理 location.reload */
+    },
     onResume: state.resumeGame,
     onQuitToTitle: state.quitToTitle,
     onSlot: state.selectSlot,
-    onAssign: (id: number) => { events.emit('hotbar:select', { index: hotbar.index, block: id }); markDirty(); },
+    onAssign: (id: number) => {
+      events.emit('hotbar:select', { index: hotbar.index, block: id });
+      markDirty();
+    },
     onSoundToggle: () => {
       settings.sound = !settings.sound;
       sound.setEnabled(settings.sound);
       hud.setSound(settings.sound);
       if (settings.sound) sound.click(880);
     },
-    onCamera: () => { if (state.mode() === 'playing') state.cycleCamera(); },
+    onCamera: () => {
+      if (state.mode() === 'playing') state.cycleCamera();
+    },
     onFly: () => {
       if (state.mode() !== 'playing') return;
-      if (!player.toggleFly()) { hud.toast('生存模式不能飞行，切换到创造模式即可'); return; }
+      if (!player.toggleFly()) {
+        hud.toast('生存模式不能飞行，切换到创造模式即可');
+        return;
+      }
       hud.setFlyActive(player.fly);
       hud.toast(player.fly ? '飞行模式：空格上升 / Shift下降' : '行走模式');
     },
-    onMenu: () => { if (state.mode() === 'playing') state.openMenu(); else if (state.mode() === 'paused') state.resumeGame(); },
-    onRenderDistance: (v: number) => { settings.renderDistance = v; chunks.setRenderDistance(v); },
-    onSensitivity: (v: number) => { settings.sensitivity = v; input.sensitivity = v; },
-    onFov: (v: number) => { settings.fov = v; engine.camera.fov = v; engine.camera.updateProjectionMatrix(); },
-    onVolume: (v: number) => { settings.volume = v; sound.setVolume(v); },
-    onInvertY: (v: boolean) => { settings.invertY = v; input.invertY = v; },
-    onResetOptions: () => { /* main 处理 */ },
-    onOptionsOpen: () => { /* main 处理 */ },
-    onOptionsClose: () => { /* main 处理 */ },
+    onMenu: () => {
+      if (state.mode() === 'playing') state.openMenu();
+      else if (state.mode() === 'paused') state.resumeGame();
+    },
+    onRenderDistance: (v: number) => {
+      settings.renderDistance = v;
+      chunks.setRenderDistance(v);
+    },
+    onSensitivity: (v: number) => {
+      settings.sensitivity = v;
+      input.sensitivity = v;
+    },
+    onFov: (v: number) => {
+      settings.fov = v;
+      engine.camera.fov = v;
+      engine.camera.updateProjectionMatrix();
+    },
+    onVolume: (v: number) => {
+      settings.volume = v;
+      sound.setVolume(v);
+    },
+    onInvertY: (v: boolean) => {
+      settings.invertY = v;
+      input.invertY = v;
+    },
+    onResetOptions: () => {
+      /* main 处理 */
+    },
+    onOptionsOpen: () => {
+      /* main 处理 */
+    },
+    onOptionsClose: () => {
+      /* main 处理 */
+    },
     getOptions: () => settings,
-    onQuality: (v: string) => { settings.quality = v as any; },
-    onPostFx: (v: string) => { settings.postFx = v as any; postFx.setPreset(v as any); },
-    onDynamicResolution: (v: boolean) => { settings.dynamicResolution = v; },
-    onFrameTarget: (v: string | number) => { settings.frameTarget = v as any; },
-    onGenThreads: (v: string | number) => { settings.genThreads = v as any; chunks.setGenThreads(v as any); },
-    onParticles: (v: boolean) => { settings.particles = v; particles.enabled = v; flowerParticles.enabled = v; },
-    onViewBob: (v: boolean) => { settings.viewBob = v; player.viewBob = v; },
-    onAutoJump: (v: boolean) => { settings.autoJump = v; player.autoJump = v; },
-    onTouchSensitivity: (v: number) => { settings.touchSensitivity = v; if (touch) touch.lookScale = v; },
-    onDebugOverlay: (v: boolean) => { settings.debugOverlay = v; if (!v) hud.setDebug(null); },
-    onGreedy: (v: boolean) => { settings.greedy = v; chunks.greedy = v; },
-    onMesherThreads: (v: string) => { settings.mesherThreads = v as any; },
-    onAutosaveInterval: (v: number) => { settings.autosaveInterval = v; },
-    onExperimental: (v: boolean) => { settings.experimental = v; },
-    onLandscapeMode: (v: boolean) => { settings.landscapeMode = v; },
-    onRandomTickSpeed: (v: number) => { settings.randomTickSpeed = v as any; botany.setTickSpeed(v as any); },
-    onDaylightCycle: (v: boolean) => { settings.doDaylightCycle = v; sky.advanceTime = v; },
-    onKeepInventory: (v: boolean) => { settings.keepInventory = v; survival.keepInventory = v; },
-    onMobSpawning: (v: boolean) => { settings.doMobSpawning = v; entities.allowSpawn = v; },
-    onShowClouds: (v: boolean) => { settings.showClouds = v; sky.setCloudsEnabled(v); },
-    onBlockGravity: (v: boolean) => { settings.blockGravity = v; falling.enabled = v; },
-    onRequireCorrectTool: (v: boolean) => { settings.requireCorrectTool = v; },
-    onFireSpread: (v: boolean) => { settings.fireSpread = v; fire.enabled = v; },
+    onQuality: (v: string) => {
+      settings.quality = v as any;
+    },
+    onPostFx: (v: string) => {
+      settings.postFx = v as any;
+      postFx.setPreset(v as any);
+    },
+    onDynamicResolution: (v: boolean) => {
+      settings.dynamicResolution = v;
+    },
+    onFrameTarget: (v: string | number) => {
+      settings.frameTarget = v as any;
+    },
+    onGenThreads: (v: string | number) => {
+      settings.genThreads = v as any;
+      chunks.setGenThreads(v as any);
+    },
+    onParticles: (v: boolean) => {
+      settings.particles = v;
+      particles.enabled = v;
+      flowerParticles.enabled = v;
+    },
+    onViewBob: (v: boolean) => {
+      settings.viewBob = v;
+      player.viewBob = v;
+    },
+    onAutoJump: (v: boolean) => {
+      settings.autoJump = v;
+      player.autoJump = v;
+    },
+    onTouchSensitivity: (v: number) => {
+      settings.touchSensitivity = v;
+      if (touch) touch.lookScale = v;
+    },
+    onDebugOverlay: (v: boolean) => {
+      settings.debugOverlay = v;
+      if (!v) hud.setDebug(null);
+    },
+    onGreedy: (v: boolean) => {
+      settings.greedy = v;
+      chunks.greedy = v;
+    },
+    onMesherThreads: (v: string) => {
+      settings.mesherThreads = v as any;
+    },
+    onAutosaveInterval: (v: number) => {
+      settings.autosaveInterval = v;
+    },
+    onExperimental: (v: boolean) => {
+      settings.experimental = v;
+    },
+    onLandscapeMode: (v: boolean) => {
+      settings.landscapeMode = v;
+    },
+    onRandomTickSpeed: (v: number) => {
+      settings.randomTickSpeed = v as any;
+      botany.setTickSpeed(v as any);
+    },
+    onDaylightCycle: (v: boolean) => {
+      settings.doDaylightCycle = v;
+      sky.advanceTime = v;
+    },
+    onKeepInventory: (v: boolean) => {
+      settings.keepInventory = v;
+      survival.keepInventory = v;
+    },
+    onMobSpawning: (v: boolean) => {
+      settings.doMobSpawning = v;
+      entities.allowSpawn = v;
+    },
+    onShowClouds: (v: boolean) => {
+      settings.showClouds = v;
+      sky.setCloudsEnabled(v);
+    },
+    onBlockGravity: (v: boolean) => {
+      settings.blockGravity = v;
+      falling.enabled = v;
+    },
+    onRequireCorrectTool: (v: boolean) => {
+      settings.requireCorrectTool = v;
+    },
+    onFireSpread: (v: boolean) => {
+      settings.fireSpread = v;
+      fire.enabled = v;
+    },
     onWeather: (v: boolean) => {
       settings.weather = v;
       weather.enabled = v;
@@ -230,29 +360,72 @@ export function wireAll(
       sandStorm.enabled = settings.weather && settings.sandStorm;
       geology.enabled = settings.weather && settings.geology;
     },
-    onColdWave: (v: boolean) => { settings.coldWave = v; coldWave.enabled = settings.weather && settings.coldWave; },
-    onHeatWave: (v: boolean) => { settings.heatWave = v; heatWave.enabled = settings.weather && settings.heatWave; },
-    onDustStorm: (v: boolean) => { settings.dustStorm = v; dustStorm.enabled = settings.weather && settings.dustStorm; },
-    onSandStorm: (v: boolean) => { settings.sandStorm = v; sandStorm.enabled = settings.weather && settings.sandStorm; },
-    onGeology: (v: boolean) => { settings.geology = v; geology.enabled = settings.weather && settings.geology; },
-    onSortTransparent: (v: boolean) => { settings.sortTransparent = v; chunks.transparentSortEnabled = v; },
-    onJei: (v: boolean) => { settings.jei = v; if (!v) state.closeJei(); },
-    onVanillaUI: (v: boolean) => { settings.vanillaUI = v; },
-    onDensityTerrain: (v: boolean) => { settings.densityTerrain = v; },
-    onTexturePackImport: () => { /* main 处理 */ },
+    onColdWave: (v: boolean) => {
+      settings.coldWave = v;
+      coldWave.enabled = settings.weather && settings.coldWave;
+    },
+    onHeatWave: (v: boolean) => {
+      settings.heatWave = v;
+      heatWave.enabled = settings.weather && settings.heatWave;
+    },
+    onDustStorm: (v: boolean) => {
+      settings.dustStorm = v;
+      dustStorm.enabled = settings.weather && settings.dustStorm;
+    },
+    onSandStorm: (v: boolean) => {
+      settings.sandStorm = v;
+      sandStorm.enabled = settings.weather && settings.sandStorm;
+    },
+    onGeology: (v: boolean) => {
+      settings.geology = v;
+      geology.enabled = settings.weather && settings.geology;
+    },
+    onSortTransparent: (v: boolean) => {
+      settings.sortTransparent = v;
+      chunks.transparentSortEnabled = v;
+    },
+    onJei: (v: boolean) => {
+      settings.jei = v;
+      if (!v) state.closeJei();
+    },
+    onVanillaUI: (v: boolean) => {
+      settings.vanillaUI = v;
+    },
+    onDensityTerrain: (v: boolean) => {
+      settings.densityTerrain = v;
+    },
+    onTexturePackImport: () => {
+      /* main 处理 */
+    },
     onExportOptions: () => JSON.stringify(settings, null, 2),
-    onCopyOptions: () => { /* main 处理剪贴板 */ },
+    onCopyOptions: () => {
+      /* main 处理剪贴板 */
+    },
     onImportOptions: () => 0,
-    onPaletteOpen: () => { /* main 处理 */ },
-    onPaletteClose: () => { /* main 处理 */ },
-    onCraftOpen: (from: 'game' | 'menu') => { state.openCrafting(from); },
-    onCampfireClose: () => { state.closeCampfire(); },
+    onPaletteOpen: () => {
+      /* main 处理 */
+    },
+    onPaletteClose: () => {
+      /* main 处理 */
+    },
+    onCraftOpen: (from: 'game' | 'menu') => {
+      state.openCrafting(from);
+    },
+    onCampfireClose: () => {
+      state.closeCampfire();
+    },
     onRespawn: state.respawn,
     onModeToggle: state.toggleGameMode,
-    onExportSave: () => { /* main 处理 downloadSave */ },
-    onImportSave: () => { /* main 处理 pickSaveFile */ },
+    onExportSave: () => {
+      /* main 处理 downloadSave */
+    },
+    onImportSave: () => {
+      /* main 处理 pickSaveFile */
+    },
     getBindings: () => [] as any,
-    onRebind: (action: string, code: string) => { input.setBinding(action as any, code); },
+    onRebind: (action: string, code: string) => {
+      input.setBinding(action as any, code);
+    },
     onResetBindings: () => input.resetBindings(),
     isSurvival: () => survival.isSurvival,
     getCount: () => 0,
@@ -271,9 +444,13 @@ export function wireAll(
     lastCrackleAt = now;
     sound.crackle();
   });
-  events.on('fire:extinguish', () => { /* 供插件观察 */ });
+  events.on('fire:extinguish', () => {
+    /* 供插件观察 */
+  });
 
-  events.on('weather:lightning', () => { sound.thunder(); });
+  events.on('weather:lightning', () => {
+    sound.thunder();
+  });
 
   events.on('crafting:open', () => state.openCrafting('game'));
   events.on('furnace:open', (p) => state.openFurnace(p as { x: number; y: number; z: number }));
@@ -314,21 +491,59 @@ export function wireAll(
 
   events.on('geo:quake:warning', ({ epicenter, magnitude }) => {
     sound.thunder();
-    particles.burst(epicenter.x, world.surfaceHeight(epicenter.x, epicenter.z) + 2, epicenter.z, [0.55, 0.5, 0.46], isMobile ? 8 : 16, 3, 1.2, 1.8);
+    particles.burst(
+      epicenter.x,
+      world.surfaceHeight(epicenter.x, epicenter.z) + 2,
+      epicenter.z,
+      [0.55, 0.5, 0.46],
+      isMobile ? 8 : 16,
+      3,
+      1.2,
+      1.8,
+    );
     hud.toast(`地动预警 · 震级 ${Math.round(magnitude * 100)}%`);
   });
   events.on('geo:tsunami:warning', () => hud.toast('海啸预警 · 海水正在退去'));
   events.on('geo:eruption:start', ({ center }) => {
-    particles.burst(center.x, world.surfaceHeight(center.x, center.z) + 2, center.z, [1, 0.42, 0.12], isMobile ? 10 : 20, 2.5, 2.2, 2.2);
+    particles.burst(
+      center.x,
+      world.surfaceHeight(center.x, center.z) + 2,
+      center.z,
+      [1, 0.42, 0.12],
+      isMobile ? 10 : 20,
+      2.5,
+      2.2,
+      2.2,
+    );
     hud.toast('火山苏醒 · 远离火山口');
   });
   events.on('geo:quake:start', ({ epicenter }) => {
-    particles.burst(epicenter.x, world.surfaceHeight(epicenter.x, epicenter.z) + 1, epicenter.z, [0.45, 0.42, 0.4], isMobile ? 12 : 24, 4, 2.4, 1.6);
+    particles.burst(
+      epicenter.x,
+      world.surfaceHeight(epicenter.x, epicenter.z) + 1,
+      epicenter.z,
+      [0.45, 0.42, 0.4],
+      isMobile ? 12 : 24,
+      4,
+      2.4,
+      1.6,
+    );
   });
   events.on('geo:tsunami:landfall', ({ front, intensity }) => {
-    particles.burst(front.x, world.surfaceHeight(front.x, front.z) + 2, front.z, [0.6, 0.78, 0.9], isMobile ? 14 : Math.round(28 * intensity), 6, 2.6, 1.8);
+    particles.burst(
+      front.x,
+      world.surfaceHeight(front.x, front.z) + 2,
+      front.z,
+      [0.6, 0.78, 0.9],
+      isMobile ? 14 : Math.round(28 * intensity),
+      6,
+      2.6,
+      1.8,
+    );
   });
-  events.on('geo:quake:end', () => { /* 瞬时水面写回由 geo 系统处理 */ });
+  events.on('geo:quake:end', () => {
+    /* 瞬时水面写回由 geo 系统处理 */
+  });
 
   events.on('cold:wave:warning', () => hud.toast('极寒预警：寒潮即将来袭，备好燃料与遮蔽'));
   events.on('cold:wave:start', () => hud.toast('极寒来袭：温暖流失加剧，靠近热源或进入室内！'));
@@ -369,7 +584,12 @@ export function wireAll(
       showPalette: (v: boolean) => hud.showPalette(v),
     },
     events: { on: (type: any, handler: any) => events.on(type, handler) },
-    player: { pickBlock: () => player.pickBlock(), tapBreak: () => player.tapBreak(), toggleFly: () => player.toggleFly(), cycleCamera: state.cycleCamera },
+    player: {
+      pickBlock: () => player.pickBlock(),
+      tapBreak: () => player.tapBreak(),
+      toggleFly: () => player.toggleFly(),
+      cycleCamera: state.cycleCamera,
+    },
     survival: { isSurvival: survival.isSurvival },
     panelHost: { close: () => panelHost.close(), openId: panelHost.openId },
     tradePanel: { isOpen: tradePanel?.isOpen ?? false },
@@ -389,7 +609,17 @@ export function wireAll(
     openOptions: state.openOptions,
     quitToTitle: state.quitToTitle,
   };
-  const { processEdges } = buildEdges(ctx, base, worldParts, survivalParts, entityParts, systemParts, uiParts, saveParts, edgesInput);
+  const { processEdges } = buildEdges(
+    ctx,
+    base,
+    worldParts,
+    survivalParts,
+    entityParts,
+    systemParts,
+    uiParts,
+    saveParts,
+    edgesInput,
+  );
 
   // ---- 5. registerFrameSystems 占位（main.ts 自行调度 scheduler）----
   const registerFrameSystems = (): void => {

@@ -334,15 +334,16 @@ describe('planet creation wiring', () => {
   it('wires sessionStorage and save metadata', () => {
     const hud = readFileSync(new URL('../src/ui/hud.ts', import.meta.url), 'utf8');
     const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+    const worldMod = readFileSync(
+      new URL('../src/bootstrap/world.ts', import.meta.url),
+      'utf8',
+    );
+    const saveMod = readFileSync(new URL('../src/bootstrap/save.ts', import.meta.url), 'utf8');
     assert.ok(hud.includes('planet-size-row'));
-    for (const needle of [
-      'mc-ts-new-world',
-      'normalizeWorldDescriptor',
-      'new PlanetJourney',
-      'world: world.planet.descriptor',
-    ]) {
-      assert.ok(main.includes(needle), `main missing ${needle}`);
-    }
+    assert.ok(main.includes('mc-ts-new-world'), 'main missing mc-ts-new-world');
+    assert.ok(main.includes('normalizeWorldDescriptor'), 'main missing normalizeWorldDescriptor');
+    assert.ok(worldMod.includes('new PlanetJourney'), 'bootstrap/world.ts missing new PlanetJourney');
+    assert.ok(saveMod.includes('world: world.planet.descriptor'), 'bootstrap/save.ts missing world: world.planet.descriptor');
   });
 });
 

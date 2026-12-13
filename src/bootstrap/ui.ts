@@ -5,21 +5,21 @@
  * 经 `hud.opts` 逐字段重绑到真实系统实例，从而避免 build 阶段的循环依赖。
  */
 
-import { HUD } from '../ui/hud';
-import { FurnacePanel } from '../ui/furnace';
-import { TradePanel } from '../ui/trade';
-import { PhotoMode } from '../photo/PhotoMode';
-import { TouchControls } from '../input/touch';
-import { PanelHost } from '../services/ui/PanelHost';
-import { JeiPanel } from '../ui/jei';
-import { BlockHighlight } from '../gfx/highlight';
 import { CrackOverlay } from '../gfx/crackOverlay';
-import type { BootstrapCtx } from './ctx';
-import type { BaseParts } from './base';
-import type { WorldParts } from './world';
-import type { SurvivalParts } from './survival';
-import type { EntityParts } from './entities';
+import { BlockHighlight } from '../gfx/highlight';
+import { TouchControls } from '../input/touch';
+import { PhotoMode } from '../photo/PhotoMode';
+import { PanelHost } from '../services/ui/PanelHost';
 import type { CraftingHost } from '../ui/crafting';
+import { FurnacePanel } from '../ui/furnace';
+import { HUD } from '../ui/hud';
+import type { JeiPanel } from '../ui/jei';
+import { TradePanel } from '../ui/trade';
+import type { BaseParts } from './base';
+import type { BootstrapCtx } from './ctx';
+import type { EntityParts } from './entities';
+import type { SurvivalParts } from './survival';
+import type { WorldParts } from './world';
 
 export interface UIParts {
   hud: HUD;
