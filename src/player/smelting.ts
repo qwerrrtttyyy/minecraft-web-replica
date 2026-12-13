@@ -19,6 +19,8 @@ export const SMELT_RECIPES: Record<string, string> = {
   raw_copper: 'copper_ingot',
   raw_silver: 'silver_ingot',
   raw_tin: 'tin_ingot',
+  // 铜矿工艺：孔雀石矿石可直接入炉炼铜（原矿路线的补充，产出与粗铜一致）
+  malachite_ore: 'copper_ingot',
   sand: 'glass',
   // 沙漠与绿洲：沙丘沙熔铸成沙玻璃（半透明透光建材）
   dune_sand: 'sand_glass',

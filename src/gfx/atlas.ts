@@ -4796,6 +4796,339 @@ export class TextureAtlas {
         p.set(x + 1, 9, 0x24221e);
       }
     });
+    // ---- 铜矿工艺与青铜时代（1.6.8）：铜的氧化 / 切制 / 涂蜡 / 铜灯 / 格栅 + 青铜建材 + 孔雀石 ----
+    // 铜的四个氧化阶段：铜色底 + 铜板拼接缝，铜绿覆盖度随阶段递增
+    const copperStage =
+      (base: number, dark: number, patina: number, patinaDark: number, cover: number): Painter =>
+      (p, rng) => {
+        fillNoise(p, rng, base, 8);
+        for (const y of [0, 5, 10, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(dark, rng, 5));
+        for (const x of [0, 5, 10, 15]) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(dark, rng, 5));
+        for (let by = 0; by < 3; by++) {
+          for (let bx = 0; bx < 3; bx++) {
+            const x0 = bx * 5 + 1;
+            const y0 = by * 5 + 1;
+            rect(p, x0, y0, 2, 2, base);
+            rect(p, x0 + 2, y0 + 2, 2, 2, dark);
+          }
+        }
+        // 铜绿：沿板缝成片扩散，cover 越大绿斑越密
+        for (let i = 0; i < cover; i++) {
+          const cx = (rng() * TILE) | 0;
+          const cy = (rng() * TILE) | 0;
+          const r = 1 + ((rng() * 3) | 0);
+          for (let y = cy - r; y <= cy + r; y++) {
+            for (let x = cx - r; x <= cx + r; x++) {
+              if (x < 0 || y < 0 || x >= TILE || y >= TILE) continue;
+              if ((x - cx) * (x - cx) + (y - cy) * (y - cy) > r * r) continue;
+              p.set(x, y, jitter(rng() < 0.3 ? patinaDark : patina, rng, 8));
+            }
+          }
+        }
+        shadeEdges(p, 0.94);
+      };
+    this.painters.set('exposed_copper', copperStage(0xb87333, 0x7a4526, 0x74b08a, 0x4f8a68, 3));
+    this.painters.set('weathered_copper', copperStage(0xa86838, 0x6e3f26, 0x5f9e7c, 0x3f7a5c, 6));
+    this.painters.set('oxidized_copper', copperStage(0x8f7a58, 0x5e4a34, 0x4f8f78, 0x2f6e58, 10));
+    // 涂蜡：在对应阶段的纹理上叠一层浅色蜡光
+    const waxedCopper =
+      (stage: Painter): Painter =>
+      (p, rng) => {
+        stage(p, rng);
+        for (let i = 0; i < 12; i++) {
+          const x = 2 + ((rng() * 12) | 0);
+          const y = 2 + ((rng() * 12) | 0);
+          p.set(x, y, jitter(0xf0e4c8, rng, 4));
+          p.set(x + 1, y + 1, 0xdcc8a4);
+        }
+        // 蜡层封边：四边一圈浅色，和未涂蜡的铜材一眼可分
+        for (let i = 1; i < TILE - 1; i++) {
+          p.set(i, 1, jitter(0xe8dcc0, rng, 4));
+          p.set(i, TILE - 2, jitter(0xd8c8a8, rng, 4));
+          p.set(1, i, jitter(0xe0d4b8, rng, 4));
+          p.set(TILE - 2, i, jitter(0xd8c8a8, rng, 4));
+        }
+      };
+    this.painters.set('waxed_copper_block', waxedCopper(copperStage(0xb87333, 0x7a4526, 0x74b08a, 0x4f8a68, 3)));
+    this.painters.set('waxed_exposed_copper', waxedCopper(copperStage(0xb87333, 0x7a4526, 0x74b08a, 0x4f8a68, 3)));
+    this.painters.set('waxed_weathered_copper', waxedCopper(copperStage(0xa86838, 0x6e3f26, 0x5f9e7c, 0x3f7a5c, 6)));
+    this.painters.set('waxed_oxidized_copper', waxedCopper(copperStage(0x8f7a58, 0x5e4a34, 0x4f8f78, 0x2f6e58, 10)));
+    // 切制铜：4×4 斜缝板材，氧化阶段同样用铜绿覆盖度区分
+    const cutCopper =
+      (base: number, dark: number, patina: number, cover: number): Painter =>
+      (p, rng) => {
+        fillNoise(p, rng, base, 7);
+        for (let y = 0; y < TILE; y++) {
+          for (let x = 0; x < TILE; x++) {
+            if ((x + y) % 8 === 0 || (x - y + TILE) % 8 === 0) p.set(x, y, jitter(dark, rng, 4));
+          }
+        }
+        for (let by = 0; by < 4; by++) {
+          for (let bx = 0; bx < 4; bx++) rect(p, bx * 4 + 1, by * 4 + 1, 2, 2, jitter(base, rng, 5));
+        }
+        for (let i = 0; i < cover; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(patina, rng, 8));
+        shadeEdges(p, 0.94);
+      };
+    this.painters.set('cut_copper', cutCopper(0xb87333, 0x7a4526, 0x74b08a, 0));
+    this.painters.set('exposed_cut_copper', cutCopper(0xb87333, 0x7a4526, 0x74b08a, 4));
+    this.painters.set('weathered_cut_copper', cutCopper(0xa86838, 0x6e3f26, 0x5f9e7c, 8));
+    this.painters.set('oxidized_cut_copper', cutCopper(0x8f7a58, 0x5e4a34, 0x4f8f78, 12));
+    // 铜格栅：只画外框与井字铜条，孔洞保持透明（alphaTest 剔除）
+    this.painters.set('copper_grate', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, jitter(0xb87333, rng, 6));
+        p.set(i, 1, jitter(0x9a5a2e, rng, 6));
+        p.set(i, 14, jitter(0x9a5a2e, rng, 6));
+        p.set(i, 15, jitter(0xb87333, rng, 6));
+        p.set(0, i, jitter(0xb87333, rng, 6));
+        p.set(1, i, jitter(0x9a5a2e, rng, 6));
+        p.set(14, i, jitter(0x9a5a2e, rng, 6));
+        p.set(15, i, jitter(0xb87333, rng, 6));
+      }
+      for (const c of [5, 10]) {
+        for (let i = 2; i < 14; i++) {
+          p.set(i, c, jitter(0x8a4a26, rng, 5));
+          p.set(c, i, jitter(0x8a4a26, rng, 5));
+        }
+      }
+      for (let i = 0; i < 6; i++) {
+        const x = 2 + ((rng() * 12) | 0);
+        const y = 2 + ((rng() * 12) | 0);
+        if (x % 5 !== 0 && y % 5 !== 0) p.set(x, y, 0x74b08a);
+      }
+    });
+    // 铜灯：铜壳 + 中央萤石光芯
+    this.painters.set('copper_bulb', (p, rng) => {
+      fillNoise(p, rng, 0xb87333, 8);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x7a4526);
+        p.set(i, 15, 0x7a4526);
+        p.set(0, i, 0x7a4526);
+        p.set(15, i, 0x7a4526);
+      }
+      for (let y = 4; y <= 11; y++) {
+        for (let x = 4; x <= 11; x++) {
+          const d = (x - 7.5) * (x - 7.5) + (y - 7.5) * (y - 7.5);
+          if (d > 14) continue;
+          p.set(x, y, jitter(d < 3 ? 0xfff0b0 : 0xf0c860, rng, 6));
+        }
+      }
+      p.set(7, 7, 0xfff8d8);
+      p.set(8, 8, 0xfff8d8);
+      shadeEdges(p, 0.9);
+    });
+    // 錾制铜：同心圆刻纹 + 四角铆钉
+    this.painters.set('chiseled_copper', (p, rng) => {
+      fillNoise(p, rng, 0xb87333, 8);
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          if (d > 5.5 && d < 6.5) p.set(x, y, jitter(0x8a4a26, rng, 4));
+          if (d < 2.5) p.set(x, y, jitter(0xe0a070, rng, 5));
+        }
+      }
+      for (const [x, y] of [
+        [2, 2],
+        [13, 2],
+        [2, 13],
+        [13, 13],
+      ] as const) {
+        p.set(x, y, 0x6e3f26);
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 青铜建材：比铜更沉稳的金褐色，硬度更高
+    const bronzePanel =
+      (base: number, dark: number, light: number): Painter =>
+      (p, rng) => {
+        fillNoise(p, rng, base, 7);
+        for (const y of [0, 5, 10, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(dark, rng, 4));
+        for (const x of [0, 5, 10, 15]) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(dark, rng, 4));
+        for (let by = 0; by < 3; by++) {
+          for (let bx = 0; bx < 3; bx++) {
+            const x0 = bx * 5 + 1;
+            const y0 = by * 5 + 1;
+            rect(p, x0, y0, 2, 2, light);
+            rect(p, x0 + 2, y0 + 2, 2, 2, dark);
+          }
+        }
+        shadeEdges(p, 0.94);
+      };
+    this.painters.set('bronze_block', bronzePanel(0xb08d57, 0x74562e, 0xd8b878));
+    this.painters.set('cut_bronze', cutCopper(0xb08d57, 0x74562e, 0x8a6a3a, 0));
+    this.painters.set('chiseled_bronze', (p, rng) => {
+      fillNoise(p, rng, 0xb08d57, 7);
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          if (d > 5.5 && d < 6.5) p.set(x, y, jitter(0x74562e, rng, 4));
+          if (d < 2.5) p.set(x, y, jitter(0xe8cf96, rng, 5));
+        }
+      }
+      for (const [x, y] of [
+        [2, 2],
+        [13, 2],
+        [2, 13],
+        [13, 13],
+      ] as const) {
+        p.set(x, y, 0x5e4424);
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 孔雀石矿石：石底 + 同心条带的绿色矿斑（铜的伴生矿）
+    this.painters.set('malachite_ore', (p, rng) => {
+      oreBase(p, rng);
+      for (const [cx, cy] of [
+        [4, 5],
+        [10, 4],
+        [6, 10],
+        [12, 11],
+        [3, 12],
+      ] as const) {
+        for (let r = 3; r >= 1; r--) {
+          for (let y = cy - r; y <= cy + r; y++) {
+            for (let x = cx - r; x <= cx + r; x++) {
+              if (x < 0 || y < 0 || x >= TILE || y >= TILE) continue;
+              const d = Math.hypot(x - cx, y - cy);
+              if (d > r || d < r - 1) continue;
+              p.set(x, y, jitter(r % 2 === 0 ? 0x3f9e6a : 0x5fc48a, rng, 8));
+            }
+          }
+        }
+        p.set(cx, cy, 0x8fe0b0);
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 青铜锭：铜锡合金的金褐色金属条
+    this.painters.set('bronze_ingot', ingotPainter(0xc9a15a, 0x8a6a34, 0xe8cf96));
+    // 铜 / 青铜工具图标：斜置木柄 + 金属工作端，补上既有装备缺失的物品贴图
+    const metalTools = (metal: number, dark: number, light: number, prefix: string, withHoe: boolean) => {
+      this.painters.set(`${prefix}_sword`, (p, rng) => {
+        p.clear();
+        for (let i = 0; i < 9; i++) {
+          const x = 4 + i;
+          const y = 12 - i;
+          p.set(x, y, jitter(light, rng, 5));
+          p.set(x + 1, y, jitter(metal, rng, 5));
+          p.set(x + 2, y, dark);
+        }
+        for (const [x, y] of [
+          [5, 11],
+          [6, 12],
+          [4, 10],
+        ] as const) {
+          p.set(x, y, 0x6e4a24);
+          p.set(x + 1, y - 1, 0x8a5a2e);
+        }
+        for (let i = 0; i < 3; i++) p.set(3 - i, 13 + i, 0x5a3a1e);
+        shadeEdges(p, 0.9);
+      });
+      this.painters.set(`${prefix}_pickaxe`, (p, rng) => {
+        p.clear();
+        for (let i = 0; i < 10; i++) p.set(3 + i, 13 - i, jitter(0x8a5a2e, rng, 5));
+        for (let x = 3; x <= 12; x++) {
+          const y = x < 7 ? 3 + (x - 3) : 3 + (12 - x);
+          p.set(x, y, jitter(metal, rng, 5));
+          p.set(x, y + 1, dark);
+        }
+        p.set(7, 2, light);
+        p.set(8, 2, light);
+        shadeEdges(p, 0.9);
+      });
+      this.painters.set(`${prefix}_axe`, (p, rng) => {
+        p.clear();
+        for (let i = 0; i < 10; i++) p.set(3 + i, 13 - i, jitter(0x8a5a2e, rng, 5));
+        for (let y = 2; y <= 7; y++) {
+          for (let x = 5; x <= 10; x++) {
+            if (x + y > 14 || x + y < 9) continue;
+            p.set(x, y, jitter(metal, rng, 5));
+          }
+        }
+        p.set(9, 3, light);
+        p.set(8, 4, light);
+        shadeEdges(p, 0.9);
+      });
+      this.painters.set(`${prefix}_shovel`, (p, rng) => {
+        p.clear();
+        for (let i = 0; i < 9; i++) p.set(3 + i, 13 - i, jitter(0x8a5a2e, rng, 5));
+        for (let y = 2; y <= 7; y++) {
+          for (let x = 9; x <= 13; x++) {
+            const d = Math.hypot(x - 11.5, y - 4.5);
+            if (d > 3.4) continue;
+            p.set(x, y, jitter(d < 1.5 ? light : metal, rng, 5));
+          }
+        }
+        shadeEdges(p, 0.9);
+      });
+      if (withHoe) {
+        this.painters.set(`${prefix}_hoe`, (p, rng) => {
+          p.clear();
+          for (let i = 0; i < 9; i++) {
+            const x = 3 + i;
+            const y = 13 - i;
+            p.set(x, y, jitter(0x8a5a2e, rng, 6));
+            p.set(x + 1, y, 0x6b4426);
+          }
+          rect(p, 9, 2, 6, 2, metal);
+          rect(p, 9, 4, 4, 2, light);
+          p.set(14, 2, dark);
+          p.set(14, 3, dark);
+          shadeEdges(p, 0.9);
+        });
+      }
+    };
+    metalTools(0xc46a45, 0x8a4426, 0xe8a37e, 'copper', false);
+    metalTools(0xc9a15a, 0x8a6a34, 0xe8cf96, 'bronze', true);
+    // 青铜盔甲图标：头盔 / 胸甲 / 护腿 / 靴子
+    this.painters.set('bronze_helmet', (p, rng) => {
+      p.clear();
+      for (let y = 3; y <= 10; y++) {
+        for (let x = 4; x <= 11; x++) {
+          const d = Math.hypot(x - 7.5, y - 8);
+          if (d > 4.6) continue;
+          p.set(x, y, jitter(y < 6 ? 0xe8cf96 : 0xc9a15a, rng, 6));
+        }
+      }
+      rect(p, 6, 10, 4, 2, 0x8a6a34);
+      p.set(7, 11, 0x8a6a34);
+      p.set(8, 11, 0x8a6a34);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('bronze_chestplate', (p, rng) => {
+      p.clear();
+      for (let y = 3; y <= 12; y++) {
+        for (let x = 4; x <= 11; x++) {
+          const inset = y >= 10 ? 1 : 0;
+          if (x < 4 + inset || x > 11 - inset) continue;
+          if (y < 5 && (x === 4 || x === 11)) continue;
+          p.set(x, y, jitter((x + y) % 4 === 0 ? 0x8a6a34 : 0xc9a15a, rng, 6));
+        }
+      }
+      rect(p, 7, 3, 2, 1, 0xe8cf96);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('bronze_leggings', (p, rng) => {
+      p.clear();
+      rect(p, 4, 3, 8, 2, 0x8a6a34);
+      for (const x0 of [5, 9]) {
+        for (let y = 5; y <= 12; y++) {
+          for (let x = x0; x < x0 + 2; x++) p.set(x, y, jitter(0xc9a15a, rng, 6));
+        }
+      }
+      rect(p, 7, 5, 2, 8, 0x3a2a18);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('bronze_boots', (p, rng) => {
+      p.clear();
+      for (const x0 of [4, 9]) {
+        for (let y = 8; y <= 12; y++) {
+          for (let x = x0; x < x0 + 3; x++) p.set(x, y, jitter(0xc9a15a, rng, 6));
+        }
+        rect(p, x0 === 4 ? 3 : 8, 13, 4, 2, 0x8a6a34);
+      }
+      shadeEdges(p, 0.9);
+    });
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

@@ -159,11 +159,11 @@ register ──► registered ──► enable ──► [递归启用依赖] �
 | `plugins:manage`   | `plugins.register` / `enable` / `disable` / `unload` / `reload` / `enableAll` / `install`（`list` / `get` / `stats` 只读）                                                         |
 | `wasm:use`         | `wasm.setEnabled` / `call` / `callModule` / `registerModule` / `unregisterModule`                                                                                                  |
 | `botany:register`  | `botany.registerPlant` / `unregisterPlant` / `registerRule` / `unregisterRules` / `pollinate`                                                                                      |
-| `ui:panel`         | `ctx.services.require(TOKENS.UiCapabilities).registerPanel`（注册暂停菜单面板）                                             |
-| `ui:hud`           | `UiCapabilities.anchor` / `decorateSlot`（取 HUD 锚点 / 装饰快捷栏格）                                                      |
-| `loop:frame`       | `UiCapabilities.addFrameSystem`（注册逐帧系统，复用主调度器）                                                               |
-| `net:transport`    | `ctx.services.require(TOKENS.NetCapabilities).registerTransport`（注册传输工厂，按 id 替换 / 新增联机通道）                 |
-| `net:message`      | `NetCapabilities.registerMessageType` / `sendCustom` / `onCustomMessage`（自定义消息类型与链路内收发）                      |
+| `ui:panel`         | `ctx.services.require(TOKENS.UiCapabilities).registerPanel`（注册暂停菜单面板）                                                                                                    |
+| `ui:hud`           | `UiCapabilities.anchor` / `decorateSlot`（取 HUD 锚点 / 装饰快捷栏格）                                                                                                             |
+| `loop:frame`       | `UiCapabilities.addFrameSystem`（注册逐帧系统，复用主调度器）                                                                                                                      |
+| `net:transport`    | `ctx.services.require(TOKENS.NetCapabilities).registerTransport`（注册传输工厂，按 id 替换 / 新增联机通道）                                                                        |
+| `net:message`      | `NetCapabilities.registerMessageType` / `sendCustom` / `onCustomMessage`（自定义消息类型与链路内收发）                                                                             |
 
 未声明的写能力在插件上下文里会抛错（读能力默认全开）。上表与
 `PluginService.ts` 的 `WRITE_CAPABILITIES` 是同一事实的两种呈现，由

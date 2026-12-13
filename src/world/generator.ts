@@ -3,6 +3,7 @@ import { villageHash } from '../core/village';
 import { Noise } from './noise';
 import { PlanetTopology } from './planet';
 import {
+  BRONZE_RUIN_PALETTE,
   buildLamp,
   buildStructure,
   buildWell,
@@ -286,6 +287,8 @@ export class DefaultGenerator implements IWorldGenerator {
       silver: id('silver_ore'),
       tin: id('tin_ore'),
       amethyst: id('amethyst_ore'),
+      // 铜矿工艺：孔雀石是铜的伴生矿，绿色条带，直接掉粗铜
+      malachite: id('malachite_ore'),
       clay: id('clay'),
       ice: id('ice'),
       frostIce: id('frost_ice'),
@@ -992,6 +995,8 @@ export class DefaultGenerator implements IWorldGenerator {
       // 矿产扩充：银偏中深层、锡偏浅中层，均受 oreRichness 统一控制
       { id: I.silver, min: 6, max: 30, count: 6, size: 5, salt: 0xbbe },
       { id: I.tin, min: 10, max: 46, count: 9, size: 7, salt: 0xccd },
+      // 铜矿工艺：孔雀石偏中浅层、与铜脉同层伴生，直接掉粗铜
+      { id: I.malachite, min: 8, max: 44, count: 7, size: 6, salt: 0xdde },
     ];
     for (const v of veins) {
       if (v.id === 0) continue; // 自定义注册表缺少该方块时静默跳过
@@ -1459,7 +1464,12 @@ export class DefaultGenerator implements IWorldGenerator {
           const allowedBiomes = STRUCTURE_BIOMES[kind];
           if (allowedBiomes && !allowedBiomes.includes(originBiome)) continue;
           const originHeight = this.height(wx, wz);
-          if (kind === 'village_house' || kind === 'tropical_ruin' || kind === 'wasteland_ruin') {
+          if (
+            kind === 'village_house' ||
+            kind === 'tropical_ruin' ||
+            kind === 'wasteland_ruin' ||
+            kind === 'bronze_ruin'
+          ) {
             if (originHeight <= SEA_LEVEL || this.slopeAt(wx, wz) > 0.35) continue;
           } else if (originHeight - depth < 5) {
             continue;
@@ -1471,9 +1481,11 @@ export class DefaultGenerator implements IWorldGenerator {
                 ? TROPIC_RUIN_PALETTE
                 : kind === 'wasteland_ruin'
                   ? WASTELAND_RUIN_PALETTE
-                  : kind === 'mineshaft'
-                    ? MINE_PALETTE
-                    : DUNGEON_PALETTE;
+                  : kind === 'bronze_ruin'
+                    ? BRONZE_RUIN_PALETTE
+                    : kind === 'mineshaft'
+                      ? MINE_PALETTE
+                      : DUNGEON_PALETTE;
           const shape = buildStructure(kind, palette);
           const baseY = originHeight - depth;
           // 群系 / 出生点按整座结构判定一次：逐格跳过会让跨区块结构在群系边界
@@ -1496,7 +1508,12 @@ export class DefaultGenerator implements IWorldGenerator {
           }
           if (unsuitable) continue;
 
-          if (kind === 'village_house' || kind === 'tropical_ruin' || kind === 'wasteland_ruin') {
+          if (
+            kind === 'village_house' ||
+            kind === 'tropical_ruin' ||
+            kind === 'wasteland_ruin' ||
+            kind === 'bronze_ruin'
+          ) {
             // 按原点高度整平地基：低处补地板下的实心，高处削到基面 -1
             this.flattenFootprint(ctx, data, shape, wx, wz, baseY, this.ids[palette.floor]);
           } else {

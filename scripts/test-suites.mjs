@@ -226,6 +226,12 @@ export const SUITES = [
     label: '地脉苏醒：应力轴 / 三灾害联动 / 改写 record 口径 / 分帧队列 / 版本不快进',
   },
   {
+    id: 'bronze-age',
+    group: 'gameplay',
+    cmd: 'npm run test:bronze-age',
+    label: '铜矿工艺与青铜时代：18 方块 / 青铜装备 / 合成与熔炼 / 铜氧化 / 孔雀石与青铜遗迹',
+  },
+  {
     id: 'sway-plants',
     group: 'gameplay',
     cmd: 'npm run test:sway-plants',
@@ -303,7 +309,6 @@ export const MANUAL = {
   'test:experiment-light': '手动光照实验（会重新构建），非回归断言',
   'test:experiments3d': 'Vitest 直吃 TS 源码；verify / CI / 清单同一入口',
   'test:experiment-perf': '同页 A/B/A′ 受控实验，非回归断言，不挂 verify',
-  'test:post-fx-logic': '已由 test:vitest 全量收集，不重复挂链',
   'test:smoke:xvfb': 'Xvfb 变体；CI 由 browser 组外层 xvfb-run 提供',
 };
 

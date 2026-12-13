@@ -39,6 +39,8 @@ export interface GameEvents {
   'bee:pollinate': { x: number; y: number; z: number; block: BlockId; beeId: number };
   /** 土壤养分变化（生长消耗 / 枯萎归还 / 施肥），供 F3 与插件观测 */
   'plant:soil': { x: number; y: number; z: number; delta: number };
+  /** 铜材随机刻氧化推进一个阶段（铜块 → 斑驳 → 锈蚀 → 氧化） */
+  'copper:oxidize': { x: number; y: number; z: number; from: string; to: string };
   /** 堆肥桶等级变化：World.setBlock 不发 block:place，需显式标记存档脏 */
   'compost:change': { x: number; y: number; z: number };
   explosion: { center: Vec3Like; radius: number };

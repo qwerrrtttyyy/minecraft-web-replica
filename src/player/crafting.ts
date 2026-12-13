@@ -67,6 +67,7 @@ const EQUIP_MATERIAL: Record<EquipMaterial, string> = {
   diamond: 'item:diamond',
   leather: 'item:leather',
   copper: 'item:copper_ingot',
+  bronze: 'item:bronze_ingot',
 };
 
 interface EquipTier {
@@ -83,6 +84,8 @@ const TOOL_TIERS: EquipTier[] = [
   { material: 'diamond', prefix: 'diamond', label: '钻石' },
   // 铜仅作为新材料种类接入，复用既有 4 工具模板；数值取石与铁之间
   { material: 'copper', prefix: 'copper', label: '铜' },
+  // 青铜时代：铜锡合金档位，数值落在铁与钻石之间
+  { material: 'bronze', prefix: 'bronze', label: '青铜' },
 ];
 
 const ARMOR_TIERS: EquipTier[] = [
@@ -90,6 +93,8 @@ const ARMOR_TIERS: EquipTier[] = [
   { material: 'iron', prefix: 'iron', label: '铁' },
   { material: 'gold', prefix: 'golden', label: '金' },
   { material: 'diamond', prefix: 'diamond', label: '钻石' },
+  // 青铜甲：护甲点 17，介于铁（15）与钻石（20）之间
+  { material: 'bronze', prefix: 'bronze', label: '青铜' },
 ];
 
 /** 由材质档位生成 41 条装备配方（id / 产物与 EQUIPMENT 保持一致） */
@@ -230,6 +235,101 @@ export const CRAFTING_RECIPES: Recipe[] = [
     label: '铜锭（铜块拆解）',
     shapeless: ['copper_block'],
     result: { material: 'item:copper_ingot', count: 9 },
+  },
+  // ---- 铜矿工艺与青铜时代（1.6.8） ----
+  // 青铜合金：2 铜 + 1 锡 → 2 青铜锭（2×2 个人格可做，合金比矿石熔炼更省锡）
+  {
+    id: 'bronze_alloy',
+    label: '青铜锭（合金）',
+    shapeless: ['item:copper_ingot', 'item:copper_ingot', 'item:tin_ingot'],
+    result: { material: 'item:bronze_ingot', count: 2 },
+  },
+  {
+    id: 'bronze_block',
+    label: '青铜块',
+    pattern: ['III', 'III', 'III'],
+    key: { I: 'item:bronze_ingot' },
+    result: { material: 'bronze_block', count: 1 },
+  },
+  {
+    id: 'bronze_ingot',
+    label: '青铜锭（青铜块拆解）',
+    shapeless: ['bronze_block'],
+    result: { material: 'item:bronze_ingot', count: 9 },
+  },
+  // 切制铜 / 切制青铜：4 锭 → 4 板材（2×2 个人格可做）
+  {
+    id: 'cut_copper',
+    label: '切制铜块',
+    pattern: ['II', 'II'],
+    key: { I: 'item:copper_ingot' },
+    result: { material: 'cut_copper', count: 4 },
+  },
+  {
+    id: 'cut_bronze',
+    label: '切制青铜块',
+    pattern: ['II', 'II'],
+    key: { I: 'item:bronze_ingot' },
+    result: { material: 'cut_bronze', count: 4 },
+  },
+  {
+    id: 'chiseled_copper',
+    label: '錾制铜块',
+    shapeless: ['cut_copper', 'cut_copper'],
+    result: { material: 'chiseled_copper', count: 1 },
+  },
+  {
+    id: 'chiseled_bronze',
+    label: '錾制青铜块',
+    shapeless: ['cut_bronze', 'cut_bronze'],
+    result: { material: 'chiseled_bronze', count: 1 },
+  },
+  // 铜格栅：4 切制铜 → 4 格栅；铜灯：4 铜锭 + 1 萤石（3×3 工作台）
+  {
+    id: 'copper_grate',
+    label: '铜格栅',
+    shapeless: ['cut_copper', 'cut_copper', 'cut_copper', 'cut_copper'],
+    result: { material: 'copper_grate', count: 4 },
+  },
+  {
+    id: 'copper_bulb',
+    label: '铜灯',
+    pattern: [' C ', 'CGC', ' C '],
+    key: { C: 'item:copper_ingot', G: 'glowstone' },
+    result: { material: 'copper_bulb', count: 1 },
+  },
+  // 涂蜡：蜂巢给铜材封上一层蜡，停止氧化（四个氧化阶段各一条）
+  {
+    id: 'waxed_copper_block',
+    label: '涂蜡铜块',
+    shapeless: ['copper_block', 'item:honeycomb'],
+    result: { material: 'waxed_copper_block', count: 1 },
+  },
+  {
+    id: 'waxed_exposed_copper',
+    label: '涂蜡斑驳铜块',
+    shapeless: ['exposed_copper', 'item:honeycomb'],
+    result: { material: 'waxed_exposed_copper', count: 1 },
+  },
+  {
+    id: 'waxed_weathered_copper',
+    label: '涂蜡锈蚀铜块',
+    shapeless: ['weathered_copper', 'item:honeycomb'],
+    result: { material: 'waxed_weathered_copper', count: 1 },
+  },
+  {
+    id: 'waxed_oxidized_copper',
+    label: '涂蜡氧化铜块',
+    shapeless: ['oxidized_copper', 'item:honeycomb'],
+    result: { material: 'waxed_oxidized_copper', count: 1 },
+  },
+  {
+    // 青铜锄：档位模板没有锄，仅为青铜单独补一条（与青铜工具同一材料）
+    id: 'bronze_hoe',
+    label: '青铜锄',
+    pattern: ['MM', 'S ', 'S '],
+    key: { M: 'item:bronze_ingot', S: 'item:stick' },
+    result: { material: 'item:bronze_hoe', count: 1 },
   },
   {
     id: 'stick',

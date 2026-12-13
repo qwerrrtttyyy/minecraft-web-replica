@@ -7,9 +7,9 @@ import {
   parseSectionKeyInto,
   SECTION_HEIGHT,
   SECTIONS,
-  WORLD_HEIGHT,
   type System,
   sectionKey,
+  WORLD_HEIGHT,
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { EventService } from '../services/events';

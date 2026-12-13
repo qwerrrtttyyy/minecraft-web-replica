@@ -991,9 +991,7 @@ export class PluginService implements Disposable {
         const setupResult = await withSetupTimeout(
           // batchAsync 由 CraftAPI 提供（SAFE_TOP_LEVEL）；若组装根/测试替身未暴露 batchAsync，
           // 退回直接调用 setup，保证插件初始化一定会执行。
-          (base.batchAsync ?? ((fn: () => Promise<unknown>) => fn()))(() =>
-            Promise.resolve(def.setup!(ctx)),
-          ),
+          (base.batchAsync ?? ((fn: () => Promise<unknown>) => fn()))(() => Promise.resolve(def.setup!(ctx))),
           timeoutMs,
           id,
         );

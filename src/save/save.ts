@@ -4,8 +4,8 @@ import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } fro
 import { isPlainRecord } from '../services/plugins/saveBag';
 import { MAX_BLOCK_ID } from '../world/blocks';
 import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
-import { isPlanetSize, type PlanetJourneySave, type WorldDescriptor } from '../world/planet';
 import { type GeneratorVersionId, isGeneratorVersionId, resolveGeneratorVersion } from '../world/generatorVersion';
+import { isPlanetSize, type PlanetJourneySave, type WorldDescriptor } from '../world/planet';
 import { isTerrainMode, isWorldType, type TerrainMode, type WorldType } from '../world/worldTypes';
 
 /**

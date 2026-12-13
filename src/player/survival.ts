@@ -122,6 +122,8 @@ export const ITEMS: Record<string, ItemDefinition> = {
   iron_ingot: { name: 'iron_ingot', label: '铁锭', tile: 'iron_ingot' },
   gold_ingot: { name: 'gold_ingot', label: '金锭', tile: 'gold_ingot' },
   copper_ingot: { name: 'copper_ingot', label: '铜锭', tile: 'copper_ingot' },
+  // 青铜时代：铜锡合金锭，青铜工具 / 盔甲 / 建材的统一材料
+  bronze_ingot: { name: 'bronze_ingot', label: '青铜锭', tile: 'bronze_ingot' },
   diamond: { name: 'diamond', label: '钻石', tile: 'diamond' },
   lapis: { name: 'lapis', label: '青金石', tile: 'lapis' },
   redstone: { name: 'redstone', label: '红石粉', tile: 'redstone' },

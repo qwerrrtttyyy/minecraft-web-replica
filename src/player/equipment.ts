@@ -5,13 +5,13 @@
  * 战斗 / 挖掘接入与 UI 共同读取。命名约定（atlas 纹理注册依赖它）：
  * - 武器 / 工具：`<前缀>_<sword|pickaxe|axe|shovel|hoe>`
  * - 盔甲：`<前缀>_<helmet|chestplate|leggings|boots>`
- * - 前缀：wooden / stone / iron / golden / diamond / leather / copper（仅铜有 hoe）
+ * - 前缀：wooden / stone / iron / golden / diamond / leather / copper / bronze（铜与青铜有 hoe）
  */
 
 export type EquipKind = 'sword' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'helmet' | 'chestplate' | 'leggings' | 'boots';
 
 export type EquipSlot = 'head' | 'chest' | 'legs' | 'feet';
-export type EquipMaterial = 'wood' | 'stone' | 'iron' | 'gold' | 'diamond' | 'leather' | 'copper';
+export type EquipMaterial = 'wood' | 'stone' | 'iron' | 'gold' | 'diamond' | 'leather' | 'copper' | 'bronze';
 export type ToolKind = 'pickaxe' | 'axe' | 'shovel';
 
 export interface EquipmentDef {
@@ -57,6 +57,8 @@ const TOOL_TIERS: Tier[] = [
   { material: 'diamond', prefix: 'diamond', label: '钻石', attack: 7, miningSpeed: 8, durability: 1561 },
   // 铜：数值取石与铁之间（挖掘 4→5→6，耐久 131→190→250），既有档位一字不改
   { material: 'copper', prefix: 'copper', label: '铜', attack: 5, miningSpeed: 5, durability: 190 },
+  // 青铜：铜锡合金，档位落在铁与钻石之间（挖掘 6→7→8，耐久 250→400→1561）
+  { material: 'bronze', prefix: 'bronze', label: '青铜', attack: 6.5, miningSpeed: 7, durability: 400 },
 ];
 
 const TOOL_KINDS: { kind: ToolKind; label: string }[] = [
@@ -123,6 +125,14 @@ const ARMOR_MATERIALS: ArmorMaterial[] = [
     armor: { head: 3, chest: 8, legs: 6, feet: 3 },
     durability: { head: 396, chest: 592, legs: 528, feet: 429 },
   },
+  // 青铜甲：护甲点 17（铁 15、钻石 20 之间），耐久取铁与钻石中间档
+  {
+    material: 'bronze',
+    prefix: 'bronze',
+    label: '青铜',
+    armor: { head: 2, chest: 7, legs: 6, feet: 2 },
+    durability: { head: 220, chest: 320, legs: 300, feet: 240 },
+  },
 ];
 
 const ARMOR_KINDS: { kind: EquipKind; slot: EquipSlot; label: string }[] = [
@@ -163,7 +173,7 @@ function buildEquipment(): Record<string, EquipmentDef> {
       };
     }
   }
-  // 铜锄：现有档位没有锄，只为铜单独补一件，其他材质结构保持不变
+  // 铜锄 / 青铜锄：现有档位没有锄，只为铜与青铜单独补一件，其他材质结构保持不变
   out.copper_hoe = {
     id: 'copper_hoe',
     label: '铜锄',
@@ -173,6 +183,16 @@ function buildEquipment(): Record<string, EquipmentDef> {
     attackTime: ATTACK_TIME_BY_KIND.hoe,
     knockback: KNOCKBACK_BY_KIND.hoe,
     durability: 190,
+  };
+  out.bronze_hoe = {
+    id: 'bronze_hoe',
+    label: '青铜锄',
+    tile: 'bronze_hoe',
+    kind: 'hoe',
+    material: 'bronze',
+    attackTime: ATTACK_TIME_BY_KIND.hoe,
+    knockback: KNOCKBACK_BY_KIND.hoe,
+    durability: 400,
   };
   for (const mat of ARMOR_MATERIALS) {
     for (const kind of ARMOR_KINDS) {

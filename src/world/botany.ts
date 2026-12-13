@@ -1,6 +1,7 @@
 import { type BlockId, blockKey, CHUNK_SIZE, clamp, mulberry32, WORLD_HEIGHT } from '../core/types';
 import type { EventService } from '../services/events';
 import { AIR, type BlockRegistry, MAX_BLOCK_ID } from './blocks';
+import { copperExposedToAir, tickCopperOxidation } from './copperAging';
 import { DEFAULT_PLANT_ENV, modifiers, type PlantEnv, scaledChance } from './ecology';
 import { type PlantRule, type PlantRuleContext, PlantRuleRegistry } from './plantRules';
 import { applyStrain, findCombo, STRAIN_ORDER, STRAINS, type StrainId, strainAt, strainIndexOf } from './plantStrains';
@@ -1049,6 +1050,21 @@ export class Botany {
   // ---------- 调度 ----------
 
   private applyAt(x: number, y: number, z: number, id: BlockId, daylight: number): boolean {
+    // 铜的氧化：暴露在空气中的铜材按概率推进一个阶段；涂蜡方块不在推进表里，天然免疫
+    const copperName = this.registry.get(id).name;
+    const oxidizedTo = tickCopperOxidation({
+      name: copperName,
+      rng: this.rng,
+      weather: this.env.weather,
+      exposed: copperExposedToAir((gx, gy, gz) => this.world.getBlock(gx, gy, gz), x, y, z),
+    });
+    if (oxidizedTo) {
+      const nextId = this.registry.byNameGet(oxidizedTo)?.id;
+      if (nextId && this.world.setBlock(x, y, z, nextId)) {
+        this.events?.emit('copper:oxidize', { x, y, z, from: copperName, to: oxidizedTo });
+        return true;
+      }
+    }
     // 先充 / 放能：能量不足的植物本轮不会生长；环境长期不适会直接枯死
     if (this.traits.has(id) && !this.charge(x, y, z, id, daylight)) return true;
 

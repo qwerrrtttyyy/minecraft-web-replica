@@ -70,10 +70,11 @@ describe('mesher-hotspot', () => {
      * （地表干裂土 + 枯草装饰），opaque 顶点数 133020 → 133324，其余通道不变。
      * 1.6.7 集成：草原生态给 plains / savanna 增加地表花被与干草结构（+876），
      * 山地之王 / 遥远的地平线又改写出生区群系谓词（-380），合并实测 133820；
-     * 透明 / 水通道不变，几何与 mesher 算法未动，属内容批次正常漂移。
+     * 1.6.8「铜矿工艺与青铜时代」：青铜遗迹结构给 fixture 区追加铜材地面与 bronze 块，
+     * 实测 133908（+88）；透明 / 水通道不变，几何与 mesher 算法未动，属内容批次正常漂移。
      */
     const EXPECTED_VERTICES: Record<string, number> = {
-      opaque: 133820,
+      opaque: 133908,
       emissive: 0,
       transparent: 552,
       water: 7832,

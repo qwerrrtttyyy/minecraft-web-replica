@@ -251,6 +251,8 @@ export const NEW_ITEMS: Record<string, { food?: number }> = {
   iron_ingot: {},
   gold_ingot: {},
   copper_ingot: {},
+  // 青铜时代：合金锭不可食，只作材料
+  bronze_ingot: {},
   diamond: {},
   lapis: {},
   redstone: {},

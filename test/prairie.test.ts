@@ -110,8 +110,8 @@ describe('prairie', () => {
 
     // == 3. 结构 ==
     ok(
-      'STRUCTURE_KINDS 末位追加三项且顺序固定',
-      STRUCTURE_KINDS.slice(-3).join(',') === 'haystack,abandoned_barn,ranch_paddock',
+      'STRUCTURE_KINDS 顺序固定，草原三项之后追加青铜遗迹',
+      STRUCTURE_KINDS.slice(-4).join(',') === 'haystack,abandoned_barn,ranch_paddock,bronze_ruin',
     );
     ok(
       '三种结构的网格 / 概率 / 盐 / 下挖深度入账本',

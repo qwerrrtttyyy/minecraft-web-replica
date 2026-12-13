@@ -20,7 +20,9 @@ export type StructureKind =
   // v1.6.5 草原生态
   | 'haystack'
   | 'abandoned_barn'
-  | 'ranch_paddock';
+  | 'ranch_paddock'
+  // 铜矿工艺与青铜时代
+  | 'bronze_ruin';
 /** 村庄设施部件：不走 STRUCTURE_KINDS 的网格判定，由村庄布局直接摆放 */
 export type StructurePartKind = StructureKind | 'village_well' | 'village_lamp';
 
@@ -66,6 +68,8 @@ export const STRUCTURE_KINDS: readonly StructureKind[] = [
   'haystack',
   'abandoned_barn',
   'ranch_paddock',
+  // 铜矿工艺与青铜时代
+  'bronze_ruin',
 ];
 
 const OAK: StructurePalette = {
@@ -226,6 +230,15 @@ export const WASTELAND_RUIN_PALETTE: StructurePalette = {
   light: 'wisp_lantern',
 };
 
+/** 铜矿工艺与青铜时代：青铜遗迹——古铸造场残垣，铜材与青铜块记录失落的合金工艺 */
+export const BRONZE_RUIN_PALETTE: StructurePalette = {
+  wall: 'stone_bricks',
+  floor: 'cut_copper',
+  roof: 'bronze_block',
+  accent: 'oxidized_copper',
+  light: 'copper_bulb',
+};
+
 export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   village_house: 64,
   mineshaft: 96,
@@ -237,6 +250,7 @@ export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   haystack: 64,
   abandoned_barn: 96,
   ranch_paddock: 96,
+  bronze_ruin: 112,
 };
 export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   // 村庄簇上线后孤屋降频：多栋成村由 VILLAGE 网格负责，孤屋只做点缀
@@ -251,6 +265,8 @@ export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   haystack: 0.16,
   abandoned_barn: 0.2,
   ranch_paddock: 0.22,
+  // 青铜遗迹：稀有探索目标，112 格网格里约 18% 的格子有一座
+  bronze_ruin: 0.18,
 };
 export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   village_house: 0x1d01,
@@ -263,6 +279,7 @@ export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   haystack: 0x1d08,
   abandoned_barn: 0x1d09,
   ranch_paddock: 0x1d0a,
+  bronze_ruin: 0x1d0b,
 };
 export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   village_house: 0,
@@ -275,6 +292,7 @@ export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   haystack: 0,
   abandoned_barn: 0,
   ranch_paddock: 0,
+  bronze_ruin: 0,
 };
 
 /** 无表群系（含插件新群系）回退橡木，不因缺色板跳过结构 */
@@ -519,6 +537,47 @@ export function buildStructure(kind: StructureKind, palette: StructurePalette): 
     return { kind, width: 7, height: 4, depth: 7, blocks };
   }
 
+  if (kind === 'bronze_ruin') {
+    // 7×7 青铜遗迹：古铸造场残垣——石砖墙、铜材地面、中央青铜祭坛与孔雀石矿。
+    // 墙体按周期缺口跳格，西北角整段坍塌，保留两根半截铜柱。
+    for (let dz = 0; dz < 7; dz++) {
+      for (let dx = 0; dx < 7; dx++) {
+        const pattern = (dx + dz) % 5 === 0;
+        put(dx, 0, dz, pattern ? palette.accent : palette.floor);
+      }
+    }
+    for (let dy = 1; dy <= 2; dy++) {
+      for (let dx = 0; dx < 7; dx++) {
+        for (const dz of [0, 6]) {
+          if (dx >= 4 && dz === 6) continue; // 西北角坍塌
+          if ((dx + dy * 2) % 4 === 0) continue;
+          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
+        }
+      }
+      for (let dz = 1; dz < 7; dz++) {
+        for (const dx of [0, 6]) {
+          if ((dz + dy * 2) % 4 === 0) continue;
+          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
+        }
+      }
+    }
+    // 中央青铜祭坛：青铜块基座 + 孔雀石矿石，四周铜灯照明
+    put(3, 1, 3, 'bronze_block');
+    put(3, 2, 3, 'malachite_ore');
+    put(2, 1, 2, 'furnace');
+    put(4, 1, 4, 'crafting_table');
+    put(2, 1, 4, 'cut_copper');
+    put(4, 1, 2, 'waxed_copper_block');
+    put(1, 1, 1, palette.light);
+    put(5, 1, 5, palette.light);
+    // 坍塌侧的半截铜柱：西北角只剩两根高低柱
+    put(4, 1, 6, palette.roof);
+    put(4, 2, 6, palette.roof);
+    put(6, 1, 6, palette.roof);
+    put(6, 1, 5, 'exposed_copper');
+    return { kind, width: 7, height: 4, depth: 7, blocks };
+  }
+
   if (kind === 'haystack') {
     // 圆锥形干草堆：3×3 底 + 2×2 中层 + 单顶，全部用干草捆
     for (let dz = 0; dz < 3; dz++) {
@@ -631,6 +690,7 @@ export const STRUCTURE_BLOCK_NAMES: ReadonlySet<string> = new Set([
         OCEAN_RUINS_PALETTE,
         TROPIC_RUIN_PALETTE,
         WASTELAND_RUIN_PALETTE,
+        BRONZE_RUIN_PALETTE,
       ]),
     ].flatMap((palette) => buildStructure(kind, palette).blocks.map((b) => b.block)),
   ),

@@ -91,17 +91,18 @@ export const AIR: BlockId = 0;
  * 230~255 已被「热带风光」内置方块占满，256~280 为「荒芜的大陆」，
  * 281~290 为「沙漠与绿洲」，291~294 为「草原生态」，295~306 为「山地之王 + 遥远的地平线」
  * （`gneiss` 295 … `skerry_coral` 306），307~314 留给内置插件 `core:sway-plants`
- * （风苇 307 … 风郁金香 314）——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 315（容量 65221）。
+ * （风苇 307 … 风郁金香 314），315~332 为「铜矿工艺与青铜时代」
+ * （`exposed_copper` 315 … `malachite_ore` 332）——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 333（容量 65203）。
  */
-export const MOD_BLOCK_ID_START = 315;
+export const MOD_BLOCK_ID_START = 333;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（315~65535，共 65221 个） */
+/** mod 方块槽位总数（333~65535，共 65203 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -1434,4 +1435,49 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   plant('ridge_heather', '脊石南', undefined, { id: 304 });
   cube('skerry_sand', '礁砂', {}, { id: 305, sound: 'sand', hardness: 0.5, falling: true });
   cube('skerry_coral', '礁珊瑚', {}, { id: 306, sound: 'stone', hardness: 1.2 });
+  // ---- 铜矿工艺与青铜时代（1.6.8，id 315~332 末位追加，旧存档 edits 差分保持有效） ----
+  // 飘摇的植物插件段 307~314 之后，本段从 315 起、孔雀石矿石收尾于 332；
+  // mod 分配器起点随之后移到 333（容量 65203）。
+  // 铜的氧化：铜块 → 斑驳 → 锈蚀 → 氧化，随机刻推进；涂蜡后不再氧化（配方见 crafting.ts）
+  cube('exposed_copper', '斑驳铜块', {}, { id: 315, hardness: 3, sound: 'stone' });
+  cube('weathered_copper', '锈蚀铜块', {}, { id: 316, hardness: 3, sound: 'stone' });
+  cube('oxidized_copper', '氧化铜块', {}, { id: 317, hardness: 3, sound: 'stone' });
+  cube('waxed_copper_block', '涂蜡铜块', {}, { id: 318, hardness: 3, sound: 'stone' });
+  cube('waxed_exposed_copper', '涂蜡斑驳铜块', {}, { id: 319, hardness: 3, sound: 'stone' });
+  cube('waxed_weathered_copper', '涂蜡锈蚀铜块', {}, { id: 320, hardness: 3, sound: 'stone' });
+  cube('waxed_oxidized_copper', '涂蜡氧化铜块', {}, { id: 321, hardness: 3, sound: 'stone' });
+  // 切制铜：比整块铜更精细的板材，同样会沿四个氧化阶段推进
+  cube('cut_copper', '切制铜块', {}, { id: 322, hardness: 3, sound: 'stone' });
+  cube('exposed_cut_copper', '斑驳切制铜块', {}, { id: 323, hardness: 3, sound: 'stone' });
+  cube('weathered_cut_copper', '锈蚀切制铜块', {}, { id: 324, hardness: 3, sound: 'stone' });
+  cube('oxidized_cut_copper', '氧化切制铜块', {}, { id: 325, hardness: 3, sound: 'stone' });
+  // 铜格栅：带孔洞的半透明建材（孔洞由纹理 alpha 实现，不遮挡视线）
+  cube(
+    'copper_grate',
+    '铜格栅',
+    {},
+    {
+      id: 326,
+      opaque: false,
+      transparentPass: true,
+      cullSame: true,
+      sound: 'stone',
+      hardness: 3,
+      drops: [{ name: 'self' }],
+    },
+  );
+  // 铜灯：铜壳包裹的萤石芯，铜工艺的照明成品
+  cube('copper_bulb', '铜灯', {}, { id: 327, lightEmission: 15, sound: 'glass', hardness: 3 });
+  cube('chiseled_copper', '錾制铜块', {}, { id: 328, hardness: 3, sound: 'stone' });
+  // 青铜建材：铜锡合金的成品，硬度高于铜、低于铁
+  cube('bronze_block', '青铜块', {}, { id: 329, hardness: 4, sound: 'stone' });
+  cube('cut_bronze', '切制青铜块', {}, { id: 330, hardness: 4, sound: 'stone' });
+  cube('chiseled_bronze', '錾制青铜块', {}, { id: 331, hardness: 4, sound: 'stone' });
+  // 孔雀石：铜的伴生矿，绿色条带状，破坏后直接掉粗铜（比铜矿石更慷慨）
+  cube(
+    'malachite_ore',
+    '孔雀石矿石',
+    {},
+    { id: 332, hardness: 2.5, drops: [{ name: 'item:raw_copper', min: 2, max: 3 }] },
+  );
 }

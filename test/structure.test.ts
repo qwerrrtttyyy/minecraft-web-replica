@@ -34,6 +34,7 @@ describe('structure', () => {
       OCEAN_RUINS_PALETTE,
       TROPIC_RUIN_PALETTE,
       WASTELAND_RUIN_PALETTE,
+      BRONZE_RUIN_PALETTE,
       paletteFor,
       buildStructure,
       STRUCTURE_BLOCK_NAMES,
@@ -104,7 +105,7 @@ describe('structure', () => {
 
     // 1) 模板种类与常量
     ok(
-      '十种结构种类顺序固定（深邃之海追加沉船 / 海底遗迹，热带风光追加火山遗迹，荒芜的大陆追加荒芜遗迹，草原生态追加草垛 / 谷仓 / 牧场围栏）',
+      '十一种结构种类顺序固定（深邃之海追加沉船 / 海底遗迹，热带风光追加火山遗迹，荒芜的大陆追加荒芜遗迹，草原生态追加草垛 / 谷仓 / 牧场围栏，青铜时代追加青铜遗迹）',
       assert.deepStrictEqual(STRUCTURE_KINDS, [
         'village_house',
         'mineshaft',
@@ -116,6 +117,7 @@ describe('structure', () => {
         'haystack',
         'abandoned_barn',
         'ranch_paddock',
+        'bronze_ruin',
       ]) === undefined,
     );
     ok(
@@ -207,6 +209,7 @@ describe('structure', () => {
           OCEAN_RUINS_PALETTE,
           TROPIC_RUIN_PALETTE,
           WASTELAND_RUIN_PALETTE,
+          BRONZE_RUIN_PALETTE,
         ]),
       ];
       for (const kind of STRUCTURE_KINDS) {

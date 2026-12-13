@@ -30,6 +30,7 @@ const SOUND_TOOL: Record<SoundMaterial, ToolKind | null> = {
 const HARVEST_TIERS: Record<string, number> = {
   coal_ore: 1,
   copper_ore: 1,
+  malachite_ore: 1,
   tin_ore: 1,
   iron_ore: 2,
   lapis_ore: 2,
@@ -49,6 +50,8 @@ const MATERIAL_TIERS: Record<EquipMaterial, number> = {
   stone: 2,
   copper: 2,
   iron: 3,
+  // 青铜：合金档位介于铁与钻石之间，但黑曜石仍需钻石镐，故采集等级与铁同为 3
+  bronze: 3,
   diamond: 4,
   leather: 0,
 };
