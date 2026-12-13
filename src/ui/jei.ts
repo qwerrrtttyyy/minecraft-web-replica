@@ -101,6 +101,11 @@ export class JeiPanel {
     return this.root.style.display !== 'none';
   }
 
+  /** 组装根在全部系统就绪后重绑真实宿主（构建期只有占位宿主） */
+  setHost(host: JeiHost) {
+    this.host = host;
+  }
+
   show() {
     this.selected = null;
     this.searchEl.value = '';

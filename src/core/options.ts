@@ -196,6 +196,18 @@ export function isGenThreads(v: unknown): v is GenThreads {
 }
 
 /**
+ * 移动端覆盖的默认值（桌面端与 DEFAULT_OPTIONS 一致）。
+ * 组装根的「读档」「重置设置」「导入设置」三处必须共用这一份，否则重置后移动端会退回桌面默认值。
+ */
+export function mobileDefaultOptions(isMobile: boolean): Partial<Options> {
+  return {
+    renderDistance: isMobile ? 3 : 5,
+    autoJump: isMobile,
+    landscapeMode: isMobile,
+  };
+}
+
+/**
  * 读取设置：本地无记录时用 fallback（用于区分桌面 / 移动端的默认值）。
  * 单字段损坏只丢该字段，不会整份退回默认。
  */

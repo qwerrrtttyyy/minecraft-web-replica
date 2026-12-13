@@ -92,20 +92,20 @@ export function buildSystems(
   // 前置声明：warmth 的 environmentPenalty 延迟读 weather.current，后续赋值。
   let weather!: WeatherSystem;
 
-  /** 各灾害强度闭包（由对应系统更新，供其他系统 observe 读取） */
-  const coldWaveIntensityValue = 0;
-  const heatWaveIntensityValue = 0;
-  const dustStormIntensityValue = 0;
-  const sandStormIntensityValue = 0;
-  const coldWaveIntensity = () => coldWaveIntensityValue;
-  const heatWaveIntensity = () => heatWaveIntensityValue;
-  const dustStormIntensity = () => dustStormIntensityValue;
-  const sandStormIntensity = () => sandStormIntensityValue;
-
   const coldWave = new ColdWaveSystem({ seed, getTime: () => ({ dayCount: skyDayCount() }), events });
   const heatWave = new HeatWaveSystem({ seed, getTime: () => ({ dayCount: skyDayCount() }), events });
   const dustStorm = new DustStormSystem({ seed, getTime: () => ({ dayCount: skyDayCount() }), events });
   const sandStorm = new SandStormSystem({ seed, getTime: () => ({ dayCount: skyDayCount() }), events });
+
+  /**
+   * 各灾害强度闭包：直接读对应系统的 `current.intensity`（唯一真源）。
+   * 温暖 / 寒冷 / 炎热 / 干旱 / 沙漠热 / 天气（暴风雪）/ HUD 都经这里取值，
+   * 因此灾害系统的 phase 推进后必须当帧对玩法生效。
+   */
+  const coldWaveIntensity = () => coldWave.current.intensity;
+  const heatWaveIntensity = () => heatWave.current.intensity;
+  const dustStormIntensity = () => dustStorm.current.intensity;
+  const sandStormIntensity = () => sandStorm.current.intensity;
 
   const geology = new GeologySystem({
     seed,

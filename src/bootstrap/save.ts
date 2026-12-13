@@ -33,12 +33,18 @@ export interface SaveParts {
   lastSaveFailToastAt: { value: number };
   suppressUnloadSave: { value: boolean };
   saveAcc: { value: number };
-  /** 合成宿主的真实背包转换，供 ui 层覆盖占位 */
+  /** 距上次成功保存之后是否又产生过编辑（编辑 / 设置变更 / 交易结算等） */
+  isDirty: () => boolean;
+  /** 当前存档提供方（CraftAPI.save.setProvider 可在运行期替换） */
+  getProvider: () => ISaveProvider;
+  setProvider: (p: ISaveProvider) => void;
+  /** 合成 / 交易 / 营火 / 熔炉共用的真实背包转换，供 ui 层覆盖占位 */
   craftingHost: {
     getMaterials(): { material: string; count: number }[];
     take(material: string): boolean;
     giveBack(material: string): void;
     produce(material: string, count: number): boolean;
+    canProduce(material: string): boolean;
   };
 }
 
@@ -128,24 +134,31 @@ export async function buildSave(
   };
 
   const dirtyVersion = { value: 0 };
+  /** 最近一次成功保存所覆盖的 dirtyVersion（保存期间产生的新编辑不会被旧回调清掉） */
+  const savedVersion = { value: 0 };
   const saveSeq = { value: 0 };
   const lastSaveOkAtRef = { value: 0 };
   const lastSaveFailToastAtRef = { value: 0 };
   const saveAccRef = { value: 0 };
   const suppressUnloadSave = { value: false };
+  const providerRef = { value: provider };
 
   const markDirty = (): void => {
     dirtyVersion.value++;
   };
 
+  const isDirty = (): boolean => dirtyVersion.value > savedVersion.value;
+
   const saveNow = (): void => {
     const data = collectSave();
     const seq = ++saveSeq.value;
-    provider
+    const versionAtStart = dirtyVersion.value;
+    providerRef.value
       .save(data)
       .then((bytes) => {
         if (seq !== saveSeq.value) return;
-        // dirtySave 标记由 main.ts 维护；此处仅记录本次保存成功时间
+        // 只认最新一次保存：被覆盖的旧保存回调不得推进 savedVersion
+        savedVersion.value = versionAtStart;
         lastSaveOkAtRef.value = Date.now();
         events.emit('save:done', { bytes: typeof bytes === 'number' ? bytes : 0 });
       })
@@ -166,7 +179,7 @@ export async function buildSave(
         sessionStorage.setItem('mc-ts-save-warnings', JSON.stringify(warnings));
       }
     }
-    await provider.save(normalized);
+    await providerRef.value.save(normalized);
     suppressUnloadSave.value = true;
     location.reload();
   };
@@ -206,6 +219,12 @@ export async function buildSave(
       else survival.addItem(stack.id, count);
       return true;
     },
+    canProduce(material: string): boolean {
+      const stack = materialToStack(material, worldParts.registry);
+      if (!stack) return false;
+      const key = stack.kind === 'block' ? `b:${stack.id}` : `i:${stack.id}`;
+      return survival.countKey(key) + 1 <= 999;
+    },
   };
 
   return {
@@ -220,6 +239,11 @@ export async function buildSave(
     lastSaveFailToastAt: lastSaveFailToastAtRef,
     suppressUnloadSave,
     saveAcc: saveAccRef,
+    isDirty,
+    getProvider: () => providerRef.value,
+    setProvider: (p: ISaveProvider) => {
+      providerRef.value = p;
+    },
     craftingHost,
   };
 }

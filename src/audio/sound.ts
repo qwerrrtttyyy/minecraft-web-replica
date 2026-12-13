@@ -68,6 +68,11 @@ export class SoundEngine {
     this.applyRain();
   }
 
+  /** 最近一次写入的雨声强度（0~1）；运行时诊断按「实际写入值」核对 */
+  get rainIntensity(): number {
+    return this.rainLevel;
+  }
+
   private applyRain(): void {
     if (!this.ctx || !this.rainGain) return;
     const target = this.enabled ? this.rainLevel * 0.12 : 0;

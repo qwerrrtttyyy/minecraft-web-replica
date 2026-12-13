@@ -1,5 +1,5 @@
 /**
- * 调度接线静态回归：`main.ts` 的 gameplay 调度项里，实体推进只能有一份。
+ * 调度接线静态回归：`main.ts` 的 gameplay 系统闭包里，实体推进只能有一份。
  *
  * 背景（1.6.7 集成事故）：`mode === 'playing'` 分支内先写了一份
  * `aiService.update` / `entities.update` / 篮球拾取 / `maintainPopulation`，
@@ -7,6 +7,7 @@
  * 移动速度、攻击冷却全部翻倍，而单测与冒烟都看不出来（画面正常，只是快）。
  *
  * 这类「同一系统被接两次」的问题只能靠结构断言兜住：直接读源码，钉住调用次数。
+ * 调度项的阶段 / 优先级注册集中在 `src/bootstrap/frame.ts`，因此同时钉住「只注册一次」。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,17 +15,15 @@ import { describe, it } from 'vitest';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const mainSrc = fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8');
+const frameSrc = fs.readFileSync(path.join(root, 'src/bootstrap/frame.ts'), 'utf8');
 
-/** 截出 `name: 'gameplay'` 那个 scheduler.add({...}) 项（到下一个 scheduler.add 为止） */
+/** 截出 main.ts 里 `gameplay` 系统闭包（到下一个系统闭包 `wind:` 为止） */
 const gameplayBlock = (() => {
-  const start = mainSrc.indexOf("name: 'gameplay'");
+  const start = mainSrc.indexOf('gameplay: (dt');
   if (start < 0) return '';
-  const end = mainSrc.indexOf('scheduler.add(', start);
-  // gameplay 恰好是最后一个调度项时 end < 0：此时截到文件尾是正确行为，
-  // 但必须保证块内没有别的 scheduler.add —— 否则说明截取边界错了。
-  const block = mainSrc.slice(start, end < 0 ? undefined : end);
-  if (block.includes('scheduler.add(')) return '';
-  return block;
+  const end = mainSrc.indexOf('wind: (dt', start);
+  if (end < 0) return '';
+  return mainSrc.slice(start, end);
 })();
 
 describe('scheduler-wiring', () => {
@@ -32,7 +31,12 @@ describe('scheduler-wiring', () => {
     const assert = await import('node:assert');
     const count = (re) => (gameplayBlock.match(re) ?? []).length;
 
-    assert.ok(gameplayBlock.length > 0, 'main.ts 必须存在 name: gameplay 的调度项');
+    assert.ok(gameplayBlock.length > 0, 'main.ts 必须存在 gameplay 系统闭包');
+    assert.equal(
+      (frameSrc.match(/name: 'gameplay'/g) ?? []).length,
+      1,
+      'frame.ts 必须且只能注册一次 name: gameplay 的调度项',
+    );
 
     const aiCalls = count(/aiService\.update\(/g);
     const entityCalls = count(/entities\.update\(/g);

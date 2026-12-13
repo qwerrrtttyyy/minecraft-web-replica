@@ -26,6 +26,7 @@ export const SUITES = [
   // ---- 1. 静态门禁 ----
   { id: 'version', group: 'gate', cmd: 'npm run check:version', label: '双轨版本一致性' },
   { id: 'docs', group: 'gate', cmd: 'npm run check:docs', label: '文档一致性门禁' },
+  { id: 'boot-stubs', group: 'gate', cmd: 'npm run check:boot', label: '组装根空桩门禁（占位 / 漏接线）' },
   {
     id: 'mods-static',
     group: 'gate',
@@ -97,6 +98,12 @@ export const SUITES = [
   { id: 'section', group: 'engine', cmd: 'npm run test:section', label: '16³ section 调度' },
   { id: 'services', group: 'engine', cmd: 'npm run test:services', label: '容器 / 事件 / 插件 / 存档校验' },
   { id: 'diagnostics', group: 'engine', cmd: 'npm run test:diagnostics', label: '运行时诊断注入回归' },
+  {
+    id: 'boot-wiring',
+    group: 'engine',
+    cmd: 'npm run test:boot-wiring',
+    label: '组装根接线回归（门禁自检 / 门面 / 诊断快照）',
+  },
   { id: 'weather', group: 'engine', cmd: 'npm run test:weather', label: '天候 / 季节 / 冻伤' },
   { id: 'cold-wave', group: 'engine', cmd: 'npm run test:cold-wave', label: '极寒寒潮 / 事件 / 冻伤加剧' },
   { id: 'worker-pool', group: 'engine', cmd: 'npm run test:worker-pool', label: 'Worker 池退回与配置同步' },

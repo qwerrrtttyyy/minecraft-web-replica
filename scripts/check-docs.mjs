@@ -21,6 +21,13 @@ const changelog = read('CHANGELOG.md');
 const suites = read('scripts/test-suites.mjs');
 const architecture = read('docs/ARCHITECTURE.md');
 const generatorSrc = read('src/world/generator.ts');
+const blocksSrc = read('src/world/blocks.ts');
+const blocksAtlas = read('docs/experience/blocks-atlas.md');
+
+/** 方块 id 真源：mod 分配器起点 + 内置方块显式 id 的最大值（`reg('name', { id: N, hardness … })`） */
+const MOD_BLOCK_ID_START = Number(blocksSrc.match(/export const MOD_BLOCK_ID_START\s*=\s*(\d+)/)?.[1]);
+const builtinIds = [...blocksSrc.matchAll(/\{\s*id:\s*(\d+),\s*hardness/g)].map((m) => Number(m[1]));
+const MAX_BUILTIN_ID = builtinIds.length ? Math.max(...builtinIds) : Number.NaN;
 /** 1.6.7 起 BiomeId 与群系表拆到 terrainTypes.ts（generator.ts 只做 re-export），两处都认 */
 const terrainTypesSrc = existsSync('src/world/terrainTypes.ts') ? read('src/world/terrainTypes.ts') : '';
 
@@ -114,7 +121,22 @@ const checks = [
     `文档指向不存在的测试脚本：${missingTestRefs.map(([d, p]) => `${d} → ${p}`).join('；')}`,
   ],
   ['README 写明内置方块 296 种', /\*\*296\*\*|296 种|共 296/.test(readme), 'README 应写明内置方块 296 种'],
-  ['README 写明最大方块 id 332', /最大 id 332/.test(readme), 'README 应写明最大 id 332'],
+  [
+    '方块 id 真源可解析（MOD_BLOCK_ID_START 与内置最大 id）',
+    Number.isInteger(MOD_BLOCK_ID_START) && MAX_BUILTIN_ID > 0 && MAX_BUILTIN_ID < MOD_BLOCK_ID_START,
+    'src/world/blocks.ts 解析不出 MOD_BLOCK_ID_START 或内置最大 id（或内置最大 id 不小于 mod 起点）',
+  ],
+  [
+    `README 写明最大方块 id ${MAX_BUILTIN_ID}（真源推导）`,
+    new RegExp(`最大 id ${MAX_BUILTIN_ID}`).test(readme),
+    `README 应写明最大 id ${MAX_BUILTIN_ID}`,
+  ],
+  [
+    `experience/blocks-atlas 写明最大 id ${MAX_BUILTIN_ID} 与 mod 起点 ${MOD_BLOCK_ID_START}（真源推导）`,
+    new RegExp(`最大 id 为 \\*\\*${MAX_BUILTIN_ID}\\*\\*`).test(blocksAtlas) &&
+      blocksAtlas.includes(`当前 ${MOD_BLOCK_ID_START}`),
+    `docs/experience/blocks-atlas.md 应写明「最大 id 为 **${MAX_BUILTIN_ID}**」与「当前 ${MOD_BLOCK_ID_START}」`,
+  ],
   ['README 已登记 test:wind', readme.includes('test:wind'), 'README 测试表应包含 test:wind'],
   ['README 已登记 test:bee', readme.includes('test:bee'), 'README 测试表应包含 test:bee'],
   ['README 已登记 test:ocean', readme.includes('test:ocean'), 'README 测试表应包含 test:ocean'],
@@ -124,14 +146,23 @@ const checks = [
   ['AGENTS 写明 28 种植物', /28 种/.test(agents), 'AGENTS 应写明 28 种植物'],
   ['AGENTS 写明新花卉 id 190~197', /190~197/.test(agents), 'AGENTS 应写明新花卉 id 190~197'],
   ['AGENTS 写明深邃之海段 id 201~229', /201~229/.test(agents), 'AGENTS 应写明深邃之海 id 段'],
-  ['AGENTS 写明下一个内置 id 从 333 起', /从 333 起|从 \*\*333\*\* 起/.test(agents), 'AGENTS 应写明新内置从 333 起'],
+  [
+    `AGENTS 写明下一个内置 id 从 ${MOD_BLOCK_ID_START} 起（真源推导）`,
+    new RegExp(`从 ${MOD_BLOCK_ID_START} 起|从 \\*\\*${MOD_BLOCK_ID_START}\\*\\* 起`).test(agents),
+    `AGENTS 应写明新内置从 ${MOD_BLOCK_ID_START} 起`,
+  ],
+  [
+    `AGENTS 写明 mod 起点 MOD_BLOCK_ID_START = ${MOD_BLOCK_ID_START}（真源推导）`,
+    agents.includes(`MOD_BLOCK_ID_START = ${MOD_BLOCK_ID_START}`),
+    `AGENTS 应写明 MOD_BLOCK_ID_START = ${MOD_BLOCK_ID_START}`,
+  ],
   ['AGENTS 写明内置插件段 id 307~314', /307~314/.test(agents), 'AGENTS 应写明飘摇的植物 id 段 307~314'],
   ['AGENTS 写明荒芜的大陆段 id 256~280', /256~280/.test(agents), 'AGENTS 应写明荒芜的大陆 id 段'],
   ['AGENTS 写明沙漠与绿洲段 id 281~290', /281~290/.test(agents), 'AGENTS 应写明沙漠与绿洲 id 段'],
   ['AGENTS 写明草原生态段 id 291~294', /291~294/.test(agents), 'AGENTS 应写明草原生态 id 段'],
   ['AGENTS 写明山地之王 / 遥远的地平线段 id 295~306', /295~306/.test(agents), 'AGENTS 应写明 295~306 id 段'],
   ['AGENTS 写明铜矿工艺与青铜时代段 id 315~332', /315~332/.test(agents), 'AGENTS 应写明 315~332 id 段'],
-  ['AGENTS 写明 mod 起点顺延到 333', /333/.test(agents), 'AGENTS 应写明 mod 起点顺延到 333'],
+  ['AGENTS 写明 mod 起点顺延到 333', agents.includes('容量 **65203**'), 'AGENTS 应写明 mod 容量 65203'],
   ['TESTING 已登记 test:wind', testing.includes('test:wind'), 'docs/TESTING.md 应包含 test:wind'],
   ['TESTING 已登记 test:bee', testing.includes('test:bee'), 'docs/TESTING.md 应包含 test:bee'],
   ['TESTING 已登记 test:ids', testing.includes('test:ids'), 'docs/TESTING.md 应包含 test:ids'],

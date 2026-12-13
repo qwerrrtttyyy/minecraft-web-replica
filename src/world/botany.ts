@@ -763,6 +763,18 @@ export class Botany {
   }
 
   /**
+   * 能量越界条目数（运行时诊断用）：非有限值或落在 [0, 100] 之外的条目。
+   * 正常应恒为 0；恢复存档后若出现非 0，说明序列化 / 钳制路径漏了一处。
+   */
+  invalidEnergyCount(): number {
+    let invalid = 0;
+    for (const st of this.energy.values()) {
+      if (!Number.isFinite(st.energy) || st.energy < 0 || st.energy > 100) invalid++;
+    }
+    return invalid;
+  }
+
+  /**
    * 采集蓄能植物：能量达到开花阈值才产出。
    * - use：右键采集，浆果丛会退回未成熟状态；
    * - break：破坏时结算，方块即将被移除。

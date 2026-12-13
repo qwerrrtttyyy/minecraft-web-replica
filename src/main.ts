@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { buildApi } from './bootstrap/api';
 import { buildBase, rawFrameMs } from './bootstrap/base';
 import type { BootstrapCtx } from './bootstrap/ctx';
+import { collectDiagnosticSnapshot, type DiagnosticsDeps } from './bootstrap/diagnostics';
 import { buildEntities } from './bootstrap/entities';
 import { buildSave } from './bootstrap/save';
 import { buildSurvival } from './bootstrap/survival';
@@ -12,10 +13,11 @@ import { buildSystems } from './bootstrap/systems';
 import { buildUI } from './bootstrap/ui';
 import { type WireState, wireAll } from './bootstrap/wire';
 import { buildWorld } from './bootstrap/world';
-import { isPostFxPreset, loadOptions, type Options, persistOptions } from './core/options';
+import { isPostFxPreset, loadOptions, mobileDefaultOptions, type Options, persistOptions } from './core/options';
 import { GEO } from './core/tuning';
 import { type BlockId, blockKey, clamp, type GameMode } from './core/types';
 import { RELEASE, VERSION } from './core/version';
+import { traderOffers, villagerOffers } from './core/village';
 import { createBench } from './diagnostics/bench';
 import { DiagnosticsRunner } from './diagnostics/RuntimeDiagnostics';
 import { canPickup } from './entity/basketball';
@@ -41,7 +43,7 @@ import type { ColdWavePhase } from './world/coldWave';
 import { seasonAt, weatherAt } from './world/ecology';
 import type { GeoPhase } from './world/geology';
 import { normalizeWorldDescriptor, type WorldDescriptor } from './world/planet';
-import type { WeatherKind } from './world/weather';
+import { type WeatherKind, weatherFactor } from './world/weather';
 import type { TerrainMode, WorldType } from './world/worldTypes';
 
 /**
@@ -182,11 +184,7 @@ async function boot() {
     gameMode = 'creative';
     seed = Number(qs.get('seed')) || 2026;
   }
-  const mobileDefaults = () => ({
-    renderDistance: isMobile ? 3 : 5,
-    autoJump: isMobile,
-    landscapeMode: isMobile,
-  });
+  const mobileDefaults = () => mobileDefaultOptions(isMobile);
   const settings: Options = loadOptions({
     ...mobileDefaults(),
     sound: saved?.settings?.sound ?? true,
@@ -199,9 +197,12 @@ async function boot() {
   sound.setEnabled(settings.sound);
   plugins.setExperimental(settings.experimental);
   if (qs.get('terrain') === 'density') settings.densityTerrain = true;
-  const postParam2 = qs.get('post');
-  const _urlPostFx = isPostFxPreset(postParam2) ? postParam2 : null;
-  void _urlPostFx;
+  // 调试参数 ?post=<preset> 覆盖后处理预设（写入设置，后续保存 / 全量应用都以它为准）
+  const postParam = qs.get('post');
+  if (isPostFxPreset(postParam)) {
+    settings.postFx = postParam;
+    postFx.setPreset(postParam);
+  }
   const legacyWater = waterParam === 'legacy';
   let worldType: WorldType;
   let terrainMode: TerrainMode;
@@ -220,13 +221,6 @@ async function boot() {
     terrainMode = saved?.terrainMode ?? (settings.densityTerrain ? 'density' : 'heightfield');
   }
   const packedLighting = lightingParam !== 'float2';
-  const activeTexturePackName = '经典（程序化）';
-  const texturePackImportSeq = 0;
-  const texturePackImportQueue = Promise.resolve();
-  void legacyWater;
-  void activeTexturePackName;
-  void texturePackImportSeq;
-  void texturePackImportQueue;
 
   const applyVanillaUI = (v: boolean) => {
     uiRoot.classList.toggle('vanilla-ui', v);
@@ -270,7 +264,6 @@ async function boot() {
     plugins.setExperimental(v);
     void syncRustV2(v);
   };
-  void setExperimental;
 
   const ctx: BootstrapCtx = {
     engine,
@@ -325,9 +318,7 @@ async function boot() {
   const entitiesBuild = buildEntities(ctx, base, worldBuild, { seed, survival, hotbar });
   const { entities, aiService, drops, arrows, falling, tntList, player } = entitiesBuild;
 
-  let photo: PhotoMode | null;
-
-  const uiBuild = buildUI(ctx, base, worldBuild, survivalBuild, entitiesBuild);
+  const uiBuild = buildUI(ctx, base, worldBuild, survivalBuild);
   const { hud, touch, highlight, crackOverlay, panelHost } = uiBuild;
 
   const systemsBuild = buildSystems(ctx, base, worldBuild, survivalBuild, entitiesBuild, {
@@ -360,7 +351,8 @@ async function boot() {
   } = systemsBuild;
   void systemsBuild;
 
-  photo = new PhotoMode({
+  // 摄影模式依赖天空 / 天气 / 状态机：在全部系统就绪后建唯一实例，并挂回 uiParts 供接线层读取
+  const photo = new PhotoMode({
     engine,
     input,
     player,
@@ -385,6 +377,7 @@ async function boot() {
     getRenderDistance: () => chunks.renderDistance,
     events,
   });
+  uiBuild.photo = photo;
 
   const saveBuild = await buildSave(ctx, worldBuild, survivalBuild, entitiesBuild, systemsBuild, {
     provider,
@@ -396,19 +389,11 @@ async function boot() {
     skyDayCount: sky.dayCount,
     worldDescriptor,
     journeySerialized: worldBuild.journey.serialize(),
-    photoActive: photo?.active ?? false,
-    photoSavedDayTime: photo?.savedDayTime ?? null,
-    photoSavedDayCount: photo?.savedDayCount ?? null,
+    photoActive: photo.active,
+    photoSavedDayTime: photo.savedDayTime,
+    photoSavedDayCount: photo.savedDayCount,
   });
-  const {
-    collectSave,
-    saveNow: saveNowFn,
-    pluginBag,
-    dirtyVersion,
-    saveSeq,
-    craftingHost: saveCraftingHost,
-  } = saveBuild;
-  void saveSeq;
+  const { collectSave, saveNow: saveNowFn, pluginBag, markDirty, isDirty } = saveBuild;
 
   let mode: Mode = 'title';
   let craftingReturn: 'game' | 'menu' = 'game';
@@ -418,12 +403,10 @@ async function boot() {
   let optionsReturn: 'game' | 'menu' | 'title' = 'game';
   let furnaceTarget: { x: number; y: number; z: number } | null = null;
   let tradeTarget: { entityId: number; kind: 'villager' | 'trader' } | null = null;
-  let suppressUnloadSave2 = false;
-  let dirtySave = false;
 
-  const furnacePanel = uiBuild.furnacePanel as import('./ui/furnace').FurnacePanel;
-  const tradePanel = uiBuild.tradePanel as import('./ui/trade').TradePanel;
-  const jeiPanel: import('./ui/jei').JeiPanel | null = null;
+  const furnacePanel = uiBuild.furnacePanel!;
+  const tradePanel = uiBuild.tradePanel!;
+  const jeiPanel = uiBuild.jeiPanel!;
 
   /** 统一「面板暂停」仪式。只在 playing 时执行；返回是否真的切到了暂停态。 */
   function pauseForPanel(): boolean {
@@ -457,7 +440,7 @@ async function boot() {
   }
 
   function quitToTitle() {
-    photo?.exit(false);
+    photo.exit(false);
     saveNowFn();
     saved = collectSave();
     mode = 'title';
@@ -527,24 +510,30 @@ async function boot() {
   }
 
   function closeJei() {
-    if (!jeiPanel?.isOpen) return;
+    if (!jeiPanel.isOpen) return;
     jeiPanel.hide();
     resumeGame();
   }
 
   function toggleJei() {
-    if (jeiPanel?.isOpen) closeJei();
+    if (jeiPanel.isOpen) closeJei();
     else openJei();
   }
 
   function openTrade(p: { entityId: number; kind: 'villager' | 'trader' }) {
     if (!survival.isSurvival) return;
+    if (!settings.villageContent) {
+      hud.toast('村庄内容已在设置中关闭');
+      return;
+    }
     const entity = entities.entities.find((e) => e.id === p.entityId);
     if (!entity) return;
     tradeTarget = p;
     pauseForPanel();
     hud.showMenu(false);
-    tradePanel.show(p.entityId, p.kind, [] as any);
+    // 报价由村庄纯函数按「种子 + 实体 id」确定性生成；面板负责展示与结算
+    const offers = p.kind === 'trader' ? traderOffers(seed, p.entityId) : villagerOffers(seed, p.entityId);
+    tradePanel.show(p.entityId, p.kind, offers);
     markDirty();
   }
 
@@ -772,10 +761,6 @@ async function boot() {
 
   function openJei() {
     if (!settings.jei) return;
-    if (!jeiPanel) {
-      // jeiPanel 由 buildUI 占位，下一版实例化
-      return;
-    }
     pauseForPanel();
     jeiPanel.show();
   }
@@ -790,8 +775,8 @@ async function boot() {
   ): void => {
     drops.clear();
     sound.unlock();
-    void provider.clear();
-    suppressUnloadSave2 = true;
+    void saveBuild.getProvider().clear();
+    saveBuild.suppressUnloadSave.value = true;
     sessionStorage.setItem('mc-ts-new-seed', String(s ?? randomSeed()));
     sessionStorage.setItem('mc-ts-new-mode', m ?? 'survival');
     const nextWorldType = typeof nextWorldTypeOrDescriptor === 'string' ? nextWorldTypeOrDescriptor : 'default';
@@ -809,7 +794,17 @@ async function boot() {
     location.reload();
   };
 
-  // ---- 接线（wire：HUD 回调 + 事件订阅 + processEdges）----
+  /** 点燃 TNT：方块变空气 → 引信音 → 事件（爆炸由 TNT 实体链式触发） */
+  function igniteTnt(x: number, y: number, z: number) {
+    const def = registry.get(world.getBlock(x, y, z));
+    if (def.name !== 'tnt') return;
+    world.setBlock(x, y, z, AIR);
+    sound.fuse();
+    events.emit('block:ignite', { x, y, z });
+    markDirty();
+  }
+
+  // ---- 接线（wire：设置应用 + HUD 回调 + 事件订阅 + processEdges）----
   const state: WireState = {
     mode: () => mode as unknown as Mode,
     startGame: async (cont) => {
@@ -901,8 +896,19 @@ async function boot() {
     selectSlot,
     cycleCamera,
     toast: (msg) => hud.toast(msg),
+    newWorld,
+    applyMode,
+    igniteTnt,
+    applyVanillaUI,
+    setExperimental,
+    furnaceTarget: () => furnaceTarget,
+    forced: {
+      greedy: greedyParam != null,
+      mesher: mesherParam != null || workersParam != null,
+      genWorkers: genWorkersParam != null,
+    },
   };
-  const { processEdges } = wireAll(
+  const { processEdges, registerFrameSystems, settingsApi } = wireAll(
     ctx,
     base,
     worldBuild,
@@ -914,17 +920,90 @@ async function boot() {
     state,
   );
 
-  (hud as any).opts.craftingHost = saveCraftingHost;
-  // wireAll 把 onNewWorld 接成了空桩；真正的「清档→写 sessionStorage→reload」在 newWorld，
-  // 这里覆盖回去，让 HUD「创建新的世界」按钮可用（smoke/视觉回归依赖）。
-  (hud as any).opts.onNewWorld = (
-    s: number | undefined,
-    m: GameMode,
-    world: WorldType | WorldDescriptor,
-    terrainMode?: TerrainMode,
-  ) => newWorld(s, m, world, terrainMode);
+  // 运行时诊断：真实快照 → 真实检查项（自动采样只读快照，不改任何状态）
+  const diagnosticsDeps: DiagnosticsDeps = {
+    mode: () => mode,
+    gameMode: () => survival.mode,
+    player,
+    input,
+    world,
+    chunks,
+    center: () => ({ cx: Math.floor(player.pos.x / 16), cz: Math.floor(player.pos.z / 16) }),
+    plugins: () =>
+      plugins.list().map((r) => ({ id: r.manifest.id, state: r.state, dependencies: r.manifest.dependencies })),
+    events: () => events.stats(),
+    survival: () => ({
+      health: survival.health,
+      hunger: survival.hunger,
+      breath: survival.breath,
+      dead: survival.dead,
+    }),
+    entities: () => entities.entities.length,
+    save: () => ({ dirty: isDirty(), lastOkAt: saveBuild.lastSaveOkAt.value }),
+    plant: () => {
+      const s = botany.stats(player.pos.x, player.pos.z);
+      return { tracked: s.tracked, avgEnergy: s.avgEnergy, invalidEnergy: botany.invalidEnergyCount() };
+    },
+    photo: () => ({ active: photo.active, cameraOwner: engine.cameraOwner, fov: engine.camera.fov }),
+    weather: () => {
+      const c = weather.current;
+      const dayBase = 0.16 + 0.84 * sky.daylight;
+      return {
+        kind: c.kind,
+        form: c.form,
+        intensity: c.intensity,
+        darkness: weather.darknessFactor(),
+        // 两套通道都按「实际写入值」反推：方块光读 lightUniform，实体光读天空消费的 weatherFactor
+        chunkDarkness: chunks.lightUniform.value / Math.max(dayBase, 1e-6),
+        entityDarkness: sky.weather ? weatherFactor(sky.weather.kind, sky.weather.flash) : 1,
+        flash: c.flash,
+        rainLevel: sound.rainIntensity,
+      };
+    },
+    coldWave: () => coldWave.current,
+    wasm: () => {
+      const s = wasm.stats();
+      return {
+        status: s.status,
+        abi: s.abi,
+        fallbackCount: s.fallbacks,
+        selfCheckMismatches: s.selfCheckMismatches,
+        backend: s.backend,
+        benchJsMs: s.benchJsMs,
+        benchWasmMs: s.benchWasmMs,
+      };
+    },
+    perf: () => {
+      const r = perf.report();
+      const s = scheduler.stats();
+      return {
+        frames: r.frames,
+        systems: r.systems,
+        frameAvgMs: r.frameAvg,
+        frameP95Ms: r.frameP95,
+        budgetMs: r.budgetMs,
+        schedulerFrames: s.frame,
+        skippedBudget: s.skippedBudget,
+        errors: s.slots.reduce((sum, slot) => sum + slot.errors, 0),
+      };
+    },
+  };
+  const diagnostics = new DiagnosticsRunner(() => collectDiagnosticSnapshot(diagnosticsDeps));
 
-  const api = buildApi(ctx, base, worldBuild, survivalBuild, entitiesBuild, systemsBuild, uiBuild, saveBuild);
+  const api = buildApi(ctx, base, worldBuild, survivalBuild, entitiesBuild, systemsBuild, uiBuild, saveBuild, {
+    state,
+    settingsApi,
+    diagnostics: { run: () => diagnostics.run(), last: () => diagnostics.last },
+    photo,
+    onBlockRegistered: () => {
+      // 硬规则：注册方块 / 纹理后必须重建 Worker 网格配置并重排已有网格
+      chunks.invalidateConfig();
+      hud.rebuildPalette();
+    },
+    rebuildContentIndex: () => jeiPanel.rebuildIndex(),
+    getSaveProvider: saveBuild.getProvider,
+    setSaveProvider: saveBuild.setProvider,
+  });
   aiService.setApi(api);
   container.provide(TOKENS.CraftAPI, api);
   (window as unknown as Record<string, unknown>).CraftAPI = api;
@@ -954,47 +1033,25 @@ async function boot() {
       : `熔炉里有 ${degradedSlots} 个槽位的材料未注册，已清空`;
   }
 
-  // ---- 状态机（下一版补全主体）----
-
-  const markDirty = () => {
-    dirtySave = true;
-    dirtyVersion.value++;
-  };
-  void markDirty;
-  void dirtySave;
-
   let wasUnderwater = false;
   let hudStatsAcc = 0;
   let hudMiningAcc = 0;
   let lastMiningStage = -1;
   let lastCrackKey = '';
-  const debugOn = settings.debugOverlay;
   let debugAcc = 0;
-  let saveAcc = 0;
   let geoDamageAcc = 0;
   const hudStatsInterval = perfProfile === 'off' ? 0 : 1 / 15;
   const hudMiningInterval = perfProfile === 'off' ? 0 : 1 / 20;
 
-  // ---- 调度器系统（按阶段 / 优先级注册全部业务系统）----
+  // ---- 调度器系统：各系统闭包在此绑定，阶段 / 优先级 / 档位契约由 frame.ts 统一注册 ----
   const aiFrameCtx = { playerPos: player.pos, daylight: 1, playerDead: false };
-
-  scheduler.add({ name: 'edges', phase: 'input', priority: 0, update: () => processEdges() });
-  if (photo) {
-    scheduler.add({ name: 'photo', phase: 'input', priority: 10, update: (dt) => photo.update(dt) });
-  }
-  scheduler.add({
-    name: 'sky',
-    phase: 'simulate',
-    priority: 0,
-    update: (dt, t) => {
+  const systems = {
+    edges: () => processEdges(),
+    photo: (dt: number) => photo.update(dt),
+    sky: (dt: number, t: number) => {
       if (mode === 'playing' || mode === 'title') sky.update(dt, t);
     },
-  });
-  scheduler.add({
-    name: 'weather',
-    phase: 'simulate',
-    priority: 1,
-    update: (dt, t) => {
+    weather: (dt: number, t: number) => {
       if (mode !== 'playing') return;
       weather.update(dt, t);
       sky.weather = weather.current;
@@ -1002,33 +1059,18 @@ async function boot() {
       sound.setRainLevel(weather.current.form === 'rain' ? weather.current.intensity : 0);
       fire.rainTick(weather.current.form === 'rain' ? weather.current.intensity : 0);
     },
-  });
-  scheduler.add({
-    name: 'light',
-    phase: 'simulate',
-    priority: 2,
-    update: () => {
+    light: () => {
       world.light.step(2);
       world.light.flush();
     },
-  });
-  scheduler.add({
-    name: 'coldWave',
-    phase: 'simulate',
-    priority: 6,
-    update: (dt) => {
+    coldWave: (dt: number) => {
       if (mode !== 'playing') return;
       coldWave.update(dt);
       heatWave.update(dt);
       dustStorm.update(dt);
       sandStorm.update(dt);
     },
-  });
-  scheduler.add({
-    name: 'geology',
-    phase: 'simulate',
-    priority: 6,
-    update: (dt) => {
+    geology: (dt: number) => {
       if (mode !== 'playing') return;
       geology.update(dt);
       if (!geology.enabled && geoQueue.length > 0) {
@@ -1051,29 +1093,19 @@ async function boot() {
         survival.damage(GEO.damage, '地震', true, 'quake');
       }
     },
-  });
-  scheduler.add({
-    name: 'chunks',
-    phase: 'simulate',
-    priority: 2,
-    update: (dt) => {
+    chunks: (dt: number) => {
       chunks.setCenter(player.pos.x, player.pos.z);
       chunks.timeAdvances = mode === 'playing';
       chunks.update(dt);
     },
-  });
-  scheduler.add({
-    name: 'gameplay',
-    phase: 'simulate',
-    priority: 3,
-    update: (dt, t) => {
+    gameplay: (dt: number, t: number) => {
       input.pollGamepad(dt);
       if (worldSimulationPolicy.simulateWorldSystems) {
         arrows.update(dt, mode === 'playing');
         drops.update(dt, player.pos, mode === 'playing');
       }
       if (mode === 'playing') {
-        if (!photo?.active && canWritePlayerCamera(engine.cameraOwner)) player.update(dt);
+        if (!photo.active && canWritePlayerCamera(engine.cameraOwner)) player.update(dt);
         hud.setAttackCharge(player.isDrawingBow ? player.bowCharge : player.attackCharge);
         if (worldSimulationPolicy.simulateWorldSystems) {
           aiFrameCtx.playerPos = player.pos;
@@ -1134,12 +1166,7 @@ async function boot() {
         }
       }
     },
-  });
-  scheduler.add({
-    name: 'wind',
-    phase: 'simulate',
-    priority: 0,
-    update: (dt) => {
+    wind: (dt: number) => {
       if (mode !== 'playing' && mode !== 'title') return;
       wind.update(dt);
       chunks.setWind(wind.current);
@@ -1148,12 +1175,7 @@ async function boot() {
       flowerParticles.daylight = sky.daylight;
       flowerParticles.setFocus(player.pos.x, player.pos.y, player.pos.z);
     },
-  });
-  scheduler.add({
-    name: 'botany',
-    phase: 'simulate',
-    priority: 4,
-    update: (dt) => {
+    botany: (dt: number) => {
       if (mode !== 'playing') return;
       player.daylight = sky.daylight;
       if (worldSimulationPolicy.simulateWorldSystems) {
@@ -1164,66 +1186,25 @@ async function boot() {
         });
       }
     },
-  });
-  scheduler.add({
-    name: 'particles',
-    phase: 'simulate',
-    priority: 5,
-    tier: 'background',
-    maxDeferFrames: 2,
-    update: (dt) => particles.update(dt),
-  });
-  scheduler.add({
-    name: 'flowerParticles',
-    phase: 'simulate',
-    priority: 5,
-    tier: 'background',
-    maxDeferFrames: 2,
-    update: (dt) => flowerParticles.update(dt),
-  });
-  scheduler.add({
-    name: 'weatherParticles',
-    phase: 'simulate',
-    priority: 6,
-    tier: 'background',
-    maxDeferFrames: 2,
-    update: (dt) => weatherParticles.update(dt),
-  });
-  scheduler.add({
-    name: 'fire',
-    phase: 'simulate',
-    priority: 7,
-    update: (dt) => {
+    particles: (dt: number) => particles.update(dt),
+    flowerParticles: (dt: number) => flowerParticles.update(dt),
+    weatherParticles: (dt: number) => weatherParticles.update(dt),
+    fire: (dt: number) => {
       if (mode !== 'playing') return;
       if (worldSimulationPolicy.simulateWorldSystems) fire.update(dt, player.pos);
     },
-  });
-  scheduler.add({
-    name: 'warmth',
-    phase: 'simulate',
-    priority: 8,
-    update: (dt) => {
+    warmth: (dt: number) => {
       if (mode !== 'playing') return;
       warmth.update(dt, player.pos);
     },
-  });
-  scheduler.add({
-    name: 'cold',
-    phase: 'simulate',
-    priority: 9,
-    update: (dt) => {
+    cold: (dt: number) => {
       if (mode !== 'playing') return;
       cold.update(dt);
       heat.update(dt);
       aridity.update(dt);
       desertHeat.update(dt);
     },
-  });
-  scheduler.add({
-    name: 'ui',
-    phase: 'post',
-    priority: 0,
-    update: (dt) => {
+    ui: (dt: number) => {
       const daylight = (0.16 + 0.84 * sky.daylight) * weather.darknessFactor();
       chunks.lightUniform.value = daylight;
       chunks.sunTint.value.copy(sky.sunTint);
@@ -1241,7 +1222,7 @@ async function boot() {
       const hlShape = player.target ? registry.get(player.target.block).shape : '';
       const hlTarget =
         mode === 'playing' &&
-        !photo?.active &&
+        !photo.active &&
         player.target &&
         hlShape !== 'cross' &&
         hlShape !== 'slab' &&
@@ -1291,44 +1272,31 @@ async function boot() {
         crackOverlay.set(null, 0);
       }
       if (mode === 'playing') {
-        saveAcc += dt;
-        if (settings.autosaveInterval > 0 && saveAcc > settings.autosaveInterval && dirtySave) saveNowFn();
+        saveBuild.saveAcc.value += dt;
+        if (settings.autosaveInterval > 0 && saveBuild.saveAcc.value > settings.autosaveInterval && isDirty()) {
+          saveNowFn();
+        }
         debugAcc += dt;
-        if (debugOn && debugAcc > 0.2) {
+        if (settings.debugOverlay && debugAcc > 0.2) {
           debugAcc = 0;
           hud.setDebug(debugText());
         }
       }
     },
-  });
-  scheduler.add({
-    name: 'farplane',
-    phase: 'post',
-    priority: 1,
-    update: () => {
+    farplane: () => {
       const far = Math.max(520, chunks.renderDistance * 16 * 1.3);
       if (Math.abs(engine.camera.far - far) > 1) {
         engine.camera.far = far;
         engine.camera.updateProjectionMatrix();
       }
     },
-  });
-  scheduler.add({
-    name: 'quality',
-    phase: 'post',
-    priority: 2,
-    update: () => {
+    quality: () => {
       if (mode !== 'playing') return;
       if (settings.quality !== 'auto' || !settings.dynamicResolution) return;
       const scale = qualityGovernor.update(rawFrameMs.value);
       if (Math.abs(scale - engine.qualityScale) > 1e-6) engine.setQualityScale(scale);
     },
-  });
-  scheduler.add({
-    name: 'post-fx',
-    phase: 'post',
-    priority: 9,
-    update: (dt) => {
+    postFx: (dt: number) => {
       if (!postFx.active) return;
       const vs = sky.visualState();
       postFx.setMood(
@@ -1341,9 +1309,8 @@ async function boot() {
       );
       postFx.setUnderwater(player.eyeInWater && (mode === 'playing' || mode === 'paused') ? 1 : 0);
     },
-  });
-
-  engine.addSystem({ name: 'frame', update: (dt, t) => scheduler.update(dt, t) });
+  };
+  registerFrameSystems(systems);
 
   // ---- 启动：预载出生点 → 标题全景 ----
   hud.setLoading(0, '生成地形…');
@@ -1361,9 +1328,6 @@ async function boot() {
   }
   if (loadWarning) hud.toast(loadWarning);
   engine.start();
-  const diagnostics = new DiagnosticsRunner(
-    () => ({ ok: true, checked: 0, errors: [], warnings: [], issues: [], durationMs: 0 }) as any,
-  );
   diagnostics.start();
 
   if (benchMode2) {
@@ -1384,7 +1348,7 @@ async function boot() {
 
   // ---- 卸载保存与 teardown ----
   const unloadSave = () => {
-    if (suppressUnloadSave2 || saveBlocked) return;
+    if (saveBuild.suppressUnloadSave.value || saveBlocked) return;
     if (mode !== 'playing' && mode !== 'paused') return;
     try {
       localStorage.setItem('minecraft-ts-save-v1-unload', JSON.stringify(collectSave()));
@@ -1401,7 +1365,7 @@ async function boot() {
   });
 
   const teardown = () => {
-    photo?.dispose();
+    photo.dispose();
     diagnostics.dispose();
     chunks.dispose();
     clearModelResourceCache();
@@ -1488,14 +1452,7 @@ async function boot() {
       nextTerrainMode: TerrainMode,
     ) => newWorld(s, m, nextWorldTypeOrDescriptor, nextTerrainMode),
     selectSlot: state.selectSlot,
-    igniteTnt: (x: number, y: number, z: number) => {
-      const def = registry.get(world.getBlock(x, y, z));
-      if (def.name !== 'tnt') return;
-      world.setBlock(x, y, z, AIR);
-      sound.fuse();
-      events.emit('block:ignite', { x, y, z });
-      markDirty();
-    },
+    igniteTnt,
     explode: explodeFn,
     openMenu: state.openMenu,
     resumeGame: state.resumeGame,
@@ -1505,9 +1462,9 @@ async function boot() {
     closeCrafting: state.closeCrafting,
     jeiOpen: () => {
       settings.jei = true;
-      // jeiPanel 由 buildUI 占位，下一版实例化
+      openJei();
     },
-    jeiIsOpen: () => false,
+    jeiIsOpen: () => jeiPanel.isOpen,
   };
 }
 

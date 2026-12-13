@@ -121,6 +121,13 @@ export class TradePanel {
     return this.root.style.display !== 'none';
   }
 
+  /** 组装根在全部系统就绪后重绑真实宿主与回调（构建期只有占位） */
+  bind(host: CraftingHost, onClose: () => void, onDeal: (payload: TradeDealPayload) => void) {
+    this.host = host;
+    this.onClose = onClose;
+    this.onDeal = onDeal;
+  }
+
   /** 当前交易对象的实体 id（关闭事件载荷用） */
   get targetId() {
     return this.entityId;

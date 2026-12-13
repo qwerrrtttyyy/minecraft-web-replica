@@ -265,7 +265,7 @@ describe('photo', () => {
       );
       ok(
         'main 的 teardown 调用 photo.dispose()',
-        /const teardown = \(\) => \{[\s\S]*?photo\?\.dispose\(\)/.test(mainSource),
+        /const teardown = \(\) => \{[\s\S]*?photo\.dispose\(\)/.test(mainSource),
       );
     }
 

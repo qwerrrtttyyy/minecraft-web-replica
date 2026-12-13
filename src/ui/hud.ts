@@ -405,6 +405,22 @@ export class HUD {
     this.root.appendChild(this.campfire.root);
   }
 
+  /**
+   * 组装根在全部系统就绪后重绑回调（构建期 HUDOptions 里只有占位回调）。
+   * `onCampfireClose` 会被营火面板在构造时捕获，这里一并转交。
+   */
+  setOptions(patch: Partial<HUDOptions>) {
+    Object.assign(this.opts, patch);
+    if (patch.onCampfireClose) this.campfire.setHost(this.opts.craftingHost, patch.onCampfireClose);
+  }
+
+  /** 重绑合成 / 营火面板的背包宿主（面板在构造时捕获了当时的占位宿主） */
+  setCraftingHost(host: CraftingHost) {
+    this.opts.craftingHost = host;
+    this.crafting.setHost(host);
+    this.campfire.setHost(host, this.opts.onCampfireClose);
+  }
+
   private icon(stack: Stack): string {
     const key = `${stack.kind}:${stack.id}`;
     let url = this.iconCache.get(key);
@@ -1752,7 +1768,11 @@ export class HUD {
     ioPanel.appendChild(ta);
     const ioBtns = h('div', 'menu-row');
     this.ioCopyBtn = this.mcButton('复制', () => this.opts.onCopyOptions(ta.value));
-    this.ioApplyBtn = this.mcButton('应用', () => this.opts.onImportOptions(ta.value));
+    this.ioApplyBtn = this.mcButton('应用', () => {
+      this.opts.onImportOptions(ta.value);
+      // 导入后设置页控件必须立刻反映新值（否则要关掉重开才看到）
+      this.syncOptions(this.opts.getOptions());
+    });
     ioBtns.append(
       this.ioCopyBtn,
       this.ioApplyBtn,

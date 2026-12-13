@@ -1,9 +1,10 @@
 /**
  * 帧系统层：把已绑定闭包按 phase/priority/tier 注册到 scheduler。
  *
- * 每个系统的 update 闭包由 `wire.ts` 构建（此时全部 parts 已就绪，可安全交叉引用），
- * frame.ts 只负责调度时序与 `engine.addSystem({name:'frame'})`，与 main.ts 原顺序
- * 完全一致。自身不触及 player/hud/chunks 等字段，避免循环依赖与类型脆弱。
+ * 每个系统的 update 闭包由 `main.ts` 的 `const systems = {...}` 构建（此时全部 parts 已就绪，
+ * 可安全交叉引用），经 `wire.ts` 的 `registerFrameSystems` 传入；frame.ts 只负责调度时序与
+ * `engine.addSystem({name:'frame'})`，与 main.ts 原顺序完全一致。
+ * 自身不触及 player/hud/chunks 等字段，避免循环依赖与类型脆弱。
  */
 
 import type { BaseParts } from './base';
@@ -54,9 +55,7 @@ export function registerFrameSystems(ctx: BootstrapCtx, base: BaseParts, input: 
   void ctx;
 
   scheduler.add({ name: 'edges', phase: 'input', priority: 0, update: systems.edges });
-  if (systems.photo) {
-    scheduler.add({ name: 'photo', phase: 'input', priority: 10, update: systems.photo });
-  }
+  scheduler.add({ name: 'photo', phase: 'input', priority: 10, update: systems.photo });
   scheduler.add({ name: 'sky', phase: 'simulate', priority: 0, update: systems.sky });
   scheduler.add({ name: 'weather', phase: 'simulate', priority: 1, update: systems.weather });
   scheduler.add({ name: 'light', phase: 'simulate', priority: 2, update: systems.light });

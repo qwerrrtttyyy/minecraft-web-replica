@@ -101,6 +101,13 @@ export class FurnacePanel {
     return this.root.style.display !== 'none';
   }
 
+  /** 组装根在全部系统就绪后重绑真实宿主（构建期只有占位宿主） */
+  setHost(host: FurnaceHost) {
+    this.host = host;
+    // 背包签名按宿主缓存，换宿主后必须强制重绘
+    this.bagSignature = '';
+  }
+
   show(title = '熔炉') {
     this.titleEl.textContent = title;
     this.root.style.display = '';

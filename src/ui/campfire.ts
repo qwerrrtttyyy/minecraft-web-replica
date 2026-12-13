@@ -97,6 +97,12 @@ export class CampfirePanel {
     return this.root.style.display !== 'none';
   }
 
+  /** 组装根在全部系统就绪后重绑真实宿主与关闭回调（构建期只有占位） */
+  setHost(host: CraftingHost, onClose: (x: number, y: number, z: number) => void) {
+    this.host = host;
+    this.onClose = onClose;
+  }
+
   show(x: number, y: number, z: number) {
     this.bx = x;
     this.by = y;

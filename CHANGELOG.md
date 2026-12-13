@@ -4,6 +4,63 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [1.6.9-alpha.1] 深化往际一切 - 2026-12-13
+
+> 工程深化更新：**零新增方块 id / 零新增群系 / 零新增存档字段**，`RELEASE` 保持 `v1`。
+> 把模块化拆分后留下的一批「永不触发的占位」全部做实，并补上能抓住这类断链的门禁——
+> 这类断链此前只有浏览器实景才能暴露，Node 侧测试全绿而功能静默失效。
+
+### 做实：此前静默失效的能力
+
+- **CraftAPI 真实门面**：`bootstrap/api.ts` 不再返回 noop 假值，改由 `createCraftAPI` 装配真实依赖。
+  内置插件经 `ctx.api` 的注册（植物特性 / 生态规则 / 方块 / 纹理 / 配方 / 装备 / 工具）真正生效，
+  `window.CraftAPI` 与 `api.*` 调试入口的 `registerBlock` / `world.setBlock` / `save.export` /
+  `diagnostics.run` / `player.setCamera` / `time.set` / `on` 等全部落到真实系统。
+- **JEI 物品面板**：面板真正实例化并接入 `openJei` / `closeJei` / `toggleJei` / `jeiIsOpen`，
+  内容注册后经 `rebuildContentIndex` 重建倒排索引。
+- **运行时诊断**：`DiagnosticsRunner` 改喂真实 `DiagnosticSnapshot`（区块 / 插件 / 事件 / 生存 /
+  植物 / 摄影 / 天气 / 寒潮 / WASM / 性能），不再恒返回「0 项检查、全部 OK」。
+- **熔炉面板**：宿主接真实 `Smelting`（投入 / 燃料 / 取出 / 退回，背包满时材料留在槽里不丢失）。
+- **交易面板**：村民 / 流浪商人报价由 `villagerOffers` / `traderOffers` 按「种子 + 实体 id」确定性生成，
+  成交发出 `trade:deal` 事件。
+- **合成 / 营火面板**：面板在构造时捕获的占位宿主改为 `setHost` 重绑真实背包宿主，
+  「整理」按钮、关闭回调与合成事件（`crafting:crafted`）恢复可用。
+- **HUD 设置项**：设置重置 / 导入 / 导出 / 复制（导入生效后自动收起面板）、存档导入 / 导出、键位列表、物品数量、
+  实验性开关、原版界面开关、网格化线程数、材质包导入（串行队列，后一次导入作废前一次）全部接线。
+- **灾害强度**：寒潮 / 热浪 / 沙尘暴 / 沙暴的强度闭包改为读对应系统的 `current.intensity`，
+  寒冷 / 炎热 / 干旱 / 沙漠热 / 温暖 / 暴风雪 / HUD 从此真正受灾害驱动（此前恒为 0）。
+- **调试参数**：`?post=<preset>` 重新生效；`?water=legacy` 不再被 `void` 掉。
+
+### 修复：输入 / 存档 / 设置的隐蔽缺陷
+
+- **输入边缘处理**：`processEdges` 的全部状态改经 getter 实时读取（此前在接线时取一次快照），
+  Esc 关闭选项 / 关于 / 按键 / 帮助 / 合成 / 调色板 / JEI / 交易面板、暂停菜单恢复、
+  滚轮与手柄的相对换槽、飞行切换的模式判定与提示恢复正常。
+- **存档竞态**：以 `dirtyVersion` + `savedVersion` 判定脏状态——保存期间产生的新编辑不会被旧保存回调清掉，
+  自动保存只在确有编辑时触发；导入存档后的 `suppressUnloadSave` 走单一来源，
+  不再被卸载保存用旧世界覆盖导入结果。
+- **设置项启动即生效**：接线完成后把已保存的设置全量应用到运行态（此前关掉重开有一批选项不生效），
+  并把 `quality` 固定档位、`frameTarget` 目标帧率、`mesherThreads` 运行期线程池、
+  `villageContent`（村民 / 商人刷新与交易入口）、`landscapeMode`（横屏 HUD 与旋转提示）真正接上；
+  URL 调试参数（`?greedy` / `?mesher` / `?workers` / `?genWorkers`）优先于设置页。
+- **摄影模式**只保留一个实例（此前 `bootstrap/ui.ts` 与 `main.ts` 各建一个，接线与调度各用各的）。
+- **调试叠层**开关改为每帧读取设置（此前启动时取一次，运行期切换无效）。
+- **帧系统注册**：`main.ts` 不再手写 21 个 `scheduler.add`，系统闭包交给 `frame.ts` 统一注册，
+  阶段 / 优先级 / 档位契约集中一处。
+- **植物能量越界计数**：`Botany.invalidEnergyCount()` 供诊断使用。
+
+### 门禁与文档
+
+- 新增 `scripts/check-boot-stubs.mjs`（`npm run check:boot`，gate 阶段）：静态钉住
+  「组装根不得有占位标记 / 门面必须走 `createCraftAPI` / HUD 每个选项都被重绑 /
+  帧系统契约闭合 / 不得手写 `scheduler.add`」。
+- 新增 `test/boot-wiring.test.ts`（`npm run test:boot-wiring`）：门禁自检（每类坏样本都能报出）、
+  门面每一项落到真实依赖、诊断快照收集器「健康快照通过 + 注入故障被抓」。
+- `scripts/check-docs.mjs` 的最大方块 id 与 mod 起点改为从 `src/world/blocks.ts` 推导，
+  并新增 `docs/experience/blocks-atlas.md` 的口径核对（该页此前仍写「内置最大 200」，已更正）。
+- `test/scheduler-wiring.test.ts` / `test/photo.test.ts` 的源码契约断言随结构迁移更新（调度注册移到 `frame.ts`、
+  摄影实例不再可空），断言强度不变。
+
 ## [1.6.8-alpha.1] 铜矿工艺与青铜时代 - 2026-12-12
 
 > 大型内容更新：把「铜」从一种普通矿石扩展成一条完整的工艺链——铜的氧化 / 切制 / 涂蜡与铜制照明，

@@ -74,6 +74,7 @@ export class CraftingPanel {
   private hintEl!: HTMLElement;
   private bagEl!: HTMLElement;
   private recipeEl!: HTMLElement;
+  private sortBtn!: HTMLButtonElement;
 
   /** 网格内容：每格 1 个材料（数量在背包侧，这里只记"放了什么"） */
   private cells: (MaterialId | null)[] = [];
@@ -91,18 +92,17 @@ export class CraftingPanel {
 
     const head = h('div', 'crafting-head');
     this.titleEl = h('div', 'panel-title', '工作台');
-    if (host.sortMaterials) {
-      const sort = h('button', 'mc-btn-small crafting-sort', '整理') as HTMLButtonElement;
-      sort.addEventListener('pointerdown', (e) => e.stopPropagation());
-      sort.addEventListener('click', (e) => {
-        e.stopPropagation();
-        host.sortMaterials!();
-        this.refresh();
-      });
-      head.append(this.titleEl, sort);
-    } else {
-      head.append(this.titleEl);
-    }
+    // 「整理」入口是否显示取决于宿主是否支持；构建期宿主是占位，由 setHost 决定最终可见性
+    const sort = h('button', 'mc-btn-small crafting-sort', '整理') as HTMLButtonElement;
+    sort.addEventListener('pointerdown', (e) => e.stopPropagation());
+    sort.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.host.sortMaterials?.();
+      this.refresh();
+    });
+    sort.style.display = host.sortMaterials ? '' : 'none';
+    this.sortBtn = sort;
+    head.append(this.titleEl, sort);
     const close = h('button', 'mc-btn-small crafting-close', '✕') as HTMLButtonElement;
     close.addEventListener('pointerdown', (e) => e.stopPropagation());
     close.addEventListener('click', (e) => {
@@ -141,6 +141,12 @@ export class CraftingPanel {
 
   get isOpen() {
     return this.root.style.display !== 'none';
+  }
+
+  /** 组装根在全部系统就绪后重绑真实宿主（构建期只有占位宿主） */
+  setHost(host: CraftingHost) {
+    this.host = host;
+    this.sortBtn.style.display = host.sortMaterials ? '' : 'none';
   }
 
   /** 打开合成界面。size: 2 = 个人合成格，3 = 工作台 */

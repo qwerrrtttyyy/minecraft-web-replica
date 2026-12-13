@@ -1,13 +1,16 @@
 /**
- * CraftAPI 门面层（组装根负责注入容器并挂 window.CraftAPI）。
+ * CraftAPI 门面层：组装根把各 parts 装配成 `createCraftAPI` 需要的 APIDeps。
  *
- * 本版：events/plugins/wasm/extensions/diagnostics 映射真实服务；其余
- * world/player/time/settings/save/input 等字段先用 noop 占位，下一版
- * 补全真实实现（全部引用 *Parts，无闭包对 main.ts 的依赖）。
+ * 这里不再有任何占位实现——门面的全部能力都落到真实系统实例上，
+ * 插件经 `ctx.api`（PluginService.scopeAPI 按权限裁剪后的副本）与
+ * `window.CraftAPI`（宿主完整视图）拿到的都是同一份真实门面。
  */
 
-import type { CraftAPI } from '../api/CraftAPI';
-import { RELEASE, VERSION } from '../core/version';
+import { type CraftAPI, createCraftAPI, type PhotoAPI } from '../api/CraftAPI';
+import type { DiagnosticReport } from '../diagnostics/RuntimeDiagnostics';
+import type { GameAction } from '../input/keybindings';
+import { parseKey } from '../player/survival';
+import type { ISaveProvider } from '../save/save';
 import type { BaseParts } from './base';
 import type { BootstrapCtx } from './ctx';
 import type { EntityParts } from './entities';
@@ -15,15 +18,22 @@ import type { SaveParts } from './save';
 import type { SurvivalParts } from './survival';
 import type { SystemParts } from './systems';
 import type { UIParts } from './ui';
+import type { SettingsApi, WireState } from './wire';
 import type { WorldParts } from './world';
 
-const noop = (..._a: any[]): void => {
-  /* 占位，下一版补全 */
-};
-const noopFn = <T = any>(..._a: any[]): T => {
-  /* 占位 */
-  return null as any;
-};
+/** 组装根在 wire 之后才能确定的依赖（状态机函数 / 诊断 / 摄影 / 注册刷新回调） */
+export interface ApiBuildInput {
+  state: WireState;
+  settingsApi: SettingsApi;
+  diagnostics: { run(): DiagnosticReport; last(): DiagnosticReport | null };
+  photo: PhotoAPI;
+  /** 方块 / 纹理注册后重建 Worker 网格配置并重排已有网格 */
+  onBlockRegistered(): void;
+  /** 内容注册表变更后重建消费方索引（JEI 倒排表等） */
+  rebuildContentIndex(): void;
+  getSaveProvider(): ISaveProvider;
+  setSaveProvider(p: ISaveProvider): void;
+}
 
 export function buildApi(
   ctx: BootstrapCtx,
@@ -34,111 +44,68 @@ export function buildApi(
   systemParts: SystemParts,
   uiParts: UIParts,
   saveParts: SaveParts,
+  input: ApiBuildInput,
 ): CraftAPI {
   const { services } = ctx;
-  const { events, plugins, extensions } = services;
-  void base;
-  void worldParts;
-  void survivalParts;
-  void entityParts;
-  void systemParts;
+  const { registry, world, sky, chunks } = worldParts;
+  const { survival } = survivalParts;
+  const { entities, player } = entityParts;
+  const { botany } = systemParts;
+  const { state, settingsApi } = input;
   void uiParts;
-  void saveParts;
 
-  const api: any = {
-    version: VERSION,
-    release: RELEASE,
-    // ---- 旧 22 项兼容（下一版补全）----
-    get blocks() {
-      return noopFn();
-    },
-    // ---- events / plugins / wasm / extensions（真实映射）----
-    events: {
-      scope: (ns: string) => events.scope(ns),
-      stats: () => events.stats(),
-      onAny: () => () => {
-        /* noop */
+  return createCraftAPI({
+    engine: base.engine,
+    events: services.events,
+    plugins: services.plugins,
+    registry,
+    atlas: base.atlas,
+    world,
+    player,
+    entities,
+    sky,
+    chunks,
+    sound: base.sound,
+    survival,
+    respawn: state.respawn,
+    setMode: state.applyMode,
+    parseStack: (key) => parseKey(key),
+    getSaveProvider: input.getSaveProvider,
+    setSaveProvider: input.setSaveProvider,
+    collectSave: saveParts.collectSave,
+    applySave: saveParts.applySaveData,
+    igniteTnt: state.igniteTnt,
+    onBlockRegistered: input.onBlockRegistered,
+    rebuildContentIndex: input.rebuildContentIndex,
+    setRenderDistance: settingsApi.renderDistance,
+    input: {
+      getBinding: (a) => base.input.getBinding(a as GameAction),
+      setBinding: (a, code) => base.input.setBinding(a as GameAction, code),
+      resetBindings: () => base.input.resetBindings(),
+      get gamepadConnected() {
+        return base.input.gamepadConnected;
       },
-    } as any,
-    plugins: {
-      register: (def: any) => plugins.register(def),
-      enable: (id: string) => plugins.enable(id),
-      disable: (id: string) => plugins.disable(id),
-      unload: (id: string) => plugins.unload(id, true),
-      list: () => plugins.list(),
-      get: (id: string) => plugins.get(id),
-      reload: (id: string) => plugins.reload(id),
-      enableAll: () => plugins.enableAll(),
-      stats: () => plugins.stats(),
-      install: () => noopFn(),
-      findByCapability: () => [],
-    } as any,
-    wasm: {
-      status: () => 'fallback' as any,
-      stats: () => ({}) as any,
-      benchmark: () => null,
-      setEnabled: () => 'fallback' as any,
-      listModules: () => [],
-      call: () => 0,
-      callModule: () => 0,
-      registerModule: () => ({}) as any,
-      unregisterModule: () => false,
-    } as any,
-    extensions: {
-      points: () => extensions.list(),
-      stats: () => extensions.stats(),
-      has: (point: string) => extensions.has(point),
-      list: (point?: string) => extensions.list(point),
-    } as any,
-    // ---- botany / diagnostics / photo（下一版补全）----
-    botany: {
-      registerPlant: noop,
-      unregisterPlant: noop,
-      registerRule: noop,
-      unregisterRules: () => 0,
-      listRules: () => [],
-      stats: () => ({}) as any,
-      nearestFlower: noopFn,
-      pollinate: () => false,
-      isFlower: () => false,
-    } as any,
-    diagnostics: {
-      run: () => ({ ok: true, checked: 0, errors: [], warnings: [], issues: [], durationMs: 0 }) as any,
-      last: () => null,
     },
-    photo: {} as any,
-    // ---- world / player / time / settings / save / input（下一版补全）----
-    world: {
-      seed: () => 0,
-      info: () => ({}) as any,
-      canonical: () => ({ x: 0, z: 0 }),
-      distance: () => 0,
-      latitude: () => 0,
-      getBlock: () => 0,
-      setBlock: () => false,
-      decorate: () => false,
-      getGenPayload: () => null,
-      surfaceHeight: () => 0,
-      biomeAt: () => 'unknown',
-      terrain: () => null,
-      raycast: noopFn,
-    } as any,
-    player: {
-      position: () => ({ x: 0, y: 0, z: 0 }),
-      teleport: noop,
-      setFly: noop,
-      setCamera: noop,
-      break: noop,
-      place: noop,
-      selectedBlock: noopFn,
-    } as any,
-    time: {
-      get: () => 0,
-      set: noop,
-      setDayLength: noop,
-      text: () => '',
-    } as any,
-  };
-
-  return api;
+    setSensitivity: settingsApi.sensitivity,
+    setFov: settingsApi.fov,
+    setSound: settingsApi.sound,
+    setVolume: settingsApi.volume,
+    setInvertY: settingsApi.invertY,
+    setQuality: settingsApi.quality,
+    setParticles: settingsApi.particles,
+    setViewBob: settingsApi.viewBob,
+    setAutoJump: settingsApi.autoJump,
+    setTouchSensitivity: settingsApi.touchSensitivity,
+    setDebugOverlay: settingsApi.debugOverlay,
+    setGreedy: settingsApi.greedy,
+    setMesherThreads: settingsApi.mesherThreads,
+    setAutosaveInterval: settingsApi.autosaveInterval,
+    exportOptions: settingsApi.exportOptions,
+    importOptions: settingsApi.importOptions,
+    botany,
+    wasm: base.wasm,
+    extensions: services.extensions,
+    diagnostics: input.diagnostics,
+    photo: input.photo,
+  });
 }

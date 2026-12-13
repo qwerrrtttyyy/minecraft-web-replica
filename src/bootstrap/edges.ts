@@ -56,7 +56,8 @@ export interface EdgesBuildInput {
   player: {
     pickBlock: () => void;
     tapBreak: () => void;
-    toggleFly: () => boolean;
+    /** 飞行切换的完整处理（模式判定 / 提示 / HUD 同步都由宿主提供） */
+    toggleFly: () => void;
     cycleCamera: () => void;
   };
   survival: { isSurvival: boolean };
@@ -65,7 +66,8 @@ export interface EdgesBuildInput {
   jeiPanel: { isOpen: boolean } | null;
   settings: { jei: boolean };
   input: Input;
-  selectSlot: (i: number) => void;
+  /** relative=true 时 i 是相对当前槽位的偏移（滚轮 / 手柄），否则是绝对槽位号 */
+  selectSlot: (i: number, relative: boolean) => void;
   openMenu: () => void;
   resumeGame: () => void;
   closeCrafting: () => void;
@@ -174,18 +176,14 @@ export function buildEdges(
         case 'slot':
           if (mode() === 'playing') {
             const se = e as { absolute?: boolean; value?: number };
-            selectSlot(se.absolute ? (se.value ?? 0) : 0);
+            selectSlot(se.value ?? 0, !se.absolute);
           }
           break;
         case 'camera':
           if (mode() === 'playing') player.cycleCamera();
           break;
         case 'fly':
-          if (mode() === 'playing') {
-            if (!player.toggleFly()) {
-              // toast 由 wire 注入；此处仅执行切换
-            }
-          }
+          if (mode() === 'playing') player.toggleFly();
           break;
         case 'pick':
           if (mode() === 'playing') player.pickBlock();
