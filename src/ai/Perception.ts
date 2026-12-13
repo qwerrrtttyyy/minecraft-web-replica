@@ -46,8 +46,11 @@ export class Perception {
     );
   }
 
-  /** 线段采样判定两点间是否有固体方块遮挡。 */
-  canSee(entity: { pos: Vec3 }, target: { pos: Vec3 }, maxDist: number): boolean {
+  /**
+   * 线段采样判定两点间是否有固体方块遮挡（每 0.5 格采一次）。
+   * 从眼睛高度看出去：脚底连线会被「高差一格 / 站在台阶上」挡住视线，所以两端各抬高 eyeHeight。
+   */
+  canSee(entity: { pos: Vec3 }, target: { pos: Vec3 }, maxDist: number, eyeHeight = 1.5): boolean {
     const d = this.distance(entity, target);
     if (d > maxDist) return false;
     const { dx, dy, dz } = this.delta(entity, target);
@@ -55,7 +58,7 @@ export class Perception {
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const x = entity.pos.x + dx * t;
-      const y = entity.pos.y + dy * t;
+      const y = entity.pos.y + eyeHeight + dy * t;
       const z = entity.pos.z + dz * t;
       if (this.world.isSolidAt(Math.floor(x), Math.floor(y), Math.floor(z))) return false;
     }

@@ -177,6 +177,21 @@ describe('TrackPlayer（目标记忆）', () => {
     track.tick(ctx);
     expect(ctx.blackboard.has('target')).toBe(false);
   });
+
+  it('视线按眼睛高度判定：玩家低一格（站在台阶下）也看得见', () => {
+    // 只有 y<=32 是实心：实体站在 33，玩家站在 32，脚底连线会穿过台阶，眼睛连线不会
+    const stepWorld = {
+      getBlock: () => 0,
+      isSolidAt: (_x: number, y: number, _z: number) => y <= 32,
+      surfaceHeight: () => 32,
+    };
+    const track = new TrackPlayer({ maxDist: 20, memory: 2 });
+    const { ctx } = aiCtx(stepWorld);
+    ctx.entity.pos = { x: 0, y: 33, z: 0 };
+    ctx.playerPos = { x: 6, y: 32, z: 0 };
+    track.tick(ctx);
+    expect(ctx.blackboard.has('target')).toBe(true);
+  });
 });
 
 describe('ChasePlayer（追记忆位置）', () => {

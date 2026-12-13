@@ -172,10 +172,11 @@ export function buildEntities(
   events.on('entity:hurt', ({ type, x, y, z }) => playMobSound('hurt', type, x, y, z));
   events.on('entity:dead', ({ type, x, y, z }) => playMobSound('death', type, x, y, z));
 
-  // 苦力怕引信：点燃瞬间嘶嘶声，之后按进度喷白烟做爆炸前闪烁（实体层只发带坐标的事件）
+  // 苦力怕引信：点燃瞬间嘶嘶声（只响一次），之后按进度在身体周围喷白烟做爆炸前闪烁
   events.on('entity:fuse', ({ x, y, z, ignited, progress }) => {
-    if (mobSoundVolume(Math.hypot(x - player.pos.x, y - player.pos.y, z - player.pos.z)) > 0) sound.fuse();
-    particles.burst(x, y, z, [0.95, 0.95, 0.92], ignited ? 4 : 3 + Math.round(progress * 5), 0.16, 1.2, 0.5);
+    if (ignited && mobSoundVolume(Math.hypot(x - player.pos.x, y - player.pos.y, z - player.pos.z)) > 0) sound.fuse();
+    // 白烟散在身体四周（spread 取 0.8），否则会被膨胀的身体整个挡住
+    particles.burst(x, y + 0.3, z, [0.95, 0.95, 0.92], ignited ? 6 : 4 + Math.round(progress * 8), 0.8, 1.8, 0.7);
   });
 
   // 怪物射击：AI 层只发瞄准结果，箭矢实体与命中结算在这里生成（跳过射手自身）
