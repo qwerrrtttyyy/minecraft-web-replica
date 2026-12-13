@@ -13,7 +13,8 @@ import path from 'node:path';
 import { describe, it } from 'vitest';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const mainSrc = fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8');
+// 重构后帧系统注册在 bootstrap/frame.ts（装配根只做编排）
+const mainSrc = fs.readFileSync(path.join(root, 'src/bootstrap/frame.ts'), 'utf8');
 
 /** 截出 `name: 'gameplay'` 那个 scheduler.add({...}) 项（到下一个 scheduler.add 为止） */
 const gameplayBlock = (() => {
@@ -32,7 +33,7 @@ describe('scheduler-wiring', () => {
     const assert = await import('node:assert');
     const count = (re) => (gameplayBlock.match(re) ?? []).length;
 
-    assert.ok(gameplayBlock.length > 0, 'main.ts 必须存在 name: gameplay 的调度项');
+    assert.ok(gameplayBlock.length > 0, 'frame.ts 必须存在 name: gameplay 的调度项');
 
     const aiCalls = count(/aiService\.update\(/g);
     const entityCalls = count(/entities\.update\(/g);

@@ -190,13 +190,14 @@ describe('photo', () => {
           /this\.savedDayCount\s*=\s*null/.test(modeSource),
       );
       ok('PhotoAPI 暴露 savedDayCount', /readonly savedDayCount\s*:\s*number\s*\|\s*null;/.test(apiSource));
-      const saveSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'bootstrap', 'save.ts'), 'utf8');
+      // 重构后 collectSave 在 bootstrap/session.ts
+      const saveSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'bootstrap', 'session.ts'), 'utf8');
       ok(
         'collectSave 的 dayCount / dayTime 均取摄影前快照',
-        /dayCount:\s*photoActive\s*&&\s*photoSavedDayCount\s*!==\s*null\s*\?\s*photoSavedDayCount\s*:\s*skyDayCount/.test(
+        /dayCount:\s*photo\.active\s*&&\s*photo\.savedDayCount\s*!==\s*null\s*\?\s*photo\.savedDayCount\s*:\s*sky\.dayCount/.test(
           saveSource,
         ) &&
-          /dayTime:\s*photoActive\s*&&\s*photoSavedDayTime\s*!==\s*null\s*\?\s*photoSavedDayTime\s*:\s*skyDayTime/.test(
+          /dayTime:\s*photo\.active\s*&&\s*photo\.savedDayTime\s*!==\s*null\s*\?\s*photo\.savedDayTime\s*:\s*sky\.dayTime/.test(
             saveSource,
           ),
       );
@@ -236,7 +237,7 @@ describe('photo', () => {
           /source:\s*'pointerlock'/.test(inputSource) &&
           /source:\s*'key'/.test(inputSource) &&
           /isLockPauseEdge\(e\)/.test(
-            fs.readFileSync(path.join(__dirname, '..', 'src', 'bootstrap', 'edges.ts'), 'utf8'),
+            fs.readFileSync(path.join(__dirname, '..', 'src', 'bootstrap', 'session.ts'), 'utf8'),
           ),
       );
       ok(
@@ -263,9 +264,12 @@ describe('photo', () => {
           /this\.canvas\.removeEventListener\('mousedown', this\.onMouseDown, \{ capture: true \}\)/.test(modeSource) &&
           /this\.exit\(false\)/.test(modeSource),
       );
+      // 重构后：teardown 在 boot.ts，session.teardown() 内释放摄影模式
+      const bootSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'bootstrap', 'boot.ts'), 'utf8');
+      const sessionSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'bootstrap', 'session.ts'), 'utf8');
       ok(
-        'main 的 teardown 调用 photo.dispose()',
-        /const teardown = \(\) => \{[\s\S]*?photo\?\.dispose\(\)/.test(mainSource),
+        'teardown 调用 photo.dispose()',
+        /session\.teardown\(\)/.test(bootSource) && /this\.panels\.photo\.dispose\(\)/.test(sessionSource),
       );
     }
 
@@ -290,7 +294,12 @@ describe('photo', () => {
       );
       ok('enter() 成功后发射 photo:enter', /this\.opts\.events\.emit\('photo:enter',\s*\{/.test(modeSource));
       ok('exit() 还原后发射 photo:exit', /this\.opts\.events\.emit\('photo:exit',\s*\{/.test(modeSource));
-      ok('main 组装时把根 events 服务传入 PhotoMode', /new PhotoMode\(\{[\s\S]*?events,\s*\n\s*\}\);/.test(mainSource));
+      ok(
+        '组装时把根 events 服务传入 PhotoMode',
+        /new PhotoMode\(\{[\s\S]*?events,\s*\n\s*\}\);/.test(
+          fs.readFileSync(path.join(__dirname, '..', 'src', 'bootstrap', 'panels.ts'), 'utf8'),
+        ),
+      );
       ok(
         'CraftAPI events 命名空间复用 EventService.scope（通道作用域，dispose 清理）',
         /scope:\s*\(ns,\s*options\)\s*=>\s*d\.events\.scope\(ns,\s*options\)/.test(apiSource),

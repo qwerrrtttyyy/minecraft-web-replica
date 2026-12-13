@@ -1,0 +1,409 @@
+/**
+ * 面板装配层：熔炉 / 交易 / JEI / 营火 / 摄影 / 触控 / 插件面板宿主 / 裂纹与高亮。
+ *
+ * 这些面板本身不推进业务状态，但各自持有「当前目标」之类的短期状态（熔炉坐标、
+ * 交易实体 id、营火坐标），因此与开关流程一起放在本模块。开关流程需要暂停 /
+ * 恢复游戏，通过 `PanelHooks` 回调注入 `session`，避免反向依赖状态机。
+ */
+
+import type { SoundEngine } from '../audio/sound';
+import type { Engine } from '../core/engine';
+import type { Options } from '../core/options';
+import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from '../core/village';
+import type { DropManager } from '../entity/droppedItem';
+import type { EntityManager } from '../entity/entity';
+import type { TextureAtlas } from '../gfx/atlas';
+import { CrackOverlay } from '../gfx/crackOverlay';
+import { BlockHighlight } from '../gfx/highlight';
+import type { Sky } from '../gfx/sky';
+import type { Input } from '../input/input';
+import type { TouchControls } from '../input/touch';
+import { PhotoMode } from '../photo/PhotoMode';
+import type { Player } from '../player/player';
+import type { Smelting } from '../player/smelting';
+import type { Stack, SurvivalState } from '../player/survival';
+import type { EventService } from '../services/events';
+import { PanelHost } from '../services/ui/PanelHost';
+import type { CraftingHost } from '../ui/crafting';
+import { FurnacePanel } from '../ui/furnace';
+import type { HUD } from '../ui/hud';
+import { JeiPanel } from '../ui/jei';
+import { TradePanel } from '../ui/trade';
+import type { BlockRegistry } from '../world/blocks';
+import type { ChunkManager } from '../world/chunkManager';
+import type { WeatherSystem } from '../world/weatherSystem';
+import type { World } from '../world/world';
+
+export interface PanelHooks {
+  /** 只在 playing 时切到暂停态；返回是否真的切换 */
+  pauseForPanel: () => boolean;
+  resume: () => void;
+  showMenu: (v: boolean) => void;
+  markDirty: () => void;
+  toast: (msg: string) => void;
+  canEnterPhoto: () => boolean;
+  isSurvival: () => boolean;
+  /** 当前是否处于 playing（营火关闭后决定是否恢复输入与指针锁） */
+  isPlaying: () => boolean;
+}
+
+export interface PanelDeps {
+  uiRoot: HTMLDivElement;
+  engine: Engine;
+  input: Input;
+  atlas: TextureAtlas;
+  registry: BlockRegistry;
+  world: World;
+  chunks: ChunkManager;
+  sky: Sky;
+  weather: WeatherSystem;
+  player: Player;
+  survival: SurvivalState;
+  smelting: Smelting;
+  drops: DropManager;
+  entities: EntityManager;
+  sound: SoundEngine;
+  events: EventService;
+  hud: HUD;
+  craftingHost: CraftingHost;
+  settings: Options;
+  isMobile: boolean;
+  seed: number;
+  touch: TouchControls | null;
+  hooks: PanelHooks;
+}
+
+export interface PanelParts {
+  furnacePanel: FurnacePanel;
+  tradePanel: TradePanel;
+  jeiPanel: JeiPanel | null;
+  /** 懒建：首次 openJei 时创建并挂到 body */
+  ensureJei: () => JeiPanel;
+  photo: PhotoMode;
+  touch: TouchControls | null;
+  panelHost: PanelHost;
+  highlight: BlockHighlight;
+  crack: CrackOverlay;
+  /** 熔炉 / 交易 / 营火的开合（由 session 与 edges 调用） */
+  openFurnace: (p: { x: number; y: number; z: number }) => void;
+  closeFurnace: () => void;
+  openTrade: (p: { entityId: number; kind: 'villager' | 'trader' }) => void;
+  closeTrade: () => void;
+  openCampfire: (x: number, y: number, z: number) => void;
+  closeCampfire: () => void;
+  isCampfireOpen: () => boolean;
+  openJei: () => void;
+  closeJei: () => void;
+  toggleJei: () => void;
+  isJeiOpen: () => boolean;
+  rebuildJeiIndex: () => void;
+  buzz: (ms: number) => void;
+}
+
+export function buildPanels(deps: PanelDeps): PanelParts {
+  const {
+    uiRoot,
+    engine,
+    input,
+    atlas,
+    registry,
+    world,
+    chunks,
+    sky,
+    weather,
+    player,
+    survival,
+    smelting,
+    drops,
+    entities,
+    sound,
+    events,
+    hud,
+    craftingHost,
+    settings,
+    isMobile,
+    seed,
+    hooks,
+  } = deps;
+
+  const highlight = new BlockHighlight(engine.scene);
+  // N3：单 Mesh 裂痕覆盖层，跟随准星目标方块
+  const crack = new CrackOverlay(engine.scene);
+
+  const touch = deps.touch;
+  touch?.setVisible(false);
+  if (touch) touch.lookScale = settings.touchSensitivity;
+
+  /** 关键操作的轻触感反馈（仅移动端、不支持时静默跳过） */
+  const buzz = (ms: number) => {
+    if (!isMobile) return;
+    try {
+      navigator.vibrate?.(ms);
+    } catch {
+      /* 忽略 */
+    }
+  };
+
+  // ---- 熔炉烧炼界面：右键熔炉打开，暂停态与合成界面同款 ----
+  let furnaceTarget: { x: number; y: number; z: number } | null = null;
+  let furnaceReturn: 'game' | 'menu' = 'game';
+  const furnacePanel = new FurnacePanel(
+    {
+      cell: () =>
+        furnaceTarget
+          ? smelting.cell(furnaceTarget.x, furnaceTarget.y, furnaceTarget.z)
+          : { input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 },
+      getMaterials: () => {
+        const out: { material: string; count: number }[] = [];
+        for (const [key, count] of survival.inventory) {
+          if (count <= 0) continue;
+          if (key.startsWith('i:')) out.push({ material: `i:${key.slice(2)}`, count });
+          else {
+            const def = registry.get(Number(key.slice(2)));
+            if (def && def.name) out.push({ material: def.name, count });
+          }
+        }
+        return out;
+      },
+      put: (material) => {
+        if (!furnaceTarget) return false;
+        const { x, y, z } = furnaceTarget;
+        if (material.startsWith('i:')) {
+          const name = material.slice(2);
+          const stack: Stack = { kind: 'item', id: name };
+          return (
+            smelting.putInput(survival, x, y, z, name, 1, stack) > 0 ||
+            smelting.putFuelFrom(survival, x, y, z, name, 1, stack) > 0
+          );
+        }
+        const def = registry.byNameGet(material);
+        if (!def) return false;
+        const stack: Stack = { kind: 'block', id: def.id };
+        return (
+          smelting.putInput(survival, x, y, z, material, 1, stack) > 0 ||
+          smelting.putFuelFrom(survival, x, y, z, material, 1, stack) > 0
+        );
+      },
+      returnSlot: (slot) => {
+        if (!furnaceTarget) return;
+        const cell = smelting.cell(furnaceTarget.x, furnaceTarget.y, furnaceTarget.z);
+        const s = cell[slot];
+        if (!s) return;
+        if (s.material.startsWith('b:')) survival.addBlock(Number(s.material.slice(2)), s.count);
+        else survival.addItem(s.material, s.count);
+        cell[slot] = null;
+      },
+      collect: () => {
+        if (furnaceTarget) smelting.takeOutput(survival, furnaceTarget.x, furnaceTarget.y, furnaceTarget.z);
+      },
+      onClose: () => closeFurnace(),
+    },
+    atlas,
+    registry,
+  );
+  uiRoot.appendChild(furnacePanel.root);
+
+  function openFurnace(p: { x: number; y: number; z: number }) {
+    if (!survival.isSurvival) return;
+    furnaceReturn = 'game';
+    furnaceTarget = p;
+    hooks.pauseForPanel();
+    hud.showMenu(false);
+    furnacePanel.show();
+    hooks.markDirty();
+  }
+
+  function closeFurnace() {
+    furnacePanel.hide();
+    const target = furnaceTarget;
+    furnaceTarget = null;
+    if (target) hooks.markDirty(); // 关界面时槽位变动落盘
+    if (furnaceReturn === 'menu') hud.showMenu(true);
+    else hooks.resume();
+  }
+
+  // ---- 交易面板：右键村民 / 流浪商人打开，暂停态与熔炉同款 ----
+  let tradeTarget: { entityId: number; kind: 'villager' | 'trader' } | null = null;
+  const tradePanel = new TradePanel(
+    craftingHost,
+    atlas,
+    registry,
+    () => closeTrade(),
+    (payload) => {
+      events.emit('trade:deal', payload);
+      sound.click(880);
+    },
+  );
+  uiRoot.appendChild(tradePanel.root);
+
+  function openTrade(p: { entityId: number; kind: 'villager' | 'trader' }) {
+    if (!survival.isSurvival) return;
+    const entity = entities.entities.find((e) => e.id === p.entityId);
+    if (!entity) return;
+    // 报价 key 必须稳定：村民按村庄归属（格子 + 序号），商人按到访序号；
+    // 都不能用运行期 entity.id（会随实体增删漂移，联机两端会看到不同价格）。
+    // 没有稳定归属的实体（插件手动 spawn 等）直接拒绝开面板。
+    let offers: ResolvedOffer[];
+    if (p.kind === 'trader') {
+      const serial = entity.trader?.serial;
+      if (serial === undefined) return;
+      offers = traderOffers(seed, traderOfferKey(seed, serial));
+    } else {
+      const v = entity.village;
+      if (!v) return;
+      offers = villagerOffers(seed, villagerOfferKey(seed, v.gx, v.gz, v.index));
+    }
+    tradeTarget = p;
+    hooks.pauseForPanel();
+    hud.showMenu(false);
+    tradePanel.show(p.entityId, p.kind, offers);
+    hooks.markDirty();
+  }
+
+  function closeTrade() {
+    if (!tradePanel.isOpen) return;
+    const target = tradeTarget;
+    tradeTarget = null;
+    tradePanel.hide();
+    if (target) {
+      events.emit('trade:close', { entityId: target.entityId });
+      hooks.markDirty(); // 成交后背包变动落盘
+    }
+    hooks.resume();
+  }
+
+  // ---- JEI 物品管理器（实验性玩法开关；只读索引，不参与合成） ----
+  let jeiPanel: JeiPanel | null = null;
+  const ensureJei = (): JeiPanel => {
+    if (!jeiPanel) {
+      jeiPanel = new JeiPanel({ onClose: () => closeJei() }, atlas, registry);
+      document.body.appendChild(jeiPanel.root);
+    }
+    return jeiPanel;
+  };
+
+  function openJei() {
+    if (!settings.jei) return;
+    ensureJei();
+    hooks.pauseForPanel();
+    jeiPanel!.show();
+  }
+
+  function closeJei() {
+    if (!jeiPanel?.isOpen) return;
+    jeiPanel.hide();
+    hooks.resume();
+  }
+
+  function toggleJei() {
+    if (jeiPanel?.isOpen) closeJei();
+    else openJei();
+  }
+
+  // ---- 营火「直接烤」：不暂停游戏，只禁用输入并退出指针锁 ----
+  let campfireCtx: { x: number; y: number; z: number } | null = null;
+
+  function openCampfire(x: number, y: number, z: number) {
+    if (!survival.isSurvival) {
+      hooks.toast('创造模式不需要烹饪');
+      return;
+    }
+    if (campfireCtx) return;
+    campfireCtx = { x, y, z };
+    input.enabled = false;
+    input.reset();
+    input.exitLock();
+    hud.showCampfire(x, y, z);
+  }
+
+  function closeCampfire() {
+    if (!campfireCtx) return;
+    campfireCtx = null;
+    hud.hideCampfire();
+    // 打开期间不暂停，因此只有在仍处于 playing 时才恢复输入与指针锁；
+    // 死亡 / 退出标题等状态切换时由对应流程接管输入
+    if (hooks.isPlaying()) {
+      input.enabled = true;
+      input.reset();
+      input.requestLock();
+    }
+  }
+
+  // ---- 摄影模式：接管相机 / 覆盖层 / 同帧导出；世界系统继续跑，玩家单独冻结 ----
+  const photo = new PhotoMode({
+    engine,
+    input,
+    player,
+    sky,
+    weather,
+    hud,
+    uiRoot,
+    canEnter: () => hooks.canEnterPhoto(),
+    biomeAt: (x, z) => world.generator.biomeAt?.(x, z) ?? 'unknown',
+    getRenderDistance: () => chunks.renderDistance,
+    events,
+  });
+
+  // 插件 UI 宿主：面板与合成 / 方块库同属暂停态，关闭后回到来源（菜单或游戏）
+  const panelHost = new PanelHost({
+    addMenuButton: (label, onClick) => hud.addMenuButton(label, onClick),
+    showPanel: (title, root, onClose) => {
+      hud.showMenu(false);
+      hud.showPluginPanel(title, root, onClose);
+    },
+    hidePanel: () => hud.hidePluginPanel(),
+    anchor: (name) => hud.anchor(name),
+    addSlotDecorator: (fn) => hud.addSlotDecorator(fn),
+    enter: () => {
+      hooks.pauseForPanel();
+    },
+    leave: (from) => {
+      if (from === 'menu') hud.showMenu(true);
+      else hooks.resume();
+    },
+    isSurvival: () => survival.isSurvival,
+    toast: (msg) => hud.toast(msg),
+  });
+
+  // ---- 事件 → 面板开合（方块 / 实体交互由世界层发事件，核心不直接弹 UI）----
+  events.on('furnace:open', (p) => openFurnace(p as { x: number; y: number; z: number }));
+  events.on('trade:open', (p) => openTrade(p as { entityId: number; kind: 'villager' | 'trader' }));
+  events.on('campfire:open', ({ x, y, z }) => openCampfire(x, y, z));
+
+  // 熔炉被挖掉（玩家破坏 / 爆炸统一走 block:break）→ 释放方块实体并把三槽内容掉出
+  events.on('block:break', ({ x, y, z, block }) => {
+    if (registry.get(block).name !== 'furnace') return;
+    const [inputStack, fuel, output] = smelting.take(x, y, z);
+    for (const s of [inputStack, fuel, output]) {
+      if (!s) continue;
+      const name = s.material.startsWith('b:') ? s.material.slice(2) : `item:${s.material}`;
+      drops.spawn(name, s.count, x + 0.5, y + 0.5, z + 0.5, 'furnace');
+    }
+  });
+
+  return {
+    furnacePanel,
+    tradePanel,
+    jeiPanel,
+    ensureJei,
+    photo,
+    touch,
+    panelHost,
+    highlight,
+    crack,
+    openFurnace,
+    closeFurnace,
+    openTrade,
+    closeTrade,
+    openCampfire,
+    closeCampfire,
+    isCampfireOpen: () => campfireCtx !== null,
+    openJei,
+    closeJei,
+    toggleJei,
+    isJeiOpen: () => jeiPanel?.isOpen ?? false,
+    /** 数据表注册后重建倒排索引；未创建则不创建（保持懒建语义） */
+    rebuildJeiIndex: () => jeiPanel?.rebuildIndex(),
+    buzz,
+  };
+}

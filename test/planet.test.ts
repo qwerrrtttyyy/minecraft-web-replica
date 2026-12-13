@@ -333,14 +333,15 @@ describe('planet creation wiring', () => {
 
   it('wires sessionStorage and save metadata', () => {
     const hud = readFileSync(new URL('../src/ui/hud.ts', import.meta.url), 'utf8');
-    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+    // 重构后：启动决策在 launch.ts，存档字段在 session.ts
+    const launchMod = readFileSync(new URL('../src/bootstrap/launch.ts', import.meta.url), 'utf8');
+    const sessionMod = readFileSync(new URL('../src/bootstrap/session.ts', import.meta.url), 'utf8');
     const worldMod = readFileSync(new URL('../src/bootstrap/world.ts', import.meta.url), 'utf8');
-    const saveMod = readFileSync(new URL('../src/bootstrap/save.ts', import.meta.url), 'utf8');
     assert.ok(hud.includes('planet-size-row'));
-    assert.ok(main.includes('mc-ts-new-world'), 'main missing mc-ts-new-world');
-    assert.ok(main.includes('normalizeWorldDescriptor'), 'main missing normalizeWorldDescriptor');
+    assert.ok(launchMod.includes('mc-ts-new-world'), 'launch missing mc-ts-new-world');
+    assert.ok(launchMod.includes('normalizeWorldDescriptor'), 'launch missing normalizeWorldDescriptor');
     assert.ok(worldMod.includes('new PlanetJourney'), 'bootstrap/world.ts missing new PlanetJourney');
-    assert.ok(saveMod.includes('world: worldDescriptor'), 'bootstrap/save.ts missing world: worldDescriptor');
+    assert.ok(sessionMod.includes('world: world.planet.descriptor'), 'session missing world descriptor in save');
   });
 });
 
