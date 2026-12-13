@@ -757,6 +757,46 @@ v1.6.7-alpha.2 曾以独立第四档 `cinematic`（焕然视效）交付整体�
   （`applyOptionsFilter`），不动任何选项行 DOM 引用与 `syncOptions` 逻辑；分组元数据记在
   `dataset.category`，打开设置页时清空搜索词避免过滤残留。实测分类 / 搜索过滤正确、0 控制台报错。
 
+## 8.14 实体 AI 五层架构（v1.6.10-alpha.1「心智觉醒」）
+
+`src/ai/` 在 1.6.10-alpha.1「心智觉醒」里从行为树骨架扩展为五层递进结构，每层都是纯数据模块
+（不 import three / World / DOM），只有最外层与实体层有交互：
+
+```text
+感知层 Perception v2（src/ai/Perception.ts + src/ai/sensors.ts）
+  FOV 扇形 / DDA 遮挡 / 听觉声源 / 邻近实体 / 危险评估   → SensorSnapshot
+        ↓
+记忆层 Memory（src/ai/memory.ts）
+  威胁 / 兴趣点 / 受击，带 TTL 与置信度衰减            → MemoryEntry
+        ↓
+目标层 Goals（src/ai/goals.ts）
+  效用打分 + 迟滞防抖（1.15×）                        → Goal
+        ↓
+执行层 BehaviorTree v2（src/ai/BehaviorTree.ts + src/ai/composites.ts）
+  goalSelector 按目标选子树；v1 / v2 双 schema           → 黑板意图
+        ↓
+运动层 Locomotion（src/ai/locomotion.ts + src/ai/pathfind.ts）
+  A* 路径跟随 / 跳跃意图 / 卡住重规划                   → moveYaw / moveSpeed / jumpRequested
+        ↓
+实体层 src/entity/entity.ts（既有消费通道 + 2 个新增字段）
+```
+
+**边界铁律**
+
+1. AI 层只产出**意图**，物理与渲染仍在实体层：既有黑板字段（`moving / moveSpeed / moveYaw /
+   flyTargetY / wantAttack`）语义不变，实体层只新增消费 `jumpRequested`（跨 1 格高差）与
+   `shootRequest`（远程箭矢方向）两个字段。
+2. 远程攻击不碰 three：`ArrowManager.shoot` 收 `THREE.Vector3`，因此 AI 只写单位向量，
+   由组装根注入的 `EntityContext.shoot` 回调转成箭矢。
+3. 记忆**不入存档**：沿用「黑板读档重置」约定，读档后记忆自然重建。
+4. 难度只进全局设置（`Options.difficulty`）并同步进存档 `settings`，**不新增存档字段**。
+5. 随机性一律走 `mulberry32(hash(worldSeed, entityId, label))` 的**持久流**：每实体每 label
+   一条流、跨 tick 连续推进（旧实现每 tick 重建并只取首值，会让生物每帧拿到同一个随机数）。
+
+**调度**：`AIService.update` 维持 2ms / 帧预算，按「敌对 → 被动 → 环境」分桶，
+超预算时记录桶内游标、下一帧从断点继续（旧实现直接 break，会把本帧剩余实体整段丢掉）。
+邻近实体快照按 `AI_PERCEPTION.refreshTicks`（默认 4 帧）节流刷新，避免每帧 O(N²)。
+
 ## 9. 后续路线（带验收标准）
 
 | 版本   | 目标                                  | 可机械检查的验收标准                                                                                                                                                                                                              |

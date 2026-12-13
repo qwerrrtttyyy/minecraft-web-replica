@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: 使用 superpowers:subagent-driven-development（推荐）或 superpowers:executing-plans 逐任务执行本计划。步骤用复选框（- [ ]）追踪。
 >
-> 本计划对应内容更新 **1.8.0-alpha.1「心智觉醒」**。
+> 本计划对应内容更新 **1.6.10-alpha.1「心智觉醒」**。
 
 **Goal:** 把 `src/ai/` 从行为树骨架升级为有感知、记忆、寻路、目标与难度的实体智能层，
 让生物真正「会看、会记、会绕、会躲、会射」，并以一次可验收的内容更新形式发布。
@@ -22,7 +22,7 @@ Node 侧 `verify:node` 为本机验收权威，浏览器实景组由 CI 覆盖�
 
 ## Global Constraints
 
-- 目标版本 `VERSION = '1.8.0-alpha.1'`，`RELEASE = 'v1'` 不动；`package.json.version` 与 README「当前非正式版」行必须同 commit 同步（RUNBOOK 铁律 1）。
+- 目标版本 `VERSION = '1.6.10-alpha.1'`，`RELEASE = 'v1'` 不动；`package.json.version` 与 README「当前非正式版」行必须同 commit 同步（RUNBOOK 铁律 1）。
 - **0 新增方块 id**（内置上限 255、mod 起点 256 不变）、**0 新增纹理 tile**、**0 新增存档字段**、**0 新增运行时依赖**。
 - AI 层四模块（`sensors / memory / goals / pathfind / locomotion / targeting`）不得 import three / World / DOM / entity。
 - AI 只写黑板意图；实体层只允许**新增**消费 `jumpRequested` 一个字段，不改既有黑板字段语义。
@@ -427,16 +427,16 @@ Run: `git add package.json scripts/test-suites.mjs .github/workflows/verify.yml 
 
 **Interfaces:**
 - Consumes: Task 3~10 的实现与测试。
-- Produces: 版本 `1.8.0-alpha.1`，三处同步；CHANGELOG 新章节；文档索引更新。
+- Produces: 版本 `1.6.10-alpha.1`，三处同步；CHANGELOG 新章节；文档索引更新。
 
 - [ ] **Step 1: 版本 bump（同一 commit）**
 
-`src/core/version.ts` → `VERSION = '1.8.0-alpha.1'`（`RELEASE` 仍 `v1`）；`package.json.version` 同步；
+`src/core/version.ts` → `VERSION = '1.6.10-alpha.1'`（`RELEASE` 仍 `v1`）；`package.json.version` 同步；
 README「当前非正式版」行同步。断言处版本号若为硬编码须同 commit 改（RUNBOOK 铁律 1）。
 
 - [ ] **Step 2: CHANGELOG**
 
-顶部新增 `## [1.8.0-alpha.1] 心智觉醒 - 2026-12-06`，含「内容更新 / 兼容性 / 验证」三段，
+顶部新增 `## [1.6.10-alpha.1] 心智觉醒 - 2026-12-06`，含「内容更新 / 兼容性 / 验证」三段，
 逐条写清：感知 v2、记忆、A* 寻路、目标层、战斗与远程、难度系统、行为树 v2、修掉的 P1~P12。
 
 - [ ] **Step 3: 架构与测试文档**
@@ -451,7 +451,7 @@ Expected: 全绿。
 
 - [ ] **Step 5: 提交**
 
-Run: `git add src/core/version.ts package.json README.md AGENTS.md CHANGELOG.md docs && git commit -m "release: 1.8.0-alpha.1 心智觉醒（实体 AI 全面升级）"`
+Run: `git add src/core/version.ts package.json README.md AGENTS.md CHANGELOG.md docs && git commit -m "release: 1.6.10-alpha.1 心智觉醒（实体 AI 全面升级）"`
 
 ---
 
@@ -479,7 +479,7 @@ Expected: 成功；`git rev-list --left-right --count origin/main...feat/ai-over
 
 - [ ] **Step 4: 开 PR**
 
-PR 标题：`feat: 心智觉醒 1.8.0-alpha.1——实体 AI 全面升级`
+PR 标题：`feat: 心智觉醒 1.6.10-alpha.1——实体 AI 全面升级`
 正文按下方「PR 描述草案」填写。
 
 - [ ] **Step 5: 等 CI**
@@ -496,7 +496,7 @@ Expected: 全部 check SUCCESS、`mergeable=MERGEABLE`。有 FAIL 则回对应 T
 ## PR 描述草案
 
 ```markdown
-## 内容更新：心智觉醒 1.8.0-alpha.1
+## 内容更新：心智觉醒 1.6.10-alpha.1
 
 > 实体 AI 全面升级：感知 / 记忆 / 寻路 / 目标 / 战斗与难度五层重做。
 
@@ -553,4 +553,4 @@ Expected: 全部 check SUCCESS、`mergeable=MERGEABLE`。有 FAIL 则回对应 T
 | AI06 | 难度系统 | Task 8 | `AI_DIFFICULTY`、`Options.difficulty` |
 | AI07 | 行为树 v2 与行为迁移 | Task 9 | 双 schema、节点扩库、13 份 JSON |
 | AI08 | 测试组接入门禁 | Task 10 | verify / 清单 / CI / 性能守卫 |
-| AI09 | 文档与版本收口 | Task 11 | 版本 1.8.0-alpha.1、CHANGELOG、文档同步 |
+| AI09 | 文档与版本收口 | Task 11 | 版本 1.6.10-alpha.1、CHANGELOG、文档同步 |

@@ -666,7 +666,7 @@ CHECKS = [
         "W02：test:ranged 挂入 verify/verify:node",
         lambda: "test:ranged" in pkg_scripts() and (ROOT / "test/ranged.test.ts").exists() and "test:ranged" in verify_chain(),
     ),
-    # ---- 实体 AI 全面升级（AI00~AI09 / 1.8.0-alpha.1 心智觉醒）----
+    # ---- 实体 AI 全面升级（AI00~AI09 / 1.6.10-alpha.1 心智觉醒）----
     # 阶段 A（设计期）只断言「关键词在声明它的任务卡中出现」；
     # 阶段 C（实现落地）已逐条收紧为真实符号检查：
     # 文件存在 / 导出存在 / verify 链包含 / CHANGELOG 章节存在。
@@ -751,11 +751,11 @@ CHECKS = [
     ),
     (
         "ai overhaul release",
-        "AI09：版本与文档收口（版本三处一致 + CHANGELOG 有 1.8.0-alpha.1 章节）",
-        lambda: "VERSION = '1.8.0-alpha.1'" in read("src/core/version.ts")
-        and '"version": "1.8.0-alpha.1"' in read("package.json")
-        and "[1.8.0-alpha.1]" in read("CHANGELOG.md")
-        and "1.8.0-alpha.1" in read("README.md"),
+        "AI09：版本与文档收口（版本三处一致 + CHANGELOG 有 1.6.10-alpha.1 章节）",
+        lambda: "VERSION = '1.6.10-alpha.1'" in read("src/core/version.ts")
+        and '"version": "1.6.10-alpha.1"' in read("package.json")
+        and "[1.6.10-alpha.1]" in read("CHANGELOG.md")
+        and "1.6.10-alpha.1" in read("README.md"),
     ),
 ]
 

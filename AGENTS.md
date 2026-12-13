@@ -29,6 +29,8 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 | `check:version`        | 双轨版本号格式、`package.json` / `version.ts` / README 三处一致、源码禁硬编码版本字面量                                                                                                                                                                                                                                                                                                         |
 | `test:logic`           | 生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                                                                                                                                                                                                                                                        |
 | `test:vitest`          | Vitest 全量（直接消费 `src` TS）：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / jei                                                                                                                                                                                                                                                                        |
+| `test:ai:overhaul`     | 实体 AI 五层回归（感知 / 记忆 / 寻路 / 目标 / 战斗 / 行为树 v2 / 服务 / 难度）8 组 89 项 |
+| `test:ai:perf`         | AI 帧预算守卫：60 实体同屏单帧 ≤ 10ms（min-of-5） |
 | `test:light`           | 天空光 / 方块光 23 项                                                                                                                                                                                                                                                                                                                                                                           |
 | `test:mesher`          | 网格快照保真、Greedy 面覆盖与光照逐格等价、quad 下降比例、slab / candle 盒几何、N4 未知来源液面                                                                                                                                                                                                                                                                                                 |
 | `test:section`         | 16³ section 调度：脏粒度与边界、整列 vs 分段等价、顶点 y 范围、快照池复用                                                                                                                                                                                                                                                                                                                       |
@@ -117,6 +119,9 @@ src/
 ├── gfx/               渲染：atlas（程序化像素纹理）/ sky / particles / highlight
 ├── player/            玩家：player / physics / survival / crafting（合成规则，纯逻辑）
 ├── entity/            实体：entity / models / tnt
+├── ai/                实体 AI 五层（1.6.10-alpha.1）：Perception v2 感知 / Memory 记忆 /
+│                     Goals 目标 / BehaviorTree v2 执行 / Pathfind + Locomotion 运动
+│                     （纯数据模块，不 import three / World / DOM）
 ├── input/             键鼠 input 与触控 touch
 ├── ui/                HUD、合成界面与样式
 ├── save/              存档：LocalStorageProvider、validateSave

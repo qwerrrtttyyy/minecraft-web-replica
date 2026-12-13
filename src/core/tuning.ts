@@ -1280,7 +1280,7 @@ export const GEO = {
   damage: 1,
 } as const;
 
-/** 实体 AI 感知参数（1.8.0-alpha.1「心智觉醒」）。 */
+/** 实体 AI 感知参数（1.6.10-alpha.1「心智觉醒」）。 */
 export const AI_PERCEPTION = {
   /** 水平视野角（度）；实体无朝向信息时不限制视野 */
   fovDeg: 120,
@@ -1309,7 +1309,7 @@ export const AI_PERCEPTION = {
 } as const;
 
 /**
- * 难度档系数（1.8.0-alpha.1）。
+ * 难度档系数（1.6.10-alpha.1）。
  *
  * normal 档对齐升级前的手感基线：敌对上限 4（= 旧 POPULATION.hostileCap）、
  * 伤害 1、记忆 12 秒、攻击冷却 1 倍。
