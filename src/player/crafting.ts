@@ -489,6 +489,45 @@ export const CRAFTING_RECIPES: Recipe[] = [
     shapeless: ['wind_carved_rock', 'wind_carved_rock', 'wind_carved_rock', 'wind_carved_rock'],
     result: { material: 'stone_bricks', count: 4 },
   },
+  // ---- 农夫乐事（1.6.9）：沃土 / 厨房三件套 / 水果沙拉 ----
+  {
+    // 沃土：泥土 + 干草捆（2 格无序，个人合成格可做）；种在上面的作物生长概率翻倍
+    id: 'rich_soil',
+    label: '沃土',
+    shapeless: ['dirt', 'hay_bale'],
+    result: { material: 'rich_soil', count: 1 },
+  },
+  {
+    // 厨锅：铁锭围成的锅（3×3 工作台），右键投入食材、下方有热源时出菜
+    id: 'cooking_pot',
+    label: '厨锅',
+    pattern: ['I I', 'III'],
+    key: { I: 'item:iron_ingot' },
+    result: { material: 'cooking_pot', count: 1 },
+  },
+  {
+    // 砧板：木板 + 木棍（2×2 个人格可做），手持食材右键即切
+    id: 'cutting_board',
+    label: '砧板',
+    pattern: ['PP', 'SS'],
+    key: { P: '#planks', S: 'item:stick' },
+    result: { material: 'cutting_board', count: 1 },
+  },
+  {
+    // 灶台：圆石 + 煤（3×3 工作台），厨锅的热源之一
+    id: 'stove',
+    label: '灶台',
+    pattern: ['CCC', 'CFC'],
+    key: { C: 'cobblestone', F: 'item:coal' },
+    result: { material: 'stove', count: 1 },
+  },
+  {
+    // 水果沙拉：四种水果 / 花蜜拌成（2×2 个人格可做，不需要下锅）
+    id: 'fruit_salad',
+    label: '水果沙拉',
+    shapeless: ['item:sweet_berries', 'item:grapes', 'item:apple', 'item:nectar'],
+    result: { material: 'item:fruit_salad', count: 1 },
+  },
 ];
 
 /** 合成格里的一个材料：方块名或 'item:xxx' */

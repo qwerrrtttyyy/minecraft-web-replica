@@ -67,7 +67,7 @@ export async function buildSave(
 ): Promise<SaveParts> {
   const { events } = ctx.services;
   const { world } = worldParts;
-  const { survival, hotbar, smelting } = survivalParts;
+  const { survival, hotbar, smelting, cooking } = survivalParts;
   const { player } = entityParts;
   const { botany } = systemParts;
   const {
@@ -122,6 +122,7 @@ export async function buildSave(
       journey: journeySerialized,
       botany: botany.serializeEcology(),
       furnaces: { v: 1, cells: smelting.serialize() },
+      cookingPots: { v: 1, cells: cooking.serialize() },
       plugins: collectPluginData(),
       savedAt: Date.now(),
     };

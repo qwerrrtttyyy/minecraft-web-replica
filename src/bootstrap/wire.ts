@@ -11,6 +11,8 @@
  * 不涉及 mode 状态机本身（startGame/openMenu/... 保留在 main.ts），也不新增任何业务逻辑。
  */
 
+import { cookRegistry } from '../player/cooking';
+import { ITEMS } from '../player/survival';
 import type { BaseParts } from './base';
 import type { BootstrapCtx } from './ctx';
 import { buildEdges, type EdgesBuildInput } from './edges';
@@ -70,7 +72,7 @@ export function wireAll(
   const { settings } = ctx;
   const { engine, input, sound, particles, weatherParticles, postFx } = base;
   const { world, registry, sky, chunks, generator } = worldParts;
-  const { survival, hotbar, smelting } = survivalParts;
+  const { survival, hotbar, smelting, cooking } = survivalParts;
   const { entities, drops, arrows, falling, tntList, player } = entityParts;
   const {
     fire,
@@ -466,10 +468,38 @@ export function wireAll(
         drops.spawn(name, s.count, x + 0.5, y + 0.5, z + 0.5, 'furnace');
       }
     }
+    if (registry.get(block).name === 'cooking_pot') {
+      // 挖掉厨锅：锅里食材与出菜一起掉落，方块实体状态随之释放
+      const pot = cooking.take(x, y, z);
+      if (pot) {
+        for (const [material, count] of pot.ingredients) {
+          drops.spawn(`item:${material}`, count, x + 0.5, y + 0.5, z + 0.5, 'kitchen');
+        }
+        if (pot.output)
+          drops.spawn(`item:${pot.output.material}`, pot.output.count, x + 0.5, y + 0.5, z + 0.5, 'kitchen');
+      }
+    }
     if (botany.isFlowerBlock(block)) {
       const color = atlas.avgColor(registry.get(block).tiles.side);
       flowerParticles.burstPetals(x + 0.5, y, z + 0.5, color, isMobile ? 8 : 14);
     }
+  });
+
+  // ---- 农夫乐事：砧板 / 厨锅反馈 ----
+  const itemLabel = (name: string): string => ITEMS[name]?.label ?? name;
+  events.on('kitchen:cut', ({ input, output }) => {
+    hud.toast(`切配：${itemLabel(input)} → ${itemLabel(output)}`);
+  });
+  events.on('kitchen:pot', ({ action, material, total, recipe }) => {
+    if (action === 'add') hud.toast(`入锅：${itemLabel(material ?? '')}（锅内 ${total} 份）`);
+    else if (action === 'full') hud.toast('锅已满或已有出菜，先取走再说');
+    else if (action === 'take') hud.toast(`取走：${itemLabel(material ?? '')}`);
+    else if (recipe) hud.toast(`可做：${cookRegistry.get(recipe)?.label ?? recipe}（下方需有热源）`);
+    else hud.toast(total > 0 ? `锅内 ${total} 份食材，还不成一道菜` : '厨锅是空的：手持食材右键投入');
+  });
+  events.on('kitchen:cooked', ({ x, y, z, recipe }) => {
+    particles.burst(x + 0.5, y + 0.7, z + 0.5, [1, 0.9, 0.6], 8, 0.3, 1.2);
+    hud.toast(`出锅：${cookRegistry.get(recipe)?.label ?? recipe}`);
   });
 
   events.on('plant:bloom', ({ x, y, z, block }) => {

@@ -280,6 +280,19 @@ export const PLANT_TRAITS: Readonly<Record<string, PlantTrait>> = {
     sharePower: 14,
     harvest: { item: 'item:glow_spore', count: 2 },
   },
+  // 农夫乐事：四种三阶段作物走太阳能采收；成熟株蓄能后右键可再采 1 份食材
+  tomato_seedling: crop,
+  tomato_growing: crop,
+  tomato: { ...crop, harvest: { item: 'item:tomato', count: 1 } },
+  cabbage_seedling: crop,
+  cabbage_growing: crop,
+  cabbage: { ...crop, harvest: { item: 'item:cabbage', count: 1 } },
+  onion_seedling: crop,
+  onion_growing: crop,
+  onion: { ...crop, harvest: { item: 'item:onion', count: 1 } },
+  corn_seedling: crop,
+  corn_growing: crop,
+  corn: { ...crop, harvest: { item: 'item:corn', count: 1 } },
 };
 
 export function plantTrait(name: string): PlantTrait | undefined {

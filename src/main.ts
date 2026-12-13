@@ -23,7 +23,8 @@ import { clearModelResourceCache } from './entity/modelResources';
 import { quantizeCrackStage } from './gfx/crackOverlay';
 import { PhotoMode } from './photo/PhotoMode';
 import { canWritePlayerCamera } from './photo/photoFrames';
-import { filterFurnaceSaves } from './player/smelting';
+import { filterPotSaves, isHeatSourceName } from './player/cooking';
+import { filterFurnaceSaves, isKnownMaterial } from './player/smelting';
 import { MAX_HEALTH, parseKey, type Stack } from './player/survival';
 import { builtinPlugins, modPlugins } from './plugins/builtin';
 import { createRustV2Services, rustV2Plugins } from './plugins/rustV2';
@@ -320,9 +321,9 @@ async function boot() {
   const { registry, world, chunks, sky } = worldBuild;
 
   const survivalBuild = buildSurvival(ctx, worldBuild, { saved, gameMode });
-  const { survival, hotbar, smelting, creativeSlots } = survivalBuild;
+  const { survival, hotbar, smelting, cooking, creativeSlots } = survivalBuild;
 
-  const entitiesBuild = buildEntities(ctx, base, worldBuild, { seed, survival, hotbar });
+  const entitiesBuild = buildEntities(ctx, base, worldBuild, { seed, survival, hotbar, kitchen: cooking });
   const { entities, aiService, drops, arrows, falling, tntList, player } = entitiesBuild;
 
   let photo: PhotoMode | null;
@@ -953,6 +954,17 @@ async function boot() {
       ? `${loadWarning}；熔炉里有 ${degradedSlots} 个槽位的材料未注册，已清空`
       : `熔炉里有 ${degradedSlots} 个槽位的材料未注册，已清空`;
   }
+  if (saved?.cookingPots) {
+    cooking.restore(filterPotSaves(saved.cookingPots.cells, world.edits, registry.byNameGet('cooking_pot')?.id));
+  }
+  const potWarnings: string[] = [];
+  const degradedPots = cooking.degradeUnknown(isKnownMaterial, potWarnings);
+  if (degradedPots > 0) {
+    console.warn('[save] 厨锅降级：', potWarnings);
+    loadWarning = loadWarning
+      ? `${loadWarning}；厨锅里有 ${degradedPots} 份材料未注册，已取出`
+      : `厨锅里有 ${degradedPots} 份材料未注册，已取出`;
+  }
 
   // ---- 状态机（下一版补全主体）----
 
@@ -1120,6 +1132,17 @@ async function boot() {
         }
         smelting.tick(dt);
         furnacePanel.refresh();
+        // 厨锅：正下方是热源（营火 / 灶台）且食材恰好成一道菜时计时出菜
+        cooking.tick(
+          dt,
+          (x, y, z) => {
+            const below = world.getBlock(x, y - 1, z);
+            return below !== 0 && isHeatSourceName(registry.get(below).name);
+          },
+          (x, y, z, recipe) => {
+            services.events.emit('kitchen:cooked', { x, y, z, recipe: recipe.id, output: recipe.output });
+          },
+        );
       } else if (mode === 'title') {
         cinematic(t);
         if (worldSimulationPolicy.simulateWorldSystems) {
@@ -1442,6 +1465,7 @@ async function boot() {
     arrows,
     fire,
     smelting,
+    cooking,
     weather,
     cold: cold as any,
     coldWave: coldWave as any,

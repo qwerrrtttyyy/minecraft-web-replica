@@ -192,6 +192,21 @@ export interface GameEvents {
   'trade:open': { entityId: number; kind: 'villager' | 'trader' };
   /** 交易面板关闭 */
   'trade:close': { entityId: number };
+  // ---- 农夫乐事：砧板与厨锅 ----
+  /** 砧板完成一次切配：input 为食材，output 为半成品（物品名） */
+  'kitchen:cut': { x: number; y: number; z: number; input: string; output: string };
+  /** 厨锅交互：投料 / 锅满 / 取菜 / 查看状态（total 为锅内食材份数，recipe 为当前可做的菜） */
+  'kitchen:pot': {
+    x: number;
+    y: number;
+    z: number;
+    action: 'add' | 'full' | 'take' | 'status';
+    material?: string;
+    total: number;
+    recipe?: string;
+  };
+  /** 厨锅出菜：recipe 为菜谱 id，output 为菜品物品名 */
+  'kitchen:cooked': { x: number; y: number; z: number; recipe: string; output: string };
   /** 一次成交：give 为实付（浮动后），get 为实得；两者都是材料标识 */
   'trade:deal': {
     entityId: number;

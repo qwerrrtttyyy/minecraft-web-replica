@@ -45,6 +45,8 @@ export const SMELT_RECIPES: Record<string, string> = {
   // 1.7.0 大陆：鹿肉 / 野牛肉可烤熟
   venison: 'cooked_venison',
   bison_meat: 'cooked_bison_meat',
+  // 农夫乐事：玉米可烤（其余菜肴走厨锅，见 cooking.ts）
+  corn: 'roasted_corn',
 };
 
 /** 燃料表：燃料可烧炼的物品件数（原版比例） */

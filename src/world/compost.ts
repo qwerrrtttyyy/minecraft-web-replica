@@ -25,6 +25,27 @@ export const COMPOST_VALUES: Readonly<Record<string, number>> = {
   spruce_leaves: 1,
   wheat: 2,
   'item:sweet_berries': 2,
+  // 农夫乐事：种子与未成熟作物算 1 级，成熟作物与食材算 2 级
+  'item:tomato_seeds': 1,
+  'item:cabbage_seeds': 1,
+  'item:onion_seeds': 1,
+  'item:corn_seeds': 1,
+  tomato_seedling: 1,
+  tomato_growing: 1,
+  cabbage_seedling: 1,
+  cabbage_growing: 1,
+  onion_seedling: 1,
+  onion_growing: 1,
+  corn_seedling: 1,
+  corn_growing: 1,
+  tomato: 2,
+  cabbage: 2,
+  onion: 2,
+  corn: 2,
+  'item:tomato': 2,
+  'item:cabbage': 2,
+  'item:onion': 2,
+  'item:corn': 2,
 };
 
 /** block id → 堆肥等级（非堆肥桶返回 -1） */

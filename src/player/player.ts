@@ -19,6 +19,7 @@ import { COMPOST_VALUES, COMPOSTER_ID, harvestOf as composterHarvest, nextId as 
 import { rollDrops } from '../world/drops';
 import type { RayHit, World } from '../world/world';
 import { attackTimeOf, isCritical, knockbackOf } from './combatRules';
+import { type CookingPots, cutOutputOf, isCookingIngredient, potTotal } from './cooking';
 import { INTERACTIVE_BLOCK } from './crafting';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
 import { heldToolId, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
@@ -153,6 +154,8 @@ export class Player implements System, PhysicsBody {
   daylight = 1;
   /** 掉落管理器由组装根注入；未注入时 collectDrops 不生成可见掉落物 */
   dropManager: DropManager | null = null;
+  /** 农夫乐事：厨锅方块实体表，由组装根注入；未注入时厨房方块不可交互 */
+  kitchen: CookingPots | null = null;
   /**
    * 箭矢 / 投射物管理器由组装根注入。opts 供弓蓄力（初速）与投掷物（重力 / 击退 / 贴图）使用；
    * 未传时保持原有满蓄弓箭口径。
@@ -823,6 +826,8 @@ export class Player implements System, PhysicsBody {
     if (this.tryFeedEntity()) return;
     // 交易：对准村民 / 流浪商人右键打开交易面板（优先于放置方块，避免误放）
     if (this.tryTrade()) return;
+    // 厨房：砧板切配 / 厨锅投料与取菜（优先于放置与进食，避免把食材放地上或吃掉）
+    if (this.tryKitchen()) return;
     const stack = this.selectedStack();
     // 插件（如护甲右键穿戴）可声明已处理，截断默认放置 / 进食流程
     if (stack && resolveUseItem(this.extensions, stack)) return;
@@ -1009,6 +1014,88 @@ export class Player implements System, PhysicsBody {
       return true;
     }
     return false;
+  }
+
+  /**
+   * 农夫乐事：右键砧板 / 厨锅。
+   * - 砧板：手持可切配的食材 → 消耗 1 份，换成半成品；
+   * - 厨锅：有出菜先取走；否则手持菜谱食材则投入 1 份；其余情况只报状态。
+   * 返回是否处理了这次右键（未处理则继续走放置 / 进食流程）。
+   */
+  private tryKitchen(): boolean {
+    const hit = this.target;
+    if (!hit || !this.survival.isSurvival || !this.kitchen) return false;
+    const name = this.registry.get(hit.block).name;
+    if (name === 'cutting_board') return this.useCuttingBoard(hit.x, hit.y, hit.z);
+    if (name === 'cooking_pot') return this.useCookingPot(hit.x, hit.y, hit.z);
+    return false;
+  }
+
+  private useCuttingBoard(x: number, y: number, z: number): boolean {
+    const stack = this.selectedStack();
+    if (!stack || stack.kind !== 'item') return false;
+    const input = stack.id as string;
+    const output = cutOutputOf(input);
+    if (!output) return false;
+    // 先扣食材再给产物：产物进不了背包（未注册物品）时改为掉落在砧板旁，不凭空消失
+    if (!this.survival.consume(stack, 1)) return false;
+    if (!this.survival.addItem(output, 1)) {
+      this.dropManager?.spawn(`item:${output}`, 1, x + 0.5, y + 0.6, z + 0.5, 'kitchen');
+    }
+    this.events.emit('kitchen:cut', { x, y, z, input, output });
+    this.sound.click(900);
+    this.swing();
+    return true;
+  }
+
+  private useCookingPot(x: number, y: number, z: number): boolean {
+    const pots = this.kitchen!;
+    const ready = pots.takeOutput(x, y, z);
+    if (ready) {
+      // 背包收不下（未注册物品）时放回锅里，等下次再取，绝不吞菜
+      if (!this.survival.addItem(ready.material, ready.count)) {
+        pots.cell(x, y, z).output = ready;
+      } else {
+        this.events.emit('kitchen:pot', {
+          x,
+          y,
+          z,
+          action: 'take',
+          material: ready.material,
+          total: potTotal(pots.cell(x, y, z)),
+        });
+        this.sound.click(1240);
+        this.swing();
+        return true;
+      }
+    }
+    const stack = this.selectedStack();
+    const cell = pots.cell(x, y, z);
+    if (stack && stack.kind === 'item' && isCookingIngredient(stack.id as string)) {
+      const material = stack.id as string;
+      // 先问锅收不收得下，再扣手里的食材：收不下就只提示，不动物品（避免凭空多出一份）
+      if (!pots.canAdd(x, y, z, material)) {
+        this.events.emit('kitchen:pot', { x, y, z, action: 'full', material, total: potTotal(cell) });
+        this.sound.click(300);
+        return true;
+      }
+      if (!this.survival.consume(stack, 1)) return true;
+      pots.add(x, y, z, material);
+      this.events.emit('kitchen:pot', { x, y, z, action: 'add', material, total: potTotal(cell) });
+      this.sound.click(700);
+      this.swing();
+      return true;
+    }
+    const recipe = pots.recipeOf(cell);
+    this.events.emit('kitchen:pot', {
+      x,
+      y,
+      z,
+      action: 'status',
+      total: potTotal(cell),
+      ...(recipe ? { recipe: recipe.id } : {}),
+    });
+    return true;
   }
 
   /** 空手右键蓄能植物：采集花蜜 / 额外作物，植物保留并消耗能量 */

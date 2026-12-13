@@ -197,6 +197,10 @@ export class Botany {
   private readonly spreadable = new Set<BlockId>();
   private readonly mushrooms = new Set<BlockId>();
   private readonly saplings = new Map<BlockId, TreeSpecies>();
+  /** 农夫乐事：作物生长链（苗 → 生长 → 成熟），按方块 id 查下一阶段 */
+  private readonly cropNext = new Map<BlockId, BlockId>();
+  /** 农夫乐事：沃土 id（作物长在沃土上时生长概率翻倍） */
+  private readonly richSoil: BlockId;
   private readonly aquatic = new Set<BlockId>();
   private readonly columns = new Set<BlockId>();
   /** 攀爬植物：藤蔓 / 常春藤，向下垂挂或沿墙横爬，共享整条储能 */
@@ -387,6 +391,15 @@ export class Botany {
     for (const id of [this.id.sugarCane, this.id.bamboo, this.id.cactus]) {
       if (id) this.columns.add(id);
     }
+    // 农夫乐事：四种三阶段作物共用同一条生长链（番茄 / 卷心菜 / 洋葱 / 玉米）
+    for (const crop of ['tomato', 'cabbage', 'onion', 'corn']) {
+      const seedling = byName(`${crop}_seedling`);
+      const growing = byName(`${crop}_growing`);
+      const mature = byName(crop);
+      if (seedling && growing) this.cropNext.set(seedling, growing);
+      if (growing && mature) this.cropNext.set(growing, mature);
+    }
+    this.richSoil = byName('rich_soil');
 
     // 植物特性表按注册名解析；运行时注册的方块不进入生态能量体系
     for (const def of registry.all()) {
@@ -1114,6 +1127,10 @@ export class Botany {
       if (!this.supported(id, x, y, z)) return this.decay(x, y, z, id);
       return this.tickPumpkinStem(x, y, z, daylight);
     }
+    if (this.cropNext.has(id)) {
+      if (!this.supported(id, x, y, z)) return this.decay(x, y, z, id);
+      return this.tickCrop(x, y, z, id, daylight) || this.tickCrossbreed(x, y, z);
+    }
 
     const def = this.registry.get(id);
     if (def.shape !== 'cross') return false;
@@ -1364,6 +1381,22 @@ export class Botany {
     if (this.rng() > scaledChance(0.22, this.env)) return false;
     const next = id === this.id.wheatSeedling ? this.id.wheatGrowing : this.id.wheat;
     return next ? this.grow(x, y, z, next, 'grow', x, y, z, id) : false;
+  }
+
+  /**
+   * 农夫乐事作物：沿「苗 → 生长 → 成熟」推进一格。
+   * 规则与小麦一致（光照门槛 9、耐阴品系 6、基础概率 0.22），
+   * 长在沃土上时概率翻倍（0.44，仍受季节倍率与 0.95 封顶约束）。
+   */
+  private tickCrop(x: number, y: number, z: number, id: BlockId, daylight: number): boolean {
+    const next = this.cropNext.get(id);
+    if (!next) return false;
+    const strainId = this.strainAt(x, y, z);
+    const minLight = strainId && STRAINS[strainId].shadeTolerant ? 6 : 9;
+    if (this.lightAt(x, y, z, daylight) < minLight) return false;
+    const onRichSoil = this.world.getBlock(x, y - 1, z) === this.richSoil;
+    if (this.rng() > scaledChance(onRichSoil ? 0.44 : 0.22, this.env)) return false;
+    return this.grow(x, y, z, next, 'grow', x, y, z, id);
   }
 
   private tickBerry(x: number, y: number, z: number, id: BlockId, daylight: number): boolean {

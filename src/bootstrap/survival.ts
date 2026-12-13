@@ -3,6 +3,7 @@
  */
 
 import type { GameMode } from '../core/types';
+import { CookingPots } from '../player/cooking';
 import type { HotbarState } from '../player/player';
 import { Smelting } from '../player/smelting';
 import type { Stack } from '../player/survival';
@@ -15,6 +16,8 @@ export interface SurvivalParts {
   survival: SurvivalState;
   hotbar: HotbarState;
   smelting: Smelting;
+  /** 农夫乐事：厨锅方块实体表（坐标 → 食材 / 出菜 / 进度） */
+  cooking: CookingPots;
   creativeSlots: Stack[];
 }
 
@@ -56,6 +59,7 @@ export function buildSurvival(ctx: BootstrapCtx, worldParts: WorldParts, input: 
   }
 
   const smelting = new Smelting();
+  const cooking = new CookingPots();
 
-  return { survival, hotbar, smelting, creativeSlots };
+  return { survival, hotbar, smelting, cooking, creativeSlots };
 }

@@ -61,6 +61,11 @@ export interface SaveData {
     v: 1;
     cells: FurnaceSaveData[];
   };
+  /** 厨锅方块实体快照（农夫乐事；旧档缺省即无运行中的厨锅） */
+  cookingPots?: {
+    v: 1;
+    cells: CookingPotSaveData[];
+  };
   /** 插件数据袋：键为插件 id，内容由插件自理（旧档缺省即无插件数据） */
   plugins?: Record<string, unknown>;
   savedAt: number;
@@ -74,6 +79,14 @@ export interface FurnaceSaveData {
   output: [string, number] | null;
   burn: number;
   burnMax: number;
+  progress: number;
+}
+
+/** 单口厨锅的存档形态：食材元组 + 出菜 + 进度秒数（与 PotSave 同形） */
+export interface CookingPotSaveData {
+  pos: [number, number, number];
+  ingredients: [string, number][];
+  output: [string, number] | null;
   progress: number;
 }
 
@@ -182,6 +195,34 @@ const isFurnaceSave = (v: unknown): boolean => {
     if (!finite(burn) || (burn as number) < 0) return false;
     if (!finite(burnMax) || (burnMax as number) < 0) return false;
     if (!finite(progress) || (progress as number) < 0 || (progress as number) > 60) return false;
+  }
+  return true;
+};
+
+/**
+ * 厨锅存档校验：结构严格但字段可选，旧档缺省即跳过。
+ * 与熔炉同一口径——材料名只校验形状，不校验「是否已注册」，未注册食材由
+ * 注册完成后的 CookingPots.degradeUnknown 降级。
+ */
+const isCookingPotSave = (v: unknown): boolean => {
+  if (!v || typeof v !== 'object') return false;
+  const f = v as Record<string, unknown>;
+  if (f.v !== 1 || !Array.isArray(f.cells)) return false;
+  const slotOk = (s: unknown): boolean => {
+    if (s === null) return true;
+    if (!Array.isArray(s) || s.length !== 2) return false;
+    return typeof s[0] === 'string' && s[0].length > 0 && s[0].length <= 64 && intIn(s[1], 1, 999);
+  };
+  for (const c of f.cells) {
+    if (!c || typeof c !== 'object') return false;
+    const cell = c as Record<string, unknown>;
+    if (!Array.isArray(cell.pos) || cell.pos.length !== 3 || !cell.pos.every((n) => Number.isInteger(n))) return false;
+    const y = (cell.pos as number[])[1];
+    if (y < 0 || y >= WORLD_HEIGHT) return false;
+    if (!Array.isArray(cell.ingredients) || cell.ingredients.length > 16) return false;
+    for (const slot of cell.ingredients) if (!slotOk(slot)) return false;
+    if (!slotOk(cell.output)) return false;
+    if (!finite(cell.progress) || (cell.progress as number) < 0 || (cell.progress as number) > 60) return false;
   }
   return true;
 };
@@ -319,6 +360,8 @@ export function validateSave(data: unknown): data is SaveData {
   if (d.botany !== undefined && !isBotanySave(d.botany)) return false;
   // 熔炉字段为可选，旧档缺省仍通过
   if (d.furnaces !== undefined && !isFurnaceSave(d.furnaces)) return false;
+  // 厨锅字段为可选，旧档缺省仍通过
+  if (d.cookingPots !== undefined && !isCookingPotSave(d.cookingPots)) return false;
   if (d.plugins !== undefined && !isPlainRecord(d.plugins)) return false;
   return finite(d.savedAt);
 }

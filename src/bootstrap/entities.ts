@@ -54,6 +54,8 @@ export interface EntityBuildInput {
   seed: number;
   survival: SurvivalParts['survival'];
   hotbar: SurvivalParts['hotbar'];
+  /** 农夫乐事：厨锅方块实体表，注入 Player 供右键投料 / 取菜 */
+  kitchen: SurvivalParts['cooking'];
 }
 
 export function buildEntities(
@@ -65,7 +67,7 @@ export function buildEntities(
   const { engine, services } = ctx;
   const { atlas, isMobile, sound, particles } = base;
   const { world, registry, generator } = worldParts;
-  const { survival, hotbar } = input;
+  const { survival, hotbar, kitchen } = input;
   const { events } = services;
 
   const entities = new EntityManager(world, engine.scene, events, generator.seed, particles);
@@ -131,6 +133,7 @@ export function buildEntities(
   const arrows = new ArrowManager(engine.scene, atlas, world, entities, events, particles);
   player.dropManager = drops;
   player.arrowManager = arrows;
+  player.kitchen = kitchen;
   player.extensions = services.extensions;
 
   const falling = new FallingSystem(world, registry, atlas, engine.scene, events);
