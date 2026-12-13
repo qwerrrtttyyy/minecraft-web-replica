@@ -150,6 +150,13 @@ export const ITEMS: Record<string, ItemDefinition> = {
   fur: { name: 'fur', label: '毛皮', tile: 'fur' },
   horn: { name: 'horn', label: '牛角', tile: 'horn' },
   eagle_talon: { name: 'eagle_talon', label: '金雕爪', tile: 'eagle_talon' },
+  // ---- 深化往际一切：化石碎片 / 琥珀 / 四个纪元的遗物 ----
+  fossil_shard: { name: 'fossil_shard', label: '化石碎片', tile: 'fossil_shard' },
+  amber: { name: 'amber', label: '琥珀', tile: 'amber' },
+  relic_trilobite: { name: 'relic_trilobite', label: '三叶虫遗骸', tile: 'relic_trilobite' },
+  relic_fern: { name: 'relic_fern', label: '蕨叶化石', tile: 'relic_fern' },
+  relic_fang: { name: 'relic_fang', label: '兽牙化石', tile: 'relic_fang' },
+  relic_seal: { name: 'relic_seal', label: '遗民印章', tile: 'relic_seal' },
   ...EQUIP_ITEMS,
 };
 

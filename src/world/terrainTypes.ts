@@ -6,6 +6,7 @@
  * 所有既有 import 路径（src / test / mesh.worker）保持不变。
  */
 import type { BlockId } from '../core/types';
+import type { AntiquityEra } from './antiquity';
 import type { WorldDescriptor } from './planet';
 import type { VillageLayout } from './structures';
 import type { TreeSpecies } from './trees';
@@ -39,6 +40,8 @@ export interface IWorldGenerator {
   columnInfo?(x: number, z: number): ColumnInfo;
   /** 候选格是否成村（实体侧复用同一判定，保证村民与地形一致）；可选能力 */
   villageAt?(gx: number, gz: number): VillageLayout | null;
+  /** 该坐标所处地层的往际纪元（掉落判定与生成共用）；可选能力 */
+  eraAt?(x: number, y: number, z: number): AntiquityEra;
 }
 
 export type BiomeId =

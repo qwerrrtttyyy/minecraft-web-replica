@@ -5129,6 +5129,336 @@ export class TextureAtlas {
       }
       shadeEdges(p, 0.9);
     });
+    // ---- 深化往际一切（1.6.9）：化石 / 地层 / 遗民建材 / 遗物瓮 / 纪元石碑 + 6 件物品图标 ----
+    // 化石岩：石底 + 骨白色的螺壳与肋骨印痕
+    this.painters.set('fossil_stone', (p, rng) => {
+      oreBase(p, rng);
+      const spiral: [number, number][] = [
+        [4, 5],
+        [5, 4],
+        [6, 4],
+        [7, 5],
+        [7, 6],
+        [6, 7],
+        [5, 7],
+        [4, 6],
+        [3, 6],
+        [3, 4],
+        [4, 3],
+        [6, 3],
+        [8, 4],
+        [8, 7],
+        [7, 8],
+        [5, 8],
+      ];
+      for (const [x, y] of spiral) p.set(x, y, jitter(0xd8d0b8, rng, 8));
+      for (const x0 of [10, 12]) {
+        for (let y = 9; y <= 12; y++) p.set(x0, y, jitter(0xcfc6aa, rng, 8));
+      }
+      p.set(11, 10, 0xbfb698);
+      p.set(11, 12, 0xbfb698);
+      shadeEdges(p, 0.92);
+    });
+    // 层理岩：一道道深浅交替的沉积层
+    this.painters.set('layered_stone', (p, rng) => {
+      const bands = [0x6f7377, 0x7d8185, 0x64686c, 0x878b8f, 0x5c6064, 0x767a7e];
+      for (let y = 0; y < TILE; y++) {
+        const seam = y % 3 === 0;
+        const hex = bands[((y / 3) | 0) % bands.length];
+        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(seam ? 0x4c5054 : hex, rng, 5));
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 石化木：年轮 / 竖向木纹都换成了石头质感，夹几处青灰矿化斑
+    this.painters.set('petrified_log_top', (p, rng) => {
+      fillNoise(p, rng, 0x8a8378, 6);
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          if (d < 7.5 && Math.round(d) % 2 === 0) p.set(x, y, jitter(d > 5.5 ? 0x5e584f : 0xa39a8a, rng, 5));
+        }
+      }
+      blob(p, rng, 0x6f8f8a, 3, 3);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('petrified_log_side', (p, rng) => {
+      for (let x = 0; x < TILE; x++) {
+        const hex = x % 4 === 0 ? 0x5e584f : x % 4 === 2 ? 0x9a9182 : 0x857e72;
+        for (let y = 0; y < TILE; y++) p.set(x, y, jitter(hex, rng, 5));
+      }
+      blob(p, rng, 0x6f8f8a, 3, 3);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('petrified_planks', (p, rng) => {
+      for (let y = 0; y < TILE; y++) {
+        const seam = y % 4 === 3;
+        for (let x = 0; x < TILE; x++) {
+          const knot = (x + ((y / 4) | 0) * 3) % 8 === 0;
+          p.set(x, y, jitter(seam ? 0x55504a : knot ? 0x9d9587 : 0x8a8377, rng, 5));
+        }
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 琥珀矿：石底 + 橙黄树脂矿斑
+    this.painters.set('amber_ore', (p, rng) => {
+      oreBase(p, rng);
+      blob(p, rng, 0xd9862b, 5, 5);
+      blob(p, rng, 0xf0a840, 4, 3);
+      blob(p, rng, 0xffd27a, 3, 2);
+      shadeEdges(p, 0.92);
+    });
+    // 琥珀灯：铜褐色灯框 + 中央琥珀光芯
+    this.painters.set('amber_lamp', (p, rng) => {
+      fillNoise(p, rng, 0x6b4a2a, 6);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x4a321c);
+        p.set(i, 15, 0x4a321c);
+        p.set(0, i, 0x4a321c);
+        p.set(15, i, 0x4a321c);
+      }
+      for (let y = 3; y <= 12; y++) {
+        for (let x = 3; x <= 12; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          if (d > 5.2) continue;
+          p.set(x, y, jitter(d < 2 ? 0xffe6a0 : d < 4 ? 0xf5a83a : 0xd9862b, rng, 6));
+        }
+      }
+      shadeEdges(p, 0.9);
+    });
+    // 骨床：泥褐底 + 散落的骨白残片
+    this.painters.set('bone_bed', (p, rng) => {
+      fillNoise(p, rng, 0x6e5a48, 8);
+      blob(p, rng, 0x5a4a3c, 5, 6);
+      const bones: [number, number, number][] = [
+        [2, 4, 4],
+        [9, 3, 3],
+        [5, 9, 5],
+        [11, 11, 3],
+        [3, 13, 3],
+      ];
+      for (const [x0, y0, len] of bones) {
+        for (let i = 0; i < len; i++) p.set(x0 + i, y0, jitter(0xe6dcc4, rng, 6));
+        p.set(x0, y0, 0xf4ecd8);
+        p.set(x0 + len - 1, y0, 0xcfc4a8);
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 古瓦：2×2 青灰陶瓦，带砖缝与裂纹
+    this.painters.set('ancient_tiles', (p, rng) => {
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const seam = x % 8 === 7 || y % 8 === 7;
+          const alt = ((x / 8) | 0) % 2 === ((y / 8) | 0) % 2;
+          p.set(x, y, jitter(seam ? 0x3f4a4a : alt ? 0x6c7d7b : 0x5f706e, rng, 5));
+        }
+      }
+      const cracks: [number, number][] = [
+        [2, 3],
+        [3, 4],
+        [4, 4],
+        [10, 11],
+        [11, 12],
+        [12, 12],
+      ];
+      for (const [x, y] of cracks) p.set(x, y, 0x394242);
+      shadeEdges(p, 0.92);
+    });
+    // 刻纹石：石面刻回字纹
+    this.painters.set('carved_stone', (p, rng) => {
+      fillNoise(p, rng, 0x7f8584, 6);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x5a605f);
+        p.set(i, 15, 0x5a605f);
+        p.set(0, i, 0x5a605f);
+        p.set(15, i, 0x5a605f);
+      }
+      for (let i = 3; i <= 12; i++) {
+        p.set(i, 3, 0x4a504f);
+        p.set(i, 12, 0x4a504f);
+        p.set(3, i, 0x4a504f);
+        p.set(12, i, 0x4a504f);
+      }
+      for (let i = 6; i <= 9; i++) {
+        p.set(7, i, 0x4a504f);
+        p.set(8, i, 0x59605f);
+      }
+      p.set(6, 6, 0x4a504f);
+      p.set(9, 9, 0x4a504f);
+      p.set(9, 6, 0x4a504f);
+      p.set(6, 9, 0x4a504f);
+      shadeEdges(p, 0.92);
+    });
+    // 遗物瓮：陶瓮顶盖（封口）与瓮身（色带 + 釉面高光）
+    this.painters.set('relic_urn_top', (p, rng) => {
+      fillNoise(p, rng, 0x9a5a3a, 6);
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          if (d < 5.2) p.set(x, y, jitter(d < 2.2 ? 0x3a2a20 : d < 4 ? 0xb9764c : 0x7c462c, rng, 5));
+        }
+      }
+      shadeEdges(p, 0.92);
+    });
+    this.painters.set('relic_urn_side', (p, rng) => {
+      fillNoise(p, rng, 0x9a5a3a, 6);
+      for (let x = 0; x < TILE; x++) {
+        p.set(x, 3, jitter(0x7c462c, rng, 5));
+        p.set(x, 4, jitter(0xc98a5c, rng, 5));
+        p.set(x, 9, jitter(0x3a2a20, rng, 5));
+        p.set(x, 10, jitter(0xc98a5c, rng, 5));
+      }
+      for (let x = 2; x < TILE - 2; x += 2) p.set(x, 7, 0xe0b080);
+      for (let y = 5; y <= 8; y++) p.set(3, y, 0xd9a070);
+      shadeEdges(p, 0.9);
+    });
+    // 遗物展台：浅色石柱，顶面留出放遗物的凹槽
+    this.painters.set('relic_pedestal_top', (p, rng) => {
+      fillNoise(p, rng, 0x9a9f9c, 5);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x6a706d);
+        p.set(i, 15, 0x6a706d);
+        p.set(0, i, 0x6a706d);
+        p.set(15, i, 0x6a706d);
+      }
+      for (let y = 4; y <= 11; y++) {
+        for (let x = 4; x <= 11; x++) {
+          const rim = x === 4 || x === 11 || y === 4 || y === 11;
+          p.set(x, y, jitter(rim ? 0x767c79 : 0xb4b9b5, rng, 4));
+        }
+      }
+      shadeEdges(p, 0.92);
+    });
+    this.painters.set('relic_pedestal_side', (p, rng) => {
+      fillNoise(p, rng, 0x8f9491, 5);
+      for (let x = 0; x < TILE; x++) {
+        const hex = x % 3 === 0 ? 0x6a706d : 0xa3a8a4;
+        for (let y = 2; y < TILE - 2; y++) p.set(x, y, jitter(hex, rng, 4));
+      }
+      for (let x = 0; x < TILE; x++) {
+        p.set(x, 0, 0x5a605d);
+        p.set(x, 1, 0xb4b9b5);
+        p.set(x, 14, 0xb4b9b5);
+        p.set(x, 15, 0x5a605d);
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 纪元石碑：深色碑身 + 自上而下三组发光纪元符号（微光方块的亮源）
+    this.painters.set('epoch_stele_top', (p, rng) => {
+      fillNoise(p, rng, 0x4a4f52, 5);
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          if (Math.hypot(x - 7.5, y - 7.5) < 4) p.set(x, y, jitter(0x5c6164, rng, 4));
+        }
+      }
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('epoch_stele_side', (p, rng) => {
+      fillNoise(p, rng, 0x4a4f52, 5);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x33383a);
+        p.set(i, 15, 0x33383a);
+        p.set(0, i, 0x33383a);
+        p.set(15, i, 0x33383a);
+      }
+      for (const y0 of [2, 6, 10]) {
+        for (let x = 5; x <= 10; x++) p.set(x, y0, jitter(0x8fe8d8, rng, 5));
+        for (let y = y0; y <= y0 + 2; y++) {
+          p.set(7, y, 0x7fd0c0);
+          p.set(8, y, 0x7fd0c0);
+        }
+        p.set(5, y0 + 2, 0x7fd0c0);
+        p.set(10, y0 + 2, 0x7fd0c0);
+      }
+      shadeEdges(p, 0.9);
+    });
+    // 物品图标：化石碎片 / 琥珀 / 四件遗物
+    this.painters.set('fossil_shard', (p, rng) => {
+      p.clear();
+      // 一块斜置的骨片：三像素宽的斜带 + 断口高光
+      for (let i = 0; i < 9; i++) {
+        const x = 3 + i;
+        const y = 11 - i;
+        for (let w = 0; w < 3; w++) {
+          p.set(x + w, y, jitter(w === 0 ? 0xf4ecd8 : w === 1 ? 0xe6dcc4 : 0xcfc4a8, rng, 6));
+        }
+        p.set(x, y + 1, 0xb8ad92);
+      }
+      p.set(12, 3, 0xfff8e4);
+      p.set(3, 12, 0xfff8e4);
+    });
+    this.painters.set('amber', (p, rng) => {
+      p.clear();
+      for (let y = 3; y < 13; y++) {
+        const w = y < 8 ? y - 3 : 12 - y;
+        for (let x = 8 - w; x <= 8 + w; x++) {
+          p.set(x, y, jitter(x <= 8 - w || y > 10 ? 0xc9741f : 0xf0a840, rng, 8));
+        }
+      }
+      p.set(6, 6, 0xffe6a0);
+      p.set(7, 7, 0xffd27a);
+      // 内含物：一只远古小虫
+      p.set(8, 8, 0x5a3a1a);
+      p.set(9, 9, 0x5a3a1a);
+      p.set(8, 9, 0x5a3a1a);
+    });
+    this.painters.set('relic_trilobite', (p, rng) => {
+      p.clear();
+      for (let y = 3; y <= 12; y++) {
+        const half = y < 6 ? 2 : y < 10 ? 4 : 3;
+        for (let x = 8 - half; x <= 7 + half; x++) {
+          p.set(x, y, jitter((y - 3) % 2 === 0 ? 0x8a7a5a : 0x6e6048, rng, 5));
+        }
+        p.set(7, y, 0x4e4434);
+        p.set(8, y, 0x4e4434);
+      }
+      for (let x = 5; x <= 10; x++) {
+        p.set(x, 3, 0xa89672);
+        p.set(x, 4, 0x9a8866);
+      }
+      p.set(6, 5, 0xf4ecd8);
+      p.set(9, 5, 0xf4ecd8);
+    });
+    this.painters.set('relic_fern', (p, rng) => {
+      p.clear();
+      for (let y = 3; y <= 13; y++) p.set(8, y, jitter(0x6e6048, rng, 5));
+      for (let y = 4; y <= 12; y += 2) {
+        const span = 1 + ((13 - y) >> 2);
+        for (let i = 1; i <= span; i++) {
+          p.set(8 - i, y - (i >> 1), jitter(0x7a9a6a, rng, 6));
+          p.set(8 + i, y - (i >> 1), jitter(0x6a8a5c, rng, 6));
+        }
+      }
+    });
+    this.painters.set('relic_fang', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 10; i++) {
+        const x = 5 + (i >> 1);
+        const y = 13 - i;
+        p.set(x, y, jitter(0xf0e6cc, rng, 5));
+        p.set(x + 1, y, jitter(0xd8ccae, rng, 5));
+        if (i < 6) p.set(x + 2, y, 0xb8ac8c);
+      }
+      for (let x = 4; x <= 8; x++) p.set(x, 13, 0xa89878);
+      p.set(9, 4, 0xfff8e4);
+    });
+    this.painters.set('relic_seal', (p, rng) => {
+      p.clear();
+      for (let y = 6; y <= 12; y++) {
+        for (let x = 4; x <= 11; x++) {
+          const edge = x === 4 || x === 11 || y === 6 || y === 12;
+          p.set(x, y, jitter(edge ? 0x4f7a6a : 0x7fb39c, rng, 6));
+        }
+      }
+      for (let y = 3; y <= 5; y++) {
+        for (let x = 6; x <= 9; x++) p.set(x, y, jitter(y === 3 ? 0x9fd0b8 : 0x5f8f7c, rng, 6));
+      }
+      for (let x = 6; x <= 9; x++) {
+        p.set(x, 8, 0x2f4a3e);
+        p.set(x, 10, 0x2f4a3e);
+      }
+      p.set(7, 9, 0x2f4a3e);
+      p.set(8, 9, 0x2f4a3e);
+    });
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

@@ -72,10 +72,10 @@ describe('tropic', () => {
       '热带风光段 26 个方块 id 230~255 连续无空洞',
       TROPIC_NAMES.every((n, i) => reg.byNameGet(n)?.id === 230 + i),
     );
-    // 草原生态 291~294、山地之王 / 遥远的地平线 295~306、铜矿工艺 315~332 后，起点顺延到 333
+    // 草原生态 291~294、山地之王 / 遥远的地平线 295~306、铜矿工艺 315~332、深化往际一切 333~344 后，起点顺延到 345
     ok(
-      '历次内容用满 230~306 与铜矿工艺 315~332 后 mod 分配器起点后移到 333、容量 65203',
-      MOD_BLOCK_ID_START === 333 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65203,
+      '历次内容用满 230~306、铜矿工艺 315~332 与深化往际一切 333~344 后 mod 分配器起点后移到 345、容量 65191',
+      MOD_BLOCK_ID_START === 345 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65191,
     );
     ok('棕榈灯 14 级光源（海滩小屋主光源）', reg.byNameGet('palm_lantern')?.lightEmission === 14);
     ok(

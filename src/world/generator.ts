@@ -1,5 +1,6 @@
 import { type BlockId, CHUNK_SIZE, clamp, lerp, mulberry32, SEA_LEVEL, smoothstep, WORLD_HEIGHT } from '../core/types';
 import { villageHash } from '../core/village';
+import { ANTIQUITY_ERAS, type AntiquityEra, columnHash, eraAtDepth, pickFossil } from './antiquity';
 import { Noise } from './noise';
 import { PlanetTopology } from './planet';
 import {
@@ -7,7 +8,9 @@ import {
   buildLamp,
   buildStructure,
   buildWell,
+  BURIAL_VAULT_PALETTE,
   DUNGEON_PALETTE,
+  EPOCH_RUIN_PALETTE,
   MINE_PALETTE,
   OCEAN_RUINS_PALETTE,
   paletteFor,
@@ -316,6 +319,8 @@ export class DefaultGenerator implements IWorldGenerator {
     };
     // 结构模板按方块名解析；Worker 用同一份全量 id 表复刻，缺方块时该方块静默跳过
     for (const name of STRUCTURE_BLOCK_NAMES) this.ids[name] = id(name);
+    // 深化往际一切：四个纪元的化石 / 遗存方块（矿脉阶段按纪元埋藏）
+    for (const era of ANTIQUITY_ERAS) for (const f of era.fossils) this.ids[f.name] = id(f.name);
 
     const resolved = {} as Record<BiomeId, ResolvedProfile>;
     for (const biome of Object.keys(BIOME_PROFILES) as BiomeId[]) {
@@ -375,6 +380,7 @@ export class DefaultGenerator implements IWorldGenerator {
               (ctx, data) => {
                 this.stageOres(ctx, data);
                 this.stageGeodes(ctx, data);
+                this.stageFossils(ctx, data);
               },
             ],
             ['trees', this.stageTrees],
@@ -1088,6 +1094,56 @@ export class DefaultGenerator implements IWorldGenerator {
     }
   }
 
+  // ---------- 阶段 2b：往际化石层（深化往际一切） ----------
+
+  /**
+   * 该坐标所处地层的往际纪元。列哈希走 planet 规范化坐标，
+   * 主线程掉落判定与 Worker 区块生成因此对同一位置得到同一纪元。
+   */
+  eraAt(x: number, y: number, z: number): AntiquityEra {
+    return eraAtDepth(y, columnHash(this.seed, this.planet.wrapBlock(x), this.planet.wrapBlock(z)));
+  }
+
+  /**
+   * 化石 / 遗存矿脉：每个纪元只在自己的地层带里埋自己的方块。
+   * 与矿脉阶段同构（区块局部随机游走、只替换石头），不新增 TERRAIN_STAGES 阶段，
+   * 逐格校验纪元，因此跨区块边界天然一致、无需邻块扫描。
+   */
+  private stageFossils(ctx: GenContext, data: Uint16Array): void {
+    const I = this.ids;
+    if (this.opt.oreRichness <= 0) return;
+    for (let ei = 0; ei < ANTIQUITY_ERAS.length; ei++) {
+      const era = ANTIQUITY_ERAS[ei];
+      const count = Math.round(era.veins * this.opt.oreRichness);
+      for (let i = 0; i < count; i++) {
+        const rng = mulberry32(this.hashInt(ctx.cx, ctx.cz, 0xe1a + ei, i));
+        const lx = 1 + ((rng() * (CS - 2)) | 0);
+        const lz = 1 + ((rng() * (CS - 2)) | 0);
+        const wx = ctx.x0 + lx;
+        const wz = ctx.z0 + lz;
+        // 用本列地形高度限制埋藏深度，避免穿出海床 / 地表
+        const h = this.height(wx, wz);
+        const maxY = Math.min(era.maxY, h - 5);
+        if (maxY < era.minY) continue;
+        let px = lx;
+        let py = era.minY + ((rng() * (maxY - era.minY + 1)) | 0);
+        let pz = lz;
+        for (let k = 0; k < era.veinSize; k++) {
+          if (px < 0 || px >= CS || pz < 0 || pz >= CS || py < 1 || py >= H) break;
+          const j = ctx.idx(px, py, pz);
+          // 只吃石头，且必须落在本纪元的地层里（边界按列抖动，逐格判定）
+          if (data[j] === I.stone && this.eraAt(ctx.x0 + px, py, ctx.z0 + pz) === era.id) {
+            const fossil = I[pickFossil(era, rng())];
+            if (fossil) data[j] = fossil;
+          }
+          px += ((rng() * 3) | 0) - 1;
+          py += ((rng() * 3) | 0) - 1;
+          pz += ((rng() * 3) | 0) - 1;
+        }
+      }
+    }
+  }
+
   // ---------- 阶段 3：跨区块树木 ----------
 
   private stageTrees(ctx: GenContext, data: Uint16Array): void {
@@ -1468,7 +1524,8 @@ export class DefaultGenerator implements IWorldGenerator {
             kind === 'village_house' ||
             kind === 'tropical_ruin' ||
             kind === 'wasteland_ruin' ||
-            kind === 'bronze_ruin'
+            kind === 'bronze_ruin' ||
+            kind === 'epoch_ruin'
           ) {
             if (originHeight <= SEA_LEVEL || this.slopeAt(wx, wz) > 0.35) continue;
           } else if (originHeight - depth < 5) {
@@ -1483,9 +1540,13 @@ export class DefaultGenerator implements IWorldGenerator {
                   ? WASTELAND_RUIN_PALETTE
                   : kind === 'bronze_ruin'
                     ? BRONZE_RUIN_PALETTE
-                    : kind === 'mineshaft'
-                      ? MINE_PALETTE
-                      : DUNGEON_PALETTE;
+                    : kind === 'epoch_ruin'
+                      ? EPOCH_RUIN_PALETTE
+                      : kind === 'burial_vault'
+                        ? BURIAL_VAULT_PALETTE
+                        : kind === 'mineshaft'
+                          ? MINE_PALETTE
+                          : DUNGEON_PALETTE;
           const shape = buildStructure(kind, palette);
           const baseY = originHeight - depth;
           // 群系 / 出生点按整座结构判定一次：逐格跳过会让跨区块结构在群系边界
@@ -1512,7 +1573,8 @@ export class DefaultGenerator implements IWorldGenerator {
             kind === 'village_house' ||
             kind === 'tropical_ruin' ||
             kind === 'wasteland_ruin' ||
-            kind === 'bronze_ruin'
+            kind === 'bronze_ruin' ||
+            kind === 'epoch_ruin'
           ) {
             // 按原点高度整平地基：低处补地板下的实心，高处削到基面 -1
             this.flattenFootprint(ctx, data, shape, wx, wz, baseY, this.ids[palette.floor]);

@@ -807,6 +807,7 @@ export class Player implements System, PhysicsBody {
       source,
       daylight: this.daylight,
       biome: this.world.generator.biomeAt?.(x, z) as string | undefined,
+      era: this.world.generator.eraAt?.(x, y, z),
     });
     for (const d of dropped) {
       this.dropManager?.spawn(d.name === 'self' ? def.name : d.name, d.count, x, y, z, source);

@@ -7,6 +7,7 @@
  *
  * 纯数据 + 纯函数，不依赖 World / DOM / three.js。
  */
+import type { AntiquityEra } from './antiquity';
 import type { DropSpec } from './blocks';
 
 export interface DropContext {
@@ -18,6 +19,8 @@ export interface DropContext {
   daylight?: number;
   /** 群系名，供 biome 条件使用 */
   biome?: string;
+  /** 破坏点所处地层的往际纪元，供 era 条件使用（实体掉落等无地层来源时缺省） */
+  era?: AntiquityEra;
 }
 
 export interface RolledDrop {
@@ -47,6 +50,8 @@ export function rollDrops(specs: readonly DropSpec[], ctx: DropContext): RolledD
     const spec = specs[i];
     if (spec.nightOnly === true && (ctx.daylight ?? 1) >= 0.3) continue;
     if (spec.biome !== undefined && spec.biome !== ctx.biome) continue;
+    // era 条件必须由调用方给出所处纪元；缺省（实体掉落）时按「不满足」处理
+    if (spec.era !== undefined && spec.era !== ctx.era) continue;
     const hash = dropHash(ctx.seed, ctx.source, i);
     const chance = spec.chance ?? 1;
     if (hash / 4294967296 >= chance) continue;

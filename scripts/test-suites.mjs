@@ -232,6 +232,12 @@ export const SUITES = [
     label: '铜矿工艺与青铜时代：18 方块 / 青铜装备 / 合成与熔炼 / 铜氧化 / 孔雀石与青铜遗迹',
   },
   {
+    id: 'antiquity',
+    group: 'gameplay',
+    cmd: 'npm run test:antiquity',
+    label: '深化往际一切：往际纪元地层 / 12 方块段 / 纪元掉落 / 化石拼合 / 纪元遗迹与埋骨地宫',
+  },
+  {
     id: 'sway-plants',
     group: 'gameplay',
     cmd: 'npm run test:sway-plants',

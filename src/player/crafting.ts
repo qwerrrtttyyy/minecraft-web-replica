@@ -489,6 +489,50 @@ export const CRAFTING_RECIPES: Recipe[] = [
     shapeless: ['wind_carved_rock', 'wind_carved_rock', 'wind_carved_rock', 'wind_carved_rock'],
     result: { material: 'stone_bricks', count: 4 },
   },
+  // ---- 深化往际一切（1.6.9）：化石拼合与遗民建材 ----
+  // 石化木 → 石化木板：与原木链同构，2×2 个人格可做
+  {
+    id: 'petrified_planks',
+    label: '石化木板',
+    shapeless: ['petrified_log'],
+    result: { material: 'petrified_planks', count: 4 },
+  },
+  // 古瓦 / 刻纹石：遗民建材链，石砖 → 古瓦 → 刻纹石
+  {
+    id: 'ancient_tiles',
+    label: '古瓦',
+    pattern: ['BB', 'BB'],
+    key: { B: 'stone_bricks' },
+    result: { material: 'ancient_tiles', count: 4 },
+  },
+  {
+    id: 'carved_stone',
+    label: '刻纹石',
+    shapeless: ['ancient_tiles', 'ancient_tiles'],
+    result: { material: 'carved_stone', count: 1 },
+  },
+  // 琥珀灯：4 琥珀包住一块萤石（5 格无序，需要 3×3 工作台）
+  {
+    id: 'amber_lamp',
+    label: '琥珀灯',
+    shapeless: ['item:amber', 'item:amber', 'item:amber', 'item:amber', 'glowstone'],
+    result: { material: 'amber_lamp', count: 1 },
+  },
+  // 遗物展台：刻纹石 + 古瓦，陈列遗物用
+  {
+    id: 'relic_pedestal',
+    label: '遗物展台',
+    shapeless: ['carved_stone', 'ancient_tiles'],
+    result: { material: 'relic_pedestal', count: 1 },
+  },
+  // 化石拼合：4 块化石碎片拼出一具三叶虫遗骸（最古纪元的遗物，2×2 个人格可做）
+  {
+    id: 'relic_trilobite',
+    label: '三叶虫遗骸（化石拼合）',
+    pattern: ['FF', 'FF'],
+    key: { F: 'item:fossil_shard' },
+    result: { material: 'item:relic_trilobite', count: 1 },
+  },
 ];
 
 /** 合成格里的一个材料：方块名或 'item:xxx' */

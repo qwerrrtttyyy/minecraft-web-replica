@@ -22,7 +22,10 @@ export type StructureKind =
   | 'abandoned_barn'
   | 'ranch_paddock'
   // 铜矿工艺与青铜时代
-  | 'bronze_ruin';
+  | 'bronze_ruin'
+  // 深化往际一切
+  | 'epoch_ruin'
+  | 'burial_vault';
 /** 村庄设施部件：不走 STRUCTURE_KINDS 的网格判定，由村庄布局直接摆放 */
 export type StructurePartKind = StructureKind | 'village_well' | 'village_lamp';
 
@@ -70,6 +73,9 @@ export const STRUCTURE_KINDS: readonly StructureKind[] = [
   'ranch_paddock',
   // 铜矿工艺与青铜时代
   'bronze_ruin',
+  // 深化往际一切
+  'epoch_ruin',
+  'burial_vault',
 ];
 
 const OAK: StructurePalette = {
@@ -239,6 +245,24 @@ export const BRONZE_RUIN_PALETTE: StructurePalette = {
   light: 'copper_bulb',
 };
 
+/** 深化往际一切：纪元遗迹——刻纹石残垣 + 古瓦地面，遗民纪留在地表的遗存 */
+export const EPOCH_RUIN_PALETTE: StructurePalette = {
+  wall: 'carved_stone',
+  floor: 'ancient_tiles',
+  roof: 'carved_stone',
+  accent: 'layered_stone',
+  light: 'amber_lamp',
+};
+
+/** 深化往际一切：埋骨地宫——层理岩墓室，兽鸣纪埋在浅层地下的遗存 */
+export const BURIAL_VAULT_PALETTE: StructurePalette = {
+  wall: 'layered_stone',
+  floor: 'ancient_tiles',
+  roof: 'carved_stone',
+  accent: 'bone_bed',
+  light: 'amber_lamp',
+};
+
 export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   village_house: 64,
   mineshaft: 96,
@@ -251,6 +275,8 @@ export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   abandoned_barn: 96,
   ranch_paddock: 96,
   bronze_ruin: 112,
+  epoch_ruin: 112,
+  burial_vault: 96,
 };
 export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   // 村庄簇上线后孤屋降频：多栋成村由 VILLAGE 网格负责，孤屋只做点缀
@@ -267,6 +293,9 @@ export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   ranch_paddock: 0.22,
   // 青铜遗迹：稀有探索目标，112 格网格里约 18% 的格子有一座
   bronze_ruin: 0.18,
+  // 纪元遗迹：与青铜遗迹同级的稀有地表目标；埋骨地宫更小更密，埋在地下 8 格
+  epoch_ruin: 0.2,
+  burial_vault: 0.22,
 };
 export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   village_house: 0x1d01,
@@ -280,6 +309,8 @@ export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   abandoned_barn: 0x1d09,
   ranch_paddock: 0x1d0a,
   bronze_ruin: 0x1d0b,
+  epoch_ruin: 0x1d0c,
+  burial_vault: 0x1d0d,
 };
 export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   village_house: 0,
@@ -293,6 +324,8 @@ export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   abandoned_barn: 0,
   ranch_paddock: 0,
   bronze_ruin: 0,
+  epoch_ruin: 0,
+  burial_vault: 8,
 };
 
 /** 无表群系（含插件新群系）回退橡木，不因缺色板跳过结构 */
@@ -578,6 +611,66 @@ export function buildStructure(kind: StructureKind, palette: StructurePalette): 
     return { kind, width: 7, height: 4, depth: 7, blocks };
   }
 
+  if (kind === 'epoch_ruin') {
+    // 7×7 纪元遗迹：刻纹石残垣 + 古瓦地面，中央展台托着纪元石碑，两角各一只遗物瓮。
+    // 墙体按周期缺口跳格，东南角整段坍塌，只剩两根高低残柱。
+    for (let dz = 0; dz < 7; dz++) {
+      for (let dx = 0; dx < 7; dx++) {
+        put(dx, 0, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.floor);
+      }
+    }
+    for (let dy = 1; dy <= 2; dy++) {
+      for (let dx = 0; dx < 7; dx++) {
+        for (const dz of [0, 6]) {
+          if (dx >= 4 && dz === 6) continue; // 东南角坍塌
+          if ((dx + dy * 2) % 4 === 0) continue;
+          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
+        }
+      }
+      for (let dz = 1; dz < 7; dz++) {
+        for (const dx of [0, 6]) {
+          if ((dz + dy * 2) % 4 === 0) continue;
+          put(dx, dy, dz, (dz + dy) % 5 === 0 ? palette.accent : palette.wall);
+        }
+      }
+    }
+    // 中央祭坛：遗物展台 + 纪元石碑，四周琥珀灯照明
+    put(3, 1, 3, 'relic_pedestal');
+    put(3, 2, 3, 'epoch_stele');
+    put(1, 1, 5, 'relic_urn');
+    put(5, 1, 1, 'relic_urn');
+    put(1, 1, 1, palette.light);
+    put(5, 1, 5, palette.light);
+    // 坍塌侧的半截残柱
+    put(4, 1, 6, palette.roof);
+    put(4, 2, 6, palette.roof);
+    put(6, 1, 6, palette.roof);
+    put(6, 1, 5, palette.accent);
+    return { kind, width: 7, height: 4, depth: 7, blocks };
+  }
+
+  if (kind === 'burial_vault') {
+    // 7×7 埋骨地宫：层理岩墓室 + 古瓦地面（嵌骨床）+ 刻纹石顶盖，室内两具遗物瓮与一座展台。
+    // 整座埋在地下（生成器先掏空包围盒再写模板），没有门洞——玩家要自己挖进去。
+    for (let dz = 0; dz < 7; dz++) {
+      for (let dx = 0; dx < 7; dx++) {
+        const border = dx === 0 || dx === 6 || dz === 0 || dz === 6;
+        put(dx, 0, dz, (dx + dz) % 4 === 0 ? palette.accent : palette.floor);
+        if (border) {
+          for (let dy = 1; dy <= 2; dy++) put(dx, dy, dz, palette.wall);
+        }
+        put(dx, 3, dz, palette.roof);
+      }
+    }
+    put(3, 1, 3, 'relic_pedestal');
+    put(3, 2, 3, 'epoch_stele');
+    put(1, 1, 1, 'relic_urn');
+    put(5, 1, 5, 'relic_urn');
+    put(5, 1, 1, palette.light);
+    put(1, 1, 5, palette.light);
+    return { kind, width: 7, height: 4, depth: 7, blocks };
+  }
+
   if (kind === 'haystack') {
     // 圆锥形干草堆：3×3 底 + 2×2 中层 + 单顶，全部用干草捆
     for (let dz = 0; dz < 3; dz++) {
@@ -691,6 +784,8 @@ export const STRUCTURE_BLOCK_NAMES: ReadonlySet<string> = new Set([
         TROPIC_RUIN_PALETTE,
         WASTELAND_RUIN_PALETTE,
         BRONZE_RUIN_PALETTE,
+        EPOCH_RUIN_PALETTE,
+        BURIAL_VAULT_PALETTE,
       ]),
     ].flatMap((palette) => buildStructure(kind, palette).blocks.map((b) => b.block)),
   ),

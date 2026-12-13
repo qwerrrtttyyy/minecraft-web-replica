@@ -1,4 +1,5 @@
 import type { BlockId } from '../core/types';
+import { ANTIQUITY_ERAS, type AntiquityEra } from './antiquity';
 
 /** 方块音效材质（扩展点：新方块可声明自己的音效类别） */
 export type SoundMaterial = 'stone' | 'dirt' | 'wood' | 'sand' | 'glass' | 'cloth' | 'liquid' | 'plant';
@@ -30,6 +31,8 @@ export interface DropSpec {
   nightOnly?: boolean;
   /** 只在指定群系掉落 */
   biome?: string;
+  /** 只在指定往际纪元的地层里掉落（`ctx.era` 缺省时一律不满足，见 world/antiquity.ts） */
+  era?: AntiquityEra;
 }
 
 export interface BlockDefinition {
@@ -92,10 +95,11 @@ export const AIR: BlockId = 0;
  * 281~290 为「沙漠与绿洲」，291~294 为「草原生态」，295~306 为「山地之王 + 遥远的地平线」
  * （`gneiss` 295 … `skerry_coral` 306），307~314 留给内置插件 `core:sway-plants`
  * （风苇 307 … 风郁金香 314），315~332 为「铜矿工艺与青铜时代」
- * （`exposed_copper` 315 … `malachite_ore` 332）——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 333（容量 65203）。
+ * （`exposed_copper` 315 … `malachite_ore` 332），333~344 为「深化往际一切」
+ * （`fossil_stone` 333 … `layered_stone` 344）——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 345（容量 65191）。
  */
-export const MOD_BLOCK_ID_START = 333;
+export const MOD_BLOCK_ID_START = 345;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
@@ -1480,4 +1484,56 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     {},
     { id: 332, hardness: 2.5, drops: [{ name: 'item:raw_copper', min: 2, max: 3 }] },
   );
+  // ---- 深化往际一切（1.6.9，id 333~344 末位追加，旧存档 edits 差分保持有效） ----
+  // 青铜时代用满 315~332，本段从 333 起、层理岩收尾于 344；mod 分配器起点随之后移到 345（容量 65191）。
+  // 化石 4：化石岩（掉化石碎片）/ 石化木 / 琥珀矿（掉琥珀）/ 骨床（掉骨粉）
+  cube(
+    'fossil_stone',
+    '化石岩',
+    {},
+    { id: 333, hardness: 2, drops: [{ name: 'item:fossil_shard', min: 1, max: 2 }] },
+  );
+  cube(
+    'petrified_log',
+    '石化木',
+    { top: 'petrified_log_top', bottom: 'petrified_log_top', side: 'petrified_log_side' },
+    { id: 334, hardness: 2.2 },
+  );
+  cube('petrified_planks', '石化木板', {}, { id: 335, hardness: 1.8 });
+  cube('amber_ore', '琥珀矿', {}, { id: 336, hardness: 2.2, drops: [{ name: 'item:amber' }] });
+  // 照明 1：琥珀灯（琥珀 + 萤石合成），往际遗迹与埋骨地宫的照明
+  cube('amber_lamp', '琥珀灯', {}, { id: 337, hardness: 0.6, sound: 'glass', lightEmission: 14 });
+  cube('bone_bed', '骨床', {}, { id: 338, hardness: 1.4, drops: [{ name: 'item:bone_meal', min: 2, max: 3 }] });
+  // 遗民建材 2：古瓦 / 刻纹石（纪元遗迹与埋骨地宫的墙体与地面）
+  cube('ancient_tiles', '古瓦', {}, { id: 339, hardness: 1.8 });
+  cube('carved_stone', '刻纹石', {}, { id: 340, hardness: 2 });
+  // 遗物 3：遗物瓮（按所处地层纪元开出对应遗物）/ 遗物展台 / 纪元石碑（微光，遗迹核心）
+  cube(
+    'relic_urn',
+    '遗物瓮',
+    { top: 'relic_urn_top', bottom: 'relic_urn_top', side: 'relic_urn_side' },
+    {
+      id: 341,
+      hardness: 1.2,
+      sound: 'glass',
+      drops: [
+        ...ANTIQUITY_ERAS.map((era) => ({ name: era.relic, era: era.id })),
+        { name: 'item:fossil_shard', min: 1, max: 2 },
+      ],
+    },
+  );
+  cube(
+    'relic_pedestal',
+    '遗物展台',
+    { top: 'relic_pedestal_top', bottom: 'relic_pedestal_top', side: 'relic_pedestal_side' },
+    { id: 342, hardness: 1.6 },
+  );
+  cube(
+    'epoch_stele',
+    '纪元石碑',
+    { top: 'epoch_stele_top', bottom: 'carved_stone', side: 'epoch_stele_side' },
+    { id: 343, hardness: 2.5, lightEmission: 6 },
+  );
+  // 地层 1：层理岩（初生纪的层状基岩，挖掉掉圆石）
+  cube('layered_stone', '层理岩', {}, { id: 344, hardness: 1.8, drops: [{ name: 'cobblestone' }] });
 }
