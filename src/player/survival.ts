@@ -150,6 +150,32 @@ export const ITEMS: Record<string, ItemDefinition> = {
   fur: { name: 'fur', label: '毛皮', tile: 'fur' },
   horn: { name: 'horn', label: '牛角', tile: 'horn' },
   eagle_talon: { name: 'eagle_talon', label: '金雕爪', tile: 'eagle_talon' },
+  // ---- 农夫乐事：种子 / 食材 / 半成品 / 菜肴 ----
+  // 种子种下对应作物的幼苗（stage0），成熟后收获食材并回 2 粒种子
+  tomato_seeds: { name: 'tomato_seeds', label: '番茄种子', tile: 'tomato_seeds', plant: 'tomato_stage0' },
+  cabbage_seeds: { name: 'cabbage_seeds', label: '卷心菜种子', tile: 'cabbage_seeds', plant: 'cabbage_stage0' },
+  onion_seeds: { name: 'onion_seeds', label: '洋葱种子', tile: 'onion_seeds', plant: 'onion_stage0' },
+  corn_seeds: { name: 'corn_seeds', label: '玉米种子', tile: 'corn_seeds', plant: 'corn_stage0' },
+  tomato: foodDef('tomato', { label: '番茄', tile: 'tomato' }),
+  cabbage: foodDef('cabbage', { label: '卷心菜', tile: 'cabbage' }),
+  onion: foodDef('onion', { label: '洋葱', tile: 'onion' }),
+  corn: foodDef('corn', { label: '玉米', tile: 'corn' }),
+  // 半成品：砧板切出，不可直接食用
+  diced_tomato: { name: 'diced_tomato', label: '番茄丁', tile: 'diced_tomato' },
+  shredded_cabbage: { name: 'shredded_cabbage', label: '卷心菜丝', tile: 'shredded_cabbage' },
+  sliced_onion: { name: 'sliced_onion', label: '洋葱片', tile: 'sliced_onion' },
+  corn_kernels: { name: 'corn_kernels', label: '玉米粒', tile: 'corn_kernels' },
+  minced_garlic: { name: 'minced_garlic', label: '蒜末', tile: 'minced_garlic' },
+  // 菜肴：汤锅按菜谱烹出（数值见 core/tuning.ts 的 FOOD_VALUES）
+  tomato_soup: foodDef('tomato_soup', { label: '番茄浓汤', tile: 'tomato_soup' }),
+  onion_omelette: foodDef('onion_omelette', { label: '洋葱煎蛋', tile: 'onion_omelette' }),
+  tomato_egg_stirfry: foodDef('tomato_egg_stirfry', { label: '番茄炒蛋', tile: 'tomato_egg_stirfry' }),
+  garlic_cabbage: foodDef('garlic_cabbage', { label: '蒜蓉卷心菜', tile: 'garlic_cabbage' }),
+  corn_chowder: foodDef('corn_chowder', { label: '玉米浓汤', tile: 'corn_chowder' }),
+  cabbage_roll: foodDef('cabbage_roll', { label: '卷心菜肉卷', tile: 'cabbage_roll' }),
+  corn_porridge: foodDef('corn_porridge', { label: '玉米粥', tile: 'corn_porridge' }),
+  country_stew: foodDef('country_stew', { label: '农家炖菜', tile: 'country_stew' }),
+  farmers_feast: foodDef('farmers_feast', { label: '农夫盛宴', tile: 'farmers_feast' }),
   ...EQUIP_ITEMS,
 };
 

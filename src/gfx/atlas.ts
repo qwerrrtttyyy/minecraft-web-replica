@@ -345,6 +345,177 @@ function cropPainter(bladeHex: number, tipHex: number, height: number, heads: bo
   };
 }
 
+/** 椭圆填充：中心 (cx, cy)、半径 (rx, ry)，逐像素带抖动 */
+function ellipse(p: Px, rng: () => number, cx: number, cy: number, rx: number, ry: number, hex: number, v = 6) {
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const dx = (x - cx) / rx;
+      const dy = (y - cy) / ry;
+      if (dx * dx + dy * dy > 1) continue;
+      p.set(x, y, jitter(hex, rng, v));
+    }
+  }
+}
+
+/**
+ * 农夫乐事作物：按作物与生长阶段画出不同株型。
+ * stage 0 幼苗 / 1 成长中 / 2 成熟（成熟期才长出可收获的果实）。
+ */
+function farmCropPainter(kind: 'tomato' | 'cabbage' | 'onion' | 'corn', stage: 0 | 1 | 2): Painter {
+  return (p, rng) => {
+    p.clear();
+    if (kind === 'tomato') {
+      // 木支架 + 羽状叶团，成熟期挂红果
+      const h = [5, 9, 12][stage];
+      const top = 15 - h;
+      for (let y = top; y <= 15; y++) p.set(7, y, jitter(0x8a6a3a, rng, 6));
+      const span = [1, 2, 3][stage];
+      for (let y = top + 1; y <= 13; y++) {
+        const w = y > 11 ? span - 1 : span;
+        for (let x = 7 - w; x <= 8 + w; x++) {
+          if (rng() < 0.22) continue;
+          p.set(x, y, jitter(rng() < 0.35 ? 0x5aa236 : 0x3f7a24, rng, 8));
+        }
+      }
+      if (stage === 2) {
+        for (const [x, y] of [
+          [5, 9],
+          [10, 7],
+          [6, 12],
+          [10, 11],
+        ] as const) {
+          p.set(x, y, jitter(0xf06048, rng, 6));
+          p.set(x + 1, y, jitter(0xd0342c, rng, 6));
+          p.set(x, y + 1, jitter(0xd0342c, rng, 6));
+          p.set(x + 1, y + 1, jitter(0xa8241e, rng, 6));
+        }
+      }
+    } else if (kind === 'cabbage') {
+      // 莲座叶丛 → 圆球叶球
+      const r = [1.6, 3.2, 4.8][stage];
+      ellipse(p, rng, 7.5, 15 - r * 0.8, r, r * 0.8, 0x5a9a3a, 8);
+      if (stage >= 1) ellipse(p, rng, 7.5, 15 - r * 0.8, r * 0.7, r * 0.6, 0x86c05a, 7);
+      if (stage === 2) {
+        ellipse(p, rng, 7.5, 15 - r * 0.8, r * 0.45, r * 0.4, 0xc8e89a, 6);
+        // 叶脉
+        for (const [x, y] of [
+          [5, 13],
+          [10, 13],
+          [7, 11],
+          [8, 12],
+        ] as const) {
+          p.set(x, y, 0x4a8232);
+        }
+      }
+    } else if (kind === 'onion') {
+      // 细长绿叶 + 成熟期露出的紫白鳞茎
+      const h = [4, 8, 10][stage];
+      for (const x0 of [5, 7, 8, 10]) {
+        for (let k = 0; k < h; k++) {
+          const y = 15 - k - (stage === 2 ? 2 : 0);
+          const x = x0 + (k > 4 && (k + x0) % 3 === 0 ? (x0 < 7 ? -1 : 1) : 0);
+          p.set(x, y, jitter(k === h - 1 ? 0x9ac860 : 0x4f8a3a, rng, 8));
+        }
+      }
+      if (stage === 2) {
+        ellipse(p, rng, 7.5, 13, 3.2, 2.4, 0xb078a8, 6);
+        ellipse(p, rng, 7.5, 13, 1.8, 1.4, 0xe8d8e8, 5);
+      }
+    } else {
+      // 玉米：三根高秆 + 互生叶片，成熟期结黄色果穗
+      const h = [5, 9, 13][stage];
+      for (const [i, x0] of [3, 7, 11].entries()) {
+        for (let k = 0; k < h; k++) p.set(x0, 15 - k, jitter(k % 4 === 0 ? 0x8fb05a : 0x5a8a34, rng, 7));
+        for (let k = 2; k < h; k += 3) {
+          const dir = (k + i) % 2 === 0 ? 1 : -1;
+          p.set(x0 + dir, 15 - k, 0x7aa84a);
+          p.set(x0 + dir * 2, 15 - k + 1, 0x6a9a3a);
+        }
+        if (stage === 2 && i !== 1) {
+          const cx = x0 + (i === 0 ? 1 : -1);
+          for (let dy = 0; dy < 4; dy++) {
+            p.set(cx, 15 - 6 - dy, jitter(0xf0c040, rng, 8));
+            p.set(cx + 1, 15 - 6 - dy, jitter(0xd8a028, rng, 8));
+          }
+          p.set(cx, 15 - 2, 0x4f8a3a);
+        }
+      }
+    }
+    shadeEdges(p, 0.88);
+  };
+}
+
+/** 种子物品：几粒散落的种子（配色随作物变化） */
+function seedPainter(hex: number, light: number): Painter {
+  return (p, rng) => {
+    p.clear();
+    for (const [x, y] of [
+      [4, 9],
+      [8, 7],
+      [11, 10],
+      [6, 12],
+      [9, 12],
+      [5, 6],
+    ] as const) {
+      p.set(x, y, jitter(light, rng, 10));
+      p.set(x + 1, y, jitter(hex, rng, 10));
+      p.set(x, y + 1, jitter(hex, rng, 10));
+    }
+    shadeEdges(p, 0.88);
+  };
+}
+
+/** 碗装菜肴：碗身 + 汤面 + 配菜粒，可选热气 */
+function bowlPainter(soup: number, bits: number[] = [], steam = false): Painter {
+  return (p, rng) => {
+    p.clear();
+    for (let y = 8; y <= 13; y++) {
+      const half = y >= 12 ? 4 : 5;
+      for (let x = 7 - half; x <= 8 + half; x++) p.set(x, y, jitter(y === 8 ? 0xe8e8f0 : 0xc4c4d0, rng, 5));
+    }
+    for (let x = 3; x <= 12; x++) {
+      p.set(x, 7, jitter(soup, rng, 8));
+      p.set(x, 6, jitter(soup, rng, 10));
+    }
+    rect(p, 5, 14, 6, 1, 0xa8a8b8);
+    bits.forEach((hex, i) => {
+      const x = 4 + ((i * 3) % 8);
+      p.set(x, 6 + (i % 2), jitter(hex, rng, 8));
+    });
+    if (steam) {
+      for (const [x, y] of [
+        [6, 4],
+        [7, 3],
+        [9, 4],
+        [10, 2],
+      ] as const) {
+        p.set(x, y, 0xf4f4f4);
+      }
+    }
+    shadeEdges(p, 0.9);
+  };
+}
+
+/** 盘装菜肴：圆盘 + 主菜色块 + 点缀 */
+function platePainter(main: number, accent: number, dark = 0x8a5a2e): Painter {
+  return (p, rng) => {
+    p.clear();
+    ellipse(p, rng, 7.5, 10.5, 6.2, 3.2, 0xe8e8f0, 4);
+    ellipse(p, rng, 7.5, 9.5, 4.2, 2.4, main, 10);
+    for (const [x, y] of [
+      [6, 9],
+      [9, 10],
+      [7, 8],
+      [10, 9],
+    ] as const) {
+      p.set(x, y, jitter(accent, rng, 10));
+    }
+    p.set(5, 10, dark);
+    p.set(11, 10, dark);
+    shadeEdges(p, 0.9);
+  };
+}
+
 /** 树苗：纤细树干 + 顶部小叶团 */
 function saplingPainter(leafHex: number, lightHex: number, trunkHex = 0x6b4a2a): Painter {
   return (p, rng) => {
@@ -5129,6 +5300,276 @@ export class TextureAtlas {
       }
       shadeEdges(p, 0.9);
     });
+    // ---- 农夫乐事：沃土 / 4 作物 × 3 阶段 / 厨房三件套 / 22 个物品图标 ----
+    // 全部追加在既有纹理之后，既有 tile 索引保持不变。
+    this.painters.set('rich_soil_top', (p, rng) => {
+      fillNoise(p, rng, 0x4a3020, 8);
+      for (const y of [3, 7, 11, 15]) {
+        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x35210f, rng, 6));
+      }
+      for (let i = 0; i < 6; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, 0x6a4a30);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('rich_soil_side', (p, rng) => {
+      fillNoise(p, rng, 0x6a4a30, 8);
+      for (let y = 0; y < 4; y++) {
+        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x4a3020, rng, 7));
+      }
+      for (let x = 0; x < TILE; x++) if (rng() < 0.6) p.set(x, 4, jitter(0x35210f, rng, 6));
+      shadeEdges(p, 0.9);
+    });
+    for (const crop of ['tomato', 'cabbage', 'onion', 'corn'] as const) {
+      for (const stage of [0, 1, 2] as const) {
+        this.painters.set(`${crop}_stage${stage}`, farmCropPainter(crop, stage));
+      }
+    }
+    this.painters.set('stove_top', (p, rng) => {
+      fillNoise(p, rng, 0x6a6a70, 8);
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          if (d > 6.5) p.set(x, y, jitter(0x4a4a52, rng, 6));
+          else if (d > 4.5) p.set(x, y, jitter(0x8a8a92, rng, 6));
+          else if (d < 2.2) p.set(x, y, jitter(0xf0a030, rng, 10));
+          else p.set(x, y, jitter(0x2a2020, rng, 5));
+        }
+      }
+      p.set(7, 7, 0xfff0a0);
+      p.set(8, 8, 0xfff0a0);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('stove_side', (p, rng) => {
+      fillNoise(p, rng, 0x6a6a70, 8);
+      for (const y of [5, 10]) {
+        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x4a4a52, rng, 5));
+      }
+      for (let y = 9; y <= 14; y++) {
+        for (let x = 5; x <= 10; x++) {
+          const d = Math.hypot(x - 7.5, y - 13);
+          p.set(x, y, jitter(d < 2.6 ? 0xf0a030 : 0x2a2020, rng, 8));
+        }
+      }
+      for (let x = 0; x < TILE; x++) p.set(x, 15, jitter(0x4a4a52, rng, 5));
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('cooking_pot_top', (p, rng) => {
+      fillNoise(p, rng, 0x4a4a52, 6);
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          if (d > 6.6) p.set(x, y, jitter(0x7a7a86, rng, 5));
+          else if (d > 5.2) p.set(x, y, jitter(0x2a2a30, rng, 4));
+          else p.set(x, y, jitter(0xc8683a, rng, 10));
+        }
+      }
+      for (const [x, y] of [
+        [6, 6],
+        [9, 8],
+        [7, 10],
+      ] as const) {
+        p.set(x, y, jitter(0xe8a060, rng, 8));
+      }
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('cooking_pot_side', (p, rng) => {
+      fillNoise(p, rng, 0x4a4a52, 6);
+      for (let y = 0; y < 3; y++) {
+        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x6a6a74, rng, 6));
+      }
+      for (let x = 0; x < TILE; x++) p.set(x, 3, jitter(0x2a2a30, rng, 4));
+      for (const x of [0, 15]) {
+        p.set(x, 5, 0x8a8a94);
+        p.set(x, 6, 0x8a8a94);
+      }
+      for (let y = 5; y <= 12; y++) p.set(4, y, jitter(0x7a7a86, rng, 5));
+      shadeEdges(p, 0.88);
+    });
+    this.painters.set('cooking_pot_bottom', (p, rng) => {
+      fillNoise(p, rng, 0x3a3a42, 5);
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          if (d > 6 && d < 7.2) p.set(x, y, jitter(0x5a5a64, rng, 5));
+        }
+      }
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('cutting_board_top', (p, rng) => {
+      fillNoise(p, rng, 0xb88a50, 8);
+      for (const y of [2, 6, 10, 14]) {
+        for (let x = 0; x < TILE; x++) if (rng() < 0.75) p.set(x, y, jitter(0x9a6e3a, rng, 5));
+      }
+      for (let i = 0; i < 5; i++) {
+        const x = 3 + ((rng() * 9) | 0);
+        for (let y = 4; y <= 11; y++) if (rng() < 0.7) p.set(x, y, 0x7a5428);
+      }
+      for (const [x, y] of [
+        [13, 2],
+        [14, 2],
+        [13, 3],
+        [14, 3],
+      ] as const) {
+        p.set(x, y, 0x4a3020);
+      }
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('cutting_board_side', (p, rng) => {
+      fillNoise(p, rng, 0xa87a44, 8);
+      for (let x = 0; x < TILE; x++) {
+        p.set(x, 0, jitter(0xc89a60, rng, 6));
+        p.set(x, 15, jitter(0x7a5428, rng, 6));
+      }
+      for (let y = 1; y < 15; y++) if (rng() < 0.3) p.set((rng() * TILE) | 0, y, 0x8a6234);
+      shadeEdges(p, 0.9);
+    });
+    // 种子：四色散粒
+    this.painters.set('tomato_seeds', seedPainter(0xc8b078, 0xe8d8a8));
+    this.painters.set('cabbage_seeds', seedPainter(0x4a3a2a, 0x6a5640));
+    this.painters.set('onion_seeds', seedPainter(0x2a2a30, 0x4a4a54));
+    this.painters.set('corn_seeds', seedPainter(0xe0a828, 0xf8d858));
+    // 食材：整颗作物
+    this.painters.set('tomato', (p, rng) => {
+      p.clear();
+      ellipse(p, rng, 7.5, 9.5, 4.6, 4.2, 0xd0342c, 8);
+      ellipse(p, rng, 6.2, 8.2, 1.6, 1.4, 0xf0705a, 6);
+      for (const [x, y] of [
+        [7, 4],
+        [8, 4],
+        [6, 5],
+        [9, 5],
+        [7, 5],
+        [8, 5],
+      ] as const) {
+        p.set(x, y, jitter(0x4a7a2a, rng, 8));
+      }
+      shadeEdges(p, 0.88);
+    });
+    this.painters.set('cabbage', (p, rng) => {
+      p.clear();
+      ellipse(p, rng, 7.5, 8.5, 5.2, 4.8, 0x86c05a, 8);
+      ellipse(p, rng, 7.5, 8, 3.2, 3, 0xc8e89a, 6);
+      for (const [x, y] of [
+        [5, 6],
+        [10, 7],
+        [7, 11],
+        [9, 10],
+      ] as const) {
+        p.set(x, y, 0x5a9a3a);
+      }
+      shadeEdges(p, 0.88);
+    });
+    this.painters.set('onion', (p, rng) => {
+      p.clear();
+      ellipse(p, rng, 7.5, 10, 4.4, 4, 0xb078a8, 7);
+      ellipse(p, rng, 7.5, 10.4, 2.4, 2.2, 0xe8d8e8, 5);
+      for (const [x, y] of [
+        [7, 4],
+        [8, 3],
+        [7, 5],
+        [8, 5],
+      ] as const) {
+        p.set(x, y, jitter(0x9ac860, rng, 8));
+      }
+      shadeEdges(p, 0.88);
+    });
+    this.painters.set('corn', (p, rng) => {
+      p.clear();
+      for (let y = 3; y <= 13; y++) {
+        const w = y <= 4 || y >= 12 ? 1 : 2;
+        for (let x = 7 - w; x <= 8 + w; x++) p.set(x, y, jitter((x + y) % 2 === 0 ? 0xf0c040 : 0xd8a028, rng, 6));
+      }
+      for (const [x, y] of [
+        [4, 12],
+        [5, 11],
+        [11, 12],
+        [10, 11],
+        [4, 13],
+        [11, 13],
+      ] as const) {
+        p.set(x, y, jitter(0x5a8a34, rng, 8));
+      }
+      shadeEdges(p, 0.88);
+    });
+    // 半成品：砧板切出的碎料
+    this.painters.set('diced_tomato', (p, rng) => {
+      p.clear();
+      for (const [x, y] of [
+        [4, 8],
+        [8, 7],
+        [6, 11],
+        [10, 10],
+        [5, 12],
+      ] as const) {
+        p.set(x, y, jitter(0xf06048, rng, 8));
+        p.set(x + 1, y, jitter(0xd0342c, rng, 8));
+        p.set(x, y + 1, jitter(0xd0342c, rng, 8));
+        p.set(x + 1, y + 1, jitter(0xa8241e, rng, 8));
+      }
+      shadeEdges(p, 0.88);
+    });
+    this.painters.set('shredded_cabbage', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 7; i++) {
+        const y = 6 + i;
+        for (let x = 3 + (i % 2); x <= 12; x++) {
+          if (rng() < 0.25) continue;
+          p.set(x, y, jitter(i % 2 === 0 ? 0xc8e89a : 0x86c05a, rng, 8));
+        }
+      }
+      shadeEdges(p, 0.88);
+    });
+    this.painters.set('sliced_onion', (p, rng) => {
+      p.clear();
+      for (const [cx, cy] of [
+        [5, 8],
+        [10, 10],
+      ] as const) {
+        for (let y = 0; y < TILE; y++) {
+          for (let x = 0; x < TILE; x++) {
+            const d = Math.hypot(x - cx, y - cy);
+            if (d > 3.2) continue;
+            p.set(x, y, jitter(d > 2.2 ? 0xb078a8 : d > 1.2 ? 0xf4ecf4 : 0xd8c0d8, rng, 5));
+          }
+        }
+      }
+      shadeEdges(p, 0.88);
+    });
+    this.painters.set('corn_kernels', (p, rng) => {
+      p.clear();
+      for (const [x, y] of [
+        [4, 8],
+        [7, 7],
+        [10, 8],
+        [5, 11],
+        [8, 10],
+        [11, 11],
+        [7, 13],
+      ] as const) {
+        p.set(x, y, jitter(0xf8d858, rng, 8));
+        p.set(x + 1, y, jitter(0xe0a828, rng, 8));
+        p.set(x, y + 1, jitter(0xd89820, rng, 8));
+      }
+      shadeEdges(p, 0.88);
+    });
+    this.painters.set('minced_garlic', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 26; i++) {
+        const x = 4 + ((rng() * 8) | 0);
+        const y = 7 + ((rng() * 6) | 0);
+        p.set(x, y, jitter(rng() < 0.5 ? 0xfaf6e8 : 0xd8cfb4, rng, 6));
+      }
+      shadeEdges(p, 0.88);
+    });
+    // 菜肴：碗装 / 盘装
+    this.painters.set('tomato_soup', bowlPainter(0xd0342c, [0xf06048, 0x4a7a2a, 0xf06048], true));
+    this.painters.set('onion_omelette', platePainter(0xf0c840, 0xf4ecf4));
+    this.painters.set('tomato_egg_stirfry', platePainter(0xf0c840, 0xd0342c));
+    this.painters.set('garlic_cabbage', platePainter(0x86c05a, 0xfaf6e8));
+    this.painters.set('corn_chowder', bowlPainter(0xf0d070, [0xe0a828, 0xf06048], true));
+    this.painters.set('cabbage_roll', platePainter(0x9ac860, 0x8a5a2e));
+    this.painters.set('corn_porridge', bowlPainter(0xf4e8b0, [0xf8d858, 0xfaf6e8], true));
+    this.painters.set('country_stew', bowlPainter(0x9a5a2e, [0xd0342c, 0x86c05a, 0xf0c040, 0xb078a8], true));
+    this.painters.set('farmers_feast', bowlPainter(0xb8762e, [0xd0342c, 0x86c05a, 0xf0c040, 0x8a5a2e, 0xfaf6e8], true));
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

@@ -92,17 +92,18 @@ export const AIR: BlockId = 0;
  * 281~290 为「沙漠与绿洲」，291~294 为「草原生态」，295~306 为「山地之王 + 遥远的地平线」
  * （`gneiss` 295 … `skerry_coral` 306），307~314 留给内置插件 `core:sway-plants`
  * （风苇 307 … 风郁金香 314），315~332 为「铜矿工艺与青铜时代」
- * （`exposed_copper` 315 … `malachite_ore` 332）——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 333（容量 65203）。
+ * （`exposed_copper` 315 … `malachite_ore` 332），333~348 为「农夫乐事」
+ * （`rich_soil` 333 … `cutting_board` 348）——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 349（容量 65187）。
  */
-export const MOD_BLOCK_ID_START = 333;
+export const MOD_BLOCK_ID_START = 349;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（333~65535，共 65203 个） */
+/** mod 方块槽位总数（349~65535，共 65187 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -210,11 +211,11 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 315）起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 349）起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
-   * 16 位 id 把槽位扩到 65221 个（315~65535）；若每次都从 mod 起点重扫就是 O(n²)（批量注册
+   * 16 位 id 把槽位扩到 65187 个（349~65535）；若每次都从 mod 起点重扫就是 O(n²)（批量注册
    * 上万方块会卡住）。注册表没有反注册，id 只增不减，因此用游标记住扫描位置即可，
    * 结果与「每次从 mod 起点重扫第一个空位」完全一致。
    */
@@ -463,8 +464,21 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
       crossHeight: PLANT_HEIGHTS[name] ?? 0.8,
       ...extra,
     });
-  // 草丛是生存模式最早的小麦种子来源（对应原版打草掉种子）
-  plant('tall_grass', '草丛', [{ name: 'self' }, { name: 'item:wheat_seeds', chance: 0.25 }], { tint: true });
+  // 草丛是生存模式最早的小麦种子来源（对应原版打草掉种子）；
+  // 农夫乐事起，草丛还会零星掉落四种蔬菜种子，供玩家开垦菜园
+  plant(
+    'tall_grass',
+    '草丛',
+    [
+      { name: 'self' },
+      { name: 'item:wheat_seeds', chance: 0.25 },
+      { name: 'item:tomato_seeds', chance: 0.06 },
+      { name: 'item:cabbage_seeds', chance: 0.06 },
+      { name: 'item:onion_seeds', chance: 0.06 },
+      { name: 'item:corn_seeds', chance: 0.06 },
+    ],
+    { tint: true },
+  );
   plant('poppy', '虞美人');
   plant('dandelion', '蒲公英');
 
@@ -1479,5 +1493,76 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     '孔雀石矿石',
     {},
     { id: 332, hardness: 2.5, drops: [{ name: 'item:raw_copper', min: 2, max: 3 }] },
+  );
+  // ---- 农夫乐事（1.6.9，id 333~348 末位追加，旧存档 edits 差分保持有效）----
+  // 沃土 + 四种作物（各 3 个生长阶段）+ 厨房三件套；mod 分配器起点随之后移到 349（容量 65187）。
+  // 作物方块名一律带 _stageN 后缀，避免与同名食材物品（item:tomato 等）在掉落 / 背包解析里撞名。
+  cube(
+    'rich_soil',
+    '沃土',
+    { top: 'rich_soil_top', bottom: 'dirt', side: 'rich_soil_side' },
+    { id: 333, sound: 'dirt', hardness: 0.6 },
+  );
+  const cropStages = (
+    crop: string,
+    label: string,
+    ids: readonly [number, number, number],
+    seed: string,
+    produce: string,
+    heights: readonly [number, number, number],
+  ) => {
+    const stages = [
+      { suffix: 'stage0', label: `${label}幼苗`, drops: [{ name: `item:${seed}` }] },
+      { suffix: 'stage1', label: `${label}（成长中）`, drops: [{ name: `item:${seed}` }] },
+      {
+        suffix: 'stage2',
+        label: `${label}（成熟）`,
+        drops: [{ name: `item:${produce}` }, { name: `item:${seed}`, count: 2 }],
+      },
+    ] as const;
+    stages.forEach((stage, i) => {
+      const name = `${crop}_${stage.suffix}`;
+      reg.register({
+        name,
+        label: stage.label,
+        id: ids[i],
+        shape: 'cross',
+        solid: false,
+        opaque: false,
+        liquid: false,
+        transparentPass: false,
+        lightEmission: 0,
+        hardness: 0,
+        sound: 'plant',
+        tiles: { top: name, bottom: name, side: name },
+        drops: [...stage.drops],
+        crossHeight: heights[i],
+      });
+    });
+  };
+  cropStages('tomato', '番茄', [334, 335, 336], 'tomato_seeds', 'tomato', [0.3, 0.6, 0.9]);
+  cropStages('cabbage', '卷心菜', [337, 338, 339], 'cabbage_seeds', 'cabbage', [0.25, 0.5, 0.75]);
+  cropStages('onion', '洋葱', [340, 341, 342], 'onion_seeds', 'onion', [0.25, 0.5, 0.7]);
+  cropStages('corn', '玉米', [343, 344, 345], 'corn_seeds', 'corn', [0.4, 0.75, 1]);
+  // 灶台：汤锅的供热来源（汤锅放在灶台或营火上方才受热）
+  cube(
+    'stove',
+    '灶台',
+    { top: 'stove_top', bottom: 'stove_side', side: 'stove_side' },
+    { id: 346, hardness: 2.5, sound: 'stone' },
+  );
+  // 汤锅：放入切配好的食材与调料，受热后按菜谱产出菜肴
+  cube(
+    'cooking_pot',
+    '汤锅',
+    { top: 'cooking_pot_top', bottom: 'cooking_pot_bottom', side: 'cooking_pot_side' },
+    { id: 347, hardness: 2, sound: 'stone' },
+  );
+  // 砧板：把整颗食材切成可下锅的半成品
+  cube(
+    'cutting_board',
+    '砧板',
+    { top: 'cutting_board_top', bottom: 'cutting_board_side', side: 'cutting_board_side' },
+    { id: 348, hardness: 1.5, sound: 'wood' },
   );
 }

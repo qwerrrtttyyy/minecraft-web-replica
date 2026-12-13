@@ -219,6 +219,20 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   cooked_venison: { food: 8, saturation: 4.8 },
   bison_meat: { food: 7, saturation: 4.2 },
   cooked_bison_meat: { food: 10, saturation: 6.0 },
+  // 农夫乐事：生鲜蔬菜（微量充饥）与汤锅菜肴（按用料多寡从 6 点到 12 点）
+  tomato: { food: 2, saturation: 1.2 },
+  cabbage: { food: 2, saturation: 1.2 },
+  onion: { food: 2, saturation: 1.2 },
+  corn: { food: 3, saturation: 1.8 },
+  tomato_soup: { food: 6, saturation: 3.6 },
+  onion_omelette: { food: 7, saturation: 4.2 },
+  tomato_egg_stirfry: { food: 7, saturation: 4.2 },
+  garlic_cabbage: { food: 6, saturation: 3.6 },
+  corn_chowder: { food: 6, saturation: 3.6 },
+  cabbage_roll: { food: 8, saturation: 4.8 },
+  corn_porridge: { food: 7, saturation: 4.2 },
+  country_stew: { food: 9, saturation: 5.4 },
+  farmers_feast: { food: 12, saturation: 7.2 },
 };
 
 /**
