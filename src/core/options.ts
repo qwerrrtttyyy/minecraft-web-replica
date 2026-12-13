@@ -1,3 +1,4 @@
+import { AI_DIFFICULTY, type Difficulty } from './tuning';
 import { clamp } from './types';
 
 /**
@@ -103,6 +104,23 @@ export interface Options {
   vanillaUI: boolean;
   /** 3D 实验：密度场地形（影响之后生成的区块） */
   densityTerrain: boolean;
+  /** 难度档：影响生物感知半径 / 伤害倍率 / 敌对数量上限 / 记忆时长（即时生效） */
+  difficulty: Difficulty;
+}
+
+/** 难度档的合法取值（设置页循环行与导入校验共用） */
+export function isDifficulty(v: unknown): v is Difficulty {
+  return DIFFICULTIES.includes(v as Difficulty);
+}
+
+/** 难度档的中文标签（设置页与提示用） */
+export function difficultyLabel(d: Difficulty): string {
+  return { peaceful: '和平', easy: '简单', normal: '普通', hard: '困难' }[d];
+}
+
+/** 该难度档的敌对生物数量上限 */
+export function hostileCapOf(d: Difficulty): number {
+  return AI_DIFFICULTY[d].hostileCap;
 }
 
 /** 随机刻速度档位：0 暂停 / 1 慢 / 2 标准 / 3 快 */
@@ -152,6 +170,7 @@ export const DEFAULT_OPTIONS: Options = {
   genThreads: 'auto',
   vanillaUI: true,
   densityTerrain: false,
+  difficulty: 'normal',
 };
 
 const QUALITY_MODES: readonly QualityMode[] = ['auto', 'high', 'balanced', 'power'];
@@ -166,6 +185,8 @@ export const POST_FX_PRESETS: readonly PostFxPreset[] = ['off', 'vanilla', 'vivi
 export function isPostFxPreset(v: unknown): v is PostFxPreset {
   return POST_FX_PRESETS.includes(v as PostFxPreset);
 }
+/** 难度档位：和平 / 简单 / 普通 / 困难 */
+export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal', 'hard'];
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const bool = (v: unknown, def: boolean) => (typeof v === 'boolean' ? v : def);
@@ -247,6 +268,7 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
       genThreads: pick(o.genThreads, GEN_THREAD_OPTIONS, base.genThreads),
       vanillaUI: bool(o.vanillaUI, base.vanillaUI),
       densityTerrain: bool(o.densityTerrain, base.densityTerrain),
+      difficulty: pick(o.difficulty, DIFFICULTIES, base.difficulty),
     };
   } catch {
     return base;
@@ -306,5 +328,6 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
     genThreads: pick(base.genThreads, GEN_THREAD_OPTIONS, DEFAULT_OPTIONS.genThreads),
     vanillaUI: bool(base.vanillaUI, DEFAULT_OPTIONS.vanillaUI),
     densityTerrain: bool(base.densityTerrain, DEFAULT_OPTIONS.densityTerrain),
+    difficulty: pick(base.difficulty, DIFFICULTIES, DEFAULT_OPTIONS.difficulty),
   };
 }

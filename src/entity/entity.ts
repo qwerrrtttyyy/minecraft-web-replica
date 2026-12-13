@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AIService } from '../ai/AIService';
 import { traderSpawnPoint, traderWindow } from '../core/trader';
 import {
+  AI_JUMP_VELOCITY,
   ANIMALS,
   BEES,
   BREED,
@@ -124,6 +125,8 @@ export interface EntityContext {
   playerDead: boolean;
   /** 自爆生物触发的爆炸回调（由主装配注入；缺省时退化为普通近战） */
   explode?: (x: number, y: number, z: number, radius: number) => void;
+  /** 远程射击回调（由主装配注入箭矢管理器；缺省时远程单位不发射） */
+  shoot?: (origin: THREE.Vector3, dir: THREE.Vector3, damage: number) => void;
   /** 是否处于游玩态：默认 true；暂停 / 标题时繁殖计时不推进 */
   playing?: boolean;
 }
@@ -285,15 +288,16 @@ export class Entity implements PhysicsBody {
    * 苦力怕自爆后立即死亡进入掉落流程；其余生物走普通伤害 + 前扑。
    * 冷却判定收在这里，调用方只需判断「在攻击距离内」。
    */
-  private strike(ctx: EntityContext): void {
+  private strike(ctx: EntityContext, damageScale = 1, crit = false, cooldownScale = 1): void {
     if (this.attackCooldown > 0) return;
-    this.attackCooldown = 1.05;
+    this.attackCooldown = 1.05 * cooldownScale;
     if (this.type.explodeRadius && ctx.explode) {
       ctx.explode(this.pos.x, this.pos.y + this.height * 0.5, this.pos.z, this.type.explodeRadius);
       this.hp = 0;
       return;
     }
-    ctx.hurtPlayer(this.type.damage ?? 3, `${this.type.label}的攻击`, 'attack');
+    const damage = (this.type.damage ?? 3) * damageScale * (crit ? 1.5 : 1);
+    ctx.hurtPlayer(damage, `${this.type.label}的攻击`, 'attack');
     // 攻击前扑
     this.vel.x += -Math.sin(this.yaw) * 2.2;
     this.vel.z += -Math.cos(this.yaw) * 2.2;
@@ -359,14 +363,48 @@ export class Entity implements PhysicsBody {
       if (typeof yaw === 'number') this.yaw = yaw;
       const flyY = ai.blackboard.get<number>('flyTargetY');
       if (typeof flyY === 'number') this.flyTargetY = flyY;
+      // 吃草姿态：低头时站定（觅食目标的可见表现）
+      if (ai.blackboard.get<boolean>('grazing') === true) {
+        moving = false;
+        speed = 0;
+      }
+      // 跳跃意图：寻路跨 1 格高差时由 AI 发起，物理仍在本层结算
+      if (ai.blackboard.get<boolean>('jumpRequested') === true) {
+        if (this.onGround) {
+          this.vel.y = AI_JUMP_VELOCITY;
+          this.onGround = false;
+        }
+        ai.blackboard.set('jumpRequested', false);
+      }
+      // 远程射击意图：AI 只写方向，箭矢由主装配注入的回调落地
+      const shoot = ai.blackboard.get<{ dirX: number; dirY: number; dirZ: number; damage: number }>('shootRequest');
+      if (shoot && ctx?.shoot) {
+        const dir = new THREE.Vector3(shoot.dirX, shoot.dirY, shoot.dirZ);
+        if (dir.lengthSq() > 1e-6) {
+          dir.normalize();
+          ctx.shoot(this.pos, dir, shoot.damage);
+        }
+        ai.blackboard.set('shootRequest', undefined);
+        ai.blackboard.set('wantShoot', false);
+      }
       if (ai.blackboard.get<boolean>('wantAttack') === true && ctx && !ctx.playerDead) {
         const dy = Math.abs(ctx.playerPos.y - this.pos.y);
         const dist = Math.hypot(
           blockDelta(world, this.pos.x, ctx.playerPos.x),
           blockDelta(world, this.pos.z, ctx.playerPos.z),
         );
-        if (dist < (this.type.attackRange ?? 1.8) && dy < 1.9) this.strike(ctx);
+        if (dist < (this.type.attackRange ?? 1.8) && dy < 1.9) {
+          // 难度倍率与暴击由 AI 层写入黑板（实体层不感知难度概念）
+          this.strike(
+            ctx,
+            ai.blackboard.get<number>('attackDamageScale') ?? 1,
+            ai.blackboard.get<boolean>('wantCrit') === true,
+            ai.blackboard.get<number>('attackCooldownScale') ?? 1,
+          );
+          ai.blackboard.set('wantCrit', false);
+        }
         ai.blackboard.set('wantAttack', false);
+        ai.blackboard.set('wantCrit', false);
       }
     } else {
       if (this.hostile && ctx && !ctx.playerDead) {
@@ -617,6 +655,8 @@ export class EntityManager {
   allowSpawn = true;
   /** 实验性玩法「村庄与村民」：false 时不再生成村民 / 流浪商人，交易入口失效（已生成地形不回滚） */
   villageEnabled = true;
+  /** 敌对生物数量上限：随难度档缩放（normal 档 = 旧基线 hostileCap） */
+  hostileCap: number = POPULATION.hostileCap;
   /** 掉落回调，由主装配接到可见掉落物管理器（带死亡坐标与来源串） */
   onDrop: ((name: string, count: number, x: number, y: number, z: number, source: string) => void) | null = null;
   /**
@@ -1643,9 +1683,9 @@ export class EntityManager {
     this.maintainTraders(playerPos);
 
     const ground = this.entities.filter((e) => !e.type.flying && !e.type.village).length;
-    const target = opts.survival && night ? 9 : 6;
+    const target = opts.survival && night ? POPULATION.targetNight : POPULATION.targetDay;
     if (ground < target) {
-      const wantHostile = opts.survival && night && zombies < 4 && Math.random() < 0.6;
+      const wantHostile = opts.survival && night && zombies < this.hostileCap && Math.random() < 0.6;
       // 敌对池扩充为四种：僵尸 / 骷髅 / 苦力怕 / 蜘蛛
       const hostilePool = ['zombie', 'skeleton', 'creeper', 'spider'];
       const hostileType = wantHostile ? hostilePool[(Math.random() * hostilePool.length) | 0] : undefined;

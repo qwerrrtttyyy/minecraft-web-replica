@@ -22,12 +22,15 @@ import {
   vultureBehavior,
   zombieBehavior,
 } from './ai/behaviors';
+import { SoundBus } from './ai/sensors';
 import { createCraftAPI } from './api';
 import { SoundEngine } from './audio/sound';
 import { DESERT_BIOMES } from './core/desertTuning';
 import { Engine } from './core/engine';
 import {
   isPostFxPreset,
+  difficultyLabel,
+  hostileCapOf,
   loadOptions,
   type MesherThreads,
   normalizeOptions,
@@ -525,8 +528,41 @@ async function boot() {
   const sky = new Sky(engine.scene, engine.camera, () => chunks.renderDistance, events, isMobile);
   if (saved) sky.dayTime = saved.dayTime ?? 0.32;
   const entities = new EntityManager(world, engine.scene, events, seed, particles);
-  const aiService = new AIService(world, events, undefined, seed);
+  // 感知层的世界视图：补上液体 / 危险方块判定（注册表驱动的语义留在组装根）
+  const aiWorld = {
+    getBlock: (x: number, y: number, z: number) => world.getBlock(x, y, z),
+    isSolidAt: (x: number, y: number, z: number) => world.isSolidAt(x, y, z),
+    surfaceHeight: (x: number, z: number) => world.surfaceHeight(x, z),
+    isLiquid: (x: number, y: number, z: number) => {
+      const id = world.getBlock(x, y, z);
+      return id !== 0 && world.registry.get(id).liquid;
+    },
+    isHazard: (x: number, y: number, z: number) => {
+      const id = world.getBlock(x, y, z);
+      if (id === 0) return false;
+      const name = world.registry.get(id).name;
+      return name === 'fire' || name === 'lava' || name === 'magma';
+    },
+  };
+  // 声源总线：玩家脚步声等短时事件，生物听觉查询（每帧清理）
+  const soundBus = new SoundBus();
+  const aiService = new AIService(aiWorld, events, undefined, seed, {
+    difficulty: settings.difficulty,
+    soundBus,
+    entityProvider: () =>
+      entities.entities.map((e) => ({
+        id: e.id,
+        pos: e.pos,
+        type: e.type,
+        yaw: e.yaw,
+        hp: e.hp,
+        maxHp: e.maxHp,
+        onGround: e.onGround,
+      })),
+  });
   entities.setAIService(aiService);
+  // 难度档的敌对数量上限立即生效（normal 档 = 旧基线）
+  entities.hostileCap = hostileCapOf(settings.difficulty);
   // 篮球复用实体系统的 spawn / raycast / despawn（disposeModel 自动释放 GPU 资源）
   registerBasketball(entities, buildBasketball);
   // 内置生物行为树：原有 4 种 + 内容更新新增 3 种
@@ -1474,6 +1510,14 @@ async function boot() {
       settings.keepInventory = v;
       survival.keepInventory = v;
       hud.toast(v ? '死亡保留物品：开启' : '死亡保留物品：关闭（死亡将清空背包）');
+      persistOptions(settings);
+      markDirty();
+    },
+    onDifficulty: (v) => {
+      settings.difficulty = v;
+      aiService.setDifficulty(v);
+      entities.hostileCap = hostileCapOf(v);
+      hud.toast(`难度：${difficultyLabel(v)}`);
       persistOptions(settings);
       markDirty();
     },
@@ -3196,6 +3240,7 @@ async function boot() {
             playing: mode === 'playing',
             hurtPlayer: (amount, cause, kind) => survival.damage(amount, cause, true, kind),
             explode: (x, y, z, radius) => explode(x, y, z, radius),
+            shoot: (origin, dir, damage) => arrows.shoot(origin, dir, damage),
           });
           // 篮球走近自动拾取（无地面掉落物系统的降级方案，Q3）
           // 倒序原地遍历：despawn 会从数组里删除元素，倒序不会被索引位移带偏，
