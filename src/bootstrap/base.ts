@@ -13,12 +13,14 @@ import { QualityGovernor } from '../gfx/qualityGovernor';
 import { Particles } from '../gfx/particles';
 import { WeatherParticles } from '../gfx/weatherParticles';
 import { TextureAtlas } from '../gfx/atlas';
+import { SoundEngine } from '../audio/sound';
 import { WasmRuntime } from '../wasm/runtime';
 
 export interface BaseParts {
   engine: Engine;
   services: ReturnType<typeof createServices>;
   atlas: TextureAtlas;
+  sound: SoundEngine;
   postFx: PostFX;
   qualityGovernor: QualityGovernor;
   particles: Particles;
@@ -59,6 +61,7 @@ export function buildBase(app: HTMLElement): BaseParts {
 
   const { container, events, plugins, extensions, perf, scheduler } = createServices();
   const atlas = new TextureAtlas();
+  const sound = new SoundEngine();
   const postFx = new PostFX(
     engine.renderer,
     engine.scene,
@@ -100,6 +103,7 @@ export function buildBase(app: HTMLElement): BaseParts {
     engine,
     services: { container, events, plugins, extensions, perf, scheduler },
     atlas,
+    sound,
     postFx,
     qualityGovernor,
     particles,
