@@ -387,18 +387,19 @@ async function boot() {
     events,
   });
 
-  const dayTime = photo?.active && photo.savedDayTime !== null ? photo.savedDayTime : sky.dayTime;
-  const dayCount = photo?.active && photo.savedDayCount !== null ? photo.savedDayCount : sky.dayCount;
   const saveBuild = await buildSave(ctx, worldBuild, survivalBuild, entitiesBuild, systemsBuild, {
     provider,
     seed,
     worldType,
     terrainMode,
     settings,
-    dayTime,
-    dayCount,
+    skyDayTime: sky.dayTime,
+    skyDayCount: sky.dayCount,
     worldDescriptor,
     journeySerialized: worldBuild.journey.serialize(),
+    photoActive: photo?.active ?? false,
+    photoSavedDayTime: photo?.savedDayTime ?? null,
+    photoSavedDayCount: photo?.savedDayCount ?? null,
   });
   const {
     collectSave,
@@ -1361,7 +1362,7 @@ async function boot() {
   });
 
   const teardown = () => {
-    void photo;
+    photo?.dispose();
     diagnostics.dispose();
     chunks.dispose();
     clearModelResourceCache();

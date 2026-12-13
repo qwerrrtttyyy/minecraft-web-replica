@@ -48,11 +48,13 @@ export interface SaveBuildInput {
   worldType: WorldType;
   terrainMode: TerrainMode;
   settings: any;
-  /** 摄影激活时取 photo 快照，否则取 sky 当前值（由组装根计算） */
-  dayTime: number;
-  dayCount: number;
+  skyDayTime: number;
+  skyDayCount: number;
   worldDescriptor: WorldDescriptor;
   journeySerialized: PlanetJourneySave | undefined;
+  photoActive: boolean;
+  photoSavedDayTime: number | null;
+  photoSavedDayCount: number | null;
 }
 
 export async function buildSave(
@@ -68,8 +70,20 @@ export async function buildSave(
   const { survival, hotbar, smelting } = survivalParts;
   const { player } = entityParts;
   const { botany } = systemParts;
-  const { provider, seed, worldType, terrainMode, settings, skyDayTime, skyDayCount, worldDescriptor, journeySerialized, photoActive, photoSavedDayTime, photoSavedDayCount } =
-    input;
+  const {
+    provider,
+    seed,
+    worldType,
+    terrainMode,
+    settings,
+    skyDayTime,
+    skyDayCount,
+    worldDescriptor,
+    journeySerialized,
+    photoActive,
+    photoSavedDayTime,
+    photoSavedDayCount,
+  } = input;
 
   const pluginBag = new PluginSaveBag(ctx.services.extensions);
   ctx.services.container.provide(TOKENS.PluginSaveBag, pluginBag);
@@ -98,8 +112,8 @@ export async function buildSave(
         fly: player.fly,
       },
       survival: survival.serialize(),
-      dayTime,
-      dayCount,
+      dayTime: photoActive && photoSavedDayTime !== null ? photoSavedDayTime : skyDayTime,
+      dayCount: photoActive && photoSavedDayCount !== null ? photoSavedDayCount : skyDayCount,
       playTime: world.playTime,
       hotbar: [...hotbar.slots],
       slot: hotbar.index,

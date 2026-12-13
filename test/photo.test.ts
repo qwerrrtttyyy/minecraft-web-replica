@@ -193,10 +193,10 @@ describe('photo', () => {
       const saveSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'bootstrap', 'save.ts'), 'utf8');
       ok(
         'collectSave 的 dayCount / dayTime 均取摄影前快照',
-        /dayCount:\s*photo\?\.active\s*&&\s*photo\.savedDayCount\s*!==\s*null\s*\?\s*photo\.savedDayCount\s*:\s*sky\.dayCount/.test(
+        /dayCount:\s*photoActive\s*&&\s*photoSavedDayCount\s*!==\s*null\s*\?\s*photoSavedDayCount\s*:\s*skyDayCount/.test(
           saveSource,
         ) &&
-          /dayTime:\s*photo\?\.active\s*&&\s*photo\.savedDayTime\s*!==\s*null\s*\?\s*photo\.savedDayTime\s*:\s*sky\.dayTime/.test(
+          /dayTime:\s*photoActive\s*&&\s*photoSavedDayTime\s*!==\s*null\s*\?\s*photoSavedDayTime\s*:\s*skyDayTime/.test(
             saveSource,
           ),
       );
@@ -235,7 +235,9 @@ describe('photo', () => {
           !/LOCK_PAUSE_GRACE_MS/.test(modeSource) &&
           /source:\s*'pointerlock'/.test(inputSource) &&
           /source:\s*'key'/.test(inputSource) &&
-          /isLockPauseEdge\(e\)/.test(mainSource),
+          /isLockPauseEdge\(e\)/.test(
+            fs.readFileSync(path.join(__dirname, '..', 'src', 'bootstrap', 'edges.ts'), 'utf8'),
+          ),
       );
       ok(
         '输入禁用期间 pause 与 jei 仍上报边沿（面板内 J / Esc 可关闭）',
