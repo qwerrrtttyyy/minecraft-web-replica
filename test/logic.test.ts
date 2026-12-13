@@ -5,6 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../src/core/events';
+import { canHostileSpawnAt, effectiveLight, isOutsideSafeZone } from '../src/entity/spawnRules';
+import { bedSpawn, DAWN, isNight, nextDawn } from '../src/player/bedRules';
 import { MAX_HUNGER, SurvivalState } from '../src/player/survival';
 import { rollDrops } from '../src/world/drops';
 
@@ -181,5 +183,111 @@ describe('确定性掉落 rollDrops', () => {
   });
   it('biome 条件不满足时不掉落', () => {
     expect(rollDrops([{ name: 'x', chance: 1, biome: 'forest' }], { ...ctx, biome: 'plains' }).length).toBe(0);
+  });
+});
+
+// ---- 床与就寝规则（1.6.8-alpha.2 原版体验还原工程）----
+describe('床与就寝规则', () => {
+  it('夜晚窗口：日落到午夜、午夜到日出前；正午与黄昏不算夜晚', () => {
+    expect(isNight(0.8)).toBe(true);
+    expect(isNight(0.95)).toBe(true);
+    expect(isNight(0.0)).toBe(true);
+    expect(isNight(0.2)).toBe(true);
+    expect(isNight(0.5)).toBe(false);
+    expect(isNight(0.7)).toBe(false);
+    // 归一化：越界与负值按模 1 处理
+    expect(isNight(1.85)).toBe(true);
+    expect(isNight(-0.2)).toBe(true);
+  });
+
+  it('nextDawn：日落后睡→次日清晨；午夜后睡→当天清晨', () => {
+    expect(nextDawn(0.9)).toEqual({ dayTime: DAWN, dayDelta: 1 });
+    expect(nextDawn(0.8)).toEqual({ dayTime: DAWN, dayDelta: 1 });
+    expect(nextDawn(0.1)).toEqual({ dayTime: DAWN, dayDelta: 0 });
+    expect(nextDawn(0.0)).toEqual({ dayTime: DAWN, dayDelta: 0 });
+  });
+
+  it('bedSpawn：落在床格中心、高度与床面一致', () => {
+    expect(bedSpawn(3, 64, -2)).toEqual({ x: 3.5, y: 64, z: -1.5 });
+  });
+
+  it('SurvivalState.setSpawn：写入后可序列化往返，且不污染其他状态', () => {
+    const s = new SurvivalState(new EventBus(), registry);
+    s.addDrop('apple', 2);
+    s.setSpawn({ x: 12.5, y: 70, z: -4.5 });
+    const saved = s.serialize();
+    expect(saved.spawn).toEqual({ x: 12.5, y: 70, z: -4.5 });
+    const t = new SurvivalState(new EventBus(), registry);
+    t.restore(saved);
+    expect(t.spawn).toEqual({ x: 12.5, y: 70, z: -4.5 });
+    expect(t.countKey('i:apple')).toBe(2);
+  });
+});
+
+// ---- 刷怪门槛（1.6.8-alpha.2 原版体验还原工程 PR-2）----
+describe('刷怪光照门槛与安全区', () => {
+  it('有效光照：天空光按日照折算，与方块光取大', () => {
+    expect(effectiveLight(15, 0, 1)).toBe(15);
+    expect(effectiveLight(15, 0, 0)).toBe(0);
+    expect(effectiveLight(4, 9, 1)).toBe(9);
+    expect(effectiveLight(0, 3, 0.5)).toBe(3);
+  });
+
+  it('敌意生物只在足够暗的位置生成（阈值 7）', () => {
+    // 满月夜晚的天空光按日照折算后趋近 0，可刷
+    expect(canHostileSpawnAt(15, 0, 0)).toBe(true);
+    expect(canHostileSpawnAt(8, 0, 0.1)).toBe(true);
+    // 白天 / 火把旁不刷
+    expect(canHostileSpawnAt(15, 0, 1)).toBe(false);
+    expect(canHostileSpawnAt(0, 8, 0)).toBe(false);
+    expect(canHostileSpawnAt(0, 7, 0)).toBe(true);
+  });
+
+  it('出生点安全区：中心 24 格内不刷，边界外可刷', () => {
+    expect(isOutsideSafeZone(0, 0, 0, 0)).toBe(false);
+    expect(isOutsideSafeZone(23, 0, 0, 0)).toBe(false);
+    expect(isOutsideSafeZone(24, 0, 0, 0)).toBe(true);
+    expect(isOutsideSafeZone(17, 17, 0, 0)).toBe(true); // 距离 ≈ 24.04
+    // 半径可被调用方覆盖（联机等场景可调）
+    expect(isOutsideSafeZone(5, 0, 0, 0, 8)).toBe(false);
+    expect(isOutsideSafeZone(8, 0, 0, 0, 8)).toBe(true);
+  });
+});
+
+// ---- 死亡掉落（1.6.8-alpha.2 原版体验还原工程 PR-3）----
+describe('死亡掉落载荷', () => {
+  it('keepInventory 关闭：死亡事件携带掉落栈，背包清空', () => {
+    const ev = new EventBus();
+    const s = new SurvivalState(ev, registry);
+    s.keepInventory = false;
+    s.addDrop('apple', 2);
+    s.addDrop('dirt', 5);
+    let payload: { lost?: { key: string; count: number }[]; itemsLost?: number } = {};
+    ev.on('survival:death', (p: { lost?: { key: string; count: number }[]; itemsLost?: number }) => {
+      payload = p;
+    });
+    s.damage(999, '测试');
+    expect(s.dead).toBe(true);
+    expect(payload.itemsLost).toBe(2);
+    expect(payload.lost).toEqual([
+      { key: 'i:apple', count: 2 },
+      { key: 'b:5', count: 5 },
+    ]);
+    expect([...s.inventory.keys()]).toHaveLength(0);
+  });
+
+  it('keepInventory 开启：不产生掉落栈，背包保留', () => {
+    const ev = new EventBus();
+    const s = new SurvivalState(ev, registry);
+    s.keepInventory = true;
+    s.addDrop('apple', 3);
+    let payload: { lost?: unknown[]; keepInventory?: boolean } = {};
+    ev.on('survival:death', (p: { lost?: unknown[]; keepInventory?: boolean }) => {
+      payload = p;
+    });
+    s.damage(999, '测试');
+    expect(payload.lost).toEqual([]);
+    expect(payload.keepInventory).toBe(true);
+    expect(s.countKey('i:apple')).toBe(3);
   });
 });

@@ -64,8 +64,13 @@ export interface GameEvents {
   /** 生存模式：任何来源的掉血 */
   /** kind 为伤害类型（attack / explosion / fall / drown / starve / other），旧订阅者可忽略 */
   'survival:damage': { amount: number; health: number; cause: string; kind?: string };
-  /** 生存模式：死亡 */
-  'survival:death': { cause: string; itemsLost?: number; keepInventory?: boolean };
+  /** 生存模式：死亡；lost 为掉落的背包栈（keepInventory 时缺省） */
+  'survival:death': {
+    cause: string;
+    itemsLost?: number;
+    keepInventory?: boolean;
+    lost?: { key: string; count: number }[];
+  };
   /** 生存模式：重生 */
   'survival:respawn': { position: Vec3Like };
   /** 生存模式：进食 */
@@ -89,6 +94,8 @@ export interface GameEvents {
   'kitchen:pot': { x: number; y: number; z: number; material: string; count: number };
   /** 农夫乐事：汤锅出一道菜 */
   'kitchen:cooked': { x: number; y: number; z: number; recipe: string; output: string; count: number };
+  /** 生存模式：右键床，请求设置重生点并在夜晚就寝跳夜（1.6.8-alpha.2） */
+  'bed:use': { x: number; y: number; z: number };
   'game:start': { seed: number };
   /** 首次进入行星探索扇区；visited 为累计已访问扇区数 */
   'planet:sector': { index: number; visited: number };

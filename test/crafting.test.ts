@@ -452,3 +452,45 @@ describe('熔炉与营火配方', () => {
     expect(ITEMS.coal).toBeTruthy();
   });
 });
+
+// ---- 床配方（1.6.8-alpha.2 原版体验还原工程）----
+describe('床配方', () => {
+  it('#wool 材料组含八色羊毛且都能解析到方块', () => {
+    expect(CRAFTING_GROUPS.wool).toHaveLength(8);
+    for (const name of CRAFTING_GROUPS.wool) {
+      expect(reg.byNameGet(name)).toBeTruthy();
+    }
+  });
+
+  it('3 羊毛 + 3 木板（上 wool 下 planks）匹配床', () => {
+    const cells = grid(3);
+    put(cells, 3, 0, 0, blk('white_wool'));
+    put(cells, 3, 1, 0, blk('red_wool'));
+    put(cells, 3, 2, 0, blk('blue_wool'));
+    put(cells, 3, 0, 1, blk('oak_planks'));
+    put(cells, 3, 1, 1, blk('birch_planks'));
+    put(cells, 3, 2, 1, blk('spruce_planks'));
+    const m = matchOf(cells, 3);
+    expect(m?.recipe.id).toBe('bed');
+    expect(m?.result).toEqual({ material: 'bed', count: 1 });
+  });
+
+  it('床需要 3 列宽，2×2 个人合成格做不出', () => {
+    const cells = new Array(4).fill(null) as Array<string | null>;
+    put(cells, 2, 0, 0, blk('white_wool'));
+    put(cells, 2, 1, 0, blk('white_wool'));
+    put(cells, 2, 0, 1, blk('oak_planks'));
+    put(cells, 2, 1, 1, blk('oak_planks'));
+    expect(matchOf(cells, 2)?.recipe.id).not.toBe('bed');
+  });
+
+  it('床配方缺一行羊毛不匹配（严格匹配口径不变）', () => {
+    const cells = grid(3);
+    put(cells, 3, 0, 0, blk('white_wool'));
+    put(cells, 3, 1, 0, blk('white_wool'));
+    put(cells, 3, 0, 1, blk('oak_planks'));
+    put(cells, 3, 1, 1, blk('oak_planks'));
+    put(cells, 3, 2, 1, blk('oak_planks'));
+    expect(matchOf(cells, 3)?.recipe.id).not.toBe('bed');
+  });
+});

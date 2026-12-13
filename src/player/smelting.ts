@@ -45,6 +45,8 @@ export const SMELT_RECIPES: Record<string, string> = {
   // 1.7.0 大陆：鹿肉 / 野牛肉可烤熟
   venison: 'cooked_venison',
   bison_meat: 'cooked_bison_meat',
+  // 原版体验还原工程 PR-5：土豆烤熟（营火「直接烤」共用同一张表）
+  potato: 'baked_potato',
 };
 
 /** 燃料表：燃料可烧炼的物品件数（原版比例） */

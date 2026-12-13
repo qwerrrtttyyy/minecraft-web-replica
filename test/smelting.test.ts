@@ -55,6 +55,11 @@ describe('smelting', () => {
     );
     ok('沙子烧玻璃、原木烧木炭', smeltOutputOf('sand') === 'glass' && smeltOutputOf('oak_log') === 'charcoal');
     ok('圆石烧石头', smeltOutputOf('cobblestone') === 'stone');
+    // 原版体验还原工程 PR-5：土豆烤熟（营火「直接烤」共用本表）
+    ok(
+      '土豆烧成烤土豆，且烤土豆不可再烧',
+      smeltOutputOf('potato') === 'baked_potato' && smeltOutputOf('baked_potato') === null,
+    );
     ok(
       '燃料表比例与原版一致',
       fuelUnitsOf('coal') === 8 &&

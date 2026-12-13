@@ -18,6 +18,7 @@ import type { Botany } from '../world/botany';
 import { COMPOST_VALUES, COMPOSTER_ID, harvestOf as composterHarvest, nextId as composterNext } from '../world/compost';
 import { rollDrops } from '../world/drops';
 import type { RayHit, World } from '../world/world';
+import { BED_BLOCK } from './bedRules';
 import { attackTimeOf, isCritical, knockbackOf } from './combatRules';
 import { INTERACTIVE_BLOCK } from './crafting';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
@@ -1025,6 +1026,11 @@ export class Player implements System, PhysicsBody {
     // 营火：右键打开「直接烤」面板
     if (def.name === 'campfire') {
       this.events.emit('campfire:open', { x: hit.x, y: hit.y, z: hit.z });
+      return true;
+    }
+    // 床：右键设置重生点，夜晚就寝跳到日出（规则见 bedRules.ts）
+    if (def.name === BED_BLOCK) {
+      this.events.emit('bed:use', { x: hit.x, y: hit.y, z: hit.z });
       return true;
     }
     return false;

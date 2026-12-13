@@ -26,6 +26,17 @@ export const CRAFTING_GROUPS: Record<string, string[]> = {
   planks: ['oak_planks', 'birch_planks', 'spruce_planks', 'acacia_planks', 'cherry_planks', 'dead_planks'],
   // 六种原木：营火等配方任选一种原木
   log: ['oak_log', 'birch_log', 'spruce_log', 'acacia_log', 'cherry_log', 'dead_log'],
+  // 八色羊毛：床配方任选一种（原版床按羊毛颜色染色，本轮简化为单一床）
+  wool: [
+    'white_wool',
+    'red_wool',
+    'blue_wool',
+    'yellow_wool',
+    'orange_wool',
+    'green_wool',
+    'purple_wool',
+    'black_wool',
+  ],
 };
 
 /** 材料标识：方块名，或带 'item:' 前缀的物品名 */
@@ -521,9 +532,15 @@ export const CRAFTING_RECIPES: Recipe[] = [
     key: { I: 'item:iron_ingot' },
     result: { material: 'cooking_pot', count: 1 },
   },
-];
-
-/** 合成格里的一个材料：方块名或 'item:xxx' */
+  // 原版体验还原工程：床 = 3 羊毛 + 3 木板（3 列宽，需要工作台；单色简化）
+  {
+    id: 'bed',
+    label: '床',
+    pattern: ['WWW', 'PPP'],
+    key: { W: '#wool', P: '#planks' },
+    result: { material: 'bed', count: 1 },
+  },
+];/** 合成格里的一个材料：方块名或 'item:xxx' */
 export type GridMaterial = MaterialId;
 
 /**

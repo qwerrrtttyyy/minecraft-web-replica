@@ -233,6 +233,13 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   corn_porridge: { food: 7, saturation: 4.2 },
   country_stew: { food: 9, saturation: 5.4 },
   farmers_feast: { food: 12, saturation: 7.2 },
+  // 原版体验还原工程 PR-4：农作物收获物（生食档，量级对齐原版口感）
+  carrot: { food: 3, saturation: 1.8 },
+  potato: { food: 1, saturation: 0.6 },
+  beetroot: { food: 1, saturation: 0.6 },
+  melon_slice: { food: 2, saturation: 1.2 },
+  // PR-5：土豆烤熟后接近主食档
+  baked_potato: { food: 5, saturation: 3.6 },
 };
 
 /**
