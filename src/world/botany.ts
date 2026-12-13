@@ -1502,7 +1502,12 @@ export class Botany {
   }
 
   private isSoil(id: BlockId): boolean {
-    return id === this.id.grass || id === this.id.dirt || id === this.id.podzol || (this.richSoil !== 0 && id === this.richSoil);
+    return (
+      id === this.id.grass ||
+      id === this.id.dirt ||
+      id === this.id.podzol ||
+      (this.richSoil !== 0 && id === this.richSoil)
+    );
   }
 
   private pickNeighbor(x: number, z: number): [number, number] {

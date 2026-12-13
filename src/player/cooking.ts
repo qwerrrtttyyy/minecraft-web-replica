@@ -64,7 +64,12 @@ export const COOKING_RECIPES: readonly CookingRecipe[] = [
     output: 'garlic_cabbage',
   },
   { id: 'corn_chowder', label: '玉米浓汤', ingredients: { corn_kernels: 2, diced_tomato: 1 }, output: 'corn_chowder' },
-  { id: 'cabbage_roll', label: '卷心菜肉卷', ingredients: { shredded_cabbage: 2, porkchop: 1 }, output: 'cabbage_roll' },
+  {
+    id: 'cabbage_roll',
+    label: '卷心菜肉卷',
+    ingredients: { shredded_cabbage: 2, porkchop: 1 },
+    output: 'cabbage_roll',
+  },
   { id: 'corn_porridge', label: '玉米粥', ingredients: { corn_kernels: 2, rice: 1 }, output: 'corn_porridge' },
   {
     id: 'country_stew',
@@ -88,8 +93,7 @@ export const COOKING_RECIPES: readonly CookingRecipe[] = [
 ];
 
 /** 锅内可接受的材料白名单：出现在任一菜谱用料里的物品 */
-export const isKnownPotMaterial = (material: string): boolean =>
-  COOKING_RECIPES.some((r) => material in r.ingredients);
+export const isKnownPotMaterial = (material: string): boolean => COOKING_RECIPES.some((r) => material in r.ingredients);
 
 /** 产出白名单：任一菜谱的产出 */
 export const isKnownDish = (material: string): boolean => COOKING_RECIPES.some((r) => r.output === material);
@@ -348,11 +352,17 @@ export function useCuttingBoard(survival: SurvivalState, stack: Stack | null): C
 export type PotResult =
   | { ok: true; action: 'add'; material: string; count: number }
   | { ok: true; action: 'take'; material: string; count: number }
+  | { ok: true; action: 'return'; material: string; count: number }
   | { ok: false; reason: 'not-ingredient' | 'full' | 'nothing-to-take' };
 
 /**
- * 右键汤锅：手持可下锅的食材则放 1 份进去；空手（或手持不可下锅的东西）则取走产出。
- * 锅里已有产出时优先取产出，避免玩家想收菜却被「再放一份」挡住。
+ * 右键汤锅：
+ * 1. 锅里已有菜 → 先收菜（即使手里还拿着别的食材）；
+ * 2. 手持可下锅的食材 → 放 1 份进去；
+ * 3. 空手且锅里有食材 → 把最后放入的 1 份取回来。
+ *
+ * 第 3 条是严格匹配的必要配套：菜谱要求用料完全一致，放多了既不会出菜也没有别的出口，
+ * 玩家必须能把多放的那份取回，否则只能把锅砸掉。
  */
 export function useCookingPot(
   survival: SurvivalState,
@@ -374,6 +384,19 @@ export function useCookingPot(
     const n = pots.add(survival, x, y, z, held, 1, stack);
     if (n > 0) return { ok: true, action: 'add', material: held, count: n };
     return { ok: false, reason: 'full' };
+  }
+  if (cell.ingredients.size > 0) {
+    // Map 保插入顺序：最后放入的那类食材排在最后
+    const keys = [...cell.ingredients.keys()];
+    const material = keys[keys.length - 1];
+    const have = material ? (cell.ingredients.get(material) ?? 0) : 0;
+    if (!material || have <= 0) return { ok: false, reason: 'nothing-to-take' };
+    if (survival.countKey(itemKey(material)) + 1 > POT_OUTPUT_LIMIT) return { ok: false, reason: 'full' };
+    if (!survival.addItem(material, 1)) return { ok: false, reason: 'full' };
+    if (have === 1) cell.ingredients.delete(material);
+    else cell.ingredients.set(material, have - 1);
+    cell.progress = 0;
+    return { ok: true, action: 'return', material, count: 1 };
   }
   return { ok: false, reason: 'nothing-to-take' };
 }

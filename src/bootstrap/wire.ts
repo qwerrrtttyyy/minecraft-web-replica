@@ -836,6 +836,9 @@ export function wireAll(
         events.emit('kitchen:pot', { x, y, z, material: r.material, count: r.count });
         hud.toast(`下锅：${itemLabel(r.material)} ×${r.count}`);
         sound.click(520);
+      } else if (r.ok && r.action === 'return') {
+        hud.toast(`取回：${itemLabel(r.material)} ×${r.count}`);
+        sound.click(640);
       } else if (r.ok) {
         hud.toast(`出锅：${itemLabel(r.material)} ×${r.count}`);
         sound.click(880);

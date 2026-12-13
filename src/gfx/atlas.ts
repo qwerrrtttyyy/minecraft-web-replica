@@ -366,10 +366,10 @@ function farmCropPainter(kind: 'tomato' | 'cabbage' | 'onion' | 'corn', stage: 0
     p.clear();
     if (kind === 'tomato') {
       // 木支架 + 羽状叶团，成熟期挂红果
-      const h = [5, 9, 12][stage];
+      const h = [7, 10, 12][stage];
       const top = 15 - h;
       for (let y = top; y <= 15; y++) p.set(7, y, jitter(0x8a6a3a, rng, 6));
-      const span = [1, 2, 3][stage];
+      const span = [2, 2, 3][stage];
       for (let y = top + 1; y <= 13; y++) {
         const w = y > 11 ? span - 1 : span;
         for (let x = 7 - w; x <= 8 + w; x++) {
@@ -392,8 +392,19 @@ function farmCropPainter(kind: 'tomato' | 'cabbage' | 'onion' | 'corn', stage: 0
       }
     } else if (kind === 'cabbage') {
       // 莲座叶丛 → 圆球叶球
-      const r = [1.6, 3.2, 4.8][stage];
+      const r = [3, 3.8, 4.8][stage];
       ellipse(p, rng, 7.5, 15 - r * 0.8, r, r * 0.8, 0x5a9a3a, 8);
+      // 贴地的两片外叶，幼苗期也读得出是一株菜
+      for (const [x, y] of [
+        [4, 14],
+        [11, 14],
+        [3, 15],
+        [12, 15],
+        [5, 15],
+        [10, 15],
+      ] as const) {
+        p.set(x, y, jitter(0x4a8232, rng, 6));
+      }
       if (stage >= 1) ellipse(p, rng, 7.5, 15 - r * 0.8, r * 0.7, r * 0.6, 0x86c05a, 7);
       if (stage === 2) {
         ellipse(p, rng, 7.5, 15 - r * 0.8, r * 0.45, r * 0.4, 0xc8e89a, 6);
@@ -409,8 +420,8 @@ function farmCropPainter(kind: 'tomato' | 'cabbage' | 'onion' | 'corn', stage: 0
       }
     } else if (kind === 'onion') {
       // 细长绿叶 + 成熟期露出的紫白鳞茎
-      const h = [4, 8, 10][stage];
-      for (const x0 of [5, 7, 8, 10]) {
+      const h = [6, 8, 10][stage];
+      for (const x0 of [4, 6, 7, 9, 11]) {
         for (let k = 0; k < h; k++) {
           const y = 15 - k - (stage === 2 ? 2 : 0);
           const x = x0 + (k > 4 && (k + x0) % 3 === 0 ? (x0 < 7 ? -1 : 1) : 0);
@@ -423,7 +434,7 @@ function farmCropPainter(kind: 'tomato' | 'cabbage' | 'onion' | 'corn', stage: 0
       }
     } else {
       // 玉米：三根高秆 + 互生叶片，成熟期结黄色果穗
-      const h = [5, 9, 13][stage];
+      const h = [7, 10, 13][stage];
       for (const [i, x0] of [3, 7, 11].entries()) {
         for (let k = 0; k < h; k++) p.set(x0, 15 - k, jitter(k % 4 === 0 ? 0x8fb05a : 0x5a8a34, rng, 7));
         for (let k = 2; k < h; k += 3) {
@@ -450,16 +461,19 @@ function seedPainter(hex: number, light: number): Painter {
   return (p, rng) => {
     p.clear();
     for (const [x, y] of [
-      [4, 9],
-      [8, 7],
-      [11, 10],
-      [6, 12],
-      [9, 12],
-      [5, 6],
+      [3, 8],
+      [7, 6],
+      [11, 8],
+      [5, 11],
+      [9, 11],
+      [4, 5],
+      [10, 5],
+      [7, 13],
     ] as const) {
       p.set(x, y, jitter(light, rng, 10));
       p.set(x + 1, y, jitter(hex, rng, 10));
       p.set(x, y + 1, jitter(hex, rng, 10));
+      p.set(x + 1, y + 1, jitter(hex, rng, 10));
     }
     shadeEdges(p, 0.88);
   };
@@ -5498,7 +5512,9 @@ export class TextureAtlas {
         [8, 7],
         [6, 11],
         [10, 10],
-        [5, 12],
+        [5, 13],
+        [9, 13],
+        [3, 11],
       ] as const) {
         p.set(x, y, jitter(0xf06048, rng, 8));
         p.set(x + 1, y, jitter(0xd0342c, rng, 8));
@@ -5544,6 +5560,8 @@ export class TextureAtlas {
         [8, 10],
         [11, 11],
         [7, 13],
+        [3, 10],
+        [12, 10],
       ] as const) {
         p.set(x, y, jitter(0xf8d858, rng, 8));
         p.set(x + 1, y, jitter(0xe0a828, rng, 8));
@@ -5553,7 +5571,7 @@ export class TextureAtlas {
     });
     this.painters.set('minced_garlic', (p, rng) => {
       p.clear();
-      for (let i = 0; i < 26; i++) {
+      for (let i = 0; i < 40; i++) {
         const x = 4 + ((rng() * 8) | 0);
         const y = 7 + ((rng() * 6) | 0);
         p.set(x, y, jitter(rng() < 0.5 ? 0xfaf6e8 : 0xd8cfb4, rng, 6));
