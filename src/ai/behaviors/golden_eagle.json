@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 2,
+  "root": {
+    "type": "goalSelector",
+    "name": "golden_eagle_root",
+    "goals": {
+      "attack": {
+        "type": "sequence",
+        "name": "dive",
+        "children": [
+          {
+            "type": "condition",
+            "name": "target_near",
+            "nodeType": "CanSeeTarget",
+            "target": "player",
+            "maxDist": 14
+          },
+          {
+            "type": "parallel",
+            "name": "dive_attack",
+            "children": [
+              {
+                "type": "action",
+                "name": "chase",
+                "nodeType": "ChasePlayer",
+                "speed": 2.2,
+                "stopDist": 0,
+                "speedFar": 1.9,
+                "speedClose": 2.4,
+                "closeDist": 2
+              },
+              {
+                "type": "action",
+                "name": "attack",
+                "nodeType": "AttackPlayer",
+                "damage": 2,
+                "cooldown": 1.4,
+                "attackRange": 1.7,
+                "windup": 0.15,
+                "critChance": 0.15
+              }
+            ],
+            "failureCount": 2
+          }
+        ]
+      },
+      "shade": {
+        "type": "action",
+        "name": "shade",
+        "nodeType": "SeekShade",
+        "speed": 1.2
+      },
+      "flee": {
+        "type": "action",
+        "name": "flee",
+        "nodeType": "FleeFrom",
+        "target": "player",
+        "speed": 1.6,
+        "minDist": 10
+      },
+      "search": {
+        "type": "action",
+        "name": "search",
+        "nodeType": "SearchLastKnown",
+        "speed": 1.3
+      },
+      "wander": {
+        "type": "action",
+        "name": "wander",
+        "nodeType": "Wander",
+        "speed": 1,
+        "idleMin": 1.5,
+        "idleMax": 3.5,
+        "walkMin": 2,
+        "walkMax": 4
+      }
+    },
+    "fallback": {
+      "type": "action",
+      "name": "wander",
+      "nodeType": "Wander",
+      "speed": 1,
+      "idleMin": 1.5,
+      "idleMax": 3.5,
+      "walkMin": 2,
+      "walkMax": 4
+    }
+  }
+}

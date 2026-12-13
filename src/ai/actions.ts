@@ -1,4 +1,7 @@
 import { BEES, MOB_AI, MOB_RANGED, RANGED, VILLAGES } from '../core/tuning';
+import type { Locomotion } from './locomotion';
+import type { Memory } from './memory';
+
 import type { NodeConfig } from './BehaviorTree';
 import type { TickContext } from './Node';
 import { cfg, Node, NodeStatus } from './Node';
@@ -201,11 +204,20 @@ export class FleeFrom extends Node {
   }
   tick(ctx: TickContext): NodeStatus {
     const delta = ctx.deltaXZ?.(ctx.playerPos.x, ctx.playerPos.z, ctx.entity.pos.x, ctx.entity.pos.z);
-    const d = Math.hypot(
-      delta?.dx ?? ctx.entity.pos.x - ctx.playerPos.x,
-      delta?.dz ?? ctx.entity.pos.z - ctx.playerPos.z,
-    );
-    return d >= this.minDist ? NodeStatus.Success : NodeStatus.Running;
+    const dx = delta?.dx ?? ctx.entity.pos.x - ctx.playerPos.x;
+    const dz = delta?.dz ?? ctx.entity.pos.z - ctx.playerPos.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= this.minDist) {
+      ctx.blackboard.set('moving', false);
+      ctx.blackboard.set('moveSpeed', 0);
+      return NodeStatus.Success;
+    }
+    // 背向目标逃跑：旧实现只返回状态、不写移动意图，
+    // 而实体层的兜底漫步要求「没有 AI 组件」，导致带 AI 的生物逃跑等于原地不动。
+    ctx.blackboard.set('moving', true);
+    ctx.blackboard.set('moveSpeed', this.speed);
+    ctx.blackboard.set('moveYaw', Math.atan2(-dx, -dz));
+    return NodeStatus.Running;
   }
 }
 
@@ -214,21 +226,32 @@ export class AttackPlayer extends Node {
   readonly damage: number;
   readonly cooldown: number;
   readonly attackRange: number;
+  /** 攻击前摇（秒）：0 = 立即出手（旧行为）；> 0 时前摇期间不动，可被反击 */
+  readonly windup: number;
+  /** 暴击概率 0~1：命中时按此概率给出暴击标记 */
+  readonly critChance: number;
   private attackTimer = 0;
+  private windupTimer = 0;
+  private windingUp = false;
   constructor(config: NodeConfig | number = 3, cooldown?: number, attackRange?: number) {
     super();
     if (typeof config === 'object' && config !== null) {
       this.damage = cfg(config, 'damage', 3);
       this.cooldown = cfg(config, 'cooldown', 1.05);
       this.attackRange = cfg(config, 'attackRange', 1.8);
+      this.windup = cfg(config, 'windup', 0);
+      this.critChance = cfg(config, 'critChance', 0);
     } else {
       this.damage = config;
       this.cooldown = cooldown ?? 1.05;
       this.attackRange = attackRange ?? 1.8;
+      this.windup = 0;
+      this.critChance = 0;
     }
   }
   tick(ctx: TickContext): NodeStatus {
     this.attackTimer = Math.max(0, this.attackTimer - ctx.dt);
+    this.windupTimer = Math.max(0, this.windupTimer - ctx.dt);
     const delta = ctx.deltaXZ?.(ctx.entity.pos.x, ctx.entity.pos.z, ctx.playerPos.x, ctx.playerPos.z);
     const dx = delta?.dx ?? ctx.playerPos.x - ctx.entity.pos.x;
     const dz = delta?.dz ?? ctx.playerPos.z - ctx.entity.pos.z;
@@ -237,11 +260,34 @@ export class AttackPlayer extends Node {
     ctx.blackboard.set('moveYaw', Math.atan2(-dx, -dz));
     if (d > this.attackRange || dy >= 1.9) {
       ctx.blackboard.set('wantAttack', false);
+      this.windingUp = false;
+      this.windupTimer = 0;
       return NodeStatus.Failure; // 不在攻击范围，让 chase 接管
     }
-    if (this.attackTimer <= 0) {
+    if (this.windingUp) {
+      // 前摇中：站定不动，给对手反击窗口
+      ctx.blackboard.set('moving', false);
+      ctx.blackboard.set('moveSpeed', 0);
+      ctx.blackboard.set('wantAttack', false);
+      if (this.windupTimer > 0) return NodeStatus.Running;
+      this.windingUp = false;
       this.attackTimer = this.cooldown;
       ctx.blackboard.set('wantAttack', true);
+      ctx.blackboard.set('wantCrit', ctx.rng('crit') < this.critChance);
+      return NodeStatus.Success;
+    }
+    if (this.attackTimer <= 0) {
+      if (this.windup > 0) {
+        this.windingUp = true;
+        this.windupTimer = this.windup;
+        ctx.blackboard.set('moving', false);
+        ctx.blackboard.set('moveSpeed', 0);
+        ctx.blackboard.set('wantAttack', false);
+        return NodeStatus.Running;
+      }
+      this.attackTimer = this.cooldown;
+      ctx.blackboard.set('wantAttack', true);
+      ctx.blackboard.set('wantCrit', ctx.rng('crit') < this.critChance);
       return NodeStatus.Success;
     }
     ctx.blackboard.set('wantAttack', false);
@@ -249,6 +295,8 @@ export class AttackPlayer extends Node {
   }
   reset(): void {
     this.attackTimer = 0;
+    this.windupTimer = 0;
+    this.windingUp = false;
   }
 }
 
@@ -702,6 +750,201 @@ export class PlaySound extends Node {
   }
   tick(ctx: TickContext): NodeStatus {
     apiOf(ctx).playSound?.(this.sound, this.volume);
+    return NodeStatus.Success;
+  }
+}
+
+/** 寻阴凉：白天敌对生物躲到头顶有遮蔽的地方（不再在阳光下追着玩家燃烧）。 */
+export class SeekShade extends Node {
+  readonly speed: number;
+  constructor(config: NodeConfig | number = 1) {
+    super();
+    if (typeof config === 'object' && config !== null) this.speed = cfg(config, 'speed', 1);
+    else this.speed = config;
+  }
+  tick(ctx: TickContext): NodeStatus {
+    const { x, y, z } = ctx.entity.pos;
+    if (ctx.world.isSolidAt(Math.floor(x), Math.floor(y) + 2, Math.floor(z))) {
+      ctx.blackboard.set('moving', false);
+      ctx.blackboard.set('moveSpeed', 0);
+      ctx.blackboard.set('wantAttack', false);
+      return NodeStatus.Success;
+    }
+    const shade = this.findShade(ctx);
+    if (!shade) {
+      ctx.blackboard.set('moving', false);
+      ctx.blackboard.set('moveSpeed', 0);
+      return NodeStatus.Failure;
+    }
+    ctx.blackboard.set('moving', true);
+    ctx.blackboard.set('moveSpeed', this.speed);
+    ctx.blackboard.set('moveYaw', Math.atan2(-(shade.x - x), -(shade.z - z)));
+    return NodeStatus.Running;
+  }
+  /** 螺旋搜索半径内「头顶有遮蔽且脚下可站」的格子。 */
+  private findShade(ctx: TickContext): { x: number; z: number } | null {
+    const { x, y, z } = ctx.entity.pos;
+    const bx = Math.floor(x);
+    const by = Math.floor(y);
+    const bz = Math.floor(z);
+    for (let r = 1; r <= 6; r++) {
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const nx = bx + dx;
+          const nz = bz + dz;
+          if (!ctx.world.isSolidAt(nx, by + 2, nz)) continue;
+          if (ctx.world.isSolidAt(nx, by, nz) || ctx.world.isSolidAt(nx, by + 1, nz)) continue;
+          return { x: nx + 0.5, z: nz + 0.5 };
+        }
+      }
+    }
+    return null;
+  }
+}
+
+/** 寻路移动到目标点（目标 = player 或黑板键）。 */
+export class MoveTo extends Node {
+  readonly target: string;
+  readonly blackboardKey: string;
+  readonly speed: number;
+  readonly arriveDist: number;
+  constructor(config: NodeConfig = {}) {
+    super();
+    this.target = cfg(config, 'target', 'player');
+    this.blackboardKey = cfg(config, 'blackboardKey', 'target');
+    this.speed = cfg(config, 'speed', 1);
+    this.arriveDist = cfg(config, 'arriveDist', 0.8);
+  }
+  tick(ctx: TickContext): NodeStatus {
+    const pos =
+      this.target === 'player'
+        ? ctx.playerPos
+        : ctx.blackboard.get<{ x: number; y: number; z: number }>(this.blackboardKey);
+    if (!pos) return NodeStatus.Failure;
+    const locomotion = ctx.locomotion ?? ctx.blackboard.get<Locomotion>('locomotion');
+    if (!locomotion) return NodeStatus.Failure;
+    const goal = { x: pos.x, y: pos.y, z: pos.z };
+    const distance = Math.hypot(goal.x - ctx.entity.pos.x, goal.z - ctx.entity.pos.z);
+    if (distance <= this.arriveDist) {
+      locomotion.clear();
+      ctx.blackboard.set('moving', false);
+      ctx.blackboard.set('moveSpeed', 0);
+      return NodeStatus.Success;
+    }
+    if (!locomotion.hasPath) locomotion.plan(ctx.world, ctx.entity.pos, goal, ctx.time ?? 0);
+    const following = locomotion.follow(ctx);
+    if (!following) {
+      // 路径失效：重新规划一次，仍失败则放弃（交由上层退化行为接管）
+      if (!locomotion.plan(ctx.world, ctx.entity.pos, goal, ctx.time ?? 0)) return NodeStatus.Failure;
+      locomotion.follow(ctx);
+    }
+    return NodeStatus.Running;
+  }
+}
+
+/** 搜索最后已知位置：玩家看不见了也去找，而不是原地失忆。 */
+export class SearchLastKnown extends Node {
+  readonly speed: number;
+  readonly kind: 'threat' | 'interest' | 'damage';
+  readonly key: string;
+  constructor(config: NodeConfig = {}) {
+    super();
+    this.speed = cfg(config, 'speed', 1.1);
+    this.kind = cfg(config, 'kind', 'threat');
+    this.key = cfg(config, 'key', 'player');
+  }
+  tick(ctx: TickContext): NodeStatus {
+    const memory = ctx.memory ?? ctx.blackboard.get<Memory>('memory');
+    const entry = memory?.recall(this.kind, this.key);
+    if (!entry) return NodeStatus.Failure;
+    const goal = entry.pos;
+    const distance = Math.hypot(goal.x - ctx.entity.pos.x, goal.z - ctx.entity.pos.z);
+    if (distance <= 1.2) {
+      ctx.blackboard.set('moving', false);
+      ctx.blackboard.set('moveSpeed', 0);
+      return NodeStatus.Success;
+    }
+    const locomotion = ctx.locomotion ?? ctx.blackboard.get<Locomotion>('locomotion');
+    if (!locomotion) return NodeStatus.Failure;
+    if (!locomotion.hasPath) locomotion.plan(ctx.world, ctx.entity.pos, goal, ctx.time ?? 0);
+    if (!locomotion.follow(ctx)) locomotion.plan(ctx.world, ctx.entity.pos, goal, ctx.time ?? 0);
+    return NodeStatus.Running;
+  }
+}
+
+/** 低头吃草：被动生物的觅食表现（停止移动，黑板 grazing = true）。 */
+export class Graze extends Node {
+  readonly duration: number;
+  private timer = 0;
+  constructor(config: NodeConfig | number = 3) {
+    super();
+    if (typeof config === 'object' && config !== null) this.duration = cfg(config, 'duration', 3);
+    else this.duration = config;
+  }
+  tick(ctx: TickContext): NodeStatus {
+    if (this.timer <= 0) this.timer = this.duration;
+    this.timer -= ctx.dt;
+    ctx.blackboard.set('grazing', this.timer > 0);
+    ctx.blackboard.set('moving', false);
+    ctx.blackboard.set('moveSpeed', 0);
+    if (this.timer <= 0) {
+      ctx.blackboard.set('grazing', false);
+      return NodeStatus.Success;
+    }
+    return NodeStatus.Running;
+  }
+  reset(): void {
+    this.timer = 0;
+  }
+}
+
+/** 原地待命：不动。 */
+export class Idle extends Node {
+  tick(ctx: TickContext): NodeStatus {
+    ctx.blackboard.set('moving', false);
+    ctx.blackboard.set('moveSpeed', 0);
+    return NodeStatus.Success;
+  }
+}
+
+/** 吃草：与 Graze 同构的别名动作（语义更直白，便于行为配置书写）。 */
+export class EatGrass extends Graze {
+  constructor(config: NodeConfig | number = 3) {
+    super(config);
+  }
+}
+
+/** 保持距离：太近后退、太远靠近、区间内站定（远程单位用）。 */
+export class KeepDistance extends Node {
+  readonly minDist: number;
+  readonly maxDist: number;
+  readonly speed: number;
+  constructor(config: NodeConfig = {}) {
+    super();
+    this.minDist = cfg(config, 'minDist', 4);
+    this.maxDist = cfg(config, 'maxDist', 12);
+    this.speed = cfg(config, 'speed', 1.2);
+  }
+  tick(ctx: TickContext): NodeStatus {
+    const dx = ctx.playerPos.x - ctx.entity.pos.x;
+    const dz = ctx.playerPos.z - ctx.entity.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d < this.minDist) {
+      // 后退：方向 = 实体 - 玩家
+      ctx.blackboard.set('moving', true);
+      ctx.blackboard.set('moveSpeed', this.speed);
+      ctx.blackboard.set('moveYaw', Math.atan2(dx, dz));
+      return NodeStatus.Running;
+    }
+    if (d > this.maxDist) {
+      ctx.blackboard.set('moving', true);
+      ctx.blackboard.set('moveSpeed', this.speed);
+      ctx.blackboard.set('moveYaw', Math.atan2(-dx, -dz));
+      return NodeStatus.Running;
+    }
+    ctx.blackboard.set('moving', false);
+    ctx.blackboard.set('moveSpeed', 0);
     return NodeStatus.Success;
   }
 }
