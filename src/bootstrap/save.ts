@@ -8,7 +8,7 @@
 
 import { inventoryKeyToMaterial, materialToStack } from '../player/crafting';
 import type { ISaveProvider } from '../save/save';
-import { normalizeSave, type SaveData, sanitizeFurnaceSlots } from '../save/save';
+import { normalizeSave, type SaveData, sanitizeFurnaceSlots, sanitizePotSlots } from '../save/save';
 import { TOKENS } from '../services';
 import { PluginSaveBag } from '../services/plugins/saveBag';
 import type { GeneratorVersionId } from '../world/generatorVersion';
@@ -71,7 +71,7 @@ export async function buildSave(
 ): Promise<SaveParts> {
   const { events } = ctx.services;
   const { world } = worldParts;
-  const { survival, hotbar, smelting } = survivalParts;
+  const { survival, hotbar, smelting, cooking } = survivalParts;
   const { player } = entityParts;
   const { botany } = systemParts;
   const { provider, seed, worldType, terrainMode, generatorVersionId, settings, worldDescriptor } = input;
@@ -118,6 +118,7 @@ export async function buildSave(
       journey: input.journeySerialized(),
       botany: botany.serializeEcology(),
       furnaces: { v: 1, cells: smelting.serialize() },
+      cookingPots: { v: 1, cells: cooking.serialize() },
       plugins: collectPluginData(),
       savedAt: Date.now(),
     };
@@ -157,6 +158,14 @@ export async function buildSave(
     if (normalized.furnaces) {
       const warnings: string[] = [];
       sanitizeFurnaceSlots(normalized.furnaces, warnings);
+      if (warnings.length > 0) {
+        console.warn('[save] 导入降级：', warnings);
+        sessionStorage.setItem('mc-ts-save-warnings', JSON.stringify(warnings));
+      }
+    }
+    if (normalized.cookingPots) {
+      const warnings: string[] = [];
+      sanitizePotSlots(normalized.cookingPots, warnings);
       if (warnings.length > 0) {
         console.warn('[save] 导入降级：', warnings);
         sessionStorage.setItem('mc-ts-save-warnings', JSON.stringify(warnings));

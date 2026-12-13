@@ -1,4 +1,5 @@
 import { type GameMode, WORLD_HEIGHT } from '../core/types';
+import { isKnownDish, isKnownPotMaterial, type PotSave } from '../player/cooking';
 import { isKnownMaterial } from '../player/smelting';
 import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } from '../player/survival';
 import { isPlainRecord } from '../services/plugins/saveBag';
@@ -61,6 +62,11 @@ export interface SaveData {
     v: 1;
     cells: FurnaceSaveData[];
   };
+  /** 汤锅方块实体快照（旧档缺省即无正在烹煮的汤锅） */
+  cookingPots?: {
+    v: 1;
+    cells: PotSaveData[];
+  };
   /** 插件数据袋：键为插件 id，内容由插件自理（旧档缺省即无插件数据） */
   plugins?: Record<string, unknown>;
   savedAt: number;
@@ -76,6 +82,9 @@ export interface FurnaceSaveData {
   burnMax: number;
   progress: number;
 }
+
+/** 单口汤锅的存档形态：食材元组 + 产出 + 进度秒数（与 player/cooking.ts 的 PotSave 同形） */
+export type PotSaveData = PotSave;
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const intIn = (v: unknown, min: number, max: number): v is number =>
@@ -186,6 +195,34 @@ const isFurnaceSave = (v: unknown): boolean => {
   return true;
 };
 
+/**
+ * 汤锅存档校验：结构严格但字段可选，旧档缺省即跳过。
+ *
+ * 与熔炉同一口径：材料名只校验形状、不校验「是否已注册」——未注册材料由注册完成后的
+ * `CookingPots.degradeUnknown` 降级，而不是把整份存档判成坏档。
+ */
+const isCookingPotSave = (v: unknown): boolean => {
+  if (!v || typeof v !== 'object') return false;
+  const f = v as Record<string, unknown>;
+  if (f.v !== 1 || !Array.isArray(f.cells)) return false;
+  const slotOk = (s: unknown): boolean => {
+    if (!Array.isArray(s) || s.length !== 2) return false;
+    return typeof s[0] === 'string' && s[0].length > 0 && s[0].length <= 64 && intIn(s[1], 1, 999);
+  };
+  for (const c of f.cells) {
+    if (!c || typeof c !== 'object') return false;
+    const cell = c as Record<string, unknown>;
+    if (!Array.isArray(cell.pos) || cell.pos.length !== 3 || !cell.pos.every((n) => Number.isInteger(n))) return false;
+    const y = (cell.pos as number[])[1];
+    if (y < 0 || y >= WORLD_HEIGHT) return false;
+    if (!Array.isArray(cell.ingredients)) return false;
+    for (const slot of cell.ingredients) if (!slotOk(slot)) return false;
+    if (cell.output !== null && !slotOk(cell.output)) return false;
+    if (!finite(cell.progress) || (cell.progress as number) < 0 || (cell.progress as number) > 60) return false;
+  }
+  return true;
+};
+
 /** 世界描述符：旧档可缺省；存在时只接受约定的 infinite / planet 两种精确形状。 */
 const isWorldDescriptorSave = (v: unknown): v is WorldDescriptor => {
   if (!isPlainRecord(v)) return false;
@@ -227,6 +264,31 @@ export function sanitizeFurnaceSlots(furnaces: { v: 1; cells: FurnaceSaveData[] 
       if (!slot || isKnownMaterial(slot[0])) continue;
       warnings.push(`熔炉 ${cell.pos.join(',')} 的 ${key} 槽材料未注册：${slot[0]}（已降级为空槽）`);
       cell[key] = null;
+      degraded++;
+    }
+  }
+  return degraded;
+}
+
+/**
+ * 汤锅槽位降级（存档形状）：食材 / 产出不在内置菜谱里时移除该条，其余原样保留。
+ * 与熔炉同一原则：坏的是槽，不是整份存档；载档路径不做，只在导入存档时调用。
+ */
+export function sanitizePotSlots(pots: { v: 1; cells: PotSaveData[] }, warnings: string[] = []): number {
+  let degraded = 0;
+  for (const cell of pots.cells) {
+    const kept: [string, number][] = [];
+    for (const slot of cell.ingredients) {
+      if (isKnownPotMaterial(slot[0])) kept.push(slot);
+      else {
+        warnings.push(`汤锅 ${cell.pos.join(',')} 的食材未注册：${slot[0]}（已降级移除）`);
+        degraded++;
+      }
+    }
+    cell.ingredients = kept;
+    if (cell.output && !isKnownDish(cell.output[0])) {
+      warnings.push(`汤锅 ${cell.pos.join(',')} 的产出未注册：${cell.output[0]}（已降级为空槽）`);
+      cell.output = null;
       degraded++;
     }
   }
@@ -319,6 +381,8 @@ export function validateSave(data: unknown): data is SaveData {
   if (d.botany !== undefined && !isBotanySave(d.botany)) return false;
   // 熔炉字段为可选，旧档缺省仍通过
   if (d.furnaces !== undefined && !isFurnaceSave(d.furnaces)) return false;
+  // 汤锅字段为可选，旧档缺省仍通过
+  if (d.cookingPots !== undefined && !isCookingPotSave(d.cookingPots)) return false;
   if (d.plugins !== undefined && !isPlainRecord(d.plugins)) return false;
   return finite(d.savedAt);
 }

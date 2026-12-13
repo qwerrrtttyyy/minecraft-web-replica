@@ -1,10 +1,11 @@
 /**
- * 生存层：生存状态、快捷栏、熔炉。
+ * 生存层：生存状态、快捷栏、熔炉、汤锅。
  */
 
 import type { GameMode } from '../core/types';
 import { clamp } from '../core/types';
 import type { HotbarState } from '../player/player';
+import { CookingPots } from '../player/cooking';
 import { Smelting } from '../player/smelting';
 import { ITEMS, type Stack, SurvivalState } from '../player/survival';
 import type { SaveData } from '../save/save';
@@ -15,6 +16,8 @@ export interface SurvivalParts {
   survival: SurvivalState;
   hotbar: HotbarState;
   smelting: Smelting;
+  /** 汤锅方块实体（农夫乐事）：按坐标存食材 / 产出 / 烹煮进度 */
+  cooking: CookingPots;
   creativeSlots: Stack[];
   /** 存档里的快捷栏（插件方块注册前先解析一次，全部插件启用后由组装根复解析） */
   loadedHotbar: (Stack | null)[] | null;
@@ -85,6 +88,7 @@ export function buildSurvival(ctx: BootstrapCtx, worldParts: WorldParts, input: 
   }
 
   const smelting = new Smelting();
+  const cooking = new CookingPots();
 
-  return { survival, hotbar, smelting, creativeSlots, loadedHotbar, loadedHotbarSlot };
+  return { survival, hotbar, smelting, cooking, creativeSlots, loadedHotbar, loadedHotbarSlot };
 }

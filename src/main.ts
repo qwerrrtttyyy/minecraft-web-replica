@@ -26,6 +26,7 @@ import { PrimedTnt } from './entity/tnt';
 import { quantizeCrackStage } from './gfx/crackOverlay';
 import { PhotoMode } from './photo/PhotoMode';
 import { canWritePlayerCamera } from './photo/photoFrames';
+import { filterPotSaves } from './player/cooking';
 import { filterFurnaceSaves } from './player/smelting';
 import { MAX_HEALTH, MAX_HUNGER, parseKey, type Stack } from './player/survival';
 import { builtinPlugins, modPlugins } from './plugins/builtin';
@@ -344,7 +345,7 @@ async function boot() {
   const { registry, world, chunks, sky } = worldBuild;
 
   const survivalBuild = buildSurvival(ctx, worldBuild, { saved, gameMode });
-  const { survival, hotbar, smelting, creativeSlots, loadedHotbar, loadedHotbarSlot } = survivalBuild;
+  const { survival, hotbar, smelting, cooking, creativeSlots, loadedHotbar, loadedHotbarSlot } = survivalBuild;
 
   const entitiesBuild = buildEntities(ctx, base, worldBuild, { seed, survival, hotbar });
   const { entities, aiService, drops, arrows, falling, tntList, player } = entitiesBuild;
@@ -1415,11 +1416,26 @@ async function boot() {
       ),
     );
   }
+  if (saved?.cookingPots) {
+    cooking.restore(
+      filterPotSaves(saved.cookingPots.cells, world.edits, registry.byNameGet('cooking_pot')?.id, (x, y, z) =>
+        world.canonicalBlockKey(x, y, z),
+      ),
+    );
+  }
   // 插件方块注册完成后复解析快捷栏：载档时未知的插件方块此时已可识别
   if (loadedHotbar) {
     hotbar.slots = resolveSavedHotbar(loadedHotbar, registry);
     hotbar.index = clamp(loadedHotbarSlot, 0, 8);
     player.setHeldStack(hotbar.slots[hotbar.index]);
+  }
+  const potWarnings: string[] = [];
+  const degradedPots = cooking.degradeUnknown(potWarnings);
+  if (degradedPots > 0) {
+    console.warn('[save] 汤锅槽降级：', potWarnings);
+    loadWarning = loadWarning
+      ? `${loadWarning}；汤锅里有 ${degradedPots} 项材料未注册，已清空`
+      : `汤锅里有 ${degradedPots} 项材料未注册，已清空`;
   }
   const furnaceWarnings: string[] = [];
   const degradedSlots = smelting.degradeUnknownSlots(furnaceWarnings);
@@ -1429,6 +1445,12 @@ async function boot() {
       ? `${loadWarning}；熔炉里有 ${degradedSlots} 个槽位的材料未注册，已清空`
       : `熔炉里有 ${degradedSlots} 个槽位的材料未注册，已清空`;
   }
+
+  /** 汤锅受热判据：正下方是灶台或营火（营火是既有热源，天然兼容） */
+  const isPotHeated = (x: number, y: number, z: number): boolean => {
+    const below = registry.get(world.getBlock(x, y - 1, z)).name;
+    return below === 'stove' || below === 'campfire';
+  };
 
   let wasUnderwater = false;
   let hudStatsAcc = 0;
@@ -1589,6 +1611,7 @@ async function boot() {
           falling.update(dt);
         }
         smelting.tick(dt);
+        cooking.tick(dt, isPotHeated);
         furnacePanel.refresh();
       } else if (mode === 'title') {
         cinematic(t);
@@ -1944,6 +1967,7 @@ async function boot() {
     arrows,
     fire,
     smelting,
+    cooking,
     weather,
     cold: cold as any,
     coldWave: coldWave as any,
