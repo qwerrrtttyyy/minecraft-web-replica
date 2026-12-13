@@ -9,10 +9,13 @@
  * 由 `session.ts` 在 HUD 构造后填充——这样 HUD 不必知道 Session 的类型。
  */
 
+import type { AIService } from '../ai/AIService';
 import type { SoundEngine } from '../audio/sound';
 import type { Engine } from '../core/engine';
 import type { MesherThreads } from '../core/options';
 import {
+  difficultyLabel,
+  hostileCapOf,
   normalizeOptions,
   type Options,
   type PostFxPreset,
@@ -123,6 +126,8 @@ export interface HudDeps {
   player: Player;
   survival: SurvivalState;
   entities: EntityManager;
+  /** AI 服务：难度档即时生效（感知 / 伤害 / 敌对上限） */
+  aiService: AIService;
   falling: FallingSystem;
   fire: FireSystem;
   weather: WeatherSystem;
@@ -276,6 +281,7 @@ export function buildHud(deps: HudDeps): HudBundle {
     player,
     survival,
     entities,
+    aiService,
     falling,
     fire,
     weather,
@@ -551,6 +557,14 @@ export function buildHud(deps: HudDeps): HudBundle {
       settings.doMobSpawning = v;
       entities.allowSpawn = v;
       cmd.toast(v ? '生物生成：开启' : '生物生成：关闭（现有生物将逐渐消散）');
+      persistOptions(settings);
+      cmd.markDirty();
+    },
+    onDifficulty: (v) => {
+      settings.difficulty = v;
+      aiService.setDifficulty(v);
+      entities.hostileCap = hostileCapOf(v);
+      cmd.toast(`难度：${difficultyLabel(v)}`);
       persistOptions(settings);
       cmd.markDirty();
     },
