@@ -489,6 +489,38 @@ export const CRAFTING_RECIPES: Recipe[] = [
     shapeless: ['wind_carved_rock', 'wind_carved_rock', 'wind_carved_rock', 'wind_carved_rock'],
     result: { material: 'stone_bricks', count: 4 },
   },
+  // ---- 农夫乐事（1.6.9）：沃土 + 厨房三件套 ----
+  {
+    // 沃土：泥土 + 肥料（2×2 个人格可做），让菜地生长概率翻倍
+    id: 'rich_soil',
+    label: '沃土',
+    shapeless: ['dirt', 'item:fertilizer'],
+    result: { material: 'rich_soil', count: 1 },
+  },
+  {
+    // 砧板：上半木板、下半木棍（2×2 个人格可做）
+    id: 'cutting_board',
+    label: '砧板',
+    pattern: ['PP', 'SS'],
+    key: { P: '#planks', S: 'item:stick' },
+    result: { material: 'cutting_board', count: 1 },
+  },
+  {
+    // 灶台：上排圆石 + 中间嵌煤（与熔炉的「围一圈」形状不同，避免 3×3 网格撞车）
+    id: 'stove',
+    label: '灶台',
+    pattern: ['CCC', 'CFC'],
+    key: { C: 'cobblestone', F: 'item:coal' },
+    result: { material: 'stove', count: 1 },
+  },
+  {
+    // 汤锅：铁锭围出锅口（3×3 工作台）
+    id: 'cooking_pot',
+    label: '汤锅',
+    pattern: ['I I', 'III'],
+    key: { I: 'item:iron_ingot' },
+    result: { material: 'cooking_pot', count: 1 },
+  },
 ];
 
 /** 合成格里的一个材料：方块名或 'item:xxx' */
