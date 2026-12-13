@@ -19,6 +19,8 @@ import type { EquipMaterial } from './equipment';
 
 /** 可交互方块名：空手右键它会打开合成界面 */
 export const INTERACTIVE_BLOCK = 'crafting_table';
+/** 可交互方块名：右键打开画板（不要求空手，见 player.tryPaintingTable） */
+export const PAINTING_TABLE_BLOCK = 'painting_table';
 
 /** 材料组：配方里用 '#组名' 引用，组内任一材料都可满足该格 */
 export const CRAFTING_GROUPS: Record<string, string[]> = {
@@ -488,6 +490,23 @@ export const CRAFTING_RECIPES: Recipe[] = [
     label: '石砖',
     shapeless: ['wind_carved_rock', 'wind_carved_rock', 'wind_carved_rock', 'wind_carved_rock'],
     result: { material: 'stone_bricks', count: 4 },
+  },
+  // ---- 绘画台与画（1.6.9）----
+  // 绘画台：3 木板 + 2 木棍（3×3 工作台）
+  {
+    id: 'painting_table',
+    label: '绘画台',
+    pattern: ['PPP', 'S S'],
+    key: { P: '#planks', S: 'item:stick' },
+    result: { material: 'painting_table', count: 1 },
+  },
+  // 画布：3 白色羊毛 + 2 木棍 → 2 张（3×3 工作台）
+  {
+    id: 'canvas',
+    label: '画布',
+    pattern: ['WWW', 'S S'],
+    key: { W: 'white_wool', S: 'item:stick' },
+    result: { material: 'item:canvas', count: 2 },
   },
 ];
 

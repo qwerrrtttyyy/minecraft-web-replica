@@ -5129,6 +5129,89 @@ export class TextureAtlas {
       }
       shadeEdges(p, 0.9);
     });
+    // ---- 绘画台与画（1.6.9）：追加在全部既有纹理之后，既有 tile 索引不变 ----
+    this.painters.set('painting_table_top', (p, rng) => {
+      // 木桌面：深色包边 + 木纹，桌上铺着一张画布
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x === 0 || y === 0 || x === 15 || y === 15;
+          p.set(x, y, jitter(edge ? 0x6b4a2b : y % 5 === 0 ? 0x9a6f42 : 0xb07f4c, rng, 6));
+        }
+      }
+      rect(p, 3, 3, 10, 8, 0xece6d6);
+      rect(p, 3, 10, 10, 1, 0xc9c1ad);
+      // 画布上的几笔颜料
+      p.set(5, 5, 0xb13e3e);
+      p.set(6, 5, 0xb13e3e);
+      p.set(6, 6, 0xf2d04b);
+      p.set(8, 6, 0x3f7fd9);
+      p.set(9, 6, 0x3f7fd9);
+      p.set(9, 7, 0x58a33f);
+      p.set(11, 5, 0x1b1b1f);
+      // 调色盘 + 一支斜放的画笔
+      rect(p, 3, 12, 4, 2, 0x8a5a33);
+      p.set(4, 12, 0xb13e3e);
+      p.set(5, 13, 0x3f7fd9);
+      p.set(6, 12, 0xf2d04b);
+      for (let k = 0; k < 5; k++) p.set(10 + k, 13 - k, k === 4 ? 0x1b1b1f : 0x8a5a33);
+    });
+    this.painters.set('painting_table_side', (p, rng) => {
+      // 桌腿 + 桌面横梁 + 工具搁板；桌下是压暗的木色
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const leg = x <= 1 || x >= 14;
+          const beam = y <= 2;
+          const shelf = y === 11 || y === 12;
+          let hex = 0x5c4028;
+          if (leg) hex = 0x7a5433;
+          else if (beam) hex = y === 2 ? 0x6b4a2b : 0xa37548;
+          else if (shelf) hex = 0x8a5a33;
+          else if ((x + y) % 4 === 0) hex = 0x4f3620;
+          p.set(x, y, jitter(hex, rng, 5));
+        }
+      }
+      // 搁板上的颜料罐
+      p.set(4, 10, 0xb13e3e);
+      p.set(5, 10, 0xb13e3e);
+      p.set(7, 10, 0x3f7fd9);
+      p.set(8, 10, 0x3f7fd9);
+      p.set(10, 10, 0xf2d04b);
+      p.set(11, 10, 0xf2d04b);
+    });
+    this.painters.set('canvas', (p, rng) => {
+      p.clear();
+      // 木框 + 空白画布（物品图标，四周透明）
+      for (let y = 2; y < 14; y++) {
+        for (let x = 2; x < 14; x++) {
+          const frame = x === 2 || y === 2 || x === 13 || y === 13;
+          p.set(x, y, jitter(frame ? 0x8a5a33 : 0xefe9da, rng, frame ? 6 : 4));
+        }
+      }
+      // 织纹：让空白画布不是一块死白
+      for (let y = 3; y < 13; y++) {
+        for (let x = 3; x < 13; x++) if ((x + y) % 4 === 0) p.set(x, y, 0xd8d0bc);
+      }
+    });
+    this.painters.set('painting_item', (p, rng) => {
+      p.clear();
+      // 带框小风景：画物品的通用图标（真实画面由 HUD 按像素单独绘制）
+      for (let y = 1; y < 15; y++) {
+        for (let x = 1; x < 15; x++) {
+          const frame = x <= 2 || y <= 2 || x >= 13 || y >= 13;
+          if (frame) {
+            p.set(x, y, jitter(x === 1 || y === 1 || x === 14 || y === 14 ? 0x6b4426 : 0x8a5a33, rng, 5));
+            continue;
+          }
+          const t = (y - 3) / 9;
+          const sky = t < 0.5 ? 0x3f7fd9 : 0x9fd0f0;
+          p.set(x, y, jitter(y >= 9 ? (y >= 11 ? 0x2f6b4f : 0x58a33f) : sky, rng, 4));
+        }
+      }
+      p.set(10, 5, 0xf2d04b);
+      p.set(11, 5, 0xf2d04b);
+      p.set(10, 6, 0xf2d04b);
+      p.set(11, 6, 0xf2d04b);
+    });
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

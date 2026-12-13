@@ -1,7 +1,7 @@
 import type { TextureAtlas } from '../gfx/atlas';
 import type { MaterialId } from '../player/crafting';
 import { smeltOutputOf } from '../player/smelting';
-import { ITEMS } from '../player/survival';
+import { itemDef } from '../player/survival';
 import type { BlockRegistry } from '../world/blocks';
 import type { CraftingHost } from './crafting';
 
@@ -30,7 +30,7 @@ function materialToPlain(material: MaterialId): string {
 
 /** 纯名 → 材料标识（物品加 item: 前缀，方块保持原名） */
 function plainToMaterial(name: string): MaterialId {
-  return ITEMS[name] ? `item:${name}` : name;
+  return itemDef(name) ? `item:${name}` : name;
 }
 
 /** 槽位堆叠上限（营火无持久状态，仅作面板容量约束） */
@@ -266,7 +266,7 @@ export class CampfirePanel {
     if (cached) return cached;
     let url = '';
     if (material.startsWith('item:')) {
-      const item = ITEMS[material.slice(5)];
+      const item = itemDef(material.slice(5));
       if (item) url = this.atlas.itemIcon(item.tile, 48).toDataURL();
     } else {
       const def = this.registry.byNameGet(material);
@@ -278,7 +278,7 @@ export class CampfirePanel {
 
   private labelOf(material: MaterialId): string {
     if (material.startsWith('item:')) {
-      const item = ITEMS[material.slice(5)];
+      const item = itemDef(material.slice(5));
       return item ? item.label : material;
     }
     return this.registry.byNameGet(material)?.label ?? material;

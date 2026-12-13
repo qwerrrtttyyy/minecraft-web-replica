@@ -81,6 +81,15 @@ export interface GameEvents {
   'furnace:open': { x: number; y: number; z: number };
   /** 合成完成（配方 id / 产物材料 / 数量） */
   'crafting:crafted': { recipe: string; result: string; count: number };
+  // ---- 绘画台与画（1.6.9）----
+  /** 生存模式：右键绘画台，请求打开画板 */
+  'painting:open': { x: number; y: number; z: number };
+  /** 一幅画被挂上墙（face 为朝向法线下标 0..3） */
+  'painting:place': { id: number; x: number; y: number; z: number; face: number };
+  /** 一幅画离开墙面（被取下 / 支撑方块被破坏） */
+  'painting:remove': { id: number; x: number; y: number; z: number };
+  /** 画板提交像素（供存档与插件观测） */
+  'painting:commit': { id: number };
   /** 生存模式：空手右键营火，请求打开营火烤制界面（PR4） */
   'campfire:open': { x: number; y: number; z: number };
   'game:start': { seed: number };

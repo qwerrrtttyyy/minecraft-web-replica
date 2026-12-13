@@ -5,6 +5,7 @@ import { isPlainRecord } from '../services/plugins/saveBag';
 import { MAX_BLOCK_ID } from '../world/blocks';
 import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
 import { type GeneratorVersionId, isGeneratorVersionId, resolveGeneratorVersion } from '../world/generatorVersion';
+import { isPaintingsSave, type PaintingsSave } from '../world/paintings';
 import { isPlanetSize, type PlanetJourneySave, type WorldDescriptor } from '../world/planet';
 import { isTerrainMode, isWorldType, type TerrainMode, type WorldType } from '../world/worldTypes';
 
@@ -61,6 +62,8 @@ export interface SaveData {
     v: 1;
     cells: FurnaceSaveData[];
   };
+  /** 画仓库快照（1.6.9：像素 RLE + 可选挂墙位置；旧档缺省即没有画） */
+  paintings?: PaintingsSave;
   /** 插件数据袋：键为插件 id，内容由插件自理（旧档缺省即无插件数据） */
   plugins?: Record<string, unknown>;
   savedAt: number;
@@ -319,6 +322,8 @@ export function validateSave(data: unknown): data is SaveData {
   if (d.botany !== undefined && !isBotanySave(d.botany)) return false;
   // 熔炉字段为可选，旧档缺省仍通过
   if (d.furnaces !== undefined && !isFurnaceSave(d.furnaces)) return false;
+  // 画仓库字段为可选，旧档缺省仍通过；条目非法即整份存档判坏（与熔炉 / 生态同口径）
+  if (d.paintings !== undefined && !isPaintingsSave(d.paintings)) return false;
   if (d.plugins !== undefined && !isPlainRecord(d.plugins)) return false;
   return finite(d.savedAt);
 }

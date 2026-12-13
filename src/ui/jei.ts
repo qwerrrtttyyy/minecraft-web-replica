@@ -1,6 +1,6 @@
 import type { TextureAtlas } from '../gfx/atlas';
 import { expandMaterial, JEIIndex, type JEIRecipeView, jeiKindLabel, type MaterialId, searchJEI } from '../player/jei';
-import { ITEMS } from '../player/survival';
+import { itemDef } from '../player/survival';
 import type { BlockRegistry } from '../world/blocks';
 
 /**
@@ -201,7 +201,7 @@ export class JeiPanel {
     if (cached !== undefined) return cached;
     let url = '';
     if (material.startsWith('item:')) {
-      const item = ITEMS[material.slice(5)];
+      const item = itemDef(material.slice(5));
       if (item) url = this.atlas.itemIcon(item.tile, 48).toDataURL();
     } else {
       const def = this.registry.byNameGet(material);
@@ -214,7 +214,7 @@ export class JeiPanel {
   /** 材料 → 显示名 */
   private labelOf(material: MaterialId): string {
     if (material.startsWith('item:')) {
-      const item = ITEMS[material.slice(5)];
+      const item = itemDef(material.slice(5));
       return item ? item.label : material;
     }
     return this.registry.byNameGet(material)?.label ?? material;

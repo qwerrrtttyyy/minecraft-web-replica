@@ -1,6 +1,6 @@
 import type { TextureAtlas } from '../gfx/atlas';
 import { type FurnaceCell, type Slot, SMELT_SECONDS } from '../player/smelting';
-import { ITEMS } from '../player/survival';
+import { itemDef } from '../player/survival';
 import type { BlockRegistry } from '../world/blocks';
 
 /**
@@ -166,7 +166,7 @@ export class FurnacePanel {
       if (def) url = this.atlas.icon(def, 48).toDataURL();
     } else {
       const name = material.startsWith('i:') ? material.slice(2) : material;
-      const item = ITEMS[name];
+      const item = itemDef(name);
       if (item) {
         url = this.atlas.itemIcon(item.tile, 48).toDataURL();
       } else {

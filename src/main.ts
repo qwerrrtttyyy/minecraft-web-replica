@@ -56,6 +56,8 @@ import { TextureAtlas } from './gfx/atlas';
 import { CrackOverlay, quantizeCrackStage } from './gfx/crackOverlay';
 import { FlowerParticles } from './gfx/flowerParticles';
 import { BlockHighlight } from './gfx/highlight';
+import { PaintingIcons } from './gfx/paintingIcons';
+import { PaintingRenderer } from './gfx/paintingRenderer';
 import { Particles } from './gfx/particles';
 import { PostFX } from './gfx/postFx';
 import { QualityGovernor } from './gfx/qualityGovernor';
@@ -71,7 +73,7 @@ import { inventoryKeyToMaterial, type MaterialId, materialToStack } from './play
 import { boxIntersectsBlock } from './player/physics';
 import { type HotbarState, Player } from './player/player';
 import { filterFurnaceSaves, Smelting } from './player/smelting';
-import { ITEMS, MAX_HEALTH, MAX_HUNGER, parseKey, type Stack, SurvivalState } from './player/survival';
+import { itemDef, MAX_HEALTH, MAX_HUNGER, parseKey, type Stack, SurvivalState } from './player/survival';
 import { builtinPlugins, modPlugins } from './plugins/builtin';
 import type { BuiltinDeps } from './plugins/builtin/deps';
 // Rust 插件 V2（v1.6.3 实验性）：两种 WASM 载体 + 编译层服务清单，仅实验开关开启时启用
@@ -97,6 +99,7 @@ import { FurnacePanel } from './ui/furnace';
 import { HUD } from './ui/hud';
 import { JeiPanel } from './ui/jei';
 import { createOrientationGate } from './ui/orientationGate';
+import { PaintingTablePanel } from './ui/paintingTable';
 import { TradePanel } from './ui/trade';
 import { WasmRuntime } from './wasm/runtime';
 import { altitudeColdPenalty } from './world/altitude';
@@ -128,6 +131,7 @@ import {
 import { GeologySystem, type GeoPhase } from './world/geology';
 import { HeatSystem } from './world/heat';
 import { HeatWaveSystem } from './world/heatWave';
+import { PaintingStore, paintingIdOf, paintingItemName } from './world/paintings';
 import { normalizeWorldDescriptor, PlanetJourney, type WorldDescriptor } from './world/planet';
 import { SandStormSystem } from './world/sandStorm';
 import { WarmthSystem } from './world/warmth';
@@ -338,7 +342,7 @@ async function boot() {
       if (s.kind === 'block' && typeof s.id === 'number' && s.id > 0 && registry.get(s.id).id === s.id) {
         return { kind: 'block' as const, id: s.id };
       }
-      if (s.kind === 'item' && typeof s.id === 'string' && ITEMS[s.id]) {
+      if (s.kind === 'item' && typeof s.id === 'string' && itemDef(s.id)) {
         return { kind: 'item' as const, id: s.id };
       }
       return null;
@@ -524,6 +528,19 @@ async function boot() {
   if (!qs.has('greedy')) chunks.greedy = settings.greedy;
   const sky = new Sky(engine.scene, engine.camera, () => chunks.renderDistance, events, isMobile);
   if (saved) sky.dayTime = saved.dayTime ?? 0.32;
+  // ---- 画（1.6.9）：纯逻辑仓库 + 单 draw call 渲染器 + 物品图标缓存 ----
+  const paintings = new PaintingStore();
+  if (saved?.paintings) {
+    const dropped = paintings.restore(saved.paintings);
+    if (dropped > 0) console.warn(`[painting] 存档里有 ${dropped} 条画记录损坏，已丢弃`);
+  }
+  const paintingRenderer = new PaintingRenderer({
+    scene: engine.scene,
+    store: paintings,
+    world,
+    daylight: () => sky.daylight,
+  });
+  const paintingIcons = new PaintingIcons(paintings);
   const entities = new EntityManager(world, engine.scene, events, seed, particles);
   const aiService = new AIService(world, events, undefined, seed);
   entities.setAIService(aiService);
@@ -609,6 +626,7 @@ async function boot() {
     isMobile,
   );
   player.dropManager = drops;
+  player.paintings = paintings;
   // 弓箭投射物：复用实体射线判定，命中走 Entity.hurt；网格几何共享，命中即回收
   const arrows = new ArrowManager(engine.scene, atlas, world, entities, events, particles);
   player.arrowManager = arrows;
@@ -1044,6 +1062,7 @@ async function boot() {
       journey: journey.serialize(),
       botany: botany.serializeEcology(),
       furnaces: { v: 1, cells: smelting.serialize() },
+      paintings: paintings.serialize(),
       // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
       plugins: mode === 'title' ? saved?.plugins : collectPluginData(),
       savedAt: Date.now(),
@@ -1640,6 +1659,15 @@ async function boot() {
     onResetBindings: () => input.resetBindings(),
     isSurvival: () => survival.isSurvival,
     getCount: (s) => survival.countStack(s),
+    // 画的图标按像素实时绘制（带版本缓存）；背包里的画也要列进方块库，否则取不回快捷栏
+    itemIconUrl: (name) => paintingIcons.url(name, 48),
+    extraItems: () => {
+      const out: string[] = [];
+      for (const [key, count] of survival.inventory) {
+        if (count > 0 && key.startsWith('i:painting:')) out.push(key.slice(2));
+      }
+      return out;
+    },
   });
 
   // ---- 地质活动：事件 → 分帧改写队列 / 表现 ----
@@ -1999,6 +2027,80 @@ async function boot() {
   }
 
   events.on('furnace:open', (p) => openFurnace(p));
+
+  // ---- 绘画台：右键打开画板，暂停态与熔炉 / 交易面板同款 ----
+  const paintingPanel = new PaintingTablePanel({
+    commit: (id, pixels) => {
+      if (!paintings.setPixels(id, pixels)) return false;
+      paintingRenderer.sync();
+      events.emit('painting:commit', { id });
+      markDirty();
+      return true;
+    },
+    onClose: () => closePaintingTable(),
+  });
+  uiRoot.appendChild(paintingPanel.root);
+
+  /**
+   * 打开画板：手持的画优先（改画）；否则消耗一张画布新建一幅空白画并直接入包。
+   * 画在提交前一直留在仓库里（未挂墙），关闭界面 / 刷新都不会丢。
+   */
+  function openPaintingTable() {
+    if (!survival.isSurvival) return;
+    const stack = player.selectedStack();
+    let id = stack && stack.kind === 'item' ? paintingIdOf(stack.id as string) : null;
+    if (id !== null && !paintings.has(id)) id = null;
+    if (id === null) {
+      if (survival.countKey('i:canvas') <= 0) {
+        hud.toast('需要画布（3 个白色羊毛 + 2 根木棍），或手持一幅画来修改');
+        return;
+      }
+      if (!survival.consume({ kind: 'item', id: 'canvas' }, 1)) return;
+      const created = paintings.create();
+      if (!created) {
+        survival.addItem('canvas', 1); // 画已满：画布还给玩家，不能白吃
+        hud.toast('画的数量已达上限（255 幅）');
+        return;
+      }
+      id = created.id;
+      survival.addItem(paintingItemName(id), 1);
+    }
+    pauseForPanel();
+    hud.showMenu(false);
+    paintingPanel.show(id, paintings.get(id)!.pixels, `画 #${id}`);
+    markDirty();
+  }
+
+  function closePaintingTable() {
+    paintingPanel.hide();
+    hud.updateHotbar();
+    resumeGame();
+    markDirty();
+  }
+
+  events.on('painting:open', () => openPaintingTable());
+
+  // 画的支撑方块被破坏（挖掘 / 爆炸统一走 block:break）→ 画从墙上掉下来
+  events.on('block:break', ({ x, y, z }) => {
+    const hanging = paintings.onSupport(x, y, z);
+    if (hanging.length === 0) return;
+    for (const p of hanging) {
+      const place = p.place;
+      if (!place || !paintings.unplace(p.id)) continue;
+      if (survival.isSurvival) {
+        drops.spawn(
+          `item:${paintingItemName(p.id)}`,
+          1,
+          place.x + 0.5,
+          place.y + 0.2,
+          place.z + 0.5,
+          `painting:${p.id}`,
+        );
+      }
+      events.emit('painting:remove', { id: p.id, x: place.x, y: place.y, z: place.z });
+    }
+    markDirty();
+  });
 
   // ---- 交易面板：右键村民 / 流浪商人打开，暂停态与熔炉同款 ----
   let tradeTarget: { entityId: number; kind: 'villager' | 'trader' } | null = null;
@@ -3147,6 +3249,15 @@ async function boot() {
         geoDamageAcc = 0;
         survival.damage(GEO.damage, '地震', true, 'quake');
       }
+    },
+  });
+  scheduler.add({
+    name: 'paintings',
+    phase: 'simulate',
+    priority: 4,
+    update: (dt) => {
+      // 事件驱动：没有画 / 没有变化时内部只做一次整数比较
+      paintingRenderer.update(dt);
     },
   });
   scheduler.add({

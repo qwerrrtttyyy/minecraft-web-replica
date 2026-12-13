@@ -11,7 +11,7 @@ import { DROPS } from '../core/tuning';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { Particles } from '../gfx/particles';
 import { moveBody, type PhysicsBody } from '../player/physics';
-import { ITEMS } from '../player/survival';
+import { itemDef } from '../player/survival';
 import { advanceWater, canPickup, dropsMerge, scatterOffset, shouldDespawn } from '../world/dropLogic';
 import type { World } from '../world/world';
 
@@ -219,7 +219,7 @@ export class DropManager {
     if (cached) return cached;
     let geo: THREE.BufferGeometry;
     if (name.startsWith('item:')) {
-      const def = ITEMS[name.slice(5)];
+      const def = itemDef(name.slice(5));
       geo = this.opts.atlas.makeItemGeometry(def ? def.tile : name);
     } else {
       const def = this.opts.world.registry.byNameGet(name);
@@ -234,7 +234,7 @@ export class DropManager {
   private colorOf(name: string): [number, number, number] {
     const fallback: [number, number, number] = [1, 1, 1];
     const tile = name.startsWith('item:')
-      ? ITEMS[name.slice(5)]?.tile
+      ? itemDef(name.slice(5))?.tile
       : this.opts.world.registry.byNameGet(name)?.tiles.side;
     return tile ? (this.opts.atlas.avgColor?.(tile) ?? fallback) : fallback;
   }

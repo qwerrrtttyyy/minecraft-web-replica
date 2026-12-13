@@ -55,7 +55,7 @@ export const ATLAS_MIN_FREE_TILES = 1024;
  * 1.6.8「铜矿工艺与青铜时代」追加 32 张纹理（18 方块 + 青铜锭 + 9 青铜装备 + 4 铜工具图标），
  * 内置从 369 涨到 401；插件植物 28 + 飘摇植物 8 按 36 全额计入。
  */
-export const ATLAS_USED_TILES_BASELINE = 437;
+export const ATLAS_USED_TILES_BASELINE = 441;
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;

@@ -72,18 +72,18 @@ function registry() {
 }
 
 describe('铜矿工艺与青铜时代 · 方块账本', () => {
-  it('18 个新方块按 315~332 末位追加，旧 id 不漂移', () => {
+  it('18 个新方块按 315~332 末位追加，绘画台 333 收尾，旧 id 不漂移', () => {
     const reg = registry();
     const ids = NEW_BLOCKS.map((n) => reg.byNameGet(n)?.id);
     expect(ids).toEqual(NEW_BLOCKS.map((_, i) => 315 + i));
     expect(reg.byNameGet('skerry_coral')?.id).toBe(306);
-    expect(reg.all().length).toBe(296);
-    expect(Math.max(...reg.all().map((b) => b.id))).toBe(332);
+    expect(reg.all().length).toBe(297);
+    expect(Math.max(...reg.all().map((b) => b.id))).toBe(333);
   });
 
-  it('mod 分配器起点顺延到 333，容量同步收缩', () => {
-    expect(MOD_BLOCK_ID_START).toBe(333);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 333 + 1);
+  it('mod 分配器起点顺延到 334，容量同步收缩', () => {
+    expect(MOD_BLOCK_ID_START).toBe(334);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 334 + 1);
   });
 
   it('铜氧化阶段方块为可挖掘实心方块，涂蜡版同样如此', () => {
@@ -526,8 +526,8 @@ describe('铜矿工艺与青铜时代 · 图集 tile 动态核验', () => {
       }
       expect(nonZero, `tile ${name} 像素为空`).toBeGreaterThan(20);
     }
-    // 独立实例化的图集只含内置 painter：401（另 36 张来自插件启动时 registerTile，
-    // 合计 437 由 scripts/mod-schema.mjs 基线门禁单独守卫）
-    expect(atlas.tileCount).toBe(401);
+    // 独立实例化的图集只含内置 painter：405（另 36 张来自插件启动时 registerTile，
+    // 合计 441 由 scripts/mod-schema.mjs 基线门禁单独守卫）
+    expect(atlas.tileCount).toBe(405);
   });
 });

@@ -37,9 +37,9 @@ describe('distant-horizon', () => {
     ok('礁砂受重力下落', reg.byNameGet('skerry_sand')?.falling === true);
 
     // == 2) 预算账本 ==
-    ok('mod 分配器起点后移到 333', MOD_BLOCK_ID_START === 333, `${MOD_BLOCK_ID_START}`);
-    ok('内置最大 id 为 332（孔雀石矿石收尾，1.6.8 青铜时代段）', Math.max(...reg.all().map((d) => d.id)) === 332);
-    ok('内置方块总数为 296', reg.all().length === 296, `${reg.all().length}`);
+    ok('mod 分配器起点后移到 334', MOD_BLOCK_ID_START === 334, `${MOD_BLOCK_ID_START}`);
+    ok('内置最大 id 为 333（绘画台收尾，1.6.9 绘画台与画）', Math.max(...reg.all().map((d) => d.id)) === 333);
+    ok('内置方块总数为 297', reg.all().length === 297, `${reg.all().length}`);
 
     // == 3) 群系配置 ==
     const dr = BIOME_PROFILES.distant_ridge;
