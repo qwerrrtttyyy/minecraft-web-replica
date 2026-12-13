@@ -11,6 +11,7 @@ import type { ISaveProvider } from '../save/save';
 import { normalizeSave, type SaveData, sanitizeFurnaceSlots } from '../save/save';
 import { TOKENS } from '../services';
 import { PluginSaveBag } from '../services/plugins/saveBag';
+import type { PlanetJourneySave, WorldDescriptor } from '../world/planet';
 import type { TerrainMode, WorldType } from '../world/worldTypes';
 import type { BootstrapCtx } from './ctx';
 import type { EntityParts } from './entities';
@@ -47,6 +48,11 @@ export interface SaveBuildInput {
   worldType: WorldType;
   terrainMode: TerrainMode;
   settings: any;
+  /** 摄影激活时取 photo 快照，否则取 sky 当前值（由组装根计算） */
+  dayTime: number;
+  dayCount: number;
+  worldDescriptor: WorldDescriptor;
+  journeySerialized: PlanetJourneySave | undefined;
 }
 
 export async function buildSave(
@@ -62,7 +68,8 @@ export async function buildSave(
   const { survival, hotbar, smelting } = survivalParts;
   const { player } = entityParts;
   const { botany } = systemParts;
-  const { provider, seed, worldType, terrainMode, settings } = input;
+  const { provider, seed, worldType, terrainMode, settings, skyDayTime, skyDayCount, worldDescriptor, journeySerialized, photoActive, photoSavedDayTime, photoSavedDayCount } =
+    input;
 
   const pluginBag = new PluginSaveBag(ctx.services.extensions);
   ctx.services.container.provide(TOKENS.PluginSaveBag, pluginBag);
@@ -91,12 +98,14 @@ export async function buildSave(
         fly: player.fly,
       },
       survival: survival.serialize(),
-      dayTime: 0.32,
-      dayCount: 0,
+      dayTime,
+      dayCount,
       playTime: world.playTime,
       hotbar: [...hotbar.slots],
       slot: hotbar.index,
       settings: { ...settings },
+      world: worldDescriptor,
+      journey: journeySerialized,
       botany: botany.serializeEcology(),
       furnaces: { v: 1, cells: smelting.serialize() },
       plugins: collectPluginData(),
