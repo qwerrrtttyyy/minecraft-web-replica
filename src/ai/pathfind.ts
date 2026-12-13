@@ -54,7 +54,7 @@ function octile(ax: number, ay: number, az: number, bx: number, by: number, bz: 
 }
 
 /**
- * 体素世界 A* 寻路（1.8.0-alpha.1 运动层）。
+ * 体素世界 A* 寻路（1.6.9-alpha.1 运动层）。
  *
  * 规则：
  * - 8 邻域；斜向不允许「切角」（两侧正交格都必须可站）

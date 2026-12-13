@@ -2,7 +2,7 @@
 
 > 状态：设计已定稿，待实现（阶段 C）
 > 日期：2026-12-06
-> 目标版本：`1.8.0-alpha.1`（内容更新代号 **心智觉醒**）
+> 目标版本：`1.6.9-alpha.1`（内容更新代号 **心智觉醒**）
 > 关联仓库：`qwerrrtttyyy/minecraft-web-replica`（基线 commit `ec4d15e`「feat: 热带风光 1.7.0-alpha.1 (#81)」）
 > 配套实施计划：[../plans/2026-12-06-entity-ai-overhaul.md](../plans/2026-12-06-entity-ai-overhaul.md)
 > 配套任务卡：`docs/agent/tasks/AI00.yaml` ~ `AI09.yaml`
@@ -324,7 +324,7 @@ export const AI_DIFFICULTY = {
 | D6 | 随机数 | 每实体每 label 一条**持久流** | 同时修 P4 的「每帧同值」缺陷与确定性要求 |
 | D7 | 兼容策略 | 行为树 v1/v2 双 schema | 不破坏既有行为配置与潜在 mod |
 | D8 | 方块 / 纹理 | 0 新增 | 把风险集中在 AI 逻辑层，便于回退 |
-| D9 | 版本号 | `1.8.0-alpha.1`（RELEASE 仍 `v1`） | 内容面与行为面同时大改，小版本号无法承载 |
+| D9 | 版本号 | `1.6.9-alpha.1`（RELEASE 仍 `v1`） | 内容面与行为面同时大改，小版本号无法承载 |
 | D10 | 记忆是否入档 | 不入档 | 沿用「黑板读档重置」约定，读档后记忆自然重建 |
 
 ---
@@ -346,7 +346,7 @@ export const AI_DIFFICULTY = {
 8. `npm run check:tasks` 绿；`docs/agent/validate.py` 的新关键词从阶段 A 收紧为**真实符号检查**。
 9. AI 帧成本守卫通过（30 实体 ≤ 2ms），相对基线上升 ≤ 20%。
 10. 版本三处同 commit 同步（`src/core/version.ts` / `package.json` / README），`npm run check:version` 绿。
-11. CHANGELOG 新增 `[1.8.0-alpha.1] 心智觉醒` 章节；AGENTS / ARCHITECTURE / TESTING 同步。
+11. CHANGELOG 新增 `[1.6.9-alpha.1] 心智觉醒` 章节；AGENTS / ARCHITECTURE / TESTING 同步。
 
 **不做**
 
