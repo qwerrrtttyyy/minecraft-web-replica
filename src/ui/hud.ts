@@ -219,6 +219,8 @@ const choiceLabel = <T extends string | number>(choices: readonly { value: T; la
 export class HUD {
   readonly root: HTMLElement;
   private opts: HUDOptions;
+  /** 当前生效的背包转换宿主（面板经代理转发，见 setCraftingHost） */
+  private craftingHostRef!: CraftingHost;
   private iconCache = new Map<string, string>();
 
   private title!: HTMLElement;
@@ -396,13 +398,33 @@ export class HUD {
     this.buildKeybinds();
     this.buildDeath();
     this.buildRotateHint();
-    // 合成面板独立于 HUD 其余部分，但同样挂在 hud-root 下以复用遮罩与层级
-    this.crafting = new CraftingPanel(opts.craftingHost, opts.atlas, opts.registry);
+    // 合成面板独立于 HUD 其余部分，但同样挂在 hud-root 下以复用遮罩与层级。
+    // 背包转换宿主要到接线阶段才就绪（依赖存档层与状态机回调），故面板持有的是
+    // 转发代理：setCraftingHost 之后所有调用都落到真实宿主上。
+    const hostProxy: CraftingHost = {
+      getMaterials: () => this.craftingHostRef.getMaterials(),
+      take: (material) => this.craftingHostRef.take(material),
+      giveBack: (material) => this.craftingHostRef.giveBack(material),
+      produce: (material, count) => this.craftingHostRef.produce(material, count),
+      canProduce: (material) => this.craftingHostRef.canProduce?.(material) ?? true,
+      onCrafted: (recipe, result) => this.craftingHostRef.onCrafted(recipe, result),
+      onClose: () => this.craftingHostRef.onClose(),
+      sortMaterials: () => this.craftingHostRef.sortMaterials?.(),
+    };
+    this.craftingHostRef = opts.craftingHost;
+    this.crafting = new CraftingPanel(hostProxy, opts.atlas, opts.registry);
     this.root.appendChild(this.crafting.root);
     this.buildPluginPanel();
     // 营火面板与合成面板同级挂载，复用遮罩与层级
-    this.campfire = new CampfirePanel(opts.craftingHost, opts.atlas, opts.registry, opts.onCampfireClose);
+    this.campfire = new CampfirePanel(hostProxy, opts.atlas, opts.registry, (x, y, z) =>
+      this.opts.onCampfireClose(x, y, z),
+    );
     this.root.appendChild(this.campfire.root);
+  }
+
+  /** 接线阶段注入真实背包转换宿主（合成面板 / 营火面板经代理转发） */
+  setCraftingHost(host: CraftingHost): void {
+    this.craftingHostRef = host;
   }
 
   private icon(stack: Stack): string {

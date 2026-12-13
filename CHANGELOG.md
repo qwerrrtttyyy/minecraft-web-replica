@@ -53,6 +53,27 @@
 - `test:ids` 与 `test:terrain-system` 账本同步到 296 / 332；`test:structure` 扩为 11 种结构。
 - 图集基线更新为 437（内置 401 + 插件植物 36）；`check:docs` 新增 315~332 与 333 起点守卫。
 
+### 修复（组装根拆分遗留的断链）
+
+把 `main.ts` 拆成 `bootstrap/` 后留下的运行期断链全部补回，浏览器实测 10 个内置插件全部 `enabled`、
+无未捕获异常、诊断 0 error：
+
+- **插件依赖未注册**：`TOKENS.BuiltinDeps` / `UiCapabilities` / `NetCapabilities` / `PanelHost`
+  从未 `provide`，导致 autosave / hud-feedback / armor / tools / multiplayer / logs / botany-expansion /
+  sway-plants / demo 的 `enable` 静默失败（自动存档、死亡界面、护甲、工具、联机与飘摇植物全部失效）。
+- **CraftAPI 是占位实现**：`window.CraftAPI` 换成真实 `createCraftAPI`（`on` / `emit` / `registerTile` /
+  `save` / `settings` / `input` / `survival` / `engine` 等命名空间齐全），插件方块（如 `sway_reed`）恢复注册。
+- **运行时诊断是假收集器**：`DiagnosticsRunner` 改用真实快照（健康检查 + F3 + 10s 自动采样共用）。
+- **存档快照按启动时刻取值**：`dayTime` / `dayCount` / 环游进度 / 摄影快照改为保存那一刻读取
+  （此前存档永远停在启动时的时刻，摄影模式下还会写进预览时刻）。
+- **输入边沿读到构造期快照**：面板开关 / 摄影 `active` / 快捷栏格 / 生存模式 / JEI 开关改为实时读，
+  Esc 关闭面板、P 退出摄影、J 关闭 JEI、滚轮换格恢复正确。
+- **合成 / 营火面板绑定占位宿主**：HUD 改为经代理转发宿主，关闭按钮、合成反馈与「整理」入口恢复。
+- **其余恢复项**：TNT 点燃事件接回 `PrimedTnt`（含爆炸视线遮挡）、寒潮 / 热浪 / 沙尘暴 / 沙暴强度闭包、
+  地质改写入队、熔炉余热取暖、快捷栏载档与插件方块复解析、行星环游 HUD、生成器版本存档字段、
+  设置页全部回调（持久化 + 脏标记 + 提示）、`applyQuality` / `applyMesherThreads`（URL 调试参数优先）、
+  交易报价、JEI 面板、横屏模式、材质包导入、存档 / 设置导入导出、按键绑定显示。
+
 ## [1.6.7-alpha.3] 焕然一新（视觉大更新 · 合并版） - 2026-12-12
 
 全项目视觉效果的总体升级，并入既有「灵动视效」档交付（不另立第四档）；同时优化 3D 密度场

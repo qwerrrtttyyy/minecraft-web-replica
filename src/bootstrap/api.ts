@@ -1,13 +1,19 @@
 /**
  * CraftAPI 门面层（组装根负责注入容器并挂 window.CraftAPI）。
  *
- * 本版：events/plugins/wasm/extensions/diagnostics 映射真实服务；其余
- * world/player/time/settings/save/input 等字段先用 noop 占位，下一版
- * 补全真实实现（全部引用 *Parts，无闭包对 main.ts 的依赖）。
+ * 本模块只做「依赖装配」：把各 bootstrap parts 与组装根持有的状态机入口
+ * （模式切换 / 复活 / TNT / 存档 provider / 诊断 / 摄影 / 设置应用）拼成
+ * `createCraftAPI` 需要的 APIDeps，真实门面实现仍在 `src/api/CraftAPI.ts`。
+ *
+ * 插件拿到的 API 经 `scopeAPI` 按 manifest.permissions 裁剪；这里挂到 window 的是完整门面。
  */
 
-import type { CraftAPI } from '../api/CraftAPI';
-import { RELEASE, VERSION } from '../core/version';
+import { type APIDeps, type CraftAPI, createCraftAPI, type PhotoAPI } from '../api/CraftAPI';
+import { type MesherThreads, persistOptions, type QualityMode } from '../core/options';
+import { clamp, type GameMode } from '../core/types';
+import type { DiagnosticReport } from '../diagnostics/RuntimeDiagnostics';
+import { parseKey } from '../player/survival';
+import type { ISaveProvider } from '../save/save';
 import type { BaseParts } from './base';
 import type { BootstrapCtx } from './ctx';
 import type { EntityParts } from './entities';
@@ -17,13 +23,28 @@ import type { SystemParts } from './systems';
 import type { UIParts } from './ui';
 import type { WorldParts } from './world';
 
-const noop = (..._a: any[]): void => {
-  /* 占位，下一版补全 */
-};
-const noopFn = <T = any>(..._a: any[]): T => {
-  /* 占位 */
-  return null as any;
-};
+/** 组装根（main.ts）持有、无法从 parts 推导的门面依赖 */
+export interface ApiHost {
+  respawn(): void;
+  applyMode(m: GameMode): void;
+  igniteTnt(x: number, y: number, z: number): void;
+  getSaveProvider(): ISaveProvider;
+  setSaveProvider(p: ISaveProvider): void;
+  photo: PhotoAPI;
+  diagnostics: {
+    run(): DiagnosticReport;
+    last(): DiagnosticReport | null;
+  };
+  /** 与设置页共用同一套应用逻辑（wire 层提供） */
+  applyQuality(mode: QualityMode): void;
+  applyMesherThreads(v: MesherThreads): void;
+  importOptions(json: string): number;
+  setDebugOverlay(v: boolean): void;
+  /** 新方块 / 纹理注册后重建消费方（方块库 + Worker 配置） */
+  onBlockRegistered(): void;
+  /** 数据表（配方 / 熔炼 / 燃料 / 食物）注册后重建消费方索引（JEI + 合成面板） */
+  rebuildContentIndex(): void;
+}
 
 export function buildApi(
   ctx: BootstrapCtx,
@@ -34,111 +55,130 @@ export function buildApi(
   systemParts: SystemParts,
   uiParts: UIParts,
   saveParts: SaveParts,
+  host: ApiHost,
 ): CraftAPI {
-  const { services } = ctx;
+  const { services, settings } = ctx;
   const { events, plugins, extensions } = services;
-  void base;
-  void worldParts;
-  void survivalParts;
-  void entityParts;
-  void systemParts;
-  void uiParts;
-  void saveParts;
+  const { engine, input, sound, wasm, atlas } = base;
+  const { registry, world, sky, chunks } = worldParts;
+  const { survival } = survivalParts;
+  const { entities, player } = entityParts;
+  const { botany } = systemParts;
+  const { touch } = uiParts;
 
-  const api: any = {
-    version: VERSION,
-    release: RELEASE,
-    // ---- 旧 22 项兼容（下一版补全）----
-    get blocks() {
-      return noopFn();
+  const deps: APIDeps = {
+    engine,
+    events,
+    plugins,
+    registry,
+    atlas,
+    world,
+    player,
+    entities,
+    sky,
+    chunks,
+    sound,
+    survival,
+    respawn: host.respawn,
+    setMode: host.applyMode,
+    parseStack: parseKey,
+    getSaveProvider: host.getSaveProvider,
+    setSaveProvider: host.setSaveProvider,
+    collectSave: saveParts.collectSave,
+    applySave: saveParts.applySaveData,
+    igniteTnt: host.igniteTnt,
+    onBlockRegistered: host.onBlockRegistered,
+    rebuildContentIndex: host.rebuildContentIndex,
+    setRenderDistance: (v) => {
+      settings.renderDistance = clamp(v, 2, 8);
+      chunks.setRenderDistance(settings.renderDistance);
     },
-    // ---- events / plugins / wasm / extensions（真实映射）----
-    events: {
-      scope: (ns: string) => events.scope(ns),
-      stats: () => events.stats(),
-      onAny: () => () => {
-        /* noop */
+    input: {
+      getBinding: (a) => input.getBinding(a as Parameters<typeof input.getBinding>[0]),
+      setBinding: (a, code) => input.setBinding(a as Parameters<typeof input.setBinding>[0], code),
+      resetBindings: () => input.resetBindings(),
+      get gamepadConnected() {
+        return input.gamepadConnected;
       },
-    } as any,
-    plugins: {
-      register: (def: any) => plugins.register(def),
-      enable: (id: string) => plugins.enable(id),
-      disable: (id: string) => plugins.disable(id),
-      unload: (id: string) => plugins.unload(id, true),
-      list: () => plugins.list(),
-      get: (id: string) => plugins.get(id),
-      reload: (id: string) => plugins.reload(id),
-      enableAll: () => plugins.enableAll(),
-      stats: () => plugins.stats(),
-      install: () => noopFn(),
-      findByCapability: () => [],
-    } as any,
-    wasm: {
-      status: () => 'fallback' as any,
-      stats: () => ({}) as any,
-      benchmark: () => null,
-      setEnabled: () => 'fallback' as any,
-      listModules: () => [],
-      call: () => 0,
-      callModule: () => 0,
-      registerModule: () => ({}) as any,
-      unregisterModule: () => false,
-    } as any,
-    extensions: {
-      points: () => extensions.list(),
-      stats: () => extensions.stats(),
-      has: (point: string) => extensions.has(point),
-      list: (point?: string) => extensions.list(point),
-    } as any,
-    // ---- botany / diagnostics / photo（下一版补全）----
-    botany: {
-      registerPlant: noop,
-      unregisterPlant: noop,
-      registerRule: noop,
-      unregisterRules: () => 0,
-      listRules: () => [],
-      stats: () => ({}) as any,
-      nearestFlower: noopFn,
-      pollinate: () => false,
-      isFlower: () => false,
-    } as any,
-    diagnostics: {
-      run: () => ({ ok: true, checked: 0, errors: [], warnings: [], issues: [], durationMs: 0 }) as any,
-      last: () => null,
     },
-    photo: {} as any,
-    // ---- world / player / time / settings / save / input（下一版补全）----
-    world: {
-      seed: () => 0,
-      info: () => ({}) as any,
-      canonical: () => ({ x: 0, z: 0 }),
-      distance: () => 0,
-      latitude: () => 0,
-      getBlock: () => 0,
-      setBlock: () => false,
-      decorate: () => false,
-      getGenPayload: () => null,
-      surfaceHeight: () => 0,
-      biomeAt: () => 'unknown',
-      terrain: () => null,
-      raycast: noopFn,
-    } as any,
-    player: {
-      position: () => ({ x: 0, y: 0, z: 0 }),
-      teleport: noop,
-      setFly: noop,
-      setCamera: noop,
-      break: noop,
-      place: noop,
-      selectedBlock: noopFn,
-    } as any,
-    time: {
-      get: () => 0,
-      set: noop,
-      setDayLength: noop,
-      text: () => '',
-    } as any,
+    setSensitivity: (v) => {
+      settings.sensitivity = clamp(v, 0.4, 2);
+      input.sensitivity = settings.sensitivity;
+    },
+    setFov: (v) => {
+      settings.fov = clamp(v, 60, 95);
+      engine.camera.fov = settings.fov;
+      engine.camera.updateProjectionMatrix();
+    },
+    setSound: (v) => {
+      settings.sound = v;
+      sound.setEnabled(v);
+      uiParts.hud.setSound(v);
+      persistOptions(settings);
+    },
+    setVolume: (v) => {
+      settings.volume = clamp(v, 0, 100);
+      sound.setVolume(settings.volume);
+      persistOptions(settings);
+    },
+    setInvertY: (v) => {
+      settings.invertY = v;
+      input.invertY = v;
+      persistOptions(settings);
+    },
+    setQuality: (v) => {
+      settings.quality = v;
+      host.applyQuality(v);
+      persistOptions(settings);
+    },
+    setParticles: (v) => {
+      settings.particles = v;
+      base.particles.enabled = v;
+      systemParts.flowerParticles.enabled = v;
+      persistOptions(settings);
+    },
+    setViewBob: (v) => {
+      settings.viewBob = v;
+      player.viewBob = v;
+      persistOptions(settings);
+    },
+    setAutoJump: (v) => {
+      settings.autoJump = v;
+      player.autoJump = v;
+      persistOptions(settings);
+    },
+    setTouchSensitivity: (v) => {
+      settings.touchSensitivity = clamp(v, 0.5, 2);
+      if (touch) touch.lookScale = settings.touchSensitivity;
+      persistOptions(settings);
+    },
+    setDebugOverlay: (v) => {
+      settings.debugOverlay = v;
+      host.setDebugOverlay(v);
+      persistOptions(settings);
+    },
+    setGreedy: (v) => {
+      settings.greedy = v;
+      chunks.greedy = v;
+      persistOptions(settings);
+    },
+    setMesherThreads: (v) => {
+      settings.mesherThreads = v;
+      host.applyMesherThreads(v);
+      persistOptions(settings);
+    },
+    setAutosaveInterval: (v) => {
+      settings.autosaveInterval = clamp(v, 0, 120);
+      persistOptions(settings);
+    },
+    exportOptions: () => JSON.stringify(settings, null, 2),
+    importOptions: (json) => host.importOptions(json),
+    botany,
+    wasm,
+    extensions,
+    diagnostics: host.diagnostics,
+    photo: host.photo,
   };
 
-  return api;
+  return createCraftAPI(deps);
 }

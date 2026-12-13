@@ -54,9 +54,9 @@ export interface SystemParts {
   botany: Botany;
   flowerParticles: FlowerParticles;
   geoQueue: GeoWriteQueue;
-  /** 瞬时水面坐标（geo 消退时写回 air） */
-  geoTransient: Array<{ x: number; y: number; z: number; material: string; record: boolean }>;
-  /** 主震伤害节拍累积器（{value} 形供 wire 读写） */
+  /** 瞬时水面坐标（geo 消退时写回 air）；{value} 形供 wire 读写 */
+  geoTransient: { value: GeoWrite[] };
+  /** 主震伤害节拍累积器（{value} 形供 main / wire 读写） */
   geoDamageAcc: { value: number };
   applyGeoWrite: (w: { x: number; y: number; z: number; material: string; record: boolean }) => void;
   enqueueGeoWrites: (...groups: readonly GeoWrite[][]) => void;
@@ -86,26 +86,25 @@ export function buildSystems(
   const { services, settings } = ctx;
   const { events } = services;
   const { world, registry, generator } = worldParts;
-  const { survival } = survivalParts;
+  const { survival, smelting } = survivalParts;
   const { seed, saved, playerPos, skyDayCount, skyDaylight, isPlayerBusy } = input;
 
   // 前置声明：warmth 的 environmentPenalty 延迟读 weather.current，后续赋值。
   let weather!: WeatherSystem;
 
-  /** 各灾害强度闭包（由对应系统更新，供其他系统 observe 读取） */
-  const coldWaveIntensityValue = 0;
-  const heatWaveIntensityValue = 0;
-  const dustStormIntensityValue = 0;
-  const sandStormIntensityValue = 0;
-  const coldWaveIntensity = () => coldWaveIntensityValue;
-  const heatWaveIntensity = () => heatWaveIntensityValue;
-  const dustStormIntensity = () => dustStormIntensityValue;
-  const sandStormIntensity = () => sandStormIntensityValue;
-
   const coldWave = new ColdWaveSystem({ seed, getTime: () => ({ dayCount: skyDayCount() }), events });
   const heatWave = new HeatWaveSystem({ seed, getTime: () => ({ dayCount: skyDayCount() }), events });
   const dustStorm = new DustStormSystem({ seed, getTime: () => ({ dayCount: skyDayCount() }), events });
   const sandStorm = new SandStormSystem({ seed, getTime: () => ({ dayCount: skyDayCount() }), events });
+
+  /**
+   * 各灾害强度真源：总闸关闭时一律为 0。
+   * 温暖 / 冻伤 / 中暑 / 干燥 / 沙漠热 / 天候 / HUD 共用同一份强度，避免各系统各算一套。
+   */
+  const coldWaveIntensity = () => (coldWave.enabled ? coldWave.current.intensity : 0);
+  const heatWaveIntensity = () => (heatWave.enabled ? heatWave.current.intensity : 0);
+  const dustStormIntensity = () => (dustStorm.enabled ? dustStorm.current.intensity : 0);
+  const sandStormIntensity = () => (sandStorm.enabled ? sandStorm.current.intensity : 0);
 
   const geology = new GeologySystem({
     seed,
@@ -117,8 +116,8 @@ export function buildSystems(
   });
 
   const geoQueue = new GeoWriteQueue();
-  let geoTransient: SystemParts['geoTransient'] = [];
-  let geoDamageAccValue = 0;
+  const geoTransient: SystemParts['geoTransient'] = { value: [] };
+  const geoDamageAcc: SystemParts['geoDamageAcc'] = { value: 0 };
   const applyGeoWrite = (w: { x: number; y: number; z: number; material: string; record: boolean }): void => {
     const cx = Math.floor(w.x / 16);
     const cz = Math.floor(w.z / 16);
@@ -147,7 +146,7 @@ export function buildSystems(
     survival,
     isHeatAt: (x: number, y: number, z: number) => {
       const name = registry.get(world.getBlock(x, y, z)).name;
-      return isHeatBlock(name) || name === 'lantern' || name === 'candle';
+      return isHeatBlock(name) || name === 'lantern' || name === 'candle' || smelting.cell(x, y, z).burn > 0;
     },
     environmentPenalty: () =>
       environmentPenalty(
@@ -188,7 +187,7 @@ export function buildSystems(
   const heat = new HeatSystem({
     survival,
     observe: () => ({
-      temperature: generator.columnInfo?.(Math.floor(playerPos().x), Math.floor(playerPos().z))?.temperature ?? 0,
+      temperature: generator.columnInfo?.(Math.floor(playerPos().x), Math.floor(playerPos().z))?.temperature ?? 0.5,
       daylight: skyDaylight(),
       sheltered: isSheltered(),
       inWater: registry.get(
@@ -240,6 +239,9 @@ export function buildSystems(
 
   const botany = new Botany(world, registry, seed, events, { isMobile: base.isMobile });
   for (const rule of DESERT_PLANT_RULES) botany.registerRule(rule);
+  // 风场真源接到生态规则与授粉判定；玩家破坏植物时的蓄能采集结算也要拿到同一份 Botany
+  botany.setWindProvider(() => wind.current);
+  entityParts.player.setBotany(botany);
 
   const flowerParticles = new FlowerParticles({
     scene: base.engine.scene,
@@ -284,18 +286,8 @@ export function buildSystems(
     botany,
     flowerParticles,
     geoQueue,
-    get geoTransient() {
-      return geoTransient;
-    },
-    set geoTransient(v) {
-      geoTransient = v;
-    },
-    get geoDamageAcc() {
-      return { value: geoDamageAccValue };
-    },
-    set geoDamageAcc(v) {
-      geoDamageAccValue = v.value;
-    },
+    geoTransient,
+    geoDamageAcc,
     applyGeoWrite,
     enqueueGeoWrites,
     coldWaveIntensity,

@@ -11,6 +11,7 @@ import type { ISaveProvider } from '../save/save';
 import { normalizeSave, type SaveData, sanitizeFurnaceSlots } from '../save/save';
 import { TOKENS } from '../services';
 import { PluginSaveBag } from '../services/plugins/saveBag';
+import type { GeneratorVersionId } from '../world/generatorVersion';
 import type { PlanetJourneySave, WorldDescriptor } from '../world/planet';
 import type { TerrainMode, WorldType } from '../world/worldTypes';
 import type { BootstrapCtx } from './ctx';
@@ -47,14 +48,17 @@ export interface SaveBuildInput {
   seed: number;
   worldType: WorldType;
   terrainMode: TerrainMode;
+  /** 地形生成器版本（显示与存档元数据；由组装根按创建选项 + 存档显式 id 解析） */
+  generatorVersionId: GeneratorVersionId;
   settings: any;
-  skyDayTime: number;
-  skyDayCount: number;
+  // 以下几项必须按「保存那一刻」取值，故一律传读取器：传快照会让存档永远停在启动时的时刻 / 环游进度
+  skyDayTime: () => number;
+  skyDayCount: () => number;
   worldDescriptor: WorldDescriptor;
-  journeySerialized: PlanetJourneySave | undefined;
-  photoActive: boolean;
-  photoSavedDayTime: number | null;
-  photoSavedDayCount: number | null;
+  journeySerialized: () => PlanetJourneySave | undefined;
+  photoActive: () => boolean;
+  photoSavedDayTime: () => number | null;
+  photoSavedDayCount: () => number | null;
 }
 
 export async function buildSave(
@@ -70,20 +74,7 @@ export async function buildSave(
   const { survival, hotbar, smelting } = survivalParts;
   const { player } = entityParts;
   const { botany } = systemParts;
-  const {
-    provider,
-    seed,
-    worldType,
-    terrainMode,
-    settings,
-    skyDayTime,
-    skyDayCount,
-    worldDescriptor,
-    journeySerialized,
-    photoActive,
-    photoSavedDayTime,
-    photoSavedDayCount,
-  } = input;
+  const { provider, seed, worldType, terrainMode, generatorVersionId, settings, worldDescriptor } = input;
 
   const pluginBag = new PluginSaveBag(ctx.services.extensions);
   ctx.services.container.provide(TOKENS.PluginSaveBag, pluginBag);
@@ -95,12 +86,17 @@ export async function buildSave(
 
   const collectSave = (): SaveData => {
     const { palette, entries } = world.serializeEdits();
+    // 摄影预览期间时间只走本地预览时钟，存档必须取进入摄影前冻结的快照（按保存那一刻读取）
+    const photoActive = input.photoActive();
+    const photoSavedDayTime = input.photoSavedDayTime();
+    const photoSavedDayCount = input.photoSavedDayCount();
     return {
       version: 3,
       seed,
       mode: survival.mode,
       worldType,
       terrainMode,
+      generatorVersion: generatorVersionId,
       palette,
       edits: entries,
       player: {
@@ -112,14 +108,14 @@ export async function buildSave(
         fly: player.fly,
       },
       survival: survival.serialize(),
-      dayTime: photoActive && photoSavedDayTime !== null ? photoSavedDayTime : skyDayTime,
-      dayCount: photoActive && photoSavedDayCount !== null ? photoSavedDayCount : skyDayCount,
+      dayTime: photoActive && photoSavedDayTime !== null ? photoSavedDayTime : input.skyDayTime(),
+      dayCount: photoActive && photoSavedDayCount !== null ? photoSavedDayCount : input.skyDayCount(),
       playTime: world.playTime,
       hotbar: [...hotbar.slots],
       slot: hotbar.index,
       settings: { ...settings },
       world: worldDescriptor,
-      journey: journeySerialized,
+      journey: input.journeySerialized(),
       botany: botany.serializeEcology(),
       furnaces: { v: 1, cells: smelting.serialize() },
       plugins: collectPluginData(),

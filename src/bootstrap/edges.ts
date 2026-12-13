@@ -56,9 +56,15 @@ export interface EdgesBuildInput {
   player: {
     pickBlock: () => void;
     tapBreak: () => void;
-    toggleFly: () => boolean;
-    cycleCamera: () => void;
   };
+  /** 飞行键：切换飞行并同步 HUD 指示 / 提示（由 wire 注入） */
+  onFly: () => void;
+  /** 视角键：切换相机并提示（由 wire 注入） */
+  cycleCamera: () => void;
+  /** F3：开关调试面板（由 wire 注入） */
+  toggleDebug: () => void;
+  /** 当前快捷栏选中格（滚轮换格用） */
+  hotbarIndex: () => number;
   survival: { isSurvival: boolean };
   panelHost: { close: () => void; openId: string | null } | null;
   tradePanel: { isOpen: boolean } | null;
@@ -121,6 +127,10 @@ export function buildEdges(
     openPalette,
     closeJei,
     toggleJei,
+    onFly,
+    cycleCamera,
+    toggleDebug,
+    hotbarIndex,
   } = input;
 
   let pauseHandled = false;
@@ -174,24 +184,20 @@ export function buildEdges(
         case 'slot':
           if (mode() === 'playing') {
             const se = e as { absolute?: boolean; value?: number };
-            selectSlot(se.absolute ? (se.value ?? 0) : 0);
+            selectSlot(se.absolute ? (se.value ?? 0) : hotbarIndex() + (se.value ?? 0));
           }
           break;
         case 'camera':
-          if (mode() === 'playing') player.cycleCamera();
+          if (mode() === 'playing') cycleCamera();
           break;
         case 'fly':
-          if (mode() === 'playing') {
-            if (!player.toggleFly()) {
-              // toast 由 wire 注入；此处仅执行切换
-            }
-          }
+          if (mode() === 'playing') onFly();
           break;
         case 'pick':
           if (mode() === 'playing') player.pickBlock();
           break;
         case 'debug':
-          hud.setDebug(null);
+          toggleDebug();
           break;
         case 'hud':
           if (mode() === 'playing') hud.toggleHudHidden();

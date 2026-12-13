@@ -1,35 +1,27 @@
 /**
- * 界面层：HUD、熔炉/交易/营火面板、摄影模式、触控、面板宿主、JEI、裂纹/高亮。
+ * 界面层：HUD、触控、裂纹 / 高亮覆盖层。
  *
- * buildUI 建立全部界面对象；全部 `on*` 回调先用占位，由 `wire.ts` 在对象就绪后
- * 经 `hud.opts` 逐字段重绑到真实系统实例，从而避免 build 阶段的循环依赖。
+ * buildUI 只建立不依赖状态机的界面对象；熔炉 / 交易 / JEI 面板、摄影模式与面板宿主
+ * 都需要状态机回调（关闭 / 暂停 / 恢复），统一由 `wire.ts` 在状态机就绪后构建，
+ * 从而避免 build 阶段的循环依赖。HUD 的全部 `on*` 回调先用占位，由 `wire.ts`
+ * 经 `hud.opts` 逐字段重绑到真实系统实例。
  */
 
 import { CrackOverlay } from '../gfx/crackOverlay';
 import { BlockHighlight } from '../gfx/highlight';
 import { TouchControls } from '../input/touch';
-import { PhotoMode } from '../photo/PhotoMode';
-import { PanelHost } from '../services/ui/PanelHost';
 import type { CraftingHost } from '../ui/crafting';
-import { FurnacePanel } from '../ui/furnace';
 import { HUD } from '../ui/hud';
-import type { JeiPanel } from '../ui/jei';
-import { TradePanel } from '../ui/trade';
 import type { BaseParts } from './base';
 import type { BootstrapCtx } from './ctx';
-import type { EntityParts } from './entities';
 import type { SurvivalParts } from './survival';
 import type { WorldParts } from './world';
 
 export interface UIParts {
   hud: HUD;
+  /** 构造期占位；wire 阶段用真实背包转换覆盖 */
   craftingHost: CraftingHost;
-  furnacePanel: FurnacePanel | null;
-  tradePanel: TradePanel | null;
-  photo: PhotoMode | null;
   touch: TouchControls | null;
-  panelHost: PanelHost;
-  jeiPanel: JeiPanel | null;
   crackOverlay: CrackOverlay;
   highlight: BlockHighlight;
 }
@@ -45,12 +37,10 @@ export function buildUI(
   base: BaseParts,
   worldParts: WorldParts,
   survivalParts: SurvivalParts,
-  entityParts: EntityParts,
 ): UIParts {
   const { settings } = ctx;
   const { registry } = worldParts;
   const { survival, hotbar } = survivalParts;
-  const { player } = entityParts;
   const { engine, uiRoot, atlas, input } = base;
   const isMobile = base.isMobile;
 
@@ -151,65 +141,16 @@ export function buildUI(
     getCount: () => 0,
   });
 
-  const furnacePanel = new FurnacePanel(
-    {
-      cell: () => ({ input: null, fuel: null, output: null, burn: 0, burnMax: 0, progress: 0 }),
-      getMaterials: () => [],
-      put: () => false,
-      returnSlot: noop,
-      collect: noop,
-      onClose: noop,
-    },
-    atlas,
-    registry,
-  );
-  uiRoot.appendChild(furnacePanel.root);
-
-  const tradePanel = new TradePanel(craftingHost, atlas, registry, noop, () => noop());
-  uiRoot.appendChild(tradePanel.root);
-
-  const photo = new PhotoMode({
-    engine,
-    input,
-    player,
-    sky: null as any,
-    weather: null as any,
-    hud,
-    uiRoot,
-    canEnter: () => false,
-    biomeAt: () => 'unknown',
-    getRenderDistance: () => 0,
-    events: null as any,
-  });
-
   const touch = isMobile ? new TouchControls(input, uiRoot, engine.renderer.domElement) : null;
   touch?.setVisible(false);
 
-  const panelHost = new PanelHost({
-    addMenuButton: () => noop,
-    showPanel: noop,
-    hidePanel: noop,
-    anchor: () => document.createElement('div'),
-    addSlotDecorator: () => noop,
-    enter: noop,
-    leave: noop,
-    isSurvival: () => survival.isSurvival,
-    toast: noop,
-  });
-
-  const jeiPanel: JeiPanel | null = null;
   const crackOverlay = new CrackOverlay(engine.scene);
   const highlight = new BlockHighlight(engine.scene);
 
   return {
     hud,
     craftingHost,
-    furnacePanel,
-    tradePanel,
-    photo,
     touch,
-    panelHost,
-    jeiPanel,
     crackOverlay,
     highlight,
   };

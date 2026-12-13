@@ -193,10 +193,10 @@ describe('photo', () => {
       const saveSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'bootstrap', 'save.ts'), 'utf8');
       ok(
         'collectSave 的 dayCount / dayTime 均取摄影前快照',
-        /dayCount:\s*photoActive\s*&&\s*photoSavedDayCount\s*!==\s*null\s*\?\s*photoSavedDayCount\s*:\s*skyDayCount/.test(
+        /dayCount:\s*photoActive\s*&&\s*photoSavedDayCount\s*!==\s*null\s*\?\s*photoSavedDayCount\s*:\s*input\.skyDayCount\(\)/.test(
           saveSource,
         ) &&
-          /dayTime:\s*photoActive\s*&&\s*photoSavedDayTime\s*!==\s*null\s*\?\s*photoSavedDayTime\s*:\s*skyDayTime/.test(
+          /dayTime:\s*photoActive\s*&&\s*photoSavedDayTime\s*!==\s*null\s*\?\s*photoSavedDayTime\s*:\s*input\.skyDayTime\(\)/.test(
             saveSource,
           ),
       );
