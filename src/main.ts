@@ -318,7 +318,6 @@ async function boot() {
     },
   });
   const { registry, world, chunks, sky } = worldBuild;
-  container.provide(TOKENS.World, world);
 
   const survivalBuild = buildSurvival(ctx, worldBuild, { saved, gameMode });
   const { survival, hotbar, smelting, creativeSlots } = survivalBuild;
@@ -781,6 +780,35 @@ async function boot() {
     jeiPanel.show();
   }
 
+  // 创建新世界：清档 → 写 sessionStorage → reload（reload 后 pendingAutoStart 直入世界）。
+  // HUD「创建新的世界」按钮与 __mc.newWorld 共用此实现。
+  const newWorld = (
+    s?: number,
+    m?: GameMode,
+    nextWorldTypeOrDescriptor: WorldType | WorldDescriptor = 'default',
+    nextTerrainMode: TerrainMode = 'heightfield',
+  ): void => {
+    drops.clear();
+    sound.unlock();
+    void provider.clear();
+    suppressUnloadSave2 = true;
+    sessionStorage.setItem('mc-ts-new-seed', String(s ?? randomSeed()));
+    sessionStorage.setItem('mc-ts-new-mode', m ?? 'survival');
+    const nextWorldType = typeof nextWorldTypeOrDescriptor === 'string' ? nextWorldTypeOrDescriptor : 'default';
+    sessionStorage.setItem(
+      'mc-ts-new-world',
+      JSON.stringify(
+        normalizeWorldDescriptor(
+          typeof nextWorldTypeOrDescriptor === 'string' ? { type: 'infinite' } : nextWorldTypeOrDescriptor,
+        ),
+      ),
+    );
+    sessionStorage.setItem('mc-ts-new-world-type', nextWorldType);
+    sessionStorage.setItem('mc-ts-new-terrain', nextWorldType === 'flat' ? 'heightfield' : nextTerrainMode);
+    sessionStorage.setItem('mc-ts-new-autostart', '1');
+    location.reload();
+  };
+
   // ---- 接线（wire：HUD 回调 + 事件订阅 + processEdges）----
   const state: WireState = {
     mode: () => mode as unknown as Mode,
@@ -887,6 +915,14 @@ async function boot() {
   );
 
   (hud as any).opts.craftingHost = saveCraftingHost;
+  // wireAll 把 onNewWorld 接成了空桩；真正的「清档→写 sessionStorage→reload」在 newWorld，
+  // 这里覆盖回去，让 HUD「创建新的世界」按钮可用（smoke/视觉回归依赖）。
+  (hud as any).opts.onNewWorld = (
+    s: number | undefined,
+    m: GameMode,
+    world: WorldType | WorldDescriptor,
+    terrainMode?: TerrainMode,
+  ) => newWorld(s, m, world, terrainMode);
 
   const api = buildApi(ctx, base, worldBuild, survivalBuild, entitiesBuild, systemsBuild, uiBuild, saveBuild);
   aiService.setApi(api);
@@ -1315,6 +1351,9 @@ async function boot() {
   startupResidentCount = chunks.residentCount;
   if (!saved) player.spawn();
   hud.setLoading(null);
+  // 重构回归修复：初始化标题按钮（无存档=「创建新的世界」+「进入世界」，有存档=「继续游戏」）。
+  // 缺失会让 .title-buttons 为空，smoke/visual 找不到入口按钮。
+  hud.refreshTitleButtons(!!saved, saved?.mode);
   if (pendingAutoStart) {
     await state.startGame(false);
   } else {
@@ -1443,31 +1482,11 @@ async function boot() {
     }),
     startGame: state.startGame,
     newWorld: (
-      s?: number,
-      m?: GameMode,
-      nextWorldTypeOrDescriptor: WorldType | WorldDescriptor = 'default',
-      nextTerrainMode: TerrainMode = 'heightfield',
-    ) => {
-      drops.clear();
-      sound.unlock();
-      void provider.clear();
-      suppressUnloadSave2 = true;
-      sessionStorage.setItem('mc-ts-new-seed', String(s ?? randomSeed()));
-      sessionStorage.setItem('mc-ts-new-mode', m ?? 'survival');
-      const nextWorldType = typeof nextWorldTypeOrDescriptor === 'string' ? nextWorldTypeOrDescriptor : 'default';
-      sessionStorage.setItem(
-        'mc-ts-new-world',
-        JSON.stringify(
-          normalizeWorldDescriptor(
-            typeof nextWorldTypeOrDescriptor === 'string' ? { type: 'infinite' } : nextWorldTypeOrDescriptor,
-          ),
-        ),
-      );
-      sessionStorage.setItem('mc-ts-new-world-type', nextWorldType);
-      sessionStorage.setItem('mc-ts-new-terrain', nextWorldType === 'flat' ? 'heightfield' : nextTerrainMode);
-      sessionStorage.setItem('mc-ts-new-autostart', '1');
-      location.reload();
-    },
+      s: number | undefined,
+      m: GameMode | undefined,
+      nextWorldTypeOrDescriptor: WorldType | WorldDescriptor,
+      nextTerrainMode: TerrainMode,
+    ) => newWorld(s, m, nextWorldTypeOrDescriptor, nextTerrainMode),
     selectSlot: state.selectSlot,
     igniteTnt: (x: number, y: number, z: number) => {
       const def = registry.get(world.getBlock(x, y, z));
