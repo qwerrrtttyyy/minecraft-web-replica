@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AIService } from '../ai/AIService';
+import type { MobVoice } from '../audio/mobVoice';
 import { traderSpawnPoint, traderWindow } from '../core/trader';
 import {
   ANIMALS,
@@ -8,8 +9,10 @@ import {
   COMBAT,
   CONTINENT_MOBS,
   CRAB,
+  CREEPER_FUSE,
   FISH,
   GRASSLAND,
+  HOSTILE_SPAWN,
   NEW_MOBS,
   PARROT,
   POPULATION,
@@ -62,7 +65,6 @@ import {
   buildZombie,
   type MobModel,
 } from './models';
-import { canHostileSpawnAt, isOutsideSafeZone, SAFE_SPAWN_RADIUS } from './spawnRules';
 
 /**
  * 近战击退强度（含上限）：倍率乘基础速度后封顶。
@@ -70,6 +72,21 @@ import { canHostileSpawnAt, isOutsideSafeZone, SAFE_SPAWN_RADIUS } from './spawn
  */
 export function knockbackStrength(multiplier: number): number {
   return Math.max(0, Math.min(COMBAT.knockbackMax, COMBAT.knockbackBase * multiplier));
+}
+
+/**
+ * 敌对刷新的有效光照：方块光与按昼夜缩放的天空光取大。
+ * 白天露天 15（不刷）、夜里露天 0（可刷）、洞穴恒 0（昼夜都刷）、火把旁取方块光。
+ * 抽为模块级纯函数，阈值统一读 HOSTILE_SPAWN.maxLight，便于单测。
+ */
+export function hostileSpawnLight(skyLight: number, blockLight: number, daylight: number): number {
+  const day = Math.min(1, Math.max(0, daylight));
+  return Math.max(blockLight, skyLight * day);
+}
+
+/** 有效光照低于阈值才允许落怪。 */
+export function isDarkEnoughToSpawn(skyLight: number, blockLight: number, daylight: number): boolean {
+  return hostileSpawnLight(skyLight, blockLight, daylight) < HOSTILE_SPAWN.maxLight;
 }
 
 /**
@@ -98,6 +115,8 @@ export interface EntityType {
   burnInDay?: boolean;
   /** 死亡掉落 */
   drops?: DropSpec[];
+  /** 音效音色分类（见 src/audio/mobVoice.ts）；省略则不发声 */
+  voice?: MobVoice;
   /** 生成权重，默认 1 */
   weight?: number;
   /** 水中悬浮生物（鱿鱼）：入水时悬停而非上浮，且不被“水域阻挡”逻辑调头 */
@@ -197,6 +216,14 @@ export class Entity implements PhysicsBody {
   cooldown = 0;
   /** 受击闪光剩余秒数：目标缩放 = 体型基准 × 1.14 */
   private hurtFlash = 0;
+  /** 引信剩余秒数（仅自爆生物使用）：走完即爆炸 */
+  private fuseTimer = CREEPER_FUSE.seconds;
+  /** 引信是否已点燃：点燃后停止移动、膨胀冒白烟 */
+  private fusing = false;
+  /** 白烟闪烁节流计时 */
+  private fusePuff = 0;
+  /** 叫声倒计时（秒）：只有声明了 voice 的生物会发声 */
+  private ambientTimer = 3 + Math.random() * 7;
   /** 拾取冷却：spawn 后延迟，防「刚投出即被捡回」 */
   pickupCooldown = 0;
   /** 河豚膨胀度 0~1：玩家靠近时升高、远离回落；接触伤害只在膨胀后结算（深邃之海） */
@@ -214,6 +241,12 @@ export class Entity implements PhysicsBody {
   private state: 'idle' | 'walk' = 'idle';
   private timer = 1 + Math.random() * 2;
   private phase = 0;
+  /** 连续受阻计时（秒）：追击时撞墙且跳不上去的累计时长 */
+  private blockedTime = 0;
+  /** 侧移绕障剩余秒数：>0 时按侧向偏角移动 */
+  private sidestepTimer = 0;
+  /** 侧移方向（+1 / -1）：按实体 id 取奇偶，保持确定性 */
+  private sidestepSign = 1;
   /** AI 运行时组件（行为树 + 黑板），由 AIService.attach 设置 */
   aiComponent?: import('../ai/AIComponent').AIComponent;
   /** 飞行目标高度（仅 flying 实体使用，由 AI 黑板每帧写入） */
@@ -261,7 +294,15 @@ export class Entity implements PhysicsBody {
     if (this.dead) return;
     this.hp = Math.max(0, this.hp - amount);
     this.hurtCooldown = 0.35;
-    this.events.emit('entity:hurt', { type: this.type.id, id: this.id, hp: this.hp, maxHp: this.maxHp });
+    this.events.emit('entity:hurt', {
+      type: this.type.id,
+      id: this.id,
+      hp: this.hp,
+      maxHp: this.maxHp,
+      x: this.pos.x,
+      y: this.pos.y,
+      z: this.pos.z,
+    });
     if (fromX !== undefined && fromZ !== undefined) {
       const dx = blockDelta(this.world, fromX, this.pos.x);
       const dz = blockDelta(this.world, fromZ, this.pos.z);
@@ -282,22 +323,32 @@ export class Entity implements PhysicsBody {
   }
 
   /**
-   * 一次近战 / 自爆结算（AI 行为树与硬编码追击两条路径共用）。
-   * 苦力怕自爆后立即死亡进入掉落流程；其余生物走普通伤害 + 前扑。
+   * 一次近战结算（AI 行为树与硬编码追击两条路径共用）。
+   * 自爆生物（苦力怕）不在这里爆炸：引爆改由引信结算（见 update 的引信分支），
+   * 贴近玩家后先嘶嘶作响并膨胀，给玩家留出逃离窗口。其余生物走普通伤害 + 前扑。
    * 冷却判定收在这里，调用方只需判断「在攻击距离内」。
    */
   private strike(ctx: EntityContext): void {
     if (this.attackCooldown > 0) return;
     this.attackCooldown = 1.05;
-    if (this.type.explodeRadius && ctx.explode) {
-      ctx.explode(this.pos.x, this.pos.y + this.height * 0.5, this.pos.z, this.type.explodeRadius);
-      this.hp = 0;
-      return;
-    }
+    if (this.type.explodeRadius) return;
     ctx.hurtPlayer(this.type.damage ?? 3, `${this.type.label}的攻击`, 'attack');
     // 攻击前扑
     this.vel.x += -Math.sin(this.yaw) * 2.2;
     this.vel.z += -Math.cos(this.yaw) * 2.2;
+  }
+
+  /** 引信事件：点燃瞬间与每次白烟闪烁各发一次，播放与粒子由组装根订阅 */
+  private emitFuse(ignited: boolean): void {
+    this.events.emit('entity:fuse', {
+      type: this.type.id,
+      id: this.id,
+      x: this.pos.x,
+      y: this.pos.y + this.height * 0.5,
+      z: this.pos.z,
+      ignited,
+      progress: ignited ? 0 : 1 - Math.max(0, this.fuseTimer) / CREEPER_FUSE.seconds,
+    });
   }
 
   update(dt: number, world: World, ctx?: EntityContext) {
@@ -311,6 +362,20 @@ export class Entity implements PhysicsBody {
       this.age += dt;
       this.loveTimer = Math.max(0, this.loveTimer - dt);
       this.cooldown = Math.max(0, this.cooldown - dt);
+    }
+    // 叫声：实体层只发带坐标的事件，播放与距离衰减由组装根订阅
+    if (this.type.voice && !this.dead && ctx?.playing !== false) {
+      this.ambientTimer -= dt;
+      if (this.ambientTimer <= 0) {
+        this.ambientTimer = 6 + Math.random() * 8;
+        this.events.emit('entity:ambient', {
+          type: this.type.id,
+          id: this.id,
+          x: this.pos.x,
+          y: this.pos.y,
+          z: this.pos.z,
+        });
+      }
     }
     // 河豚（深邃之海）：玩家靠近时膨胀并造成接触伤害；远离缓慢回落
     if (this.type.id === 'pufferfish' && ctx && !ctx.playerDead) {
@@ -328,8 +393,13 @@ export class Entity implements PhysicsBody {
 
     // 受击闪光的目标必须按体型基准缩放：写死 1 会让幼崽挨一下就变大。
     // 先推进 age 再算目标，成长跨过 growTime 的这一帧缩放就会跟上去。
-    // 河豚膨胀叠加在体型上：完全膨胀时放大到 1.6 倍。
-    const scaleTarget = this.scaleBase * (this.hurtFlash > 0 ? 1.14 : 1) * (1 + 0.6 * this.puff);
+    // 河豚膨胀叠加在体型上：完全膨胀时放大到 1.6 倍；苦力怕引信点燃后按进度膨胀。
+    const fuseProgress = this.fusing ? 1 - Math.max(0, this.fuseTimer) / CREEPER_FUSE.seconds : 0;
+    const scaleTarget =
+      this.scaleBase *
+      (this.hurtFlash > 0 ? 1.14 : 1) *
+      (1 + 0.6 * this.puff) *
+      (1 + CREEPER_FUSE.swell * fuseProgress);
     const scaleNow = this.model.group.scale.x;
     if (Math.abs(scaleNow - scaleTarget) > 1e-4) {
       const diff = scaleTarget - scaleNow;
@@ -343,13 +413,46 @@ export class Entity implements PhysicsBody {
       return;
     }
 
-    // 白天灼烧（僵尸）：缓慢掉血
+    // 白天灼烧（僵尸）：缓慢掉血；洞穴 / 屋檐下（头顶天空光不足）不灼烧
     if (this.type.burnInDay && ctx && ctx.daylight > 0.55) {
-      this.hp = Math.max(0, this.hp - dt * 2.2);
+      const sky = world.getSkyLight(Math.floor(this.pos.x), Math.floor(this.pos.y + 1), Math.floor(this.pos.z));
+      if (sky >= HOSTILE_SPAWN.burnSkyLight) this.hp = Math.max(0, this.hp - dt * 2.2);
     }
 
     let moving = false;
     let speed = 0;
+
+    // 苦力怕引信：贴近玩家后嘶嘶作响、膨胀冒白烟，引信走完才爆炸；
+    // 玩家退到取消距离之外或死亡时复位。点燃期间站定不追。
+    if (this.type.explodeRadius && ctx) {
+      const dy = Math.abs(ctx.playerPos.y - this.pos.y);
+      const dist = Math.hypot(
+        blockDelta(world, this.pos.x, ctx.playerPos.x),
+        blockDelta(world, this.pos.z, ctx.playerPos.z),
+      );
+      const reachable = !ctx.playerDead && dy < CREEPER_FUSE.reachHeight;
+      if (!this.fusing && reachable && dist <= CREEPER_FUSE.triggerRange) {
+        this.fusing = true;
+        this.fuseTimer = CREEPER_FUSE.seconds;
+        this.fusePuff = 0;
+        this.emitFuse(true);
+      } else if (this.fusing && (!reachable || dist > CREEPER_FUSE.cancelRange)) {
+        this.fusing = false;
+        this.fuseTimer = CREEPER_FUSE.seconds;
+      }
+      if (this.fusing) {
+        this.fuseTimer -= dt;
+        this.fusePuff -= dt;
+        if (this.fuseTimer <= 0) {
+          this.fusing = false;
+          ctx.explode?.(this.pos.x, this.pos.y + this.height * 0.5, this.pos.z, this.type.explodeRadius);
+          this.hp = 0;
+        } else if (this.fusePuff <= 0) {
+          this.fusePuff = CREEPER_FUSE.puffInterval;
+          this.emitFuse(false);
+        }
+      }
+    }
 
     const ai = this.aiComponent;
     if (ai && ai.enabled) {
@@ -445,8 +548,20 @@ export class Entity implements PhysicsBody {
       speed = moving ? this.type.speed : 0;
     }
 
-    const fx = -Math.sin(this.yaw);
-    const fz = -Math.cos(this.yaw);
+    // 引信点燃期间站定：苦力怕膨胀蓄力时不再贴脸追击（玩家有窗口后退）
+    if (this.fusing) {
+      moving = false;
+      speed = 0;
+    }
+
+    // 绕障：被两格高的墙或封死的天花板挡住时，临时按侧向偏角移动（AI 给出的 yaw 不变）
+    let moveYaw = this.yaw;
+    if (this.sidestepTimer > 0) {
+      this.sidestepTimer = Math.max(0, this.sidestepTimer - dt);
+      moveYaw = this.yaw + this.sidestepSign * 1.1;
+    }
+    const fx = -Math.sin(moveYaw);
+    const fz = -Math.cos(moveYaw);
 
     // 前方障碍 / 悬崖 / 水域检测（追击时不绕路，直接贴住；飞行生物不受地面约束）
     if (moving && !this.hostile && !this.type.aquatic && !this.type.flying) {
@@ -487,14 +602,30 @@ export class Entity implements PhysicsBody {
     }
 
     const res = moveBody(world, this, dt);
-    if ((res.hitX || res.hitZ) && this.onGround && moving && !this.type.flying) {
+    if ((res.hitX || res.hitZ) && moving && !this.type.flying) {
       // 尝试跳上一格
       const ax = Math.floor(this.pos.x + fx * 0.7);
       const az = Math.floor(this.pos.z + fz * 0.7);
       const ay = Math.floor(this.pos.y);
-      if (world.isSolidAt(ax, ay, az) && !world.isSolidAt(ax, ay + 1, az) && !world.isSolidAt(ax, ay + 2, az)) {
+      const canStepUp =
+        this.onGround &&
+        world.isSolidAt(ax, ay, az) &&
+        !world.isSolidAt(ax, ay + 1, az) &&
+        !world.isSolidAt(ax, ay + 2, az);
+      if (canStepUp) {
         this.vel.y = 7.6;
+        this.blockedTime = 0;
+      } else if (this.hostile) {
+        // 跳不上去（两格高墙 / 头顶封死）：持续受阻后侧向绕行，而不是贴墙原地踏步
+        this.blockedTime += dt;
+        if (this.blockedTime > 0.6 && this.sidestepTimer <= 0) {
+          this.sidestepTimer = 1.2;
+          this.sidestepSign = this.id % 2 === 0 ? 1 : -1;
+          this.blockedTime = 0;
+        }
       }
+    } else if (this.blockedTime > 0) {
+      this.blockedTime = Math.max(0, this.blockedTime - dt);
     }
 
     if (moving || this.type.flying) this.phase += dt * (this.type.flying ? 10 : 7);
@@ -716,6 +847,7 @@ export class EntityManager {
       speed: 1.05,
       build: buildZombie,
       hostile: true,
+      voice: 'zombie',
       health: 14,
       damage: 3,
       attackRange: 1.7,
@@ -734,6 +866,7 @@ export class EntityManager {
       speed: 1.0,
       build: buildSkeleton,
       hostile: true,
+      voice: 'skeleton',
       health: 12,
       damage: 2,
       attackRange: 1.7,
@@ -750,6 +883,7 @@ export class EntityManager {
       speed: creeper.speed,
       build: buildCreeper,
       hostile: true,
+      voice: 'creeper',
       health: creeper.health,
       damage: creeper.damage,
       attackRange: creeper.attackRange,
@@ -766,6 +900,7 @@ export class EntityManager {
       speed: spider.speed,
       build: buildSpider,
       hostile: true,
+      voice: 'spider',
       health: spider.health,
       damage: spider.damage,
       attackRange: spider.attackRange,
@@ -899,6 +1034,7 @@ export class EntityManager {
       build: buildScorpion,
       health: SCORPION.health,
       hostile: true,
+      voice: 'scorpion',
       damage: SCORPION.damage,
       attackRange: SCORPION.attackRange,
       drops: [{ name: 'item:bone_meal', min: 1, max: 2 }],
@@ -978,6 +1114,7 @@ export class EntityManager {
       speed: CONTINENT_MOBS.snow_leopard.speed,
       build: buildSnowLeopard,
       hostile: true,
+      voice: 'beast',
       health: CONTINENT_MOBS.snow_leopard.health,
       damage: CONTINENT_MOBS.snow_leopard.damage,
       attackRange: CONTINENT_MOBS.snow_leopard.attackRange,
@@ -993,6 +1130,7 @@ export class EntityManager {
       flying: true,
       dayOnly: true,
       hostile: true,
+      voice: 'bird',
       health: CONTINENT_MOBS.golden_eagle.health,
       damage: CONTINENT_MOBS.golden_eagle.damage,
       attackRange: CONTINENT_MOBS.golden_eagle.attackRange,
@@ -1082,7 +1220,9 @@ export class EntityManager {
     for (const d of dropped) {
       this.onDrop?.(d.name, d.count, e.pos.x, e.pos.y, e.pos.z, source);
     }
-    this.events.emit('entity:dead', { type: e.type.id, id: e.id });
+    // 死亡表现：白烟消散（粒子）+ 带坐标的死亡事件（音效由组装根按距离订阅）
+    this.particles?.burst(e.pos.x, e.pos.y + e.height * 0.5, e.pos.z, [0.86, 0.86, 0.86], 12, 0.3, 1.4, 0.7);
+    this.events.emit('entity:dead', { type: e.type.id, id: e.id, x: e.pos.x, y: e.pos.y, z: e.pos.z });
     this.despawn(e);
   }
 
@@ -1118,11 +1258,7 @@ export class EntityManager {
   }
 
   /** 在玩家附近的草方块上生成生物 */
-  trySpawnNear(
-    playerPos: THREE.Vector3,
-    typeId?: string,
-    opts?: { hostile?: boolean; safeCenter?: { x: number; z: number } },
-  ) {
+  trySpawnNear(playerPos: THREE.Vector3, typeId?: string) {
     if (!this.allowSpawn) return false;
     if (this.atCap()) return false;
     for (let attempt = 0; attempt < 12; attempt++) {
@@ -1136,23 +1272,12 @@ export class EntityManager {
       if (this.world.registry.get(top).name === 'grass' && above === 0 && h > 31) {
         // 火焰蔓延（PR3）：落点附近 3 格内有火 / 营火则本次尝试失败，避免刷怪送死
         if (isFireNear(this.world, x, h + 1, z, 3)) continue;
-        // 敌意生物额外要求：够暗 + 不在出生点安全区（规则见 spawnRules.ts）
-        if (opts?.hostile && !this.hostileSpotOk(x, h + 1, z, opts.safeCenter)) continue;
         const type = typeId ?? this.pickPassiveType();
         this.spawn(type, x + 0.5, h + 1.05, z + 0.5);
         return true;
       }
     }
     return false;
-  }
-
-  /** 敌意刷怪落点判定：光照门槛（足够暗）+ 出生点安全区 */
-  private hostileSpotOk(x: number, y: number, z: number, safeCenter?: { x: number; z: number }): boolean {
-    if (!canHostileSpawnAt(this.world.getSkyLight(x, y, z), this.world.getBlockLight(x, y, z), this.daylight)) {
-      return false;
-    }
-    if (safeCenter && !isOutsideSafeZone(x, z, safeCenter.x, safeCenter.z, SAFE_SPAWN_RADIUS)) return false;
-    return true;
   }
 
   /** 右键喂食：命中繁殖食物、成体且冷却结束时进入求爱窗口；其余情况静默失败 */
@@ -1603,7 +1728,72 @@ export class EntityManager {
     return false;
   }
 
-  /** 维持种群：夜晚在生存模式额外生成敌对生物，白天清退 */
+  /** 按 EntityType.weight 从全局敌对池加权抽一个类型（权重全 0 时退回池首） */
+  private pickHostileType(): string {
+    const pool = HOSTILE_SPAWN.pool;
+    const weightOf = (id: string) => this.getType(id)?.weight ?? 1;
+    let total = 0;
+    for (const id of pool) total += weightOf(id);
+    let r = Math.random() * total;
+    for (const id of pool) {
+      r -= weightOf(id);
+      if (r < 0) return id;
+    }
+    return pool[0];
+  }
+
+  /**
+   * 敌对刷新落点判定：脚下是实心非液体方块、头顶两格净空、有效光照够暗。
+   * 未生成的区块一律拒绝（那里读到的方块恒为空气、光照恒为 0，会假通过）。
+   */
+  private hostileSpotOk(x: number, y: number, z: number, daylight: number): boolean {
+    if (y < 2 || y > WORLD_HEIGHT - 3) return false;
+    if (!this.world.getChunk(x >> 4, z >> 4)?.generated) return false;
+    const below = this.world.registry.get(this.world.getBlock(x, y - 1, z));
+    if (!below.solid || below.liquid) return false;
+    for (let dy = 0; dy <= 1; dy++) {
+      const id = this.world.getBlock(x, y + dy, z);
+      if (id === 0) continue;
+      const def = this.world.registry.get(id);
+      if (def.solid || def.liquid) return false;
+    }
+    return isDarkEnoughToSpawn(this.world.getSkyLight(x, y, z), this.world.getBlockLight(x, y, z), daylight);
+  }
+
+  /**
+   * 敌对刷新（暗处才刷怪）：在玩家周围的距离环内随机取列，按 caveChance 决定落地下还是地表。
+   * 与被动动物配额解耦：只看敌对上限与光照，洞穴全天可刷、露天只在夜里刷。
+   */
+  private trySpawnHostile(playerPos: THREE.Vector3, daylight: number): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.length >= POPULATION.cap) return false;
+    if (this.entities.filter((e) => e.type.hostile).length >= POPULATION.hostileCap) return false;
+    if (Math.random() > HOSTILE_SPAWN.chance) return false;
+    for (let attempt = 0; attempt < HOSTILE_SPAWN.attempts; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = HOSTILE_SPAWN.distMin + Math.random() * (HOSTILE_SPAWN.distMax - HOSTILE_SPAWN.distMin);
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      const surface = this.world.surfaceHeight(x, z);
+      let y: number;
+      if (Math.random() < HOSTILE_SPAWN.caveChance) {
+        const lo = Math.max(2, Math.floor(playerPos.y) - HOSTILE_SPAWN.depthBelow);
+        const hi = Math.min(surface - 1, Math.floor(playerPos.y) + HOSTILE_SPAWN.heightAbove);
+        if (hi < lo) continue;
+        y = lo + Math.floor(Math.random() * (hi - lo + 1));
+      } else {
+        y = surface + 1;
+      }
+      if (!this.hostileSpotOk(x, y, z, daylight)) continue;
+      // 火焰蔓延（PR3）：落点附近 3 格内有火 / 营火则本次尝试失败，避免刷怪送死
+      if (isFireNear(this.world, x, y, z, 3)) continue;
+      this.spawn(this.pickHostileType(), x + 0.5, y + 0.02, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
+  /** 维持种群：按光照在暗处补敌对生物，被动动物按昼夜配额补齐，白天清退 */
   maintainPopulation(
     dt: number,
     playerPos: THREE.Vector3,
@@ -1614,8 +1804,6 @@ export class EntityManager {
       wet?: boolean;
       /** 热带风光：按列查群系（palm_beach / mangrove / volcano 的专属生物刷新用） */
       biomeAt?: (x: number, z: number) => string;
-      /** 出生点安全区中心（缺省不启用安全区）：范围内不刷敌意生物 */
-      safeCenter?: { x: number; z: number };
     },
   ) {
     this.daylight = opts.daylight;
@@ -1624,15 +1812,14 @@ export class EntityManager {
     this.popTimer = 2.5;
 
     const night = opts.daylight < 0.35;
-    const zombies = this.entities.filter((e) => e.type.hostile).length;
     for (const e of [...this.entities]) {
       const d = Math.hypot(
         blockDelta(this.world, e.pos.x, playerPos.x),
         e.pos.y - playerPos.y,
         blockDelta(this.world, e.pos.z, playerPos.z),
       );
-      if (d > 88) this.despawn(e);
-      else if (e.type.hostile && opts.daylight > 0.7 && d > 24) this.despawn(e);
+      if (d > HOSTILE_SPAWN.hardDespawnDist) this.despawn(e);
+      else if (e.type.hostile && opts.daylight > 0.7 && d > HOSTILE_SPAWN.dayDespawnDist) this.despawn(e);
       // 日行性飞行生物：夜晚 / 雨天回巢（直接清退，下次白天再刷新）
       else if (e.type.dayOnly && (opts.daylight < 0.45 || opts.wet === true)) this.despawn(e);
     }
@@ -1661,27 +1848,27 @@ export class EntityManager {
     this.maintainTraders(playerPos);
 
     const ground = this.entities.filter((e) => !e.type.flying && !e.type.village).length;
-    const target = opts.survival && night ? 9 : 6;
+    const target = opts.survival && night ? POPULATION.targetNight : POPULATION.targetDay;
     if (ground < target) {
-      const wantHostile = opts.survival && night && zombies < 4 && Math.random() < 0.6;
-      // 敌对池扩充为四种：僵尸 / 骷髅 / 苦力怕 / 蜘蛛
-      const hostilePool = ['zombie', 'skeleton', 'creeper', 'spider'];
-      const hostileType = wantHostile ? hostilePool[(Math.random() * hostilePool.length) | 0] : undefined;
-      this.trySpawnNear(
-        playerPos,
-        hostileType,
-        hostileType ? { hostile: true, safeCenter: opts.safeCenter } : undefined,
-      );
-      if (!hostileType && Math.random() < 0.3) this.trySpawnSquid(playerPos);
+      this.trySpawnNear(playerPos);
+      if (Math.random() < 0.3) this.trySpawnSquid(playerPos);
       // 深邃之海：水域鱼群，独立于地面被动动物配额（鱼类共享 FISH.cap）
       if (Math.random() < 0.45) this.trySpawnFish(playerPos);
     }
+    // 敌对刷新与被动配额解耦：只看敌对上限与光照（洞穴全天可刷，露天只在夜里刷）
+    if (opts.survival) this.trySpawnHostile(playerPos, opts.daylight);
   }
 
-  /** 视线内最近的生物（玩家攻击判定） */
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): { entity: Entity; dist: number } | null {
+  /** 视线内最近的生物（玩家攻击判定）；ignoreId 用于跳过射手自身（怪物箭矢） */
+  raycast(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    maxDist: number,
+    ignoreId?: number,
+  ): { entity: Entity; dist: number } | null {
     let best: { entity: Entity; dist: number } | null = null;
     for (const e of this.entities) {
+      if (e.id === ignoreId) continue;
       const t = rayBox(origin, dir, e.pos, e.width / 2, e.height, maxDist);
       if (t !== null && (!best || t < best.dist)) best = { entity: e, dist: t };
     }

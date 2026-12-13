@@ -10,7 +10,9 @@ import {
   PlaceBlock,
   PlaySound,
   SetBlackboard,
+  ShootArrow,
   SpawnEntity,
+  TrackPlayer,
   VillageWander,
   Wait,
   Wander,
@@ -62,6 +64,8 @@ for (const [name, ctor] of [
 }
 for (const [name, ctor] of [
   ['ChasePlayer', ChasePlayer],
+  ['TrackPlayer', TrackPlayer],
+  ['ShootArrow', ShootArrow],
   ['FleeFrom', FleeFrom],
   ['AttackPlayer', AttackPlayer],
   ['Wander', Wander],

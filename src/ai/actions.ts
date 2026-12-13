@@ -1,7 +1,8 @@
-import { BEES, VILLAGES } from '../core/tuning';
+import { BEES, MOB_AI, MOB_RANGED, RANGED, VILLAGES } from '../core/tuning';
 import type { NodeConfig } from './BehaviorTree';
 import type { TickContext } from './Node';
 import { cfg, Node, NodeStatus } from './Node';
+import { Perception } from './Perception';
 
 /** 节点可挂载的 CraftAPI 视图：按权限裁剪，方法缺失时静默跳过（api 为 unknown，此处集中一次收窄）。 */
 type ApiView = Partial<{
@@ -34,6 +35,9 @@ export class ChasePlayer extends Node {
   readonly speedFar?: number;
   readonly speedClose?: number;
   readonly closeDist: number;
+  /** 'player' 追玩家当前位置；'blackboard' 追黑板里记住的目标点（目标记忆） */
+  readonly target: string;
+  readonly blackboardKey: string;
   constructor(config: NodeConfig | number = {}, stopDist?: number) {
     super();
     if (typeof config === 'object' && config !== null) {
@@ -42,16 +46,32 @@ export class ChasePlayer extends Node {
       this.speedFar = cfg<number | undefined>(config, 'speedFar', undefined);
       this.speedClose = cfg<number | undefined>(config, 'speedClose', undefined);
       this.closeDist = cfg(config, 'closeDist', 2.2);
+      this.target = cfg(config, 'target', 'player');
+      this.blackboardKey = cfg(config, 'blackboardKey', 'target');
     } else {
       this.speed = config;
       this.stopDist = stopDist ?? 2;
       this.closeDist = 2.2;
+      this.target = 'player';
+      this.blackboardKey = 'target';
     }
   }
   tick(ctx: TickContext): NodeStatus {
-    const delta = ctx.deltaXZ?.(ctx.entity.pos.x, ctx.entity.pos.z, ctx.playerPos.x, ctx.playerPos.z);
-    const dx = delta?.dx ?? ctx.playerPos.x - ctx.entity.pos.x;
-    const dz = delta?.dz ?? ctx.playerPos.z - ctx.entity.pos.z;
+    let tx = ctx.playerPos.x;
+    let tz = ctx.playerPos.z;
+    if (this.target === 'blackboard') {
+      const t = ctx.blackboard.get<{ x: number; y: number; z: number }>(this.blackboardKey);
+      if (!t) {
+        ctx.blackboard.set('moving', false);
+        ctx.blackboard.set('moveSpeed', 0);
+        return NodeStatus.Failure;
+      }
+      tx = t.x;
+      tz = t.z;
+    }
+    const delta = ctx.deltaXZ?.(ctx.entity.pos.x, ctx.entity.pos.z, tx, tz);
+    const dx = delta?.dx ?? tx - ctx.entity.pos.x;
+    const dz = delta?.dz ?? tz - ctx.entity.pos.z;
     const d = Math.hypot(dx, dz);
     ctx.blackboard.set('moveYaw', Math.atan2(-dx, -dz));
     if (d <= this.stopDist) {
@@ -65,6 +85,100 @@ export class ChasePlayer extends Node {
     ctx.blackboard.set('moving', true);
     ctx.blackboard.set('moveSpeed', spd);
     return NodeStatus.Running;
+  }
+}
+
+/**
+ * 目标记忆：看得见玩家就把玩家位置写进黑板 `target`，丢失视线后保留 memory 秒再删除；
+ * 玩家死亡立即清空。始终返回 Success，适合放在 parallel 里每帧刷新。
+ */
+export class TrackPlayer extends Node {
+  readonly maxDist: number;
+  readonly memory: number;
+  readonly key: string;
+  private unseen = 0;
+  constructor(config: NodeConfig | number = {}) {
+    super();
+    this.maxDist = typeof config === 'object' && config !== null ? cfg(config, 'maxDist', 26) : config;
+    this.memory = cfg(config, 'memory', MOB_AI.memory);
+    this.key = cfg(config, 'key', 'target');
+  }
+  tick(ctx: TickContext): NodeStatus {
+    if (ctx.playerDead) {
+      ctx.blackboard.del(this.key);
+      return NodeStatus.Success;
+    }
+    const seen = new Perception(ctx.world).canSee(ctx.entity, { pos: ctx.playerPos }, this.maxDist);
+    if (seen) {
+      this.unseen = 0;
+      ctx.blackboard.set(this.key, { x: ctx.playerPos.x, y: ctx.playerPos.y, z: ctx.playerPos.z });
+      return NodeStatus.Success;
+    }
+    if (ctx.blackboard.has(this.key)) {
+      this.unseen += ctx.dt;
+      if (this.unseen > this.memory) ctx.blackboard.del(this.key);
+    }
+    return NodeStatus.Success;
+  }
+  reset(): void {
+    this.unseen = 0;
+  }
+}
+
+/**
+ * 远程射击：射程内且有视线时按冷却发 `entity:shoot` 事件（组装根交给 ArrowManager 结算）。
+ * 瞄准带抛物线补偿（按飞行时间抬高目标）；冷却中返回 Running，超出射程 / 没有视线返回 Failure。
+ */
+export class ShootArrow extends Node {
+  readonly range: number;
+  readonly cooldown: number;
+  readonly speed: number;
+  readonly damage: number;
+  readonly eyeHeight: number;
+  private timer = 0;
+  constructor(config: NodeConfig = {}) {
+    super();
+    this.range = cfg(config, 'range', MOB_RANGED.range);
+    this.cooldown = cfg(config, 'cooldown', MOB_RANGED.cooldown);
+    this.speed = cfg(config, 'speed', MOB_RANGED.speed);
+    this.damage = cfg(config, 'damage', MOB_RANGED.damage);
+    this.eyeHeight = cfg(config, 'eyeHeight', 1.6);
+  }
+  tick(ctx: TickContext): NodeStatus {
+    this.timer = Math.max(0, this.timer - ctx.dt);
+    const e = ctx.entity;
+    const ox = e.pos.x;
+    const oy = e.pos.y + this.eyeHeight;
+    const oz = e.pos.z;
+    const delta = ctx.deltaXZ?.(ox, oz, ctx.playerPos.x, ctx.playerPos.z);
+    const dx = delta?.dx ?? ctx.playerPos.x - ox;
+    const dz = delta?.dz ?? ctx.playerPos.z - oz;
+    const d = Math.hypot(dx, dz);
+    ctx.blackboard.set('moveYaw', Math.atan2(-dx, -dz));
+    if (ctx.playerDead || d > this.range) return NodeStatus.Failure;
+    if (!new Perception(ctx.world).canSee(e, { pos: ctx.playerPos }, this.range)) return NodeStatus.Failure;
+    if (this.timer > 0) return NodeStatus.Running;
+    // 抛物线补偿：箭矢按默认重力下坠，飞行时间内要抬高 gravity·t²/2
+    const flight = d / this.speed;
+    const dy = ctx.playerPos.y + 1.2 - oy + 0.5 * RANGED.arrowGravity * flight * flight;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    this.timer = this.cooldown;
+    ctx.events.emit('entity:shoot', {
+      type: e.type.id,
+      id: e.id,
+      x: ox,
+      y: oy,
+      z: oz,
+      dx: dx / len,
+      dy: dy / len,
+      dz: dz / len,
+      damage: this.damage,
+      speed: this.speed,
+    });
+    return NodeStatus.Success;
+  }
+  reset(): void {
+    this.timer = 0;
   }
 }
 

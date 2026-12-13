@@ -11,6 +11,83 @@ import { type ContentRegistry, createRegistry } from './registry';
 /** 既有种群上限原样搬入 */
 export const POPULATION = { targetDay: 6, targetNight: 9, hostileCap: 4, cap: 24 } as const;
 
+/**
+ * 敌对刷新（对齐原版「暗处才刷怪」）。
+ *
+ * 有效光照 = max(方块光, 天空光 × 昼夜系数)，低于 maxLight 才落怪：
+ * 露天只在夜里刷、洞穴全天刷、火把照亮处不刷。
+ * 落点要求脚下是实心非液体方块、头顶两格净空，优先落在玩家脚下的地下层。
+ */
+export const HOSTILE_SPAWN = {
+  /** 全局敌对池；群系专属敌对生物（蝎子 / 雪豹 / 金雕）各有独立刷新器，不进这里 */
+  pool: ['zombie', 'skeleton', 'creeper', 'spider'] as readonly string[],
+  /** 刷新距离环（格）：贴身可见范围内不刷 */
+  distMin: 24,
+  distMax: 48,
+  /** 单次 tick 的取点尝试次数 */
+  attempts: 14,
+  /** 落怪所需的最高有效光照（0~15，低于该值才刷） */
+  maxLight: 4,
+  /** 地下落点的竖向范围（相对玩家脚底）：向下 depthBelow、向上 heightAbove */
+  depthBelow: 18,
+  heightAbove: 6,
+  /** 落地下（洞穴）的概率，其余落地表 */
+  caveChance: 0.5,
+  /** 每个种群维护 tick 尝试刷怪的概率 */
+  chance: 0.7,
+  /** 白天清退敌对生物的距离（格） */
+  dayDespawnDist: 24,
+  /** 任意生物的强制清退距离（格） */
+  hardDespawnDist: 88,
+  /** 白天灼烧只对露天生物生效：头顶天空光达到该值才算「在天空下」 */
+  burnSkyLight: 12,
+} as const;
+
+/**
+ * 苦力怕引信（对齐原版：贴近后嘶嘶作响并膨胀冒白烟，引信走完才爆炸）。
+ * 玩家退到 cancelRange 之外或死亡时引信复位，给玩家留出逃离窗口。
+ */
+export const CREEPER_FUSE = {
+  /** 引信时长（秒） */
+  seconds: 1.5,
+  /** 点燃距离（格）：进入后开始嘶嘶并膨胀 */
+  triggerRange: 3.2,
+  /** 取消距离（格）：超出后引信复位 */
+  cancelRange: 5,
+  /** 竖直判定高度（格）：高差过大不点燃 */
+  reachHeight: 2.6,
+  /** 引信走完时额外的膨胀比例 */
+  swell: 0.28,
+  /** 白烟闪烁间隔（秒） */
+  puffInterval: 0.12,
+} as const;
+
+/**
+ * 敌对生物 AI 的通用参数（行为树 JSON 与实体层共用）。
+ */
+export const MOB_AI = {
+  /** 目标记忆（秒）：丢失视线后仍朝最后看见的位置追击多久 */
+  memory: 8,
+} as const;
+
+/**
+ * 怪物远程攻击（骷髅射箭）。
+ *
+ * AI 层只负责瞄准与冷却，箭矢经 `entity:shoot` 事件交给组装根的 ArrowManager 结算。
+ */
+export const MOB_RANGED = {
+  /** 射击冷却（秒） */
+  cooldown: 2.2,
+  /** 射程（格）：超出或没有视线就不射 */
+  range: 16,
+  /** 箭矢初速（格/秒） */
+  speed: 22,
+  /** 命中伤害 */
+  damage: 3,
+  /** 保持距离（格）：玩家进入此距离后不再逼近 */
+  keepDist: 9,
+} as const;
+
 export const BREED = {
   loveDuration: 30, // 秒：求爱状态有效窗口
   cooldown: 120, // 秒：双亲冷却

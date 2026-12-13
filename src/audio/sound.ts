@@ -1,5 +1,6 @@
 import { clamp } from '../core/types';
 import type { SoundMaterial } from '../world/blocks';
+import type { MobSoundKind, MobVoice } from './mobVoice';
 
 /**
  * 程序化音效：WebAudio 合成，零音频资源。
@@ -205,6 +206,105 @@ export class SoundEngine {
   hit() {
     this.burst(this.vary(420, 0.12), 0.1, 0.34, 'bandpass', 2.2);
     this.tone(this.vary(1200, 0.1), 0.045, 0.1, 'square', 600);
+  }
+
+  /**
+   * 生物音效：按音色分类合成叫声 / 受伤 / 死亡，零音频资源。
+   * volume 为距离衰减后的系数（见 mobSoundVolume）；无音频上下文时静默 no-op。
+   */
+  mob(kind: MobSoundKind, voice: MobVoice, volume = 1) {
+    if (volume <= 0) return;
+    const v = Math.min(1, volume);
+    switch (voice) {
+      case 'zombie':
+        if (kind === 'ambient') {
+          this.tone(this.vary(95, 0.08), 0.55, 0.16 * v, 'sawtooth', 70);
+          this.burst(this.vary(240, 0.1), 0.45, 0.1 * v, 'lowpass', 0.8);
+        } else if (kind === 'hurt') {
+          this.tone(this.vary(150, 0.1), 0.2, 0.2 * v, 'sawtooth', 95);
+          this.burst(this.vary(300, 0.1), 0.15, 0.14 * v, 'lowpass', 0.8);
+        } else {
+          this.tone(this.vary(120, 0.08), 0.7, 0.22 * v, 'sawtooth', 42);
+          this.burst(this.vary(200, 0.1), 0.6, 0.16 * v, 'lowpass', 0.6);
+        }
+        return;
+      case 'skeleton':
+        if (kind === 'ambient') {
+          this.burst(this.vary(1900, 0.15), 0.05, 0.14 * v, 'highpass', 1.2);
+          setTimeout(() => this.burst(this.vary(1700, 0.15), 0.05, 0.12 * v, 'highpass', 1.2), 70);
+          setTimeout(() => this.burst(this.vary(2100, 0.15), 0.05, 0.1 * v, 'highpass', 1.2), 140);
+        } else if (kind === 'hurt') {
+          this.burst(this.vary(1800, 0.15), 0.05, 0.18 * v, 'highpass', 1.2);
+          setTimeout(() => this.burst(this.vary(1500, 0.15), 0.05, 0.14 * v, 'highpass', 1.2), 60);
+        } else {
+          this.burst(this.vary(1700, 0.15), 0.06, 0.18 * v, 'highpass', 1.2);
+          this.tone(this.vary(900, 0.1), 0.25, 0.12 * v, 'triangle', 400);
+        }
+        return;
+      case 'creeper':
+        if (kind === 'ambient') {
+          this.burst(this.vary(2600, 0.1), 0.28, 0.08 * v, 'highpass', 0.7);
+        } else if (kind === 'hurt') {
+          this.burst(this.vary(2000, 0.1), 0.18, 0.16 * v, 'highpass', 0.8);
+          this.tone(this.vary(300, 0.1), 0.12, 0.1 * v, 'square', 180);
+        } else {
+          this.burst(3200, 0.6, 0.2 * v, 'highpass', 0.6);
+          this.burst(this.vary(140, 0.1), 0.4, 0.3 * v, 'lowpass', 0.5);
+        }
+        return;
+      case 'spider':
+        if (kind === 'ambient') {
+          this.burst(this.vary(2800, 0.2), 0.04, 0.1 * v, 'bandpass', 3);
+          setTimeout(() => this.burst(this.vary(2500, 0.2), 0.04, 0.09 * v, 'bandpass', 3), 60);
+        } else if (kind === 'hurt') {
+          this.tone(this.vary(950, 0.1), 0.12, 0.14 * v, 'square', 1500);
+        } else {
+          this.tone(this.vary(1100, 0.1), 0.35, 0.16 * v, 'square', 380);
+          this.burst(this.vary(2400, 0.15), 0.2, 0.1 * v, 'bandpass', 2);
+        }
+        return;
+      case 'scorpion':
+        if (kind === 'ambient') {
+          this.tone(this.vary(2400, 0.1), 0.03, 0.1 * v, 'square');
+          setTimeout(() => this.tone(this.vary(2200, 0.1), 0.03, 0.09 * v, 'square'), 50);
+        } else if (kind === 'hurt') {
+          this.tone(this.vary(2000, 0.1), 0.06, 0.14 * v, 'square', 1200);
+        } else {
+          this.tone(this.vary(1800, 0.1), 0.25, 0.14 * v, 'square', 500);
+        }
+        return;
+      case 'beast':
+        if (kind === 'ambient') {
+          this.tone(this.vary(110, 0.08), 0.4, 0.16 * v, 'sawtooth', 80);
+          this.burst(this.vary(180, 0.1), 0.35, 0.12 * v, 'lowpass', 0.9);
+        } else if (kind === 'hurt') {
+          this.tone(this.vary(170, 0.1), 0.18, 0.2 * v, 'sawtooth', 110);
+          this.burst(this.vary(260, 0.1), 0.14, 0.14 * v, 'lowpass', 0.8);
+        } else {
+          this.tone(this.vary(130, 0.08), 0.6, 0.2 * v, 'sawtooth', 45);
+          this.burst(this.vary(170, 0.1), 0.5, 0.16 * v, 'lowpass', 0.6);
+        }
+        return;
+      case 'bird':
+        if (kind === 'ambient') {
+          this.tone(this.vary(2100, 0.12), 0.08, 0.1 * v, 'triangle', 2700);
+          setTimeout(() => this.tone(this.vary(2300, 0.12), 0.08, 0.09 * v, 'triangle', 2900), 90);
+        } else if (kind === 'hurt') {
+          this.tone(this.vary(1700, 0.1), 0.1, 0.14 * v, 'triangle', 1200);
+        } else {
+          this.tone(this.vary(1900, 0.1), 0.3, 0.14 * v, 'triangle', 700);
+        }
+        return;
+      default:
+        if (kind === 'ambient') {
+          this.burst(this.vary(500, 0.2), 0.08, 0.08 * v, 'bandpass', 1.5);
+        } else if (kind === 'hurt') {
+          this.burst(this.vary(320, 0.12), 0.12, 0.2 * v, 'lowpass', 0.8);
+        } else {
+          this.burst(this.vary(220, 0.12), 0.35, 0.2 * v, 'lowpass', 0.7);
+          this.tone(this.vary(180, 0.1), 0.3, 0.1 * v, 'sine', 70);
+        }
+    }
   }
 
   /** 进食：两段咀嚼 */
