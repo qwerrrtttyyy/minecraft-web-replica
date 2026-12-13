@@ -10,7 +10,7 @@
  * 多放一种不相干的材料就不该出菜 —— 与合成系统「多一个不相干材料就不匹配」同一口径。
  */
 
-import type { Stack, SurvivalState } from './survival';
+import { itemKey, type Stack, type SurvivalState } from './survival';
 
 /** 砧板切配表：输入物品名 → 输出物品名 */
 export const CUTTING_RECIPES: Record<string, string> = {
@@ -316,4 +316,72 @@ export function filterPotSaves(
     const id = edits.get(keyOf(p.pos[0], p.pos[1], p.pos[2]));
     return id === undefined || id === potId;
   });
+}
+
+// ---------- 玩家交互（纯逻辑；toast / 音效 / 事件由组装根的宿主补上） ----------
+
+/** 物品格的物品名；方块格或空手里没有物品名 */
+const itemNameOf = (stack: Stack | null): string | null =>
+  stack && stack.kind === 'item' && typeof stack.id === 'string' ? stack.id : null;
+
+/** 砧板交互结果 */
+export type CutResult =
+  | { ok: true; input: string; output: string }
+  | { ok: false; reason: 'empty' | 'not-cuttable' | 'full' };
+
+/**
+ * 右键砧板：把手持的 1 份可切配食材换成对应半成品。
+ * 空手 / 手持不可切配的东西 / 背包放不下时返回原因，由宿主提示玩家。
+ */
+export function useCuttingBoard(survival: SurvivalState, stack: Stack | null): CutResult {
+  const name = itemNameOf(stack);
+  if (!name || !stack) return { ok: false, reason: 'empty' };
+  const output = cutOutputOf(name);
+  if (!output) return { ok: false, reason: 'not-cuttable' };
+  if (survival.countKey(itemKey(output)) + 1 > POT_OUTPUT_LIMIT) return { ok: false, reason: 'full' };
+  if (!survival.consume(stack, 1)) return { ok: false, reason: 'empty' };
+  survival.addItem(output, 1);
+  return { ok: true, input: name, output };
+}
+
+/** 汤锅交互结果 */
+export type PotResult =
+  | { ok: true; action: 'add'; material: string; count: number }
+  | { ok: true; action: 'take'; material: string; count: number }
+  | { ok: false; reason: 'not-ingredient' | 'full' | 'nothing-to-take' };
+
+/**
+ * 右键汤锅：手持可下锅的食材则放 1 份进去；空手（或手持不可下锅的东西）则取走产出。
+ * 锅里已有产出时优先取产出，避免玩家想收菜却被「再放一份」挡住。
+ */
+export function useCookingPot(
+  survival: SurvivalState,
+  pots: CookingPots,
+  x: number,
+  y: number,
+  z: number,
+  stack: Stack | null,
+): PotResult {
+  const cell = pots.cell(x, y, z);
+  const held = itemNameOf(stack);
+  if (cell.output) {
+    const { material, count } = cell.output;
+    if (pots.takeOutput(survival, x, y, z)) return { ok: true, action: 'take', material, count };
+    return { ok: false, reason: 'full' };
+  }
+  if (held && stack) {
+    if (!isKnownPotMaterial(held)) return { ok: false, reason: 'not-ingredient' };
+    const n = pots.add(survival, x, y, z, held, 1, stack);
+    if (n > 0) return { ok: true, action: 'add', material: held, count: n };
+    return { ok: false, reason: 'full' };
+  }
+  return { ok: false, reason: 'nothing-to-take' };
+}
+
+/**
+ * 厨房宿主：玩家右键砧板 / 汤锅时调用，由组装根注入（纯逻辑之外的 toast / 音效 / 事件都在宿主里）。
+ * 返回 true 表示这次右键已被厨房消费（不再走放置 / 进食）。
+ */
+export interface KitchenHost {
+  use(kind: 'board' | 'pot', x: number, y: number, z: number, stack: Stack | null): boolean;
 }

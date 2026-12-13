@@ -28,6 +28,8 @@ import type { GameMode } from '../core/types';
 import { loadTexturePackInto } from '../gfx/texturePack';
 import { ACTION_KEYS, ACTION_LABELS, codeLabel } from '../input/keybindings';
 import type { PhotoMode } from '../photo/PhotoMode';
+import { useCookingPot, useCuttingBoard } from '../player/cooking';
+import { ITEMS } from '../player/survival';
 import { downloadSave, pickSaveFile } from '../save/save';
 import type { PanelHost } from '../services/ui/PanelHost';
 import type { CraftingHost } from '../ui/crafting';
@@ -130,7 +132,7 @@ export function wireAll(
   const { settings } = ctx;
   const { engine, input, sound, particles, postFx } = base;
   const { world, registry, sky, chunks } = worldParts;
-  const { survival, hotbar, smelting, creativeSlots } = survivalParts;
+  const { survival, hotbar, smelting, cooking, creativeSlots } = survivalParts;
   const { entities, drops, player } = entityParts;
   const {
     fire,
@@ -809,6 +811,42 @@ export function wireAll(
   events.on('trade:open', (p) => state.openTrade(p as { entityId: number; kind: 'villager' | 'trader' }));
   events.on('campfire:open', ({ x, y, z }) => state.openCampfire(x, y, z));
 
+  // ---- 农夫乐事：砧板 / 汤锅交互宿主（纯逻辑在 player/cooking.ts，这里只补表现与事件）----
+  const itemLabel = (name: string) => ITEMS[name]?.label ?? name;
+  player.kitchen = {
+    use: (kind, x, y, z, stack) => {
+      if (!survival.isSurvival) {
+        hud.toast('创造模式不需要下厨');
+        return true;
+      }
+      if (kind === 'board') {
+        const r = useCuttingBoard(survival, stack);
+        if (r.ok) {
+          events.emit('kitchen:cut', { x, y, z, input: r.input, output: r.output });
+          hud.toast(`切好了：${itemLabel(r.output)}`);
+          sound.click(700);
+        } else if (r.reason === 'empty') hud.toast('手里拿一颗食材再切');
+        else if (r.reason === 'not-cuttable') hud.toast('这个切不了');
+        else hud.toast('背包满了');
+        markDirty();
+        return true;
+      }
+      const r = useCookingPot(survival, cooking, x, y, z, stack);
+      if (r.ok && r.action === 'add') {
+        events.emit('kitchen:pot', { x, y, z, material: r.material, count: r.count });
+        hud.toast(`下锅：${itemLabel(r.material)} ×${r.count}`);
+        sound.click(520);
+      } else if (r.ok) {
+        hud.toast(`出锅：${itemLabel(r.material)} ×${r.count}`);
+        sound.click(880);
+      } else if (r.reason === 'not-ingredient') hud.toast('这个不能下锅');
+      else if (r.reason === 'full') hud.toast('放不下了');
+      else hud.toast('锅里还是空的——先放食材');
+      markDirty();
+      return true;
+    },
+  };
+
   events.on('block:break', ({ x, y, z, block }) => {
     if (registry.get(block).name === 'furnace') {
       const [input, fuel, output] = smelting.take(x, y, z);
@@ -816,6 +854,12 @@ export function wireAll(
         if (!s) continue;
         const name = s.material.startsWith('b:') ? s.material.slice(2) : `item:${s.material}`;
         drops.spawn(name, s.count, x + 0.5, y + 0.5, z + 0.5, 'furnace');
+      }
+    }
+    if (registry.get(block).name === 'cooking_pot') {
+      // 汤锅被挖掉：食材与做好的菜全部掉出来，锅本身由方块掉落表处理
+      for (const s of cooking.take(x, y, z)) {
+        drops.spawn(`item:${s.material}`, s.count, x + 0.5, y + 0.5, z + 0.5, 'cooking_pot');
       }
     }
     if (botany.isFlowerBlock(block)) {

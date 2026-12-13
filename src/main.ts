@@ -1611,7 +1611,16 @@ async function boot() {
           falling.update(dt);
         }
         smelting.tick(dt);
-        cooking.tick(dt, isPotHeated);
+        cooking.tick(dt, isPotHeated, (info) => {
+          events.emit('kitchen:cooked', {
+            x: info.x,
+            y: info.y,
+            z: info.z,
+            recipe: info.recipe.id,
+            output: info.recipe.output,
+            count: info.count,
+          });
+        });
         furnacePanel.refresh();
       } else if (mode === 'title') {
         cinematic(t);

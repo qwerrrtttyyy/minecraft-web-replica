@@ -197,6 +197,10 @@ export class Botany {
   private readonly spreadable = new Set<BlockId>();
   private readonly mushrooms = new Set<BlockId>();
   private readonly saplings = new Map<BlockId, TreeSpecies>();
+  /** 农夫乐事作物：阶段方块 → 下一阶段（成熟期映射到 null，不再生长） */
+  private readonly crops = new Map<BlockId, BlockId | null>();
+  /** 沃土 id（作物种在沃土上生长概率翻倍；未注册时为 0） */
+  private readonly richSoil: BlockId;
   private readonly aquatic = new Set<BlockId>();
   private readonly columns = new Set<BlockId>();
   /** 攀爬植物：藤蔓 / 常春藤，向下垂挂或沿墙横爬，共享整条储能 */
@@ -274,6 +278,17 @@ export class Botany {
       fern: byName('fern'),
       tallFern: byName('tall_fern'),
     };
+
+    this.richSoil = byName('rich_soil');
+    // 四种作物各 3 个生长阶段：stage0 → stage1 → stage2（成熟期不再生长）
+    for (const crop of ['tomato', 'cabbage', 'onion', 'corn']) {
+      const s0 = byName(`${crop}_stage0`);
+      const s1 = byName(`${crop}_stage1`);
+      const s2 = byName(`${crop}_stage2`);
+      if (s0 && s1) this.crops.set(s0, s1);
+      if (s1 && s2) this.crops.set(s1, s2);
+      if (s2) this.crops.set(s2, null);
+    }
 
     const flowerNames = [
       'poppy',
@@ -1106,6 +1121,10 @@ export class Botany {
       if (!this.supported(id, x, y, z)) return this.decay(x, y, z, id);
       return this.tickWheat(x, y, z, id, daylight) || this.tickCrossbreed(x, y, z);
     }
+    if (this.crops.has(id)) {
+      if (!this.supported(id, x, y, z)) return this.decay(x, y, z, id);
+      return this.tickCrop(x, y, z, id, daylight);
+    }
     if (id === this.id.berryBush || id === this.id.berryBushRipe) {
       if (!this.supported(id, x, y, z)) return this.decay(x, y, z, id);
       return this.tickBerry(x, y, z, id, daylight) || this.tickCrossbreed(x, y, z);
@@ -1356,6 +1375,19 @@ export class Botany {
 
   // ---------- 规则：作物 / 浆果 / 南瓜 ----------
 
+  /**
+   * 农夫乐事作物：光照 ≥ 9 且概率命中才进入下一阶段。
+   * 沃土上的生长概率是普通土壤的两倍（0.44 vs 0.22，与小麦同口径）。
+   */
+  private tickCrop(x: number, y: number, z: number, id: BlockId, daylight: number): boolean {
+    const next = this.crops.get(id);
+    if (!next) return false; // 成熟期（或未注册）不再生长
+    if (this.lightAt(x, y, z, daylight) < 9) return false;
+    const rich = this.world.getBlock(x, y - 1, z) === this.richSoil;
+    if (this.rng() > scaledChance(rich ? 0.44 : 0.22, this.env)) return false;
+    return this.grow(x, y, z, next, 'grow', x, y, z, id);
+  }
+
   private tickWheat(x: number, y: number, z: number, id: BlockId, daylight: number): boolean {
     // 莓穗等耐阴品系把生长光照门槛从 9 降到 6
     const strainId = this.strainAt(x, y, z);
@@ -1470,7 +1502,7 @@ export class Botany {
   }
 
   private isSoil(id: BlockId): boolean {
-    return id === this.id.grass || id === this.id.dirt || id === this.id.podzol;
+    return id === this.id.grass || id === this.id.dirt || id === this.id.podzol || (this.richSoil !== 0 && id === this.richSoil);
   }
 
   private pickNeighbor(x: number, z: number): [number, number] {

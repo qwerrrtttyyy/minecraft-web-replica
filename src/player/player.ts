@@ -19,6 +19,7 @@ import { COMPOST_VALUES, COMPOSTER_ID, harvestOf as composterHarvest, nextId as 
 import { rollDrops } from '../world/drops';
 import type { RayHit, World } from '../world/world';
 import { attackTimeOf, isCritical, knockbackOf } from './combatRules';
+import type { KitchenHost } from './cooking';
 import { INTERACTIVE_BLOCK } from './crafting';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
 import { heldToolId, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
@@ -153,6 +154,11 @@ export class Player implements System, PhysicsBody {
   daylight = 1;
   /** 掉落管理器由组装根注入；未注入时 collectDrops 不生成可见掉落物 */
   dropManager: DropManager | null = null;
+  /**
+   * 厨房宿主（砧板切配 / 汤锅下锅与出锅）由组装根注入；未注入时厨房方块不拦截右键。
+   */
+  kitchen: KitchenHost | null = null;
+
   /**
    * 箭矢 / 投射物管理器由组装根注入。opts 供弓蓄力（初速）与投掷物（重力 / 击退 / 贴图）使用；
    * 未传时保持原有满蓄弓箭口径。
@@ -823,6 +829,8 @@ export class Player implements System, PhysicsBody {
     if (this.tryFeedEntity()) return;
     // 交易：对准村民 / 流浪商人右键打开交易面板（优先于放置方块，避免误放）
     if (this.tryTrade()) return;
+    if (this.tryKitchen()) return;
+    if (this.tryKitchen()) return;
     const stack = this.selectedStack();
     // 插件（如护甲右键穿戴）可声明已处理，截断默认放置 / 进食流程
     if (stack && resolveUseItem(this.extensions, stack)) return;
@@ -910,6 +918,19 @@ export class Player implements System, PhysicsBody {
     this.sound.click(880);
     this.survival.exhaust(RANGED.bowExhaust);
     this.events.emit('bow:shoot', { x: this.tmpEye.x, y: this.tmpEye.y, z: this.tmpEye.z });
+  }
+
+  /**
+   * 厨房方块（砧板 / 汤锅）：交给组装根注入的厨房宿主处理。
+   * 命中厨房方块时这次右键一律由厨房消费，避免手里的方块被「放置」到砧板 / 汤锅上。
+   */
+  private tryKitchen(): boolean {
+    const hit = this.target;
+    if (!hit || !this.kitchen) return false;
+    const name = this.registry.get(this.world.getBlock(hit.x, hit.y, hit.z)).name;
+    if (name !== 'cutting_board' && name !== 'cooking_pot') return false;
+    const kind = name === 'cutting_board' ? 'board' : 'pot';
+    return this.kitchen.use(kind, hit.x, hit.y, hit.z, this.selectedStack() ?? null);
   }
 
   /** 手持可堆肥物投放 / 空手从成熟桶取肥；返回是否处理了这次右键 */
