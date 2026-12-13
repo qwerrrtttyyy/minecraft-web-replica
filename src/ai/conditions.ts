@@ -1,4 +1,5 @@
 import type { NodeConfig } from './BehaviorTree';
+import type { Memory } from './memory';
 import type { TickContext } from './Node';
 import { cfg, Node, NodeStatus } from './Node';
 import { Perception } from './Perception';
@@ -163,6 +164,140 @@ export class CanReach extends Node {
   }
   tick(ctx: TickContext): NodeStatus {
     return new Perception(ctx.world).canReach(ctx.entity, this.x, this.y, this.z)
+      ? NodeStatus.Success
+      : NodeStatus.Failure;
+  }
+}
+
+/** 目标在视野内且无遮挡（目标 = player 或黑板键）→ Success。 */
+export class CanSeeTarget extends Node {
+  readonly target: string;
+  readonly blackboardKey: string;
+  readonly maxDist: number;
+  constructor(config: NodeConfig | string = 'player', maxDist?: number) {
+    super();
+    if (typeof config === 'object' && config !== null) {
+      this.target = cfg(config, 'target', 'player');
+      this.blackboardKey = cfg(config, 'blackboardKey', 'target');
+      this.maxDist = cfg(config, 'maxDist', 24);
+    } else {
+      this.target = config;
+      this.blackboardKey = 'target';
+      this.maxDist = maxDist ?? 24;
+    }
+  }
+  tick(ctx: TickContext): NodeStatus {
+    const pos =
+      this.target === 'player'
+        ? ctx.playerPos
+        : ctx.blackboard.get<{ x: number; y: number; z: number }>(this.blackboardKey);
+    if (!pos) return NodeStatus.Failure;
+    const perception = ctx.perception ?? new Perception(ctx.world);
+    return perception.canSee(ctx.entity, { pos }, this.maxDist) ? NodeStatus.Success : NodeStatus.Failure;
+  }
+}
+
+/** 记忆中存在指定条目 → Success。 */
+export class HasMemory extends Node {
+  readonly kind: 'threat' | 'interest' | 'damage';
+  readonly key: string;
+  constructor(config: NodeConfig | string = 'threat', key?: string) {
+    super();
+    if (typeof config === 'object' && config !== null) {
+      this.kind = cfg(config, 'kind', 'threat');
+      this.key = cfg(config, 'key', 'player');
+    } else {
+      this.kind = config as 'threat' | 'interest' | 'damage';
+      this.key = key ?? 'player';
+    }
+  }
+  tick(ctx: TickContext): NodeStatus {
+    const memory = ctx.memory ?? ctx.blackboard.get<Memory>('memory');
+    if (!memory) return NodeStatus.Failure;
+    return memory.recall(this.kind, this.key) ? NodeStatus.Success : NodeStatus.Failure;
+  }
+}
+
+/** 记忆置信度高于阈值 → Success。 */
+export class MemoryFresh extends Node {
+  readonly kind: 'threat' | 'interest' | 'damage';
+  readonly key: string;
+  readonly minConfidence: number;
+  constructor(config: NodeConfig | number = 0.2) {
+    super();
+    if (typeof config === 'object' && config !== null) {
+      this.kind = cfg(config, 'kind', 'threat');
+      this.key = cfg(config, 'key', 'player');
+      this.minConfidence = cfg(config, 'minConfidence', 0.2);
+    } else {
+      this.kind = 'threat';
+      this.key = 'player';
+      this.minConfidence = config;
+    }
+  }
+  tick(ctx: TickContext): NodeStatus {
+    const memory = ctx.memory ?? ctx.blackboard.get<Memory>('memory');
+    if (!memory) return NodeStatus.Failure;
+    const entry = memory.recall(this.kind, this.key);
+    if (!entry) return NodeStatus.Failure;
+    return entry.confidence >= this.minConfidence ? NodeStatus.Success : NodeStatus.Failure;
+  }
+}
+
+/** 当前目标与给定目标一致 → Success。 */
+export class GoalIs extends Node {
+  readonly goal: string;
+  constructor(config: NodeConfig | string = 'wander') {
+    super();
+    this.goal = typeof config === 'object' && config !== null ? cfg(config, 'goal', 'wander') : config;
+  }
+  tick(ctx: TickContext): NodeStatus {
+    return ctx.blackboard.get<string>('goal') === this.goal ? NodeStatus.Success : NodeStatus.Failure;
+  }
+}
+
+/** 玩家在视野扇形内 → Success。 */
+export class InFov extends Node {
+  tick(ctx: TickContext): NodeStatus {
+    const perception = ctx.perception ?? new Perception(ctx.world);
+    return perception.inFov(ctx.entity, { pos: ctx.playerPos }) ? NodeStatus.Success : NodeStatus.Failure;
+  }
+}
+
+/** 半径内同类数量 ≥ count → Success。 */
+export class NearbyCount extends Node {
+  readonly count: number;
+  readonly typeId: string;
+  constructor(config: NodeConfig | number = 1) {
+    super();
+    if (typeof config === 'object' && config !== null) {
+      this.count = cfg(config, 'count', 1);
+      this.typeId = cfg(config, 'typeId', '');
+    } else {
+      this.count = config;
+      this.typeId = '';
+    }
+  }
+  tick(ctx: TickContext): NodeStatus {
+    const nearby = ctx.sensors?.nearby ?? [];
+    let n = 0;
+    for (const e of nearby) if (!this.typeId || e.typeId === this.typeId) n++;
+    return n >= this.count ? NodeStatus.Success : NodeStatus.Failure;
+  }
+}
+
+/** 附近有危险方块（岩浆 / 火）→ Success。 */
+export class HazardNearby extends Node {
+  tick(ctx: TickContext): NodeStatus {
+    return ctx.sensors?.hazard.hazardNear === true ? NodeStatus.Success : NodeStatus.Failure;
+  }
+}
+
+/** 头顶有遮蔽（阴凉处）→ Success。 */
+export class IsShaded extends Node {
+  tick(ctx: TickContext): NodeStatus {
+    const { x, y, z } = ctx.entity.pos;
+    return ctx.world.isSolidAt(Math.floor(x), Math.floor(y) + 2, Math.floor(z))
       ? NodeStatus.Success
       : NodeStatus.Failure;
   }

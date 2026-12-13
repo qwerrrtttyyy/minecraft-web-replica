@@ -1,4 +1,8 @@
 import type { Blackboard } from './Blackboard';
+import type { Locomotion } from './locomotion';
+import type { Memory } from './memory';
+import type { Perception } from './Perception';
+import type { SensorSnapshot } from './sensors';
 
 /** 行为树节点执行状态。 */
 export enum NodeStatus {
@@ -13,11 +17,17 @@ export interface TickContext {
     id: number;
     pos: { x: number; y: number; z: number };
     type: { id: string };
+    /** 朝向（弧度）：有朝向时感知层才做 FOV 限制，缺省视为全向可见 */
+    yaw?: number;
   }>;
   world: Readonly<{
     getBlock(x: number, y: number, z: number): number;
     isSolidAt(x: number, y: number, z: number): boolean;
     surfaceHeight(x: number, z: number): number;
+    /** 可选：液体判定（危险评估用，缺省视为非液体） */
+    isLiquid?(x: number, y: number, z: number): boolean;
+    /** 可选：危险方块判定（岩浆 / 火，缺省视为无危险） */
+    isHazard?(x: number, y: number, z: number): boolean;
   }>;
   playerPos: { x: number; y: number; z: number };
   /** 行星拓扑的最短水平位移；缺省为普通坐标差（旧测试 / 无限世界）。 */
@@ -32,6 +42,16 @@ export interface TickContext {
   api: unknown;
   blackboard: Blackboard;
   dt: number;
+  /** 感知快照（可选；由 AIService 每 tick 就地填充） */
+  sensors?: SensorSnapshot;
+  /** 实体记忆（可选；由 AIService 维护 TTL 与衰减） */
+  memory?: Memory;
+  /** 感知视图（可选；由 AIService 注入，避免节点各自 new Perception） */
+  perception?: Perception;
+  /** 运动层（可选；由 AIService 注入，寻路类节点共用） */
+  locomotion?: Locomotion;
+  /** 游戏内累计时间（秒）：重规划预算等时间相关逻辑使用 */
+  time?: number;
 }
 
 /** 行为树节点基类。子类仅实现 tick，不直接 import three / World / DOM。 */
