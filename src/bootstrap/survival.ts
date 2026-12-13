@@ -2,14 +2,14 @@
  * 生存层：生存状态、快捷栏、熔炉。
  */
 
-import { SurvivalState } from '../player/survival';
-import { Smelting } from '../player/smelting';
-import type { BootstrapCtx } from './ctx';
-import type { WorldParts } from './world';
 import type { GameMode } from '../core/types';
 import type { HotbarState } from '../player/player';
+import { Smelting } from '../player/smelting';
 import type { Stack } from '../player/survival';
+import { SurvivalState } from '../player/survival';
 import type { SaveData } from '../save/save';
+import type { BootstrapCtx } from './ctx';
+import type { WorldParts } from './world';
 
 export interface SurvivalParts {
   survival: SurvivalState;
@@ -23,11 +23,7 @@ export interface SurvivalBuildInput {
   gameMode: GameMode;
 }
 
-export function buildSurvival(
-  ctx: BootstrapCtx,
-  worldParts: WorldParts,
-  input: SurvivalBuildInput,
-): SurvivalParts {
+export function buildSurvival(ctx: BootstrapCtx, worldParts: WorldParts, input: SurvivalBuildInput): SurvivalParts {
   const { registry, idOf } = worldParts;
   const { saved, gameMode } = input;
 

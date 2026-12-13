@@ -5,21 +5,23 @@
  * 因此本模块不依赖 settings；downstream 通过 BootstrapCtx.settings 获取。
  */
 
-import { createOrientationGate } from '../ui/orientationGate';
+import { SoundEngine } from '../audio/sound';
 import { Engine } from '../core/engine';
-import { createServices, TOKENS } from '../services';
+import { TextureAtlas } from '../gfx/atlas';
+import { Particles } from '../gfx/particles';
 import { PostFX } from '../gfx/postFx';
 import { QualityGovernor } from '../gfx/qualityGovernor';
-import { Particles } from '../gfx/particles';
 import { WeatherParticles } from '../gfx/weatherParticles';
-import { TextureAtlas } from '../gfx/atlas';
-import { SoundEngine } from '../audio/sound';
+import { Input } from '../input/input';
+import { createServices, TOKENS } from '../services';
+import { createOrientationGate } from '../ui/orientationGate';
 import { WasmRuntime } from '../wasm/runtime';
 
 export interface BaseParts {
   engine: Engine;
   services: ReturnType<typeof createServices>;
   atlas: TextureAtlas;
+  input: Input;
   sound: SoundEngine;
   postFx: PostFX;
   qualityGovernor: QualityGovernor;
@@ -62,18 +64,14 @@ export function buildBase(app: HTMLElement): BaseParts {
   const { container, events, plugins, extensions, perf, scheduler } = createServices();
   const atlas = new TextureAtlas();
   const sound = new SoundEngine();
-  const postFx = new PostFX(
-    engine.renderer,
-    engine.scene,
-    engine.camera,
-    engine.aaMode === 'msaa' ? 4 : 0
-  );
+  const postFx = new PostFX(engine.renderer, engine.scene, engine.camera, engine.aaMode === 'msaa' ? 4 : 0);
   engine.setPostFx(postFx);
 
   const schedParam = qs.get('sched');
   scheduler.setBudget(schedParam === null ? 12 : Math.max(0, Math.min(60, Number(schedParam) || 0)));
 
   const isMobile = engine.isMobile;
+  const input = new Input(engine.renderer.domElement, isMobile);
   const qualityGovernor = new QualityGovernor({
     targetFps: 120,
     maxTargetFps: isMobile ? 60 : 240,
@@ -103,6 +101,7 @@ export function buildBase(app: HTMLElement): BaseParts {
     engine,
     services: { container, events, plugins, extensions, perf, scheduler },
     atlas,
+    input,
     sound,
     postFx,
     qualityGovernor,

@@ -7,37 +7,35 @@
  * 阶段按 settings 设定。
  */
 
-import { AIR } from '../world/blocks';
-import { FireSystem, isHeatBlock } from '../world/fire';
-import { WarmthSystem } from '../world/warmth';
-import { ColdSystem } from '../world/cold';
-import { HeatSystem } from '../world/heat';
-import { AriditySystem } from '../world/aridity';
-import { DesertHeatSystem } from '../world/desertHeat';
-import { WeatherSystem } from '../world/weatherSystem';
-import { ColdWaveSystem } from '../world/coldWave';
-import { HeatWaveSystem } from '../world/heatWave';
-import { DustStormSystem } from '../world/dustStorm';
-import { SandStormSystem } from '../world/sandStorm';
-import { GeologySystem } from '../world/geology';
-import { WindSystem } from '../world/wind';
-import { Botany } from '../world/botany';
-import { FlowerParticles } from '../gfx/flowerParticles';
-import { GeoWriteQueue } from '../world/geoHazards';
-import { environmentPenalty } from '../world/cold';
-import { altitudeColdPenalty } from '../world/altitude';
-import { seasonAt } from '../world/ecology';
-import { classifyZone, type GeoWrite } from '../world/geoHazards';
 import { DESERT_BIOMES } from '../core/desertTuning';
-import { DESERT_PLANT_RULES } from '../world/desertPlantRules';
 import { GEO } from '../core/tuning';
-import type { BootstrapCtx } from './ctx';
-import type { BaseParts } from './base';
-import type { WorldParts } from './world';
-import type { SurvivalParts } from './survival';
-import type { EntityParts } from './entities';
+import { FlowerParticles } from '../gfx/flowerParticles';
 import type { SaveData } from '../save/save';
 import type { DamageKind } from '../services/plugins/extensions';
+import { altitudeColdPenalty } from '../world/altitude';
+import { AriditySystem } from '../world/aridity';
+import { AIR } from '../world/blocks';
+import { Botany } from '../world/botany';
+import { ColdSystem, environmentPenalty } from '../world/cold';
+import { ColdWaveSystem } from '../world/coldWave';
+import { DesertHeatSystem } from '../world/desertHeat';
+import { DESERT_PLANT_RULES } from '../world/desertPlantRules';
+import { DustStormSystem } from '../world/dustStorm';
+import { seasonAt } from '../world/ecology';
+import { FireSystem, isHeatBlock } from '../world/fire';
+import { classifyZone, type GeoWrite, GeoWriteQueue } from '../world/geoHazards';
+import { GeologySystem } from '../world/geology';
+import { HeatSystem } from '../world/heat';
+import { HeatWaveSystem } from '../world/heatWave';
+import { SandStormSystem } from '../world/sandStorm';
+import { WarmthSystem } from '../world/warmth';
+import { WeatherSystem } from '../world/weatherSystem';
+import { WindSystem } from '../world/wind';
+import type { BaseParts } from './base';
+import type { BootstrapCtx } from './ctx';
+import type { EntityParts } from './entities';
+import type { SurvivalParts } from './survival';
+import type { WorldParts } from './world';
 
 export interface SystemParts {
   fire: FireSystem;
@@ -95,10 +93,10 @@ export function buildSystems(
   let weather!: WeatherSystem;
 
   /** 各灾害强度闭包（由对应系统更新，供其他系统 observe 读取） */
-  let coldWaveIntensityValue = 0;
-  let heatWaveIntensityValue = 0;
-  let dustStormIntensityValue = 0;
-  let sandStormIntensityValue = 0;
+  const coldWaveIntensityValue = 0;
+  const heatWaveIntensityValue = 0;
+  const dustStormIntensityValue = 0;
+  const sandStormIntensityValue = 0;
   const coldWaveIntensity = () => coldWaveIntensityValue;
   const heatWaveIntensity = () => heatWaveIntensityValue;
   const dustStormIntensity = () => dustStormIntensityValue;
@@ -193,7 +191,9 @@ export function buildSystems(
       temperature: generator.columnInfo?.(Math.floor(playerPos().x), Math.floor(playerPos().z))?.temperature ?? 0,
       daylight: skyDaylight(),
       sheltered: isSheltered(),
-      inWater: registry.get(world.getBlock(Math.floor(playerPos().x), Math.floor(playerPos().y + 1), Math.floor(playerPos().z))).liquid,
+      inWater: registry.get(
+        world.getBlock(Math.floor(playerPos().x), Math.floor(playerPos().y + 1), Math.floor(playerPos().z)),
+      ).liquid,
       enabled: settings.weather,
       wave: heatWaveIntensity(),
     }),
@@ -205,10 +205,14 @@ export function buildSystems(
   const aridity = new AriditySystem({
     survival,
     observe: () => ({
-      arid: ['wasteland', 'dead_forest', 'salt_flat'].includes(generator.biomeAt?.(Math.floor(playerPos().x), Math.floor(playerPos().z)) ?? ''),
+      arid: ['wasteland', 'dead_forest', 'salt_flat'].includes(
+        generator.biomeAt?.(Math.floor(playerPos().x), Math.floor(playerPos().z)) ?? '',
+      ),
       daylight: skyDaylight(),
       sheltered: isSheltered(),
-      inWater: registry.get(world.getBlock(Math.floor(playerPos().x), Math.floor(playerPos().y + 1), Math.floor(playerPos().z))).liquid,
+      inWater: registry.get(
+        world.getBlock(Math.floor(playerPos().x), Math.floor(playerPos().y + 1), Math.floor(playerPos().z)),
+      ).liquid,
       enabled: settings.weather,
       storm: dustStormIntensity(),
     }),
@@ -220,13 +224,19 @@ export function buildSystems(
       desert: DESERT_BIOMES.includes(generator.biomeAt?.(Math.floor(playerPos().x), Math.floor(playerPos().z)) ?? ''),
       daylight: skyDaylight(),
       sheltered: isSheltered(),
-      inWater: registry.get(world.getBlock(Math.floor(playerPos().x), Math.floor(playerPos().y + 1), Math.floor(playerPos().z))).liquid,
+      inWater: registry.get(
+        world.getBlock(Math.floor(playerPos().x), Math.floor(playerPos().y + 1), Math.floor(playerPos().z)),
+      ).liquid,
       enabled: settings.weather,
       storm: sandStormIntensity(),
     }),
   });
 
-  const wind = new WindSystem({ seed, getTime: () => ({ dayCount: skyDayCount() }), season: (day: number) => seasonAt(day) });
+  const wind = new WindSystem({
+    seed,
+    getTime: () => ({ dayCount: skyDayCount() }),
+    season: (day: number) => seasonAt(day),
+  });
 
   const botany = new Botany(world, registry, seed, events, { isMobile: base.isMobile });
   for (const rule of DESERT_PLANT_RULES) botany.registerRule(rule);
@@ -274,10 +284,18 @@ export function buildSystems(
     botany,
     flowerParticles,
     geoQueue,
-    get geoTransient() { return geoTransient; },
-    set geoTransient(v) { geoTransient = v; },
-    get geoDamageAcc() { return { value: geoDamageAccValue }; },
-    set geoDamageAcc(v) { geoDamageAccValue = v.value; },
+    get geoTransient() {
+      return geoTransient;
+    },
+    set geoTransient(v) {
+      geoTransient = v;
+    },
+    get geoDamageAcc() {
+      return { value: geoDamageAccValue };
+    },
+    set geoDamageAcc(v) {
+      geoDamageAccValue = v.value;
+    },
     applyGeoWrite,
     enqueueGeoWrites,
     coldWaveIntensity,

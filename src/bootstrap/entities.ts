@@ -5,16 +5,7 @@
  * isBlocked / setFalling），因此同一模块构建并完成交叉引用。
  */
 
-import { EntityManager } from '../entity/entity';
 import { AIService } from '../ai/AIService';
-import { registerBasketball } from '../entity/basketball';
-import { buildBasketball } from '../entity/models';
-import { DropManager } from '../entity/droppedItem';
-import { ArrowManager } from '../entity/projectile';
-import { FallingSystem } from '../entity/falling';
-import { PrimedTnt } from '../entity/tnt';
-import { Player } from '../player/player';
-import { boxIntersectsBlock } from '../player/physics';
 import {
   beeBehavior,
   crabBehavior,
@@ -35,10 +26,19 @@ import {
   zombieBehavior,
 } from '../ai/behaviors';
 import { NEW_MOBS } from '../core/tuning';
-import type { BootstrapCtx } from './ctx';
+import { registerBasketball } from '../entity/basketball';
+import { DropManager } from '../entity/droppedItem';
+import { EntityManager } from '../entity/entity';
+import { FallingSystem } from '../entity/falling';
+import { buildBasketball } from '../entity/models';
+import { ArrowManager } from '../entity/projectile';
+import type { PrimedTnt } from '../entity/tnt';
+import { boxIntersectsBlock } from '../player/physics';
+import { Player } from '../player/player';
 import type { BaseParts } from './base';
-import type { WorldParts } from './world';
+import type { BootstrapCtx } from './ctx';
 import type { SurvivalParts } from './survival';
+import type { WorldParts } from './world';
 
 export interface EntityParts {
   entities: EntityManager;

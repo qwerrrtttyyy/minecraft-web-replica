@@ -2,18 +2,18 @@
  * 世界层：方块注册表、图表（复用 base.atlas）、生成器、世界、区块管理器、天空。
  */
 
-import { BlockRegistry, registerBuiltinBlocks } from '../world/blocks';
-import { DefaultGenerator } from '../world/generator';
-import { World } from '../world/world';
-import { PlanetJourney } from '../world/planet';
-import { ChunkManager, type ChunkManagerOptions } from '../world/chunkManager';
 import { Sky } from '../gfx/sky';
-import type { WorldType, TerrainMode } from '../world/worldTypes';
-import type { WorldDescriptor } from '../world/planet';
 import type { SaveData } from '../save/save';
 import { TOKENS } from '../services';
-import type { BootstrapCtx } from './ctx';
+import { BlockRegistry, registerBuiltinBlocks } from '../world/blocks';
+import { ChunkManager, type ChunkManagerOptions } from '../world/chunkManager';
+import { DefaultGenerator } from '../world/generator';
+import type { WorldDescriptor } from '../world/planet';
+import { PlanetJourney } from '../world/planet';
+import { World } from '../world/world';
+import type { TerrainMode, WorldType } from '../world/worldTypes';
 import type { BaseParts } from './base';
+import type { BootstrapCtx } from './ctx';
 
 export interface WorldParts {
   registry: BlockRegistry;
@@ -37,11 +37,7 @@ export interface WorldBuildInput {
   chunkOpts: ChunkManagerOptions;
 }
 
-export function buildWorld(
-  ctx: BootstrapCtx,
-  base: BaseParts,
-  input: WorldBuildInput,
-): WorldParts {
+export function buildWorld(ctx: BootstrapCtx, base: BaseParts, input: WorldBuildInput): WorldParts {
   const { engine, services } = ctx;
   const { atlas, isMobile } = base;
   const { seed, worldType, terrainMode, worldDescriptor, saved, renderDistance, chunkOpts } = input;
@@ -67,19 +63,12 @@ export function buildWorld(
     world.stageEdits(saved.palette, saved.edits);
   }
 
-  const chunks = new ChunkManager(
-    world,
-    engine.scene,
-    atlas,
-    services.events,
-    renderDistance,
-    {
-      ...chunkOpts,
-      mobile: chunkOpts.mobile ?? isMobile,
-      camera: chunkOpts.camera ?? engine.camera,
-      packedLighting: chunkOpts.packedLighting ?? true,
-    },
-  );
+  const chunks = new ChunkManager(world, engine.scene, atlas, services.events, renderDistance, {
+    ...chunkOpts,
+    mobile: chunkOpts.mobile ?? isMobile,
+    camera: chunkOpts.camera ?? engine.camera,
+    packedLighting: chunkOpts.packedLighting ?? true,
+  });
 
   const sky = new Sky(engine.scene, engine.camera, () => chunks.renderDistance, services.events, isMobile);
   if (saved) {
