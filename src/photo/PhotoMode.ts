@@ -143,6 +143,20 @@ export class PhotoMode implements System {
     this.overlay = document.createElement('div');
     this.overlay.id = 'photo-overlay';
     this.overlay.className = 'photo-overlay';
+    // 触屏没有 WASD / 滚轮：提示必须换成摇杆 / 按钮 / 拖动的说法，
+    // 否则移动端玩家会照着不存在的按键操作。
+    const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    const hintLines = coarse
+      ? [
+          '左摇杆平移 · 跳跃 / 潜行按钮升降 · 右侧拖动转向',
+          '顶部按钮切换时刻 / 天气 / 水印，点「拍摄」保存',
+          '自由相机：已加载区域内',
+        ]
+      : [
+          'WASD 平移 · 空格 / Shift 升降 · 拖动转向 · 滚轮调整 FOV',
+          'T 时刻 · Y 天气 · S 水印 · 回车拍摄 · P / Esc 退出',
+          '自由相机：已加载区域内',
+        ];
     // 显示态交给 CSS：默认 display:none，enter() 加 .photo-visible 才切回 flex
     this.overlay.innerHTML = `
       <div class="photo-info mc-panel">
@@ -160,11 +174,7 @@ export class PhotoMode implements System {
         <button type="button" data-photo-action="fovPlus" aria-label="放大视场角">+</button>
         <button type="button" data-photo-action="exit">退出</button>
       </div>
-      <div class="photo-hints mc-panel">
-        <div>WASD 平移 · 空格 / Shift 升降 · 拖动转向 · 滚轮调整 FOV</div>
-        <div>T 时刻 · Y 天气 · S 水印 · 回车拍摄 · P / Esc 退出</div>
-        <div>自由相机：已加载区域内</div>
-      </div>`;
+      <div class="photo-hints mc-panel">${hintLines.map((t) => `<div>${t}</div>`).join('')}</div>`;
     opts.uiRoot.appendChild(this.overlay);
     this.infoCoords = this.overlay.querySelector('[data-photo="coords"]')!;
     this.infoPlace = this.overlay.querySelector('[data-photo="place"]')!;

@@ -110,13 +110,19 @@
     max-width: 60vw;
   }
   #photo-overlay .photo-actions button {
-    min-width: 64px;
+    /* 横屏 390px 高时 7 个按钮必须排成一行：原 64px 最小宽 + 24px 内边距会挤成
+       三行（-/+ 与退出被甩到下面）。文字按钮按内容收窄，高度仍保证 44px 触控。 */
+    min-width: 0;
     min-height: 44px;
-    padding: 10px 12px;
+    padding: 8px 10px;
+    font-size: 12px;
   }
   #photo-enter {
+    /* 触屏：放到右上角图标行下方。原先 bottom:118px 会与右侧动作键（跳/放置）重叠，
+       横屏 390px 高时尤其明显，点击摄影会误触跳跃。 */
+    top: 60px;
     right: 10px;
-    bottom: 118px;
+    bottom: auto;
     min-height: 48px;
     padding: 10px 12px;
   }

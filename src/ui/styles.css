@@ -208,6 +208,9 @@ img {
 .overlay {
   position: absolute;
   inset: 0;
+  /* 必须高于标题屏内容（.title-inner 为 z-index:1）：否则从标题屏打开设置 / 关于页时，
+     标题按钮会画在遮罩之上并拦截点击，表现为「面板可见但按钮悬停无效」。 */
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -252,6 +255,11 @@ img {
 }
 .crafting-head .panel-title {
   margin: 0;
+}
+.crafting-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .crafting-body {
   display: flex;
@@ -1155,6 +1163,18 @@ img {
 .menu-row .mc-btn {
   flex: 1;
 }
+/* 菜单次级入口（操作说明/方块库/设置/工作台/按键设置）：三列网格，
+   避免窄按钮把中文标题竖排。 */
+.menu-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.menu-grid .mc-btn {
+  white-space: nowrap;
+  padding-left: 6px;
+  padding-right: 6px;
+}
 .menu-new-world {
   display: flex;
   gap: 8px;
@@ -1336,6 +1356,9 @@ img {
   min-height: 120px;
 }
 .palette-cell {
+  /* 数量角标 .palette-count 用绝对定位，必须以格子为参照；
+     缺这一行时角标会挂到 .mc-panel 上（曾出现“x2”飘在面板右下角）。 */
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;

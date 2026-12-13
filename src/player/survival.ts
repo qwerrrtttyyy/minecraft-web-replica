@@ -100,6 +100,10 @@ export const ITEMS: Record<string, ItemDefinition> = {
   cooked_beef: foodDef('cooked_beef', { label: '熟牛肉', tile: 'cooked_beef' }),
   cooked_porkchop: foodDef('cooked_porkchop', { label: '熟猪排', tile: 'cooked_porkchop' }),
   cooked_rabbit: foodDef('cooked_rabbit', { label: '熟兔肉', tile: 'cooked_rabbit' }),
+  // 螃蟹掉落：食物数值早在 core/tuning.ts 登记、图集也有贴图，但物品表漏登，
+  // 导致 JEI / 合成 / 营火面板取不到图标与中文名（显示破图 + 英文 id）。
+  crab_leg: foodDef('crab_leg', { label: '蟹腿', tile: 'crab_leg' }),
+  cooked_crab_leg: foodDef('cooked_crab_leg', { label: '烤蟹腿', tile: 'cooked_crab_leg' }),
   // v1.7.0 重点株特化产物：野蒜与玫瑰果及其合成菜式
   garlic: foodDef('garlic', { label: '大蒜', tile: 'garlic' }),
   rose_hips: { name: 'rose_hips', label: '玫瑰果', tile: 'rose_hips' },

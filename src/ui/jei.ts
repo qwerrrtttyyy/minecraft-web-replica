@@ -1,7 +1,7 @@
 import type { TextureAtlas } from '../gfx/atlas';
 import { expandMaterial, JEIIndex, type JEIRecipeView, jeiKindLabel, type MaterialId, searchJEI } from '../player/jei';
-import { ITEMS } from '../player/survival';
 import type { BlockRegistry } from '../world/blocks';
+import { materialIcon, materialLabel } from './materialView';
 
 /**
  * JEI 物品管理器面板（实验性玩法）。
@@ -199,25 +199,14 @@ export class JeiPanel {
   private iconOf(material: MaterialId): string {
     const cached = this.iconCache.get(material);
     if (cached !== undefined) return cached;
-    let url = '';
-    if (material.startsWith('item:')) {
-      const item = ITEMS[material.slice(5)];
-      if (item) url = this.atlas.itemIcon(item.tile, 48).toDataURL();
-    } else {
-      const def = this.registry.byNameGet(material);
-      if (def) url = this.atlas.icon(def, 48).toDataURL();
-    }
+    const url = materialIcon(material, this.atlas, this.registry);
     this.iconCache.set(material, url);
     return url;
   }
 
   /** 材料 → 显示名 */
   private labelOf(material: MaterialId): string {
-    if (material.startsWith('item:')) {
-      const item = ITEMS[material.slice(5)];
-      return item ? item.label : material;
-    }
-    return this.registry.byNameGet(material)?.label ?? material;
+    return materialLabel(material, this.registry);
   }
 }
 

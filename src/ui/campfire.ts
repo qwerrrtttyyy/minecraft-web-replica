@@ -4,6 +4,7 @@ import { smeltOutputOf } from '../player/smelting';
 import { ITEMS } from '../player/survival';
 import type { BlockRegistry } from '../world/blocks';
 import type { CraftingHost } from './crafting';
+import { materialIcon, materialLabel } from './materialView';
 
 /**
  * 营火「直接烤」界面（PR4 营火部分）。
@@ -264,23 +265,12 @@ export class CampfirePanel {
   private iconOf(material: MaterialId): string {
     const cached = this.iconCache.get(material);
     if (cached) return cached;
-    let url = '';
-    if (material.startsWith('item:')) {
-      const item = ITEMS[material.slice(5)];
-      if (item) url = this.atlas.itemIcon(item.tile, 48).toDataURL();
-    } else {
-      const def = this.registry.byNameGet(material);
-      if (def) url = this.atlas.icon(def, 48).toDataURL();
-    }
+    const url = materialIcon(material, this.atlas, this.registry);
     this.iconCache.set(material, url);
     return url;
   }
 
   private labelOf(material: MaterialId): string {
-    if (material.startsWith('item:')) {
-      const item = ITEMS[material.slice(5)];
-      return item ? item.label : material;
-    }
-    return this.registry.byNameGet(material)?.label ?? material;
+    return materialLabel(material, this.registry);
   }
 }

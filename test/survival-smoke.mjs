@@ -196,7 +196,11 @@ try {
       const mc = window.__mc;
       let lastGen = -1;
       let stable = 0;
-      for (let i = 0; i < 75; i++) {
+      // 截止时间按「墙上时钟」而不是固定轮数：软件渲染（Mesa llvmpipe）下单帧网格预算
+      // 只有 12ms，跨 320 格传送后 90+ 区块要 20s 以上才能收敛；固定 75×200ms 会把
+      // 慢机器误判成功能失败。语义断言仍是「dirty 归零 + 网格追平 + 区块数稳定」。
+      const deadline = performance.now() + 45000;
+      while (performance.now() < deadline) {
         const gen = mc.world.chunks.size;
         const mesh = mc.chunks.meshCount;
         const dirty = mc.world.dirty.size;

@@ -8,8 +8,8 @@ import {
   recipeFits,
   recipeRegistry,
 } from '../player/crafting';
-import { ITEMS } from '../player/survival';
 import type { BlockRegistry } from '../world/blocks';
+import { materialIcon, materialLabel } from './materialView';
 
 /**
  * 合成界面（工作台 3×3 与个人合成格 2×2 共用同一套代码）。
@@ -91,6 +91,9 @@ export class CraftingPanel {
 
     const head = h('div', 'crafting-head');
     this.titleEl = h('div', 'panel-title', '工作台');
+    // 右侧动作组：标题与按钮用 space-between 时，三个直接子元素会把「整理」挤到
+    // 面板正中（看起来像浮在网格上方）。分组后按钮紧靠关闭键。
+    const actions = h('div', 'crafting-head-actions');
     if (host.sortMaterials) {
       const sort = h('button', 'mc-btn-small crafting-sort', '整理') as HTMLButtonElement;
       sort.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -99,9 +102,7 @@ export class CraftingPanel {
         host.sortMaterials!();
         this.refresh();
       });
-      head.append(this.titleEl, sort);
-    } else {
-      head.append(this.titleEl);
+      actions.append(sort);
     }
     const close = h('button', 'mc-btn-small crafting-close', '✕') as HTMLButtonElement;
     close.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -109,7 +110,8 @@ export class CraftingPanel {
       e.stopPropagation();
       this.host.onClose();
     });
-    head.append(close);
+    actions.append(close);
+    head.append(this.titleEl, actions);
     panel.appendChild(head);
 
     const body = h('div', 'crafting-body');
@@ -425,24 +427,13 @@ export class CraftingPanel {
   private iconOf(material: MaterialId): string {
     const cached = this.iconCache.get(material);
     if (cached) return cached;
-    let url = '';
-    if (material.startsWith('item:')) {
-      const item = ITEMS[material.slice(5)];
-      if (item) url = this.atlas.itemIcon(item.tile, 48).toDataURL();
-    } else {
-      const def = this.registry.byNameGet(material);
-      if (def) url = this.atlas.icon(def, 48).toDataURL();
-    }
+    const url = materialIcon(material, this.atlas, this.registry);
     this.iconCache.set(material, url);
     return url;
   }
 
   /** 材料 → 显示名 */
   private labelOf(material: MaterialId): string {
-    if (material.startsWith('item:')) {
-      const item = ITEMS[material.slice(5)];
-      return item ? item.label : material;
-    }
-    return this.registry.byNameGet(material)?.label ?? material;
+    return materialLabel(material, this.registry);
   }
 }

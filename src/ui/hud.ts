@@ -1239,7 +1239,8 @@ export class HUD {
     panel.appendChild(this.menuModeBtn);
     panel.appendChild(this.mcButton('继续游戏', () => this.opts.onResume(), 'mc-btn-big'));
 
-    const btnRow = h('div', 'menu-row');
+    // 5 个次级入口用三列网格：单行 flex 会把每个按钮压到 ~57px，中文标题被迫竖排
+    const btnRow = h('div', 'menu-row menu-grid');
     btnRow.appendChild(this.mcButton('操作说明', () => this.showHelp(true)));
     // 必须交给组装根打开面板：paletteReturn 需要记住 'menu'，
     // 否则关闭面板会直接恢复游戏而不是回到菜单（v1.3.2 修复）。
