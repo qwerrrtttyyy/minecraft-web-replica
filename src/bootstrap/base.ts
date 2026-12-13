@@ -61,14 +61,15 @@ export function buildBase(app: HTMLElement): BaseParts {
     throw new Error('WebGL 不可用');
   }
 
-  const { container, events, plugins, extensions, perf, scheduler } = createServices();
+  const services = createServices();
+  const { events, perf } = services;
   const atlas = new TextureAtlas();
   const sound = new SoundEngine();
   const postFx = new PostFX(engine.renderer, engine.scene, engine.camera, engine.aaMode === 'msaa' ? 4 : 0);
   engine.setPostFx(postFx);
 
   const schedParam = qs.get('sched');
-  scheduler.setBudget(schedParam === null ? 12 : Math.max(0, Math.min(60, Number(schedParam) || 0)));
+  services.scheduler.setBudget(schedParam === null ? 12 : Math.max(0, Math.min(60, Number(schedParam) || 0)));
 
   const isMobile = engine.isMobile;
   const input = new Input(engine.renderer.domElement, isMobile);
@@ -94,12 +95,12 @@ export function buildBase(app: HTMLElement): BaseParts {
     onReady: (e) => events.emit('wasm:ready', e),
     onFallback: (e) => events.emit('wasm:fallback', e),
   });
-  container.provide(TOKENS.Wasm, wasm);
+  services.container.provide(TOKENS.Wasm, wasm);
   wasm.init();
 
   return {
     engine,
-    services: { container, events, plugins, extensions, perf, scheduler },
+    services,
     atlas,
     input,
     sound,

@@ -19,7 +19,6 @@ import type { BaseParts } from './base';
 import type { WorldParts } from './world';
 import type { SurvivalParts } from './survival';
 import type { EntityParts } from './entities';
-import type { SystemParts } from './systems';
 import type { CraftingHost } from '../ui/crafting';
 
 export interface UIParts {
@@ -47,14 +46,12 @@ export function buildUI(
   worldParts: WorldParts,
   survivalParts: SurvivalParts,
   entityParts: EntityParts,
-  systemParts: SystemParts,
 ): UIParts {
   const { settings } = ctx;
   const { registry } = worldParts;
   const { survival, hotbar } = survivalParts;
   const { player } = entityParts;
   const { engine, uiRoot, atlas, input } = base;
-  void systemParts;
   const isMobile = base.isMobile;
 
   const craftingHost: CraftingHost = {
