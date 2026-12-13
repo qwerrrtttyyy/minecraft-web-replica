@@ -656,10 +656,9 @@ CHECKS = [
         lambda: "test:ranged" in pkg_scripts() and (ROOT / "test/ranged.test.ts").exists() and "test:ranged" in verify_chain(),
     ),
     # ---- 实体 AI 全面升级（AI00~AI09 / 1.8.0-alpha.1 心智觉醒）----
-    # 阶段 A（设计期）：实现尚未落地，检查只断言「关键词在声明它的任务卡中出现」，
-    # 保证 check:tasks --strict 在设计阶段不红。
-    # 阶段 C（实现期，AI08 / 计划 Task 10 Step 6）：逐条收紧为真实符号检查
-    # （文件存在 / 导出存在 / verify 链包含 / CHANGELOG 章节存在）。
+    # 阶段 A（设计期）只断言「关键词在声明它的任务卡中出现」；
+    # 阶段 C（实现落地）已逐条收紧为真实符号检查：
+    # 文件存在 / 导出存在 / verify 链包含 / CHANGELOG 章节存在。
     (
         "ai overhaul tasks",
         "AI00：实体 AI 升级十张任务卡齐备（AI00~AI09）",
@@ -682,48 +681,70 @@ CHECKS = [
     ),
     (
         "ai perception v2",
-        "AI01：感知层 v2（阶段 A：关键词在 AI01-perception.yaml 中声明）",
-        lambda: "ai perception v2" in read("docs/agent/tasks/AI01-perception.yaml"),
+        "AI01：感知层 v2（sensors.ts 快照类型 + Perception.sense + FOV / DDA 遮挡）",
+        lambda: (ROOT / "src/ai/sensors.ts").exists()
+        and "export interface SensorSnapshot" in read("src/ai/sensors.ts")
+        and "sense(" in read("src/ai/Perception.ts")
+        and "inFov(" in read("src/ai/Perception.ts")
+        and "blocked(" in read("src/ai/Perception.ts"),
     ),
     (
         "ai memory",
-        "AI02：记忆层（阶段 A：关键词在 AI02-memory.yaml 中声明）",
-        lambda: "ai memory" in read("docs/agent/tasks/AI02-memory.yaml"),
+        "AI02：记忆层（memory.ts 导出 Memory，TTL 与置信度衰减）",
+        lambda: "export class Memory" in read("src/ai/memory.ts")
+        and "confidence" in read("src/ai/memory.ts"),
     ),
     (
         "ai pathfinding",
-        "AI03：寻路与运动（阶段 A：关键词在 AI03-pathfinding.yaml 中声明）",
-        lambda: "ai pathfinding" in read("docs/agent/tasks/AI03-pathfinding.yaml"),
+        "AI03：寻路与运动（pathfind.ts 导出 findPath，locomotion.ts 导出 Locomotion）",
+        lambda: "export function findPath" in read("src/ai/pathfind.ts")
+        and "export class Locomotion" in read("src/ai/locomotion.ts")
+        and "jumpRequested" in read("src/ai/locomotion.ts"),
     ),
     (
         "ai goals",
-        "AI04：目标层（阶段 A：关键词在 AI04-goals.yaml 中声明）",
-        lambda: "ai goals" in read("docs/agent/tasks/AI04-goals.yaml"),
+        "AI04：目标层（goals.ts 导出 scoreGoals / selectGoal）",
+        lambda: "export function scoreGoals" in read("src/ai/goals.ts")
+        and "export function selectGoal" in read("src/ai/goals.ts"),
     ),
     (
         "ai combat",
-        "AI05：战斗升级（阶段 A：关键词在 AI05-combat.yaml 中声明）",
-        lambda: "ai combat" in read("docs/agent/tasks/AI05-combat.yaml"),
+        "AI05：战斗升级（targeting.ts 导出 pickTarget，actions 含 ShootArrow / SeekShade）",
+        lambda: "export function pickTarget" in read("src/ai/targeting.ts")
+        and "export class ShootArrow" in read("src/ai/actions.ts")
+        and "export class SeekShade" in read("src/ai/actions.ts"),
     ),
     (
         "ai difficulty",
-        "AI06：难度系统（阶段 A：关键词在 AI06-difficulty.yaml 中声明）",
-        lambda: "ai difficulty" in read("docs/agent/tasks/AI06-difficulty.yaml"),
+        "AI06：难度系统（tuning 导出 AI_DIFFICULTY，options 有 difficulty 字段）",
+        lambda: "export const AI_DIFFICULTY" in read("src/core/tuning.ts")
+        and "difficulty: Difficulty" in read("src/core/options.ts"),
     ),
     (
         "ai tree v2",
-        "AI07：行为树 v2（阶段 A：关键词在 AI07-tree-v2.yaml 中声明）",
-        lambda: "ai tree v2" in read("docs/agent/tasks/AI07-tree-v2.yaml"),
+        "AI07：行为树 v2（goalSelector 复合节点 + schemaVersion 双 schema）",
+        lambda: "goalSelector" in read("src/ai/BehaviorTree.ts")
+        and "schemaVersion" in read("src/ai/BehaviorTree.ts")
+        and "export class GoalSelector" in read("src/ai/composites.ts"),
     ),
     (
         "ai suite",
-        "AI08：测试组接入门禁（阶段 A：关键词在 AI08-test-gates.yaml 中声明）",
-        lambda: "ai suite" in read("docs/agent/tasks/AI08-test-gates.yaml"),
+        "AI08：测试组接入门禁（8 个新测试文件 + test:ai:overhaul / test:ai:perf 进 verify 链）",
+        lambda: all((ROOT / f"test/{n}.test.ts").exists() for n in (
+            "ai-perception", "ai-memory", "ai-pathfind", "ai-goals",
+            "ai-combat", "ai-tree-v2", "ai-service", "ai-difficulty",
+        ))
+        and "test:ai:overhaul" in pkg_scripts()
+        and "test:ai:overhaul" in verify_chain()
+        and "test:ai:perf" in verify_chain(),
     ),
     (
         "ai overhaul release",
-        "AI09：版本与文档收口（阶段 A：关键词在 AI09-release-docs.yaml 中声明）",
-        lambda: "ai overhaul release" in read("docs/agent/tasks/AI09-release-docs.yaml"),
+        "AI09：版本与文档收口（版本三处一致 + CHANGELOG 有 1.8.0-alpha.1 章节）",
+        lambda: "VERSION = '1.8.0-alpha.1'" in read("src/core/version.ts")
+        and '"version": "1.8.0-alpha.1"' in read("package.json")
+        and "[1.8.0-alpha.1]" in read("CHANGELOG.md")
+        and "1.8.0-alpha.1" in read("README.md"),
     ),
 ]
 
