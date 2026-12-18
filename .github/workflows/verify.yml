@@ -42,13 +42,12 @@ jobs:
           echo "CHROME_PATH=$CHROME_BIN" >> "$GITHUB_ENV"
           "$CHROME_BIN" --version
       - run: npm ci
-      # 任务卡契约校验器：outputs 未覆盖在 --strict 下会让 CI 失败
-      - name: 任务卡契约校验
-        run: python3 docs/agent/validate.py --strict
       # 核验拆成阶段步骤：任一段失败时 GitHub 直接显示失败阶段名，
       # 不必再翻日志猜「exit code 1」出自哪条命令。顺序与 `npm run verify` 完全一致。
       - name: 阶段 1/7 · 版本与静态门禁
-        run: xvfb-run -a -s "-screen 0 1280x760x24" npm run check:version && npm run check:docs && npm run check:mods && npm run test:ci-suites && npm run test:options-preload && npm run test:biome-guard && npm run test:snapshot-retired && npm run test:permtable && npm run wasm:check
+        # 任务卡契约（validate.py --strict）与本地 verify 的 gate/tasks 同一条命令：
+        # 早先它是独立步骤、清单漏登记，于是本地全绿而 CI 在这条上失败。
+        run: xvfb-run -a -s "-screen 0 1280x760x24" npm run check:tasks && npm run check:version && npm run check:docs && npm run check:mods && npm run test:ci-suites && npm run test:options-preload && npm run test:biome-guard && npm run test:snapshot-retired && npm run test:permtable && npm run wasm:check
       - name: 阶段 2/7 · Lint 与类型检查
         run: npm run lint && npm run check && npm run typecheck
       - name: 阶段 3/7 · 构建单文件产物
