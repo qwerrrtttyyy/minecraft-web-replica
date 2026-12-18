@@ -1,21 +1,17 @@
 {
   "schemaVersion": 2,
   "root": {
-    "type": "goalSelector",
-    "name": "crab_root",
-    "goals": {
-      "wander": {
-        "type": "action",
-        "name": "wander",
-        "nodeType": "Wander",
-        "speed": 0.9,
-        "idleMin": 2.5,
-        "idleMax": 5,
-        "walkMin": 1.5,
-        "walkMax": 3
-      }
-    },
-    "fallback": {
+    "type": "action",
+    "name": "wander",
+    "nodeType": "Wander",
+    "speed": 0.9,
+    "idleMin": 2.5,
+    "idleMax": 5,
+    "walkMin": 1.5,
+    "walkMax": 3
+  },
+  "goals": {
+    "wander": {
       "type": "action",
       "name": "wander",
       "nodeType": "Wander",

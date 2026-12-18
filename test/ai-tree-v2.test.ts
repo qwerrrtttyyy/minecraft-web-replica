@@ -104,23 +104,28 @@ describe('行为树 v2 · 13 种生物行为配置', () => {
   }
 
   it('僵尸行为包含战斗 / 避险 / 躲阴凉 / 搜索四类目标', () => {
-    const root = (zombieBehavior as { root: { goals: Record<string, unknown> } }).root;
-    expect(Object.keys(root.goals)).toEqual(expect.arrayContaining(['attack', 'flee', 'shade', 'search', 'wander']));
+    const goals = (zombieBehavior as { goals: Record<string, unknown> }).goals;
+    expect(Object.keys(goals)).toEqual(expect.arrayContaining(['attack', 'flee', 'shade', 'search', 'wander']));
   });
 
   it('骷髅行为用远程射击而不是近战追击', () => {
-    const root = (skeletonBehavior as { root: { goals: Record<string, { children?: unknown[] }> } }).root;
-    const attack = root.goals.attack;
-    const text = JSON.stringify(attack);
+    const goals = (skeletonBehavior as { goals: Record<string, { children?: unknown[] }> }).goals;
+    const text = JSON.stringify(goals.attack);
     expect(text).toContain('ShootArrow');
     expect(text).not.toContain('AttackPlayer');
   });
 
   it('猪羊行为包含觅食（吃草）目标', () => {
-    const pigGoals = (pigBehavior as { root: { goals: Record<string, unknown> } }).root.goals;
-    const sheepGoals = (sheepBehavior as { root: { goals: Record<string, unknown> } }).root.goals;
+    const pigGoals = (pigBehavior as { goals: Record<string, unknown> }).goals;
+    const sheepGoals = (sheepBehavior as { goals: Record<string, unknown> }).goals;
     expect(JSON.stringify(pigGoals)).toContain('EatGrass');
     expect(JSON.stringify(sheepGoals)).toContain('EatGrass');
+  });
+
+  it('v2 目标分组与 v1 行为树并存：root 仍是 v1 树，goals 是并列分组', () => {
+    const pig = pigBehavior as unknown as { root: { nodeType?: string }; goals: Record<string, unknown> };
+    expect(pig.root.nodeType).toBe('Wander');
+    expect(Object.keys(pig.goals)).toEqual(expect.arrayContaining(['forage', 'wander']));
   });
 });
 

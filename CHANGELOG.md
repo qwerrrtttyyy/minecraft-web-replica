@@ -19,6 +19,7 @@
 - **行为树 v2**：`schemaVersion: 2` 与 v1 双 schema 向后兼容（既有行为配置与潜在 mod 不破）；新增 `goalSelector` 复合节点与 16 个条件 / 动作节点；插件可经 `AIService.registerNode` 注册自定义节点。
 - **行为配置统一到 JSON**：16 种生物行为（含秃鹫 / 蝎子 / 雪豹 / 金雕）此前散落在 TS 常量（`src/ai/behaviors.ts`），只有 4 个未被引用的 JSON 文件；现改为 `src/ai/behaviors/*.json` 单一真源（schemaVersion 2：`root` 保留 v1 行为树、`goals` 为并列的 v2 目标分组，编译成 goalSelector 且以 `root` 为 fallback），参数化行为（鱼按种类给速度）保留工厂函数。
 
+
 ### 修复（全部带回归断言）
 
 | 编号 | 问题 | 修复 |
@@ -41,7 +42,10 @@
 - **存档格式不变**（0 新增字段）：难度走全局设置（localStorage）并同步进存档 `settings`。
 - **0 新增方块 id、0 新增纹理 tile、0 新增运行时依赖**；内置方块仍 328 种（最大 id 364），mod 分配器起点仍 365。
 - 行为树 v1 JSON 继续可编译，既有行为配置与潜在 mod 不破。
-- 实体层只**新增**消费 `jumpRequested` 与 `shootRequest` 两个黑板字段，既有黑板字段语义不变。
+- 实体层只**新增**消费 `jumpRequested` 与 `wantCrit` 两个黑板字段，既有黑板字段语义不变；
+  远程箭矢沿用上游 PR #107 的 `entity:shoot` 事件通道（不再新增 `shootRequest` 字段）。
+- `src/` 下新增 16 份行为 JSON：`resolveJsonModule` 会把它们带进 TS 程序，存储访问器守卫（`test/storage-access.test.ts`）的「扫描面自检」口径同步纳入 `.json`，守卫本身判定逻辑不变。
+- v1 行为树（`root`）逐字保留上游 16 种生物的既有配置：未接目标层时行为与升级前完全一致，接上目标层后按 `goals` 分组切换；上游 `tropic` / `wasteland` / `ocean` / `continent` 断言保持绿。
 - 既有 `test/ai.test.ts` 47 项断言语义保持不变。
 
 ### 与上游 PR #107 的关系

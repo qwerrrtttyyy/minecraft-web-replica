@@ -187,12 +187,31 @@ export class BehaviorTree {
     this.root = root;
   }
 
-  /** 从 JSON 配置编译行为树。非法 JSON（缺 root / 缺 type / 未知 nodeType）抛错。 */
-  static fromJSON(json: { root?: NodeConfig; schemaVersion?: number }, registry?: NodeRegistry): BehaviorTree {
+  /**
+   * 从 JSON 配置编译行为树。非法 JSON（缺 root / 缺 type / 未知 nodeType）抛错。
+   *
+   * v2 的 `goals` 分组（与 root 平级）会被编译成 goalSelector：目标层写黑板 'goal'
+   * 选分支；黑板没有目标时走 fallback —— fallback 恒为 root（v1 树），
+   * 因此未接目标层的调用方（模组、旧测试）仍得到与 v1 完全一致的行为。
+   */
+  static fromJSON(
+    json: { root?: NodeConfig; schemaVersion?: number; goals?: Record<string, NodeConfig> },
+    registry?: NodeRegistry,
+  ): BehaviorTree {
     if (!json || typeof json !== 'object' || !json.root || typeof json.root !== 'object') {
       throw new Error('BehaviorTree JSON missing root');
     }
-    return new BehaviorTree(build(json.root, registry ?? defaultRegistry));
+    const reg = registry ?? defaultRegistry;
+    const root = build(json.root, reg);
+    const goals = json.goals;
+    if (!goals || typeof goals !== 'object' || Object.keys(goals).length === 0) {
+      return new BehaviorTree(root);
+    }
+    const branches: Record<string, Node> = {};
+    for (const [goal, sub] of Object.entries(goals)) {
+      branches[goal] = build(sub, reg);
+    }
+    return new BehaviorTree(new GoalSelector(branches, root));
   }
 
   tick(ctx: TickContext): NodeStatus {

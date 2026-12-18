@@ -1,17 +1,28 @@
 {
   "schemaVersion": 2,
   "root": {
-    "type": "goalSelector",
+    "type": "selector",
     "name": "villager_root",
-    "goals": {
-      "home": {
-        "type": "action",
-        "name": "go_home",
-        "nodeType": "GoHome",
-        "speed": 1,
-        "stopDist": 5
+    "children": [
+      {
+        "type": "sequence",
+        "name": "night_home",
+        "children": [
+          {
+            "type": "condition",
+            "name": "is_night",
+            "nodeType": "IsNight"
+          },
+          {
+            "type": "action",
+            "name": "go_home",
+            "nodeType": "GoHome",
+            "speed": 1,
+            "stopDist": 5
+          }
+        ]
       },
-      "wander": {
+      {
         "type": "action",
         "name": "village_wander",
         "nodeType": "VillageWander",
@@ -21,8 +32,17 @@
         "walkMin": 2,
         "walkMax": 5
       }
+    ]
+  },
+  "goals": {
+    "home": {
+      "type": "action",
+      "name": "go_home",
+      "nodeType": "GoHome",
+      "speed": 1,
+      "stopDist": 5
     },
-    "fallback": {
+    "wander": {
       "type": "action",
       "name": "village_wander",
       "nodeType": "VillageWander",
