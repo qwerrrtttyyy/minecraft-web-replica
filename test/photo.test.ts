@@ -181,7 +181,6 @@ describe('photo', () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
       const modeSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'photo', 'PhotoMode.ts'), 'utf8');
-      const mainSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.ts'), 'utf8');
       const apiSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'api', 'CraftAPI.ts'), 'utf8');
       ok(
         'PhotoMode 快照并清空 savedDayCount',
@@ -208,7 +207,6 @@ describe('photo', () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
       const modeSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'photo', 'PhotoMode.ts'), 'utf8');
-      const mainSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.ts'), 'utf8');
       const inputSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'input', 'input.ts'), 'utf8');
       const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'photo', 'photo.css'), 'utf8');
       ok(
@@ -276,7 +274,6 @@ describe('photo', () => {
     {
       // issue #60：photo:enter / photo:exit 生命周期事件
       const modeSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'photo', 'PhotoMode.ts'), 'utf8');
-      const mainSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.ts'), 'utf8');
       const apiSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'api', 'CraftAPI.ts'), 'utf8');
       const channelSource = fs.readFileSync(
         path.join(__dirname, '..', 'src', 'services', 'events', 'EventChannel.ts'),

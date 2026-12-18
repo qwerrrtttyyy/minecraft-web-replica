@@ -199,17 +199,30 @@ try {
       // 截止时间按「墙上时钟」而不是固定轮数：软件渲染（Mesa llvmpipe）下单帧网格预算
       // 只有 12ms，跨 320 格传送后 90+ 区块要 20s 以上才能收敛；固定 75×200ms 会把
       // 慢机器误判成功能失败。语义断言仍是「dirty 归零 + 网格追平 + 区块数稳定」。
-      const deadline = performance.now() + 45000;
+      //
+      // 无 GPU 容器（SwiftShader）实测收敛点可到 ~90s，原先 45s 的硬上限会把「慢」判成
+      // 「坏」；单纯把上限拉长又会让真卡死白等两分半。因此上限放到 150s，同时要求三项
+      // 指标始终在推进：连续 45s gen/mesh/dirty 全无变化即判定卡死，提前失败并带现场。
+      const deadline = performance.now() + 150000;
+      const STALL_MS = 45000;
+      let probe = { gen: -1, mesh: -1, dirty: -1 };
+      let lastChangeAt = performance.now();
       while (performance.now() < deadline) {
         const gen = mc.world.chunks.size;
         const mesh = mc.chunks.meshCount;
         const dirty = mc.world.dirty.size;
         if (dirty === 0 && mesh >= gen - 1 && gen === lastGen) {
-          if (++stable >= 3) return { gen, mesh, dirty, converged: true };
+          if (++stable >= 3) return { gen, mesh, dirty, converged: true, stalled: false };
         } else {
           stable = 0;
         }
         lastGen = gen;
+        if (gen !== probe.gen || mesh !== probe.mesh || dirty !== probe.dirty) {
+          probe = { gen, mesh, dirty };
+          lastChangeAt = performance.now();
+        } else if (performance.now() - lastChangeAt > STALL_MS) {
+          return { gen, mesh, dirty, converged: false, stalled: true };
+        }
         await new Promise((r) => setTimeout(r, 200));
       }
       return {
@@ -217,12 +230,13 @@ try {
         mesh: mc.chunks.meshCount,
         dirty: mc.world.dirty.size,
         converged: false,
+        stalled: false,
       };
     });
     ok(
       '流式加载：生成的区块都有网格且队列收敛',
       q.converged && q.gen > 0,
-      `gen=${q.gen} mesh=${q.mesh} dirty=${q.dirty}`,
+      `gen=${q.gen} mesh=${q.mesh} dirty=${q.dirty}${q.stalled ? ' 卡死（45s 无任何推进）' : ''}`,
     );
 
     const terra = await uiPage.evaluate(() => {
@@ -696,9 +710,14 @@ try {
   const jeiOpened = await page.evaluate(() => window.__mc.jeiIsOpen());
   ok('JEI 面板可打开', jeiOpened === true, String(jeiOpened));
   await page.keyboard.press('KeyJ');
-  await sleep(100);
-  const jeiClosed = await page.evaluate(() => window.__mc.jeiIsOpen());
-  ok('JEI 面板内按 J 可关闭（禁用输入下 jei 边沿仍上报）', jeiClosed === false, String(jeiClosed));
+  // 关闭链路是「keydown 记边 → 下一帧状态机消费边沿」。高负载容器单帧可达 250ms，
+  // 固定 sleep(100) 会在产品其实已经响应时判失败（探针实测关闭耗时 271~324ms）。
+  // 改为轮询到关闭，判据仍是「J 能把面板关掉」，不放宽也不改时序假设。
+  const jeiClosed = await page
+    .waitForFunction(() => window.__mc.jeiIsOpen() === false, { timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  ok('JEI 面板内按 J 可关闭（禁用输入下 jei 边沿仍上报）', jeiClosed === true, String(jeiClosed));
 
   // ---- 挖掘：在正前方 3 格处强制放一块石头并瞄准 ----
   const mineCell = await page.evaluate(() => {

@@ -23,6 +23,17 @@ def read(rel):
     return p.read_text(encoding="utf-8") if p.exists() else ""
 
 
+def assembly():
+    """装配层源码（组装根）。
+
+    bootstrap 重构后 `src/main.ts` 只剩导入样式的 12 行入口，接线（面板构造 /
+    服务注册 / 存档收口）全部搬进 `src/bootstrap/`。任务卡里凡是要确认「接线存在」
+    的断言都改读这里：既能继续证明接线仍在组装根，又不会因装配层再次拆分而静默
+    失效（原先读 main.ts 曾让 5 条契约恒假）。
+    """
+    return "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "src/bootstrap").glob("*.ts")))
+
+
 def pkg_scripts():
     try:
         return json.loads(read("package.json")).get("scripts", {})
@@ -206,9 +217,9 @@ CHECKS = [
     ),
     (
         "PluginContext",
-        "装备栏 UI 经 PluginContext 挂载，main.ts 无新增接线",
+        "装备栏 UI 经 PluginContext 挂载，组装根无新增接线",
         lambda: "ui/" not in read("src/plugins/builtin/armor.ts")
-        and "builtin/armor" not in read("src/main.ts"),
+        and "builtin/armor" not in read("src/main.ts") + assembly(),
     ),
     (
         "EQUIPMENT 定义表",
@@ -260,7 +271,7 @@ CHECKS = [
         "燃料投入从背包扣除",
         "putFuelFrom 统一校验 / 扣背包 / 加时间，并有回归",
         lambda: "putFuelFrom" in read("src/player/smelting.ts")
-        and "smelting.putFuelFrom" in read("src/main.ts")
+        and "smelting.putFuelFrom" in assembly()
         and "putFuelFrom" in read("test/smelting.test.ts"),
     ),
     (
@@ -268,7 +279,7 @@ CHECKS = [
         "addItem 返回布尔值且合成面板有 canProduce 拦截",
         lambda: "重复拾取返回 false" in read("src/player/survival.ts")
         and "canProduce?" in read("src/ui/crafting.ts")
-        and "canProduce" in read("src/main.ts"),
+        and "canProduce" in assembly(),
     ),
     (
         "validate 全绿",
@@ -297,9 +308,9 @@ CHECKS = [
     ),
     (
         "右键熔炉发 furnace:open",
-        "player.ts 发 furnace:open 且 FurnacePanel 已接线到 main.ts",
+        "player.ts 发 furnace:open 且 FurnacePanel 已接线到组装根",
         lambda: "furnace:open" in read("src/player/player.ts")
-        and "new FurnacePanel" in read("src/main.ts") and "'furnace:open'" in read("src/services/events/GameEvents.ts"),
+        and "new FurnacePanel" in assembly() and "'furnace:open'" in read("src/services/events/GameEvents.ts"),
     ),
     (
         "test:smelting 独立回归通过",
@@ -423,7 +434,7 @@ CHECKS = [
         and "kind: DamageKind = 'other'" in read("src/player/survival.ts")
         and all(k in read("src/player/survival.ts") for k in ("'drown'", "'starve'"))
         and "'fall'" in read("src/player/player.ts")
-        and "'explosion'" in read("src/main.ts")
+        and "'explosion'" in assembly()
         and "'attack'" in read("src/entity/entity.ts"),
     ),
     (
@@ -441,14 +452,14 @@ CHECKS = [
         lambda: "plugins?: Record<string, unknown>" in read("src/save/save.ts")
         and "d.plugins" in read("src/save/save.ts")
         and all(k in read("src/services/plugins/extensions.ts") for k in ("'save:collect'", "'save:restore'"))
-        and "pluginBag.load(" in read("src/main.ts") and "pluginBag.collect()" in read("src/main.ts"),
+        and "pluginBag.load(" in assembly() and "pluginBag.collect()" in assembly(),
     ),
     (
         "panel host",
         "护甲/工具闭环：panel host（PanelHost 服务 + HUD 挂点 + 组装根接线）",
         lambda: "export class PanelHost" in read("src/services/ui/PanelHost.ts")
         and all(k in read("src/ui/hud.ts") for k in ("addMenuButton(", "addSlotDecorator(", "anchor(name"))
-        and "TOKENS.PanelHost" in read("src/main.ts"),
+        and "TOKENS.PanelHost" in assembly(),
     ),
     (
         "test:hooks",
@@ -571,7 +582,7 @@ CHECKS = [
         "policy",
         "N04：访客侧冻结确定性世界系统并被主循环读取",
         lambda: "simulateWorldSystems" in read("src/services/replay/policy.ts")
-        and "worldSimulationPolicy" in read("src/main.ts"),
+        and "worldSimulationPolicy" in assembly(),
     ),
     (
         "ui",

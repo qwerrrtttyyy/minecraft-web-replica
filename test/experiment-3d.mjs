@@ -452,7 +452,8 @@ const measureRun = async (page, { emerge, pixelRatio }) => {
         c.mergeEmissiveOption = emerge;
         c.invalidateConfig(); // 重建 MeshConfig 并把所有区块重新入队
       }
-      // 与 Engine.applyPixelRatio 同一套做法：改像素比后必须重新 setSize 才生效
+      // 改像素比本身就重设后备缓冲（three 的 setPixelRatio → setSize(...,false)）；
+      // 这里再显式 setSize 一次是为了把画布 CSS 尺寸也钉住，便于 A/B 两档可比。
       const r = mc.engine.renderer;
       r.setPixelRatio(pixelRatio);
       r.setSize(mc.engine.container.clientWidth || innerWidth, mc.engine.container.clientHeight || innerHeight, false);

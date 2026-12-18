@@ -74,6 +74,29 @@ class Px {
 type Painter = (p: Px, rng: () => number) => void;
 
 /**
+ * 一张 tile 的平均色（alpha < 128 的像素忽略），返回 0~1 浮点分量。
+ *
+ * 抽成模块函数是为了在**绘制时**就顺手算掉：`paintOne` 手上已经有整张 tile 的
+ * 像素，再让 `avgColor` 去 `getImageData` 回读一次是没有必要的——从 4096² 主画布
+ * 回读在软件渲染 / GPU 同步下会卡到数百毫秒（实测单帧 `getImageData` 峰值 254ms）。
+ */
+function averageColor(d: Uint8ClampedArray): [number, number, number] {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 128) continue;
+    r += d[i];
+    g += d[i + 1];
+    b += d[i + 2];
+    n++;
+  }
+  n = Math.max(1, n);
+  return [r / n / 255, g / n / 255, b / n / 255];
+}
+
+/**
  * 对外（CraftAPI / 插件）的逐像素 painter 签名：只暴露 `setPixel` 而不是内部 `Px`，
  * 插件因此拿不到画布缓冲。`registerTile` 会把它包成内部 `Painter`。
  */
@@ -5146,9 +5169,10 @@ export class TextureAtlas {
   private paintAll() {
     const ctx = this.canvas.getContext('2d')!;
     ctx.clearRect(0, 0, this.size, this.size);
-    for (const name of this.painters.keys()) this.paintOne(name);
+    // 先清缓存再重画：paintOne 会把每张 tile 的平均色重新填回来
     this.tileCache.clear();
     this.avgCache.clear();
+    for (const name of this.painters.keys()) this.paintOne(name);
   }
 
   /**
@@ -5166,7 +5190,8 @@ export class TextureAtlas {
     const img = new ImageData(p.data, TILE, TILE);
     ctx.putImageData(img, (idx % this.grid) * TILE, ((idx / this.grid) | 0) * TILE);
     this.tileCache.delete(name);
-    this.avgCache.delete(name);
+    // 像素就在手上，顺手把平均色算掉，后续 avgColor 不再回读主画布
+    this.avgCache.set(name, averageColor(p.data));
   }
 
   /**
@@ -5237,6 +5262,11 @@ export class TextureAtlas {
     if (applied > 0) {
       this.tileCache.clear();
       this.avgCache.clear();
+      // 换过像素的 tile 平均色按新数据重算，别让调用方再回读主画布
+      for (const [name, image] of images) {
+        if (this.indices.get(name) === undefined || image.width !== TILE || image.height !== TILE) continue;
+        this.avgCache.set(name, averageColor(image.data));
+      }
       this.texture.needsUpdate = true;
     }
     return applied;
@@ -5273,21 +5303,13 @@ export class TextureAtlas {
   avgColor(name: string): [number, number, number] {
     let v = this.avgCache.get(name);
     if (v) return v;
-    const ctx = this.tileCanvas(name).getContext('2d')!;
-    const d = ctx.getImageData(0, 0, TILE, TILE).data;
-    let r = 0,
-      g = 0,
-      b = 0,
-      n = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3] < 128) continue;
-      r += d[i];
-      g += d[i + 1];
-      b += d[i + 2];
-      n++;
-    }
-    n = Math.max(1, n);
-    v = [r / n / 255, g / n / 255, b / n / 255];
+    // 正常路径已在 paintOne / applyTileImages 里预算好；只有「注册了但还没重绘」
+    // 才会落到这里。直接按格位读主画布，不再经 tileCanvas() 新建小 canvas 再
+    // drawImage 搬一次（那一步是软件渲染下的同步读回热点）。
+    const idx = this.indices.get(name) ?? 0;
+    const ctx = this.canvas.getContext('2d')!;
+    const d = ctx.getImageData((idx % this.grid) * TILE, ((idx / this.grid) | 0) * TILE, TILE, TILE).data;
+    v = averageColor(d);
     this.avgCache.set(name, v);
     return v;
   }

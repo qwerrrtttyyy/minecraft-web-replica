@@ -26,6 +26,9 @@ export const SUITES = [
   // ---- 1. 静态门禁 ----
   { id: 'version', group: 'gate', cmd: 'npm run check:version', label: '双轨版本一致性' },
   { id: 'docs', group: 'gate', cmd: 'npm run check:docs', label: '文档一致性门禁' },
+  // 任务卡契约：CI 一直单独执行它，但清单漏登记，导致本地 `verify` 全绿而
+  // CI 在这条上失败（bootstrap 重构后有 5 张卡的接线断言恒假就是这么漏过去的）。
+  { id: 'tasks', group: 'gate', cmd: 'npm run check:tasks', label: '任务卡契约（validate.py --strict）' },
   {
     id: 'mods-static',
     group: 'gate',
