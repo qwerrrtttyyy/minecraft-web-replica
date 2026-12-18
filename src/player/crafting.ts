@@ -540,7 +540,7 @@ export const CRAFTING_RECIPES: Recipe[] = [
     key: { W: '#wool', P: '#planks' },
     result: { material: 'bed', count: 1 },
   },
-];/** 合成格里的一个材料：方块名或 'item:xxx' */
+]; /** 合成格里的一个材料：方块名或 'item:xxx' */
 export type GridMaterial = MaterialId;
 
 /**

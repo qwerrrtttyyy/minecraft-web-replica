@@ -1603,4 +1603,4 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
       ],
     },
   );
-};
+}
