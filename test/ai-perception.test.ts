@@ -50,8 +50,9 @@ describe('感知层 · 视野扇形（FOV）', () => {
 });
 
 describe('感知层 · DDA 遮挡', () => {
-  it('正前方一堵墙 → 看不见', () => {
-    const p = new Perception(worldWith(['0,1,-2']));
+  it('正前方一堵墙 → 看不见（视线按眼睛高度判定，墙落在视线上）', () => {
+    // 实体站在 y=1，视线抬高 1.5 格 → 射线在 y=2.5 上穿过，墙必须落在 y=2 才挡得住
+    const p = new Perception(worldWith(['0,2,-2']));
     const entity = { pos: { x: 0, y: 1, z: 0 }, yaw: 0 };
     expect(p.canSee(entity, { pos: { x: 0, y: 1, z: -5 } }, 20)).toBe(false);
   });
@@ -66,6 +67,17 @@ describe('感知层 · DDA 遮挡', () => {
     const p = new Perception(worldWith(['3,1,-3']));
     const entity = { pos: { x: 0, y: 1, z: 0 }, yaw: 0 };
     expect(p.canSee(entity, { pos: { x: 0, y: 1, z: -5 } }, 20)).toBe(true);
+  });
+
+  it('斜向射线：各轴步长按共享参数归一，能命中斜线上的墙', () => {
+    // 视线从 (0,1,0) 斜向 (6,1,-6)：45° 对角线经过的格子是 (0,-1) (1,-2) (2,-3) (3,-4)…
+    const p = new Perception(worldWith(['3,1,-4']));
+    expect(p.blocked({ x: 0, y: 1, z: 0 }, { x: 6, y: 1, z: -6 })).toBe(true);
+  });
+
+  it('斜向射线：不在线上的墙不误报', () => {
+    const p = new Perception(worldWith(['3,1,-2']));
+    expect(p.blocked({ x: 0, y: 1, z: 0 }, { x: 6, y: 1, z: -6 })).toBe(false);
   });
 
   it('超出距离 → 不可见', () => {

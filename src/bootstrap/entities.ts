@@ -8,7 +8,6 @@
 
 import * as THREE from 'three';
 import { AIService } from '../ai/AIService';
-import { SoundBus } from '../ai/sensors';
 import {
   beeBehavior,
   crabBehavior,
@@ -28,6 +27,7 @@ import {
   vultureBehavior,
   zombieBehavior,
 } from '../ai/behaviors';
+import { SoundBus } from '../ai/sensors';
 import { type MobSoundKind, mobSoundVolume } from '../audio/mobVoice';
 import { hostileCapOf } from '../core/options';
 import { NEW_MOBS } from '../core/tuning';

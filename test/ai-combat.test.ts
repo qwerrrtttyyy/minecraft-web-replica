@@ -103,41 +103,50 @@ describe('战斗 · 攻击前摇与暴击', () => {
 });
 
 describe('战斗 · 远程射击', () => {
-  it('视野内且距离合适 → 写入 shootRequest（方向为单位向量）', () => {
-    const ctx = ctxWith(air, { x: 6, y: 1, z: 0 });
-    const status = new ShootArrow({ damage: 2, cooldown: 1, minRange: 3, maxRange: 16 }).tick(ctx);
+  // 远程箭矢沿用上游 PR #107 的实现：AI 只负责瞄准与冷却，
+  // 箭矢经 `entity:shoot` 事件交给组装根的 ArrowManager 结算。
+  function shootCtx(world: WorldView, playerPos = { x: 6, y: 1, z: 0 }) {
+    const ctx = ctxWith(world, playerPos);
+    const log: { type: string; payload: Record<string, unknown> }[] = [];
+    ctx.events = { emit: (type: string, payload: unknown) => log.push({ type, payload: payload as Record<string, unknown> }) } as never;
+    return { ctx, log };
+  }
+
+  it('视野内且距离合适 → 发 entity:shoot 事件（方向为单位向量）', () => {
+    const { ctx, log } = shootCtx(air);
+    const status = new ShootArrow({ damage: 2, cooldown: 1, range: 16, speed: 22 }).tick(ctx);
     expect(status).toBe(NodeStatus.Success);
-    const req = ctx.blackboard.get<{ dirX: number; dirY: number; dirZ: number; damage: number }>('shootRequest');
-    expect(req).toBeDefined();
-    expect(Math.hypot(req?.dirX ?? 0, req?.dirY ?? 0, req?.dirZ ?? 0)).toBeCloseTo(1);
-    expect(req?.damage).toBe(2);
+    const shot = log.find((l) => l.type === 'entity:shoot');
+    expect(shot).toBeDefined();
+    const p = shot?.payload as { dx: number; dy: number; dz: number; damage: number };
+    expect(Math.hypot(p.dx, p.dy, p.dz)).toBeCloseTo(1);
+    expect(p.damage).toBe(2);
   });
 
-  it('距离太近 → Failure（远程单位保持距离，不贴脸）', () => {
-    const ctx = ctxWith(air, { x: 1, y: 1, z: 0 });
-    expect(new ShootArrow({ minRange: 3, maxRange: 16 }).tick(ctx)).toBe(NodeStatus.Failure);
-  });
-
-  it('距离太远 → Failure', () => {
-    const ctx = ctxWith(air, { x: 30, y: 1, z: 0 });
-    expect(new ShootArrow({ minRange: 3, maxRange: 16 }).tick(ctx)).toBe(NodeStatus.Failure);
+  it('距离太远 → Failure（超出射程不射）', () => {
+    const { ctx, log } = shootCtx(air, { x: 30, y: 1, z: 0 });
+    expect(new ShootArrow({ range: 16 }).tick(ctx)).toBe(NodeStatus.Failure);
+    expect(log.find((l) => l.type === 'entity:shoot')).toBeUndefined();
   });
 
   it('被墙挡住 → Failure（需要视线）', () => {
     const world: WorldView = {
       getBlock: () => 0,
-      isSolidAt: (x, y, z) => x === 3 && y === 1 && z === 0,
+      // 视线按眼睛高度判定（脚底 y=1 → 视线 y=2.5），墙要落在视线上才挡得住
+      isSolidAt: (x, y, z) => x === 3 && y === 2 && z === 0,
       surfaceHeight: () => 0,
     };
-    const ctx = ctxWith(world, { x: 6, y: 1, z: 0 });
-    expect(new ShootArrow({ minRange: 3, maxRange: 16 }).tick(ctx)).toBe(NodeStatus.Failure);
+    const { ctx, log } = shootCtx(world);
+    expect(new ShootArrow({ range: 16 }).tick(ctx)).toBe(NodeStatus.Failure);
+    expect(log.find((l) => l.type === 'entity:shoot')).toBeUndefined();
   });
 
   it('冷却中 → Running 且不重复发射', () => {
-    const ctx = ctxWith(air, { x: 6, y: 1, z: 0 });
-    const shoot = new ShootArrow({ cooldown: 5, minRange: 3, maxRange: 16 });
+    const { ctx, log } = shootCtx(air);
+    const shoot = new ShootArrow({ cooldown: 5, range: 16 });
     expect(shoot.tick(ctx)).toBe(NodeStatus.Success);
     expect(shoot.tick(ctx)).toBe(NodeStatus.Running);
+    expect(log.filter((l) => l.type === 'entity:shoot')).toHaveLength(1);
   });
 });
 

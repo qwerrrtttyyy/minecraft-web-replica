@@ -109,12 +109,7 @@ export class Perception {
    * 视线两端各抬高 eyeHeight：从脚底连线看会被「高差一格 / 站在台阶上」挡住视线，
    * 抬高到眼睛高度后才与上游「视线按眼睛高度判定」的口径一致。
    */
-  canSee(
-    entity: { pos: Vec3; yaw?: number },
-    target: { pos: Vec3 },
-    maxDist: number,
-    eyeHeight = 1.5,
-  ): boolean {
+  canSee(entity: { pos: Vec3; yaw?: number }, target: { pos: Vec3 }, maxDist: number, eyeHeight = 1.5): boolean {
     const d = this.distance(entity, target);
     if (d > maxDist) return false;
     if (!this.inFov(entity, target)) return false;
@@ -163,29 +158,37 @@ export class Perception {
     const z1 = Math.floor(to.z);
     if (x === x1 && y === y1 && z === z1) return false;
 
-    const dx = x1 - x;
-    const dy = y1 - y;
-    const dz = z1 - z;
+    // 共享参数 t ∈ [0,1]：各轴的「下一格边界」都换算到同一个 t 上，
+    // 否则各轴步长不可比（斜向射线会走错格子）。
+    const dx = to.x - from.x;
+    const dy = toY - fromY;
+    const dz = to.z - from.z;
     const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
     const stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
     const stepZ = dz > 0 ? 1 : dz < 0 ? -1 : 0;
     const tDeltaX = stepX === 0 ? Infinity : Math.abs(1 / dx);
     const tDeltaY = stepY === 0 ? Infinity : Math.abs(1 / dy);
     const tDeltaZ = stepZ === 0 ? Infinity : Math.abs(1 / dz);
-    let tMaxX = stepX === 0 ? Infinity : stepX > 0 ? x + 1 - from.x : from.x - x;
-    let tMaxY = stepY === 0 ? Infinity : stepY > 0 ? y + 1 - fromY : fromY - y;
-    let tMaxZ = stepZ === 0 ? Infinity : stepZ > 0 ? z + 1 - from.z : from.z - z;
+    let tMaxX =
+      stepX === 0 ? Infinity : (stepX > 0 ? x + 1 - from.x : from.x - x) * tDeltaX;
+    let tMaxY = stepY === 0 ? Infinity : (stepY > 0 ? y + 1 - fromY : fromY - y) * tDeltaY;
+    let tMaxZ =
+      stepZ === 0 ? Infinity : (stepZ > 0 ? z + 1 - from.z : from.z - z) * tDeltaZ;
 
     // 上限：格距的曼哈顿长度，防止病态输入造成死循环
     const limit = Math.abs(dx) + Math.abs(dy) + Math.abs(dz) + 2;
     for (let i = 0; i < limit; i++) {
-      if (tMaxX < tMaxY && tMaxX < tMaxZ) {
+      // 并列最小值时各轴同时推进一格，否则正对角线会被拆成阶梯（走偏格子）
+      const tMin = Math.min(tMaxX, tMaxY, tMaxZ);
+      if (tMaxX === tMin) {
         x += stepX;
         tMaxX += tDeltaX;
-      } else if (tMaxY < tMaxZ) {
+      }
+      if (tMaxY === tMin) {
         y += stepY;
         tMaxY += tDeltaY;
-      } else {
+      }
+      if (tMaxZ === tMin) {
         z += stepZ;
         tMaxZ += tDeltaZ;
       }

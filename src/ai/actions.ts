@@ -1,8 +1,7 @@
 import { BEES, MOB_AI, MOB_RANGED, RANGED, VILLAGES } from '../core/tuning';
+import type { NodeConfig } from './BehaviorTree';
 import type { Locomotion } from './locomotion';
 import type { Memory } from './memory';
-
-import type { NodeConfig } from './BehaviorTree';
 import type { TickContext } from './Node';
 import { cfg, Node, NodeStatus } from './Node';
 import { Perception } from './Perception';
