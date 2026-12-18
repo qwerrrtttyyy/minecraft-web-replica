@@ -52,10 +52,29 @@ export class Chunk {
   /** 逻辑时间（秒）：创建 / 最近一次有意义访问，用于 LRU 驻留；不用 Date.now 以保证可复现 */
   createdAt = 0;
   lastTouch = 0;
+  /** 每 section 非空气方块计数（延迟计算）；空 section 清理与脏派发靠它 O(1) 判断 */
+  private sectionCounts: Uint16Array | null = null;
   constructor(
     readonly cx: number,
     readonly cz: number,
   ) {}
+
+  private ensureSectionCounts(): Uint16Array {
+    if (this.sectionCounts) return this.sectionCounts;
+    const counts = new Uint16Array(SECTIONS);
+    const data = this.data;
+    for (let i = 0; i < data.length; i++) {
+      if (data[i] !== AIR) counts[i >> 12]++;
+    }
+    this.sectionCounts = counts;
+    return counts;
+  }
+
+  /** 该竖向 section 是否全为空气（首次调用 O(体积)，之后由 setBlockId 增量维护） */
+  isSectionEmpty(sy: number): boolean {
+    if (sy < 0 || sy >= SECTIONS) return true;
+    return this.ensureSectionCounts()[sy] === 0;
+  }
   idx(x: number, y: number, z: number) {
     return (y * CS + z) * CS + x;
   }
@@ -70,7 +89,14 @@ export class Chunk {
   }
 
   setBlockId(x: number, y: number, z: number, id: BlockId): void {
-    this.data[this.idx(x, y, z)] = id;
+    const i = this.idx(x, y, z);
+    const old = this.data[i];
+    if (old !== id && this.sectionCounts) {
+      const sy = y >> 4;
+      if (old === AIR && id !== AIR) this.sectionCounts[sy]++;
+      else if (old !== AIR && id === AIR) this.sectionCounts[sy]--;
+    }
+    this.data[i] = id;
   }
 
   getSkyLight(x: number, y: number, z: number): number {
@@ -95,6 +121,7 @@ export class Chunk {
    */
   loadBlocks(buf: Uint16Array): void {
     this.data.set(buf);
+    this.sectionCounts = null;
   }
 
   /**
@@ -106,6 +133,8 @@ export class Chunk {
    * 然后删掉本方法。清单见 test/storage-access.test.ts 顶部注释。
    */
   rawData(): Uint16Array {
+    // 裸缓冲可能被生成器 / 插件就地改写，仍缓存的 section 计数必须作废
+    this.sectionCounts = null;
     return this.data;
   }
 }
