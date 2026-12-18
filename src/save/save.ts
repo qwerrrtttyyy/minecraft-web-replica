@@ -118,7 +118,7 @@ const isStack = (v: unknown): boolean => {
   if (!v || typeof v !== 'object') return false;
   const s = v as Record<string, unknown>;
   // 方块 stack 的 id 上限是 16 位全表（MAX_BLOCK_ID），不是 255：
-  // 1.6.8-alpha.2 起新增方块 333~341，写死 255 会把合法存档判成坏档。
+  // 1.6.8-alpha.2 起新增方块 349~357，写死 255 会把合法存档判成坏档。
   if (s.kind === 'block') return intIn(s.id, 0, MAX_BLOCK_ID);
   if (s.kind === 'item') return typeof s.id === 'string' && ITEM_KEY_RE.test(`i:${s.id}`);
   return false;

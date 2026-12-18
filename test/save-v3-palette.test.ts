@@ -280,11 +280,11 @@ describe('save v3 palette', () => {
     expect(res.status).toBe('corrupt');
   });
 
-  it('校验：热键栏与背包接受新内置方块 id（333~341），上限取 MAX_BLOCK_ID 而非 255', () => {
+  it('校验：热键栏与背包接受新内置方块 id（349~357），上限取 MAX_BLOCK_ID 而非 255', () => {
     const data = validSave();
-    data.hotbar[0] = { kind: 'block', id: 333 };
+    data.hotbar[0] = { kind: 'block', id: 349 };
     data.survival.inventory = [
-      ['b:341', 1],
+      ['b:357', 1],
       ['i:carrot', 2],
     ];
     expect(validateSave(data)).toBe(true);

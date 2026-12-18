@@ -1452,7 +1452,7 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   cube('skerry_coral', '礁珊瑚', {}, { id: 306, sound: 'stone', hardness: 1.2 });
   // ---- 铜矿工艺与青铜时代（1.6.8，id 315~332 末位追加，旧存档 edits 差分保持有效） ----
   // 飘摇的植物插件段 307~314 之后，本段从 315 起、孔雀石矿石收尾于 332；
-  // mod 分配器起点当时后移到 333，「农夫乐事」占用 333~348 后顺延到 349（容量 65187）。
+  // mod 分配器起点当时后移到 333，「农夫乐事」占用 333~348 后顺延到 358（容量 65178）。
   // 铜的氧化：铜块 → 斑驳 → 锈蚀 → 氧化，随机刻推进；涂蜡后不再氧化（配方见 crafting.ts）
   cube('exposed_copper', '斑驳铜块', {}, { id: 315, hardness: 3, sound: 'stone' });
   cube('weathered_copper', '锈蚀铜块', {}, { id: 316, hardness: 3, sound: 'stone' });
@@ -1553,6 +1553,7 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     { id: 348, sound: 'wood', hardness: 1.5 },
   );
   // ---- 原版体验还原工程（1.6.8-alpha.2，id 349~357 末位追加，顺延自农夫乐事 333~348）----
+  // ---- 原版体验还原工程（1.6.8-alpha.2，id 349~357 末位追加）----
   // 床：半高板状（slab），需下方支撑；生存模式右键设重生点，夜晚就寝跳到日出。
   // 明确简化：单格无方向——引擎按方块 id 存格、无 per-cell 元数据，不做两格床与朝向。
   reg.register({
