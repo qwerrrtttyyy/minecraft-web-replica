@@ -1,6 +1,5 @@
 import { AI_PERCEPTION } from '../core/tuning';
 import { WORLD_HEIGHT } from '../core/types';
-import type { TickContext } from './Node';
 import type { NearbyEntity, SensorSnapshot, SoundCue, Vec3 } from './sensors';
 
 /**

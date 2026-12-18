@@ -3,7 +3,7 @@
  *
  * 升级前 13 种生物的行为散落在 TS 常量里，只有 4 个 JSON 文件（且未被引用），
  * 「数据驱动行为树」名不副实。现在：
- * - 静态行为 → src/ai/behaviors/*.json（schemaVersion 2，含 goal 分组）
+ * - 静态行为 → src/ai/behaviors/*.json（schemaVersion 2：root 为 v1 行为树，goals 为 v2 目标分组）
  * - 参数化行为（鱼按种类给速度）→ 本文件保留工厂函数
  *
  * JSON 与 TS 走同一套编译器（BehaviorTree.fromJSON 支持 v1 / v2 双 schema）。
@@ -53,21 +53,17 @@ export const goldenEagleBehavior = goldenEagle;
 export const fishBehavior = (speed: number) => ({
   schemaVersion: 2,
   root: {
-    type: 'goalSelector',
-    name: 'fish_root',
-    goals: {
-      wander: {
-        type: 'action',
-        name: 'swim',
-        nodeType: 'Wander',
-        speed,
-        idleMin: 1.2,
-        idleMax: 2.8,
-        walkMin: 2,
-        walkMax: 5,
-      },
-    },
-    fallback: {
+    type: 'action',
+    name: 'swim',
+    nodeType: 'Wander',
+    speed,
+    idleMin: 1.2,
+    idleMax: 2.8,
+    walkMin: 2,
+    walkMax: 5,
+  },
+  goals: {
+    wander: {
       type: 'action',
       name: 'swim',
       nodeType: 'Wander',

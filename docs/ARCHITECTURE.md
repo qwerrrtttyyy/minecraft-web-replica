@@ -773,13 +773,17 @@ v1.6.7-alpha.2 曾以独立第四档 `cinematic`（焕然视效）交付整体�
   效用打分 + 迟滞防抖（1.15×）                        → Goal
         ↓
 执行层 BehaviorTree v2（src/ai/BehaviorTree.ts + src/ai/composites.ts）
-  goalSelector 按目标选子树；v1 / v2 双 schema           → 黑板意图
+  goalSelector 按目标选子树（fallback = v1 树）           → 黑板意图
         ↓
 运动层 Locomotion（src/ai/locomotion.ts + src/ai/pathfind.ts）
   A* 路径跟随 / 跳跃意图 / 卡住重规划                   → moveYaw / moveSpeed / jumpRequested
         ↓
 实体层 src/entity/entity.ts（既有消费通道 + 2 个新增字段）
 ```
+
+**行为配置形态**：`src/ai/behaviors/*.json` 为唯一真源，schemaVersion 2 采用双形态 —— `root` 是 v1 行为树
+（逐字保留既有配置），`goals` 是与 `root` 平级的目标分组；编译成 goalSelector 时以 `root` 作 fallback，
+因此未接目标层的调用方（模组、旧断言）拿到的仍是与升级前一致的行为。
 
 **边界铁律**
 

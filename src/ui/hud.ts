@@ -7,8 +7,6 @@ import type {
   QualityMode,
   RandomTickSpeed,
 } from '../core/options';
-import { COLD, WARMTH } from '../core/tuning';
-import type { FrameTarget, GenThreads, MesherThreads, Options, QualityMode, RandomTickSpeed } from '../core/options';
 import { COLD, type Difficulty, WARMTH } from '../core/tuning';
 import { type BlockId, clamp, type GameMode } from '../core/types';
 import { ENGINE_NAME, PLUGIN_API_VERSION, RELEASE, VERSION } from '../core/version';

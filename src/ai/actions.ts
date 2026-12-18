@@ -1,10 +1,10 @@
 import { BEES, VILLAGES } from '../core/tuning';
+import type { NodeConfig } from './BehaviorTree';
 import type { Locomotion } from './locomotion';
 import type { Memory } from './memory';
-import { Perception } from './Perception';
-import type { NodeConfig } from './BehaviorTree';
 import type { TickContext } from './Node';
 import { cfg, Node, NodeStatus } from './Node';
+import { Perception } from './Perception';
 
 /** 节点可挂载的 CraftAPI 视图：按权限裁剪，方法缺失时静默跳过（api 为 unknown，此处集中一次收窄）。 */
 type ApiView = Partial<{

@@ -17,7 +17,7 @@
 - **战斗升级**（新增 `src/ai/targeting.ts`）：目标选择权重（距离 / 血量 / 可见性）、攻击前摇（0.25s）与暴击、**骷髅改为远程射箭**（复用既有 `ArrowManager` 箭矢系统，AI 只写意图）、白天寻阴凉、群体协同。
 - **难度系统**：四档（和平 / 简单 / 普通 / 困难）——感知半径、听觉半径、伤害倍率、敌对数量上限、记忆时长、攻击冷却六项联动；设置页新增「难度」循环行；**普通档对齐升级前基线**（敌对上限 4、伤害 ×1）。
 - **行为树 v2**：`schemaVersion: 2` 与 v1 双 schema 向后兼容（既有行为配置与潜在 mod 不破）；新增 `goalSelector` 复合节点与 16 个条件 / 动作节点；插件可经 `AIService.registerNode` 注册自定义节点。
-- **行为配置统一到 JSON**：16 种生物行为（含上游新增的秃鹫 / 蝎子 / 雪豹 / 金雕）此前散落在 TS 常量（`src/ai/behaviors.ts`），只有 4 个未被引用的 JSON 文件；现改为 `src/ai/behaviors/*.json` 单一真源（schemaVersion 2，含 goal 分组），参数化行为（鱼按种类给速度）保留工厂函数。
+- **行为配置统一到 JSON**：16 种生物行为（含上游新增的秃鹫 / 蝎子 / 雪豹 / 金雕）此前散落在 TS 常量（`src/ai/behaviors.ts`），只有 4 个未被引用的 JSON 文件；现改为 `src/ai/behaviors/*.json` 单一真源（schemaVersion 2：`root` 保留 v1 行为树，`goals` 是与 `root` 平级的 v2 目标分组，编译成 goalSelector 且以 `root` 为 fallback），参数化行为（鱼按种类给速度）保留工厂函数。
 
 ### 修复（全部带回归断言）
 
@@ -42,6 +42,8 @@
 - **0 新增方块 id、0 新增纹理 tile、0 新增运行时依赖**；内置方块上限仍 255，mod 分配器起点仍 256。
 - 行为树 v1 JSON 继续可编译，既有行为配置与潜在 mod 不破。
 - 实体层只**新增**消费 `jumpRequested` 与 `shootRequest` 两个黑板字段，既有黑板字段语义不变。
+- `src/` 下新增 16 份行为 JSON：`resolveJsonModule` 会把它们带进 TS 程序，存储访问器守卫（`test/storage-access.test.ts`）的「扫描面自检」口径同步纳入 `.json`，守卫本身判定逻辑不变。
+- v1 行为树（`root`）逐字保留上游 16 种生物的既有配置：未接目标层时行为与升级前完全一致，接上目标层后按 `goals` 分组切换；上游 `tropic` / `wasteland` / `ocean` / `continent` 断言保持绿。
 - 既有 `test/ai.test.ts` 47 项断言语义保持不变。
 
 ### 验证

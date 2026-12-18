@@ -234,7 +234,9 @@ export const AI_DIFFICULTY = {
 - **新增动作节点**：`MoveTo`（寻路）、`SearchLastKnown`、`SeekShade`、`EatGrass`、`ShootArrow`、`Graze`（被动生物吃草）、`Idle`。
 - **新增复合节点**：`GoalSelector`（按效用选目标子树）。
 - **插件可扩展**：`AIService.registerNode(name, ctor)` 暴露节点注册表（现有 `src/ai/registry.ts` 已支持，缺对外入口）。
-- **行为统一数据源**：13 种生物的行为全部迁移到 `src/ai/behaviors/*.json`，`src/ai/behaviors.ts` 只保留参数化工厂（如 `fishBehavior(speed)`）。
+- **行为统一数据源**：全部生物的行为都迁移到 `src/ai/behaviors/*.json`，`src/ai/behaviors.ts` 只保留参数化工厂（如 `fishBehavior(speed)`）。
+  JSON 采用 schemaVersion 2 双形态：`root` 是 v1 行为树（逐字保留既有配置，作为 goalSelector 的 fallback），
+  `goals` 是与 `root` 平级的目标分组 —— 目标层写黑板 `goal` 选分支，没写目标时行为与升级前一致。
 
 ---
 

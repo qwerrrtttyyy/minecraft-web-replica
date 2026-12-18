@@ -28,9 +28,9 @@ import { SoundEngine } from './audio/sound';
 import { DESERT_BIOMES } from './core/desertTuning';
 import { Engine } from './core/engine';
 import {
-  isPostFxPreset,
   difficultyLabel,
   hostileCapOf,
+  isPostFxPreset,
   loadOptions,
   type MesherThreads,
   normalizeOptions,
