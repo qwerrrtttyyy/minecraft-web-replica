@@ -59,8 +59,8 @@ describe('desert', () => {
       DESERT_NAMES.every((n, i) => reg.byNameGet(n)?.id === 281 + i),
     );
     ok(
-      '历次内容用满 281~306 与铜矿工艺 315~332 后 mod 分配器起点后移到 333、容量 65203',
-      MOD_BLOCK_ID_START === 333 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65203,
+      '历次内容用满 281~306、铜矿工艺 315~332 与农夫乐事 333~348 后 mod 分配器起点后移到 349、容量 65187',
+      MOD_BLOCK_ID_START === 349 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65187,
     );
     ok('既有 280 以内的方块 id 未被重排（余烬岩 280 / 盐壳 263 锚点）', reg.byNameGet('ember_rock')?.id === 280);
     ok('沙丘沙保留下落方块语义（falling）', reg.byNameGet('dune_sand')?.falling === true);

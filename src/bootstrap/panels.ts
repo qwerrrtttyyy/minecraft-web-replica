@@ -19,9 +19,10 @@ import type { Sky } from '../gfx/sky';
 import type { Input } from '../input/input';
 import type { TouchControls } from '../input/touch';
 import { PhotoMode } from '../photo/PhotoMode';
+import { type CookingPots, type KitchenHost, useCookingPot, useCuttingBoard } from '../player/cooking';
 import type { Player } from '../player/player';
 import type { Smelting } from '../player/smelting';
-import type { Stack, SurvivalState } from '../player/survival';
+import { ITEMS, type Stack, type SurvivalState } from '../player/survival';
 import type { EventService } from '../services/events';
 import { PanelHost } from '../services/ui/PanelHost';
 import type { CraftingHost } from '../ui/crafting';
@@ -60,6 +61,8 @@ export interface PanelDeps {
   player: Player;
   survival: SurvivalState;
   smelting: Smelting;
+  /** 农夫乐事：汤锅方块实体 */
+  cooking: CookingPots;
   drops: DropManager;
   entities: EntityManager;
   sound: SoundEngine;
@@ -114,6 +117,7 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     player,
     survival,
     smelting,
+    cooking,
     drops,
     entities,
     sound,
@@ -372,14 +376,70 @@ export function buildPanels(deps: PanelDeps): PanelParts {
 
   // 熔炉被挖掉（玩家破坏 / 爆炸统一走 block:break）→ 释放方块实体并把三槽内容掉出
   events.on('block:break', ({ x, y, z, block }) => {
-    if (registry.get(block).name !== 'furnace') return;
+    const name = registry.get(block).name;
+    if (name === 'cooking_pot') {
+      // 汤锅：材料与产出全部掉出（玩家炸了锅不能凭空吞掉一锅菜）
+      const contents = cooking.take(x, y, z);
+      for (const s of [...contents.ingredients, contents.output]) {
+        if (!s) continue;
+        drops.spawn(`item:${s.material}`, s.count, x + 0.5, y + 0.5, z + 0.5, 'cooking_pot');
+      }
+      return;
+    }
+    if (name !== 'furnace') return;
     const [inputStack, fuel, output] = smelting.take(x, y, z);
     for (const s of [inputStack, fuel, output]) {
       if (!s) continue;
-      const name = s.material.startsWith('b:') ? s.material.slice(2) : `item:${s.material}`;
-      drops.spawn(name, s.count, x + 0.5, y + 0.5, z + 0.5, 'furnace');
+      const dropName = s.material.startsWith('b:') ? s.material.slice(2) : `item:${s.material}`;
+      drops.spawn(dropName, s.count, x + 0.5, y + 0.5, z + 0.5, 'furnace');
     }
   });
+
+  // ---- 农夫乐事：砧板 / 汤锅宿主（toast + 音效 + 事件 + 脏标记）----
+  const labelOf = (item: string) => ITEMS[item]?.label ?? item;
+  const kitchenHost: KitchenHost = {
+    use(kind, x, y, z, stack) {
+      if (kind === 'board') {
+        const out = useCuttingBoard(survival, stack);
+        if (out.result === 'empty') return false;
+        if (out.result === 'cut') {
+          events.emit('kitchen:cut', { x, y, z, input: out.input, output: out.output });
+          sound.click(1320);
+          hooks.toast(`切好了：${labelOf(out.output)}`);
+          hooks.markDirty();
+          return true;
+        }
+        if (out.result === 'full') {
+          hooks.toast(`背包里的${labelOf(out.output)}已满`);
+          return true;
+        }
+        hooks.toast('这个不能切');
+        return true;
+      }
+      const out = useCookingPot(cooking, survival, x, y, z, stack);
+      if (out.result === 'empty') return false;
+      if (out.result === 'took-output') {
+        sound.click(880);
+        hooks.toast(`出锅：${labelOf(out.material)} ×${out.count}`);
+        hooks.markDirty();
+        return true;
+      }
+      if (out.result === 'added' || out.result === 'returned') {
+        events.emit('kitchen:pot', { x, y, z, material: out.material, count: out.count });
+        sound.click(out.result === 'returned' ? 660 : 990);
+        hooks.toast(out.result === 'returned' ? `取回了：${labelOf(out.material)}` : `下锅：${labelOf(out.material)}`);
+        hooks.markDirty();
+        return true;
+      }
+      if (out.result === 'full') {
+        hooks.toast('装不下了');
+        return true;
+      }
+      hooks.toast('这个不能下锅');
+      return true;
+    },
+  };
+  player.kitchen = kitchenHost;
 
   return {
     furnacePanel,

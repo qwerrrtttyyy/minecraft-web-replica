@@ -1,4 +1,5 @@
 import { type GameMode, WORLD_HEIGHT } from '../core/types';
+import { isKnownDish, isKnownPotMaterial } from '../player/cooking';
 import { isKnownMaterial } from '../player/smelting';
 import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } from '../player/survival';
 import { isPlainRecord } from '../services/plugins/saveBag';
@@ -61,6 +62,11 @@ export interface SaveData {
     v: 1;
     cells: FurnaceSaveData[];
   };
+  /** 汤锅方块实体快照（农夫乐事；旧档缺省即无运行中的汤锅） */
+  cookingPots?: {
+    v: 1;
+    cells: PotSaveData[];
+  };
   /** 插件数据袋：键为插件 id，内容由插件自理（旧档缺省即无插件数据） */
   plugins?: Record<string, unknown>;
   savedAt: number;
@@ -74,6 +80,14 @@ export interface FurnaceSaveData {
   output: [string, number] | null;
   burn: number;
   burnMax: number;
+  progress: number;
+}
+
+/** 单口汤锅的存档形态：材料元组 + 产出 + 烹饪进度（进度取整到 0.01s） */
+export interface PotSaveData {
+  pos: [number, number, number];
+  ingredients: [string, number][];
+  output: [string, number] | null;
   progress: number;
 }
 
@@ -186,6 +200,33 @@ const isFurnaceSave = (v: unknown): boolean => {
   return true;
 };
 
+/**
+ * 汤锅存档校验（农夫乐事）：结构严格但字段可选，旧档缺省即跳过。
+ * 口径与熔炉一致——材料名只校验形状，不校验「是否已注册」（mod 材料由注册完成后的
+ * CookingPots.degradeUnknown 降级），未注册材料不能把整份存档判成坏档。
+ */
+const isCookingPotSave = (v: unknown): boolean => {
+  if (!v || typeof v !== 'object') return false;
+  const p = v as Record<string, unknown>;
+  if (p.v !== 1 || !Array.isArray(p.cells)) return false;
+  const slotOk = (s: unknown): boolean => {
+    if (!Array.isArray(s) || s.length !== 2) return false;
+    return typeof s[0] === 'string' && s[0].length > 0 && s[0].length <= 64 && intIn(s[1], 1, 999);
+  };
+  for (const c of p.cells) {
+    if (!c || typeof c !== 'object') return false;
+    const cell = c as Record<string, unknown>;
+    if (!Array.isArray(cell.pos) || cell.pos.length !== 3 || !cell.pos.every((n) => Number.isInteger(n))) return false;
+    const y = (cell.pos as number[])[1];
+    // 合法方块 y 范围是 [0, WORLD_HEIGHT)；y === WORLD_HEIGHT 是越界格
+    if (y < 0 || y >= WORLD_HEIGHT) return false;
+    if (!Array.isArray(cell.ingredients) || !cell.ingredients.every(slotOk)) return false;
+    if (cell.output !== null && !slotOk(cell.output)) return false;
+    if (!finite(cell.progress) || (cell.progress as number) < 0 || (cell.progress as number) > 60) return false;
+  }
+  return true;
+};
+
 /** 世界描述符：旧档可缺省；存在时只接受约定的 infinite / planet 两种精确形状。 */
 const isWorldDescriptorSave = (v: unknown): v is WorldDescriptor => {
   if (!isPlainRecord(v)) return false;
@@ -229,6 +270,32 @@ export function sanitizeFurnaceSlots(furnaces: { v: 1; cells: FurnaceSaveData[] 
       cell[key] = null;
       degraded++;
     }
+  }
+  return degraded;
+}
+
+/**
+ * 汤锅材料 / 产出降级（存档形状）：未注册的材料移除、未注册的菜名清空产出槽，
+ * 其余内容原样保留——与熔炉槽位降级同一原则：坏的是那一格，不是整份存档。
+ *
+ * **不要在载档时调用**（那一刻 registry 还没有 mod 条目）；导入存档可直接用。
+ */
+export function sanitizePotSlots(pots: { v: 1; cells: PotSaveData[] }, warnings: string[] = []): number {
+  let degraded = 0;
+  for (const cell of pots.cells) {
+    const kept = cell.ingredients.filter(([material]) => {
+      if (isKnownPotMaterial(material)) return true;
+      warnings.push(`汤锅 ${cell.pos.join(',')} 的材料未注册：${material}（已降级移除）`);
+      return false;
+    });
+    degraded += cell.ingredients.length - kept.length;
+    cell.ingredients = kept;
+    if (cell.output && !isKnownDish(cell.output[0])) {
+      warnings.push(`汤锅 ${cell.pos.join(',')} 的产出未注册：${cell.output[0]}（已降级为空）`);
+      cell.output = null;
+      degraded++;
+    }
+    if (!kept.length && !cell.output) cell.progress = 0;
   }
   return degraded;
 }
@@ -319,6 +386,8 @@ export function validateSave(data: unknown): data is SaveData {
   if (d.botany !== undefined && !isBotanySave(d.botany)) return false;
   // 熔炉字段为可选，旧档缺省仍通过
   if (d.furnaces !== undefined && !isFurnaceSave(d.furnaces)) return false;
+  // 汤锅字段为可选（农夫乐事），旧档缺省仍通过
+  if (d.cookingPots !== undefined && !isCookingPotSave(d.cookingPots)) return false;
   if (d.plugins !== undefined && !isPlainRecord(d.plugins)) return false;
   return finite(d.savedAt);
 }

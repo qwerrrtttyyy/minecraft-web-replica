@@ -17,12 +17,13 @@ import { disposeModel } from '../entity/entity';
 import { PrimedTnt } from '../entity/tnt';
 import { quantizeCrackStage } from '../gfx/crackOverlay';
 import { isLockPauseEdge } from '../photo/photoFrames';
+import { filterPotSaves } from '../player/cooking';
 import { filterFurnaceSaves } from '../player/smelting';
 import { MAX_HEALTH, parseKey, type Stack } from '../player/survival';
 import { builtinPlugins, modPlugins } from '../plugins/builtin';
 import type { BuiltinDeps } from '../plugins/builtin/deps';
 import { createRustV2Services, rustV2Plugins } from '../plugins/rustV2';
-import { normalizeSave, type SaveData, sanitizeFurnaceSlots } from '../save/save';
+import { normalizeSave, type SaveData, sanitizeFurnaceSlots, sanitizePotSlots } from '../save/save';
 import { consoleSink, type NetCapabilities, TOKENS, type UiCapabilities } from '../services';
 import { PluginSaveBag } from '../services/plugins/saveBag';
 import { ENTITY_KIND } from '../services/replay/entitySync';
@@ -720,6 +721,7 @@ export class GameSession {
       journey: journey.serialize(),
       botany: botany.serializeEcology(),
       furnaces: { v: 1, cells: smelting.serialize() },
+      cookingPots: { v: 1, cells: this.survivalParts.cooking.serialize() },
       // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
       plugins: this.mode === 'title' ? this.saved?.plugins : this.collectPluginData(),
       savedAt: Date.now(),
@@ -769,6 +771,14 @@ export class GameSession {
       const warnings: string[] = [];
       sanitizeFurnaceSlots(normalized.furnaces, warnings);
       // 紧接着就 reload，提示要交给下一次启动展示
+      if (warnings.length > 0) {
+        console.warn('[save] 导入降级：', warnings);
+        sessionStorage.setItem('mc-ts-save-warnings', JSON.stringify(warnings));
+      }
+    }
+    if (normalized.cookingPots) {
+      const warnings: string[] = [];
+      sanitizePotSlots(normalized.cookingPots, warnings);
       if (warnings.length > 0) {
         console.warn('[save] 导入降级：', warnings);
         sessionStorage.setItem('mc-ts-save-warnings', JSON.stringify(warnings));
@@ -1437,6 +1447,26 @@ export class GameSession {
       const msg = `熔炉里有 ${degradedSlots} 个槽位的材料未注册，已清空`;
       this.loadWarning = this.loadWarning ? `${this.loadWarning}；${msg}` : msg;
     }
+
+    // 汤锅方块实体（农夫乐事）：与熔炉同口径——判据读存档差分、合法性校验推迟到注册完成后
+    const { cooking } = this.survivalParts;
+    if (saved?.cookingPots) {
+      cooking.restore(
+        filterPotSaves(
+          saved.cookingPots.cells,
+          world.edits,
+          registry.byNameGet('cooking_pot')?.id,
+          (x: number, y: number, z: number) => world.canonicalBlockKey(x, y, z),
+        ),
+      );
+    }
+    const potWarnings: string[] = [];
+    const degradedPots = cooking.degradeUnknown(potWarnings);
+    if (degradedPots > 0) {
+      console.warn('[save] 汤锅降级：', potWarnings);
+      const msg = `汤锅里有 ${degradedPots} 项材料未注册，已清空`;
+      this.loadWarning = this.loadWarning ? `${this.loadWarning}；${msg}` : msg;
+    }
   }
 
   /** 载入告警（存档过旧 / 损坏 / 熔炉降级），启动末尾以 toast 展示 */
@@ -1512,7 +1542,7 @@ export class GameSession {
   debugHooks(): Record<string, unknown> {
     const { world, chunks, sky, registry, journey } = this.worldParts;
     const { player, entities, drops, arrows, falling, tntList } = this.entityParts;
-    const { survival, smelting } = this.survivalParts;
+    const { survival, smelting, cooking } = this.survivalParts;
     const { weather, cold, coldWave, geology, geoQueue, botany, fire } = this.systemParts;
     const { engine, input, atlas, sound, particles, postFx, services, weatherParticles } = this.base;
     const { hud } = this;
@@ -1551,6 +1581,7 @@ export class GameSession {
       arrows,
       fire,
       smelting,
+      cooking,
       weather,
       cold,
       coldWave,

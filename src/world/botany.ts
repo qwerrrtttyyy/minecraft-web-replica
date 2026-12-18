@@ -140,6 +140,8 @@ interface BotanyIds {
   tallGrass: BlockId;
   fern: BlockId;
   tallFern: BlockId;
+  /** 农夫乐事：沃土（作物在上面的生长概率翻倍） */
+  richSoil: BlockId;
 }
 
 const H = WORLD_HEIGHT;
@@ -197,6 +199,8 @@ export class Botany {
   private readonly spreadable = new Set<BlockId>();
   private readonly mushrooms = new Set<BlockId>();
   private readonly saplings = new Map<BlockId, TreeSpecies>();
+  /** 农夫乐事：作物阶段链（stage0 → stage1 → stage2 → null，成熟后不再推进） */
+  private readonly crops = new Map<BlockId, BlockId | null>();
   private readonly aquatic = new Set<BlockId>();
   private readonly columns = new Set<BlockId>();
   /** 攀爬植物：藤蔓 / 常春藤，向下垂挂或沿墙横爬，共享整条储能 */
@@ -273,6 +277,7 @@ export class Botany {
       tallGrass: byName('tall_grass'),
       fern: byName('fern'),
       tallFern: byName('tall_fern'),
+      richSoil: byName('rich_soil'),
     };
 
     const flowerNames = [
@@ -386,6 +391,17 @@ export class Botany {
     // 柱状能量锚点：甘蔗 / 竹子 / 仙人掌都按整列共享储能与顶部光照
     for (const id of [this.id.sugarCane, this.id.bamboo, this.id.cactus]) {
       if (id) this.columns.add(id);
+    }
+    // 农夫乐事：四种蔬菜按阶段链推进（stage0 → stage1 → stage2 → 成熟不再生长）
+    for (const name of ['tomato', 'cabbage', 'onion', 'corn']) {
+      const s0 = byName(`${name}_stage0`);
+      const s1 = byName(`${name}_stage1`);
+      const s2 = byName(`${name}_stage2`);
+      if (s0 && s1 && s2) {
+        this.crops.set(s0, s1);
+        this.crops.set(s1, s2);
+        this.crops.set(s2, null);
+      }
     }
 
     // 植物特性表按注册名解析；运行时注册的方块不进入生态能量体系
@@ -1068,6 +1084,12 @@ export class Botany {
     // 先充 / 放能：能量不足的植物本轮不会生长；环境长期不适会直接枯死
     if (this.traits.has(id) && !this.charge(x, y, z, id, daylight)) return true;
 
+    // 农夫乐事作物：优先分派，避免落到通用 cross 形植物分支
+    if (this.crops.has(id)) {
+      if (!this.supported(id, x, y, z)) return this.decay(x, y, z, id);
+      return this.tickCrop(x, y, z, id, daylight);
+    }
+
     if (id === this.id.grass) return this.tickGrass(x, y, z, daylight);
     if (id === this.id.dirt) return this.tickDirt(x, y, z);
     if (id === this.id.cactus) {
@@ -1366,6 +1388,16 @@ export class Botany {
     return next ? this.grow(x, y, z, next, 'grow', x, y, z, id) : false;
   }
 
+  /** 农夫乐事作物：光照 ≥9 才生长；种在沃土上生长概率翻倍（0.22 → 0.44） */
+  private tickCrop(x: number, y: number, z: number, id: BlockId, daylight: number): boolean {
+    const next = this.crops.get(id);
+    if (next === null || next === undefined) return false;
+    if (this.lightAt(x, y, z, daylight) < 9) return false;
+    const rich = this.world.getBlock(x, y - 1, z) === this.id.richSoil;
+    if (this.rng() > scaledChance(rich ? 0.44 : 0.22, this.env)) return false;
+    return this.grow(x, y, z, next, 'grow', x, y, z, id);
+  }
+
   private tickBerry(x: number, y: number, z: number, id: BlockId, daylight: number): boolean {
     if (id === this.id.berryBush) {
       if (this.lightAt(x, y, z, daylight) < 8 || this.rng() > scaledChance(0.18, this.env)) return false;
@@ -1470,7 +1502,7 @@ export class Botany {
   }
 
   private isSoil(id: BlockId): boolean {
-    return id === this.id.grass || id === this.id.dirt || id === this.id.podzol;
+    return id === this.id.grass || id === this.id.dirt || id === this.id.podzol || id === this.id.richSoil;
   }
 
   private pickNeighbor(x: number, z: number): [number, number] {
