@@ -9,7 +9,6 @@ import {
   SECTIONS,
   type System,
   sectionKey,
-  WORLD_HEIGHT,
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { EventService } from '../services/events';
@@ -1083,17 +1082,24 @@ export class ChunkManager implements System {
   private isEmptySection(cx: number, cz: number, sy: number): boolean {
     const chunk = this.world.getChunk(cx, cz);
     if (!chunk?.generated) return false;
-    const y0 = sy * SECTION_HEIGHT;
-    for (let y = 0; y < SECTION_HEIGHT; y++) {
-      const wy = y0 + y;
-      if (wy >= WORLD_HEIGHT) break;
-      for (let z = 0; z < CHUNK_SIZE; z++) {
-        for (let x = 0; x < CHUNK_SIZE; x++) {
-          if (chunk.getBlockId(x, wy, z) !== 0) return false;
-        }
-      }
+    return chunk.isSectionEmpty(sy);
+  }
+
+  /**
+   * 空 section 预清理：高度 256 下地表以上大部分段全空，邻列生成 / 光照 flush 却会把整列标脏。
+   * 这些段不可能产生几何，直接记为空网格并清出队列，不能挤占 BACKLOG_LIMIT 与每帧派发预算。
+   * 在途 / 已排队结果先让它们落地，避免旧几何覆盖空段记账。
+   */
+  private clearEmptyDirty(): void {
+    if (this.world.dirty.size === 0) return;
+    for (const key of this.world.dirty) {
+      const [cx, sy, cz] = parseSectionKey(key);
+      const chunk = this.world.getChunk(cx, cz);
+      if (!chunk?.generated || !chunk.isSectionEmpty(sy)) continue;
+      if (this.inFlight.has(key) || this.applyQueue.has(key)) continue;
+      this.world.dirty.delete(key);
+      this.rememberEmptySection(key, this.wrapChunkX(cx), this.wrapChunkZ(cz));
     }
-    return true;
   }
 
   /** 记录一个无几何空段，保持自愈扫描 / 卸载 / 诊断的既有记账语义。 */
@@ -1572,6 +1578,7 @@ export class ChunkManager implements System {
     }
 
     // 1) 数据生成（背压：dirty + 在途网格任务积压时停止继续生成）
+    this.clearEmptyDirty();
     const backlog = this.world.dirty.size + this.inFlight.size;
     if (backlog >= BACKLOG_LIMIT) {
       // M02：背压事件加 0.5s 节流，不再每帧重发
@@ -1608,6 +1615,8 @@ export class ChunkManager implements System {
     //    因此顺序固定为：① 首次网格化（视野内外皆可，按距离）
     //                    ② 视野内的边界刷新
     //                    ③ 视野外的边界刷新（每帧至多 MAX_OFFVIEW 个）
+    // 刚生成 / 刚被光照 flush 的整列脏标记里仍夹着空段，派发前再清一次。
+    this.clearEmptyDirty();
     if (this.world.dirty.size > 0) {
       // 视线水平分量（缺相机时退化为全视野）
       let fwdX = 0;
