@@ -143,8 +143,11 @@ export class Engine {
     const s = clamp(scale, MIN_QUALITY_SCALE, MAX_QUALITY_SCALE);
     if (Math.abs(s - this.qualityScale) < 0.02) return;
     this.qualityScale = s;
+    // 改倍率只需 setPixelRatio：three 内部就是 setSize(_width, _height, false)，
+    // 已经按新倍率重设后备缓冲并同步视口。早先这里再显式 setSize 一次，等于同一帧
+    // 分配两次绘制缓冲（实测每次多 ~44ms，软件渲染下更容易看到掉帧），画布 CSS 尺寸
+    // 并不随倍率变化，那次调用没有额外作用。
     this.applyPixelRatio();
-    this.renderer.setSize(this.container.clientWidth || innerWidth, this.container.clientHeight || innerHeight);
     this.syncPostSize();
   }
 
@@ -173,7 +176,11 @@ export class Engine {
   /** 像素比 = 设备基础 × 省电档位 × 超采样档位，钳到硬上限 */
   private applyPixelRatio() {
     const ssaa = this.aaMode === 'ssaa' ? SSAA_SCALE : 1;
-    this.renderer.setPixelRatio(clamp(this.basePixelRatio * this.qualityScale * ssaa, 0.5, MAX_PIXEL_RATIO));
+    const next = clamp(this.basePixelRatio * this.qualityScale * ssaa, 0.5, MAX_PIXEL_RATIO);
+    // 钳位后可能落在同一档（例如降到 0.5 以下、或超采样把倍率顶到上限）：
+    // 倍率没变就不要重设，否则白白再分配一次绘制缓冲。
+    if (next === this.renderer.getPixelRatio()) return;
+    this.renderer.setPixelRatio(next);
   }
 
   resize(container: HTMLElement = this.container) {

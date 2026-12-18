@@ -246,6 +246,10 @@ export class PostFX {
   private width = 1;
   private height = 1;
   private pixelRatio = 1;
+  /** 已实际应用到 composer 的基准尺寸 / 倍率（0 = 尚未应用，强制走一次完整 setSize） */
+  private composerW = 0;
+  private composerH = 0;
+  private composerPR = 0;
 
   private time = 0;
   /** 平滑后的 mood（避免切换天气 / 昼夜跳变时画面闪动） */
@@ -269,22 +273,31 @@ export class PostFX {
   }
 
   setSize(width: number, height: number, pixelRatio: number): void {
-    this.width = Math.max(1, Math.floor(width));
-    this.height = Math.max(1, Math.floor(height));
+    const w = Math.max(1, Math.floor(width));
+    const h = Math.max(1, Math.floor(height));
+    this.width = w;
+    this.height = h;
     this.pixelRatio = pixelRatio;
-    if (this.composer) {
-      this.composer.setPixelRatio(pixelRatio);
-      this.composer.setSize(this.width, this.height);
-      this.bloom?.setSize(
-        Math.max(1, Math.floor(this.width * pixelRatio)),
-        Math.max(1, Math.floor(this.height * pixelRatio)),
+    const composer = this.composer;
+    if (!composer) return;
+    const sizeChanged = w !== this.composerW || h !== this.composerH;
+    const ratioChanged = pixelRatio !== this.composerPR;
+    if (sizeChanged || ratioChanged) {
+      // 倍率只能经 setPixelRatio 写入（它内部会按新倍率重建 renderTarget1/2 与**全部 pass**，
+      // 含 bloom 的各级 mip）。早先这里无条件再调一次 setSize + bloom.setSize，于是
+      // 动态分辨率每降一档就把整条后处理链重分配 2~3 遍（软件渲染下实测单次可达数百 ms）。
+      // 现在只在尺寸真的变了时补一次 setSize，bloom 由 composer 统一按 pass 尺寸重建。
+      composer.setPixelRatio(pixelRatio);
+      if (sizeChanged) composer.setSize(w, h);
+      this.composerW = w;
+      this.composerH = h;
+      this.composerPR = pixelRatio;
+    }
+    if (this.cinematicUniforms) {
+      (this.cinematicUniforms.uResolution.value as THREE.Vector2).set(
+        Math.max(1, Math.floor(w * pixelRatio)),
+        Math.max(1, Math.floor(h * pixelRatio)),
       );
-      if (this.cinematicUniforms) {
-        (this.cinematicUniforms.uResolution.value as THREE.Vector2).set(
-          Math.max(1, Math.floor(this.width * pixelRatio)),
-          Math.max(1, Math.floor(this.height * pixelRatio)),
-        );
-      }
     }
   }
 
@@ -450,6 +463,11 @@ export class PostFX {
     this.cinematic.enabled = false;
     this.cinematic.uniforms.uIntensity.value = 0;
     this.composer.addPass(this.cinematic);
+    // composer 刚建好，缓存尺寸归零后强制走一次完整 setSize（EffectComposer 用
+    // renderTarget 构造时把 _width 记成设备像素，必须用 CSS 尺寸覆写一次）
+    this.composerW = 0;
+    this.composerH = 0;
+    this.composerPR = 0;
     this.setSize(this.width, this.height, this.pixelRatio);
   }
 
