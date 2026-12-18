@@ -59,8 +59,36 @@ export interface GameEvents {
   'stream:backpressure': { dirty: number };
   'entity:spawn': { type: string; id: number };
   'entity:despawn': { type: string; id: number };
-  'entity:dead': { type: string; id: number };
-  'entity:hurt': { type: string; id: number; hp: number; maxHp: number };
+  'entity:dead': { type: string; id: number; x: number; y: number; z: number };
+  'entity:hurt': { type: string; id: number; hp: number; maxHp: number; x: number; y: number; z: number };
+  /** 生物叫声（仅声明了 voice 的类型会发；播放与距离衰减在组装根订阅） */
+  'entity:ambient': { type: string; id: number; x: number; y: number; z: number };
+  /** 怪物远程射击（骷髅）：AI 层只发瞄准结果，箭矢由组装根交给 ArrowManager 结算 */
+  'entity:shoot': {
+    type: string;
+    id: number;
+    x: number;
+    y: number;
+    z: number;
+    dx: number;
+    dy: number;
+    dz: number;
+    damage: number;
+    speed: number;
+  };
+  /**
+   * 苦力怕引信：ignited=true 为点燃瞬间（嘶嘶声），之后每 puffInterval 发一次
+   * （progress 0~1，组装根据此喷白烟做爆炸前闪烁）。
+   */
+  'entity:fuse': {
+    type: string;
+    id: number;
+    x: number;
+    y: number;
+    z: number;
+    ignited: boolean;
+    progress: number;
+  };
   /** 生存模式：任何来源的掉血 */
   /** kind 为伤害类型（attack / explosion / fall / drown / starve / other），旧订阅者可忽略 */
   'survival:damage': { amount: number; health: number; cause: string; kind?: string };
@@ -199,7 +227,10 @@ export interface GameEvents {
   'arrow:shoot': { x: number; y: number; z: number };
   /** 雪球出手（PR-2 投掷物，命中反馈复用 arrow:hit） */
   'snowball:throw': { x: number; y: number; z: number };
-  'arrow:hit': { kind: 'entity'; type: string } | { kind: 'block'; x: number; y: number; z: number };
+  'arrow:hit':
+    | { kind: 'entity'; type: string }
+    | { kind: 'block'; x: number; y: number; z: number }
+    | { kind: 'player' };
   // ---- 内容更新：村民与流浪商人（1.6.3-alpha.1） ----
   /** 右键村民 / 流浪商人请求打开交易面板（kind 决定用哪张报价表） */
   'trade:open': { entityId: number; kind: 'villager' | 'trader' };

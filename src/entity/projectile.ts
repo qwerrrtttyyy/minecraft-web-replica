@@ -15,13 +15,25 @@ import type { EntityManager } from './entity';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** 投射物可选参数：初速 / 重力 / 击退倍率 / 贴图 tile / 命中粒子颜色 */
+/** 投射物可选参数：初速 / 重力 / 击退倍率 / 贴图 tile / 命中粒子颜色 / 射手归属 */
 export interface ProjectileOpts {
   speed?: number;
   gravity?: number;
   knockback?: number;
   tile?: string;
   color?: [number, number, number];
+  /** 'player'（默认）只打生物；'mob' 会额外判定玩家命中 */
+  owner?: 'player' | 'mob';
+  /** 发射时跳过的实体 id（怪物箭矢不命中射手自身） */
+  ignoreEntityId?: number;
+}
+
+/** 怪物箭矢的玩家命中接入点：未注入时怪物箭只会插在方块 / 生物上 */
+export interface PlayerTarget {
+  pos: THREE.Vector3;
+  width: number;
+  height: number;
+  onHit(damage: number, fromX: number, fromZ: number, knockback: number): void;
 }
 
 export class ArrowManager {
@@ -29,6 +41,8 @@ export class ArrowManager {
   private readonly dir = new THREE.Vector3();
   /** 非箭投射物（如雪球）的几何与材质按需懒加载并共享 */
   private readonly projectiles = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.MeshBasicMaterial }>();
+  /** 怪物箭矢命中玩家所需的接入点（由组装根注入） */
+  playerTarget: PlayerTarget | null = null;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -67,6 +81,8 @@ export class ArrowManager {
       opts.gravity ?? RANGED.arrowGravity,
       opts.knockback ?? 1,
       opts.color ?? [0.9, 0.25, 0.2],
+      opts.owner ?? 'player',
+      opts.ignoreEntityId,
     );
     arrow.mesh.scale.setScalar(0.16);
     arrow.orient();
@@ -80,7 +96,7 @@ export class ArrowManager {
     if (!playing) return;
     for (let i = this.arrows.length - 1; i >= 0; i--) {
       const arrow = this.arrows[i];
-      arrow.update(dt, this.world, this.entities, this.particles, this.events);
+      arrow.update(dt, this.world, this.entities, this.particles, this.events, this.playerTarget);
       if (arrow.done) {
         this.scene.remove(arrow.mesh);
         this.arrows.splice(i, 1);
@@ -119,6 +135,8 @@ class Arrow {
     private readonly gravity: number = RANGED.arrowGravity,
     private readonly knockback = 1,
     private readonly hitColor: [number, number, number] = [0.9, 0.25, 0.2],
+    private readonly owner: 'player' | 'mob' = 'player',
+    private readonly ignoreEntityId?: number,
   ) {
     this.mesh = mesh;
     this.mesh.position.copy(pos);
@@ -129,31 +147,51 @@ class Arrow {
     this.mesh.quaternion.setFromUnitVectors(UP, dir);
   }
 
-  update(dt: number, world: World, entities: EntityManager, particles: Particles, events: EventService): void {
+  update(
+    dt: number,
+    world: World,
+    entities: EntityManager,
+    particles: Particles,
+    events: EventService,
+    player: PlayerTarget | null = null,
+  ): void {
     this.vel.y -= this.gravity * dt;
     this.step.copy(this.vel).multiplyScalar(dt);
     const dist = this.step.length();
     if (dist > 1e-6) {
       this.step.divideScalar(dist);
       const blockHit = world.raycast(this.pos, this.step, dist);
-      const entityHit = entities.raycast(this.pos, this.step, dist);
-      const useEntity = entityHit && (!blockHit || entityHit.dist < blockHit.dist);
-      if (useEntity) {
-        entityHit!.entity.hurt(this.damage, this.pos.x, this.pos.z, this.knockback);
+      const entityHit = entities.raycast(this.pos, this.step, dist, this.ignoreEntityId);
+      const playerT =
+        this.owner === 'mob' && player
+          ? segmentBox(this.pos, this.step, dist, player.pos, player.width / 2, player.height)
+          : null;
+      const blockT = blockHit ? blockHit.dist : null;
+      const entityT = entityHit ? entityHit.dist : null;
+      const nearest = Math.min(blockT ?? Infinity, entityT ?? Infinity, playerT ?? Infinity);
+      if (playerT !== null && player && playerT === nearest) {
+        player.onHit(this.damage, this.pos.x, this.pos.z, this.knockback);
+        particles.burst(player.pos.x, player.pos.y + player.height * 0.6, player.pos.z, this.hitColor, 8, 0.14, 2.2);
+        events.emit('arrow:hit', { kind: 'player' });
+        this.done = true;
+        return;
+      }
+      if (entityHit && entityT === nearest) {
+        entityHit.entity.hurt(this.damage, this.pos.x, this.pos.z, this.knockback);
         particles.burst(
-          entityHit!.entity.pos.x,
-          entityHit!.entity.pos.y + entityHit!.entity.height * 0.6,
-          entityHit!.entity.pos.z,
+          entityHit.entity.pos.x,
+          entityHit.entity.pos.y + entityHit.entity.height * 0.6,
+          entityHit.entity.pos.z,
           this.hitColor,
           8,
           0.14,
           2.2,
         );
-        events.emit('arrow:hit', { kind: 'entity', type: entityHit!.entity.type.id });
+        events.emit('arrow:hit', { kind: 'entity', type: entityHit.entity.type.id });
         this.done = true;
         return;
       }
-      if (blockHit) {
+      if (blockHit && blockT === nearest) {
         this.next.copy(this.pos).addScaledVector(this.step, blockHit.dist);
         particles.burst(this.next.x, this.next.y, this.next.z, [0.8, 0.78, 0.7], 5, 0.1, 1.4);
         events.emit('arrow:hit', { kind: 'block', x: blockHit.x, y: blockHit.y, z: blockHit.z });
@@ -167,4 +205,38 @@ class Arrow {
     this.life -= dt;
     if (this.life <= 0 || this.pos.y < 0) this.done = true;
   }
+}
+
+/**
+ * 射线与竖直 AABB（脚底为原点）求交：返回 [0, dist] 内的进入距离，未命中返回 null。
+ * 怪物箭矢命中玩家用（玩家 AABB 每帧在变，不能复用 EntityManager.raycast）。
+ */
+function segmentBox(
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  dist: number,
+  feet: THREE.Vector3,
+  half: number,
+  height: number,
+): number | null {
+  const axes: [number, number, number, number][] = [
+    [origin.x, dir.x, feet.x - half, feet.x + half],
+    [origin.y, dir.y, feet.y, feet.y + height],
+    [origin.z, dir.z, feet.z - half, feet.z + half],
+  ];
+  let tmin = 0;
+  let tmax = dist;
+  for (const [o, d, lo, hi] of axes) {
+    if (Math.abs(d) < 1e-8) {
+      if (o < lo || o > hi) return null;
+      continue;
+    }
+    let t1 = (lo - o) / d;
+    let t2 = (hi - o) / d;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tmin = Math.max(tmin, t1);
+    tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return null;
+  }
+  return tmin;
 }

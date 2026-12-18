@@ -6,6 +6,7 @@
  * 也在这里完成——它必须早于任何区块中心计算与 HUD 首帧。
  */
 
+import * as THREE from 'three';
 import { AIService } from '../ai/AIService';
 import {
   beeBehavior,
@@ -26,6 +27,7 @@ import {
   vultureBehavior,
   zombieBehavior,
 } from '../ai/behaviors';
+import { type MobSoundKind, mobSoundVolume } from '../audio/mobVoice';
 import { NEW_MOBS } from '../core/tuning';
 import { registerBasketball } from '../entity/basketball';
 import { DropManager } from '../entity/droppedItem';
@@ -133,6 +135,13 @@ export function buildEntities(
   const arrows = new ArrowManager(engine.scene, atlas, world, entities, events, particles);
   player.dropManager = drops;
   player.arrowManager = arrows;
+  // 怪物箭矢命中玩家：玩家 AABB 与受击结算在这里接入（箭矢管理器不直接依赖生存模块）
+  arrows.playerTarget = {
+    pos: player.pos,
+    width: player.width,
+    height: player.height,
+    onHit: (damage: number) => survival.damage(damage, '骷髅的箭', true, 'attack'),
+  };
   player.extensions = services.extensions;
 
   // 沙 / 沙砾重力：破坏 / 放置 / 爆炸 / 落地的方块更新都走 triggerColumn
@@ -152,6 +161,35 @@ export function buildEntities(
   };
 
   const tntList: PrimedTnt[] = [];
+
+  // 生物音效：实体层只发带坐标的事件，这里按距离衰减播放（越远越轻，超出可闻范围静音）
+  const playMobSound = (kind: MobSoundKind, type: string, x: number, y: number, z: number) => {
+    const volume = mobSoundVolume(Math.hypot(x - player.pos.x, y - player.pos.y, z - player.pos.z));
+    if (volume <= 0) return;
+    sound.mob(kind, entities.getType(type)?.voice ?? 'generic', volume);
+  };
+  events.on('entity:ambient', ({ type, x, y, z }) => playMobSound('ambient', type, x, y, z));
+  events.on('entity:hurt', ({ type, x, y, z }) => playMobSound('hurt', type, x, y, z));
+  events.on('entity:dead', ({ type, x, y, z }) => playMobSound('death', type, x, y, z));
+
+  // 苦力怕引信：点燃瞬间嘶嘶声（只响一次），之后按进度在身体周围喷白烟做爆炸前闪烁
+  events.on('entity:fuse', ({ x, y, z, ignited, progress }) => {
+    if (ignited && mobSoundVolume(Math.hypot(x - player.pos.x, y - player.pos.y, z - player.pos.z)) > 0) sound.fuse();
+    // 白烟散在身体四周（spread 取 0.8），否则会被膨胀的身体整个挡住
+    particles.burst(x, y + 0.3, z, [0.95, 0.95, 0.92], ignited ? 6 : 4 + Math.round(progress * 8), 0.8, 1.8, 0.7);
+  });
+
+  // 怪物射击：AI 层只发瞄准结果，箭矢实体与命中结算在这里生成（跳过射手自身）
+  events.on('entity:shoot', ({ id, x, y, z, dx, dy, dz, damage, speed }) => {
+    if (survival.dead) return;
+    arrows.shoot(new THREE.Vector3(x, y, z), new THREE.Vector3(dx, dy, dz), damage, {
+      speed,
+      owner: 'mob',
+      ignoreEntityId: id,
+      color: [0.78, 0.78, 0.74],
+    });
+    sound.click(520);
+  });
 
   // 读档恢复玩家位置：必须在 UI 首帧与区块中心计算之前
   if (saved) {

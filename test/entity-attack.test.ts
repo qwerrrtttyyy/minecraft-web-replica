@@ -11,10 +11,21 @@ const stubWorld = () => ({
   isSolidAt: () => false,
   getBlock: () => 0,
   surfaceHeight: () => 40,
+  getSkyLight: () => 0,
+  getBlockLight: () => 0,
   registry: { get: () => ({ name: 'air', liquid: false, solid: false }) },
 });
 
-const stubEvents = () => ({ emit: () => {}, on: () => () => {} });
+const stubEvents = () => {
+  const log: { type: string; payload: Record<string, unknown> }[] = [];
+  return {
+    log,
+    emit: (type: string, payload: unknown) => {
+      log.push({ type, payload: payload as Record<string, unknown> });
+    },
+    on: () => () => {},
+  };
+};
 
 describe('entity-attack', () => {
   it('两条攻击路径共用 strike：自爆 / 普攻 / 冷却 / 玩家已死', async () => {
@@ -54,18 +65,26 @@ describe('entity-attack', () => {
       return { e, ctx, calls };
     };
 
-    // 1) 苦力怕：自爆而不是普攻
+    // 1) 苦力怕：贴脸不立刻爆炸，点燃引信（嘶嘶 + 白烟），走完才自爆
     {
       const { e, ctx, calls } = setup(creeperType);
       e.update(1 / 60, world, ctx);
-      ok('苦力怕贴身触发自爆', calls.explode.length === 1, JSON.stringify(calls.explode));
+      ok('苦力怕贴脸先点燃引信而不是立刻爆炸', calls.explode.length === 0 && calls.hurt.length === 0);
+      const fuse = events.log.find((ev) => ev.type === 'entity:fuse');
+      ok('点燃瞬间发 entity:fuse（ignited=true）', fuse?.payload.ignited === true, JSON.stringify(fuse?.payload));
+      // 引信 1.5 秒：推进 1.6 秒后爆炸（测试世界没有地面，实体一直在下落，玩家高度跟着对齐）
+      for (let i = 0; i < 100 && calls.explode.length === 0; i++) {
+        ctx.playerPos.y = e.pos.y;
+        e.update(1 / 60, world, ctx);
+      }
+      ok('引信走完触发自爆', calls.explode.length === 1, JSON.stringify(calls.explode));
       ok(
         '自爆半径取自生物类型',
         calls.explode[0]?.radius === creeperType.explodeRadius &&
           calls.explode[0].radius === NEW_MOBS.creeper.explodeRadius,
         `radius=${calls.explode[0]?.radius}`,
       );
-      ok('自爆后不再结算普攻伤害', calls.hurt.length === 0);
+      ok('自爆不结算普攻伤害', calls.hurt.length === 0);
       ok('自爆后立即死亡（进入掉落流程）', e.dead === true && e.hp === 0);
     }
 
@@ -103,6 +122,25 @@ describe('entity-attack', () => {
       ctx.playerDead = true;
       e.update(1 / 60, world, ctx);
       ok('玩家死亡后不再攻击', calls.hurt.length === 0 && calls.explode.length === 0);
+    }
+
+    // 5) 苦力怕：玩家在引信走完前退远 → 引信复位，不爆炸
+    {
+      const { e, ctx, calls } = setup(creeperType);
+      e.update(1 / 60, world, ctx);
+      ctx.playerPos = { x: 12, y: e.pos.y, z: 0.5 };
+      for (let i = 0; i < 120; i++) {
+        ctx.playerPos.y = e.pos.y;
+        e.update(1 / 60, world, ctx);
+      }
+      ok('玩家退远后引信复位不爆炸', calls.explode.length === 0 && !e.dead);
+      // 再次贴近：重新点燃，走完才炸
+      ctx.playerPos = { x: 1.0, y: e.pos.y, z: 0.5 };
+      for (let i = 0; i < 120 && calls.explode.length === 0; i++) {
+        ctx.playerPos.y = e.pos.y;
+        e.update(1 / 60, world, ctx);
+      }
+      ok('再次贴近后重新点燃并自爆', calls.explode.length === 1 && e.dead);
     }
 
     console.log(`entity-attack: ${passed} 项通过`);

@@ -1,3 +1,5 @@
+import { MOB_AI, MOB_RANGED } from '../core/tuning';
+
 export const pigBehavior = {
   root: {
     type: 'action',
@@ -84,6 +86,7 @@ export const scorpionBehavior = {
   root: {
     type: 'selector',
     name: 'scorpion_root',
+    recheck: true,
     children: [
       {
         type: 'sequence',
@@ -244,38 +247,54 @@ export const goldenEagleBehavior = {
   },
 } as const;
 
+/**
+ * 僵尸：看见玩家后追击，丢失视线后仍朝最后看见的位置走完记忆时间，再回落漫游。
+ *
+ * 通用结构：`hunt` 并行分支每帧用 TrackPlayer 刷新目标记忆，`engage` 只在记得目标时才
+ * 追击 / 攻击；根 selector 必须 recheck —— 否则一旦掉进漫游分支就再也不会重新评估追击条件。
+ */
 export const zombieBehavior = {
   root: {
     type: 'selector',
     name: 'zombie_root',
+    recheck: true,
     children: [
       {
-        type: 'sequence',
-        name: 'combat',
+        type: 'parallel',
+        name: 'hunt',
         children: [
+          { type: 'action', name: 'track', nodeType: 'TrackPlayer', maxDist: 26, memory: MOB_AI.memory },
           {
-            type: 'condition',
-            name: 'can_see_player',
-            nodeType: 'DistanceLt',
-            target: 'player',
-            dist: 26,
-            horizontal: true,
-          },
-          {
-            type: 'parallel',
-            name: 'chase_attack',
+            type: 'sequence',
+            name: 'engage',
             children: [
+              { type: 'condition', name: 'has_target', nodeType: 'HasTarget' },
               {
-                type: 'action',
-                name: 'chase',
-                nodeType: 'ChasePlayer',
-                speed: 1.5225,
-                stopDist: 0,
-                speedFar: 1.5225,
-                speedClose: 1.155,
-                closeDist: 2.2,
+                type: 'parallel',
+                name: 'chase_attack',
+                failureCount: 2,
+                children: [
+                  {
+                    type: 'action',
+                    name: 'chase',
+                    nodeType: 'ChasePlayer',
+                    target: 'blackboard',
+                    speed: 1.5225,
+                    stopDist: 0,
+                    speedFar: 1.5225,
+                    speedClose: 1.155,
+                    closeDist: 2.2,
+                  },
+                  {
+                    type: 'action',
+                    name: 'attack',
+                    nodeType: 'AttackPlayer',
+                    damage: 3,
+                    cooldown: 1.05,
+                    attackRange: 1.7,
+                  },
+                ],
               },
-              { type: 'action', name: 'attack', nodeType: 'AttackPlayer', damage: 3, cooldown: 1.05, attackRange: 1.7 },
             ],
           },
         ],
@@ -294,38 +313,50 @@ export const zombieBehavior = {
   },
 } as const;
 
+/** 骷髅：远程放箭，保持距离不再贴身；没有视线时朝最后看见的位置移动 */
 export const skeletonBehavior = {
   root: {
     type: 'selector',
     name: 'skeleton_root',
+    recheck: true,
     children: [
       {
-        type: 'sequence',
-        name: 'combat',
+        type: 'parallel',
+        name: 'hunt',
         children: [
+          { type: 'action', name: 'track', nodeType: 'TrackPlayer', maxDist: 26, memory: MOB_AI.memory },
           {
-            type: 'condition',
-            name: 'can_see_player',
-            nodeType: 'DistanceLt',
-            target: 'player',
-            dist: 26,
-            horizontal: true,
-          },
-          {
-            type: 'parallel',
-            name: 'chase_attack',
+            type: 'sequence',
+            name: 'engage',
             children: [
+              { type: 'condition', name: 'has_target', nodeType: 'HasTarget' },
               {
-                type: 'action',
-                name: 'chase',
-                nodeType: 'ChasePlayer',
-                speed: 1.45,
-                stopDist: 0,
-                speedFar: 1.45,
-                speedClose: 1.1,
-                closeDist: 2.2,
+                type: 'parallel',
+                name: 'kite_shoot',
+                failureCount: 2,
+                children: [
+                  {
+                    type: 'action',
+                    name: 'chase',
+                    nodeType: 'ChasePlayer',
+                    target: 'blackboard',
+                    speed: 1.45,
+                    stopDist: MOB_RANGED.keepDist,
+                    speedFar: 1.45,
+                    speedClose: 1.1,
+                    closeDist: 2.2,
+                  },
+                  {
+                    type: 'action',
+                    name: 'shoot',
+                    nodeType: 'ShootArrow',
+                    range: MOB_RANGED.range,
+                    cooldown: MOB_RANGED.cooldown,
+                    speed: MOB_RANGED.speed,
+                    damage: MOB_RANGED.damage,
+                  },
+                ],
               },
-              { type: 'action', name: 'attack', nodeType: 'AttackPlayer', damage: 2, cooldown: 1.05, attackRange: 1.7 },
             ],
           },
         ],
@@ -349,34 +380,44 @@ export const creeperBehavior = {
   root: {
     type: 'selector',
     name: 'creeper_root',
+    recheck: true,
     children: [
       {
-        type: 'sequence',
-        name: 'combat',
+        type: 'parallel',
+        name: 'hunt',
         children: [
+          { type: 'action', name: 'track', nodeType: 'TrackPlayer', maxDist: 24, memory: MOB_AI.memory },
           {
-            type: 'condition',
-            name: 'can_see_player',
-            nodeType: 'DistanceLt',
-            target: 'player',
-            dist: 24,
-            horizontal: true,
-          },
-          {
-            type: 'parallel',
-            name: 'chase_attack',
+            type: 'sequence',
+            name: 'engage',
             children: [
+              { type: 'condition', name: 'has_target', nodeType: 'HasTarget' },
               {
-                type: 'action',
-                name: 'chase',
-                nodeType: 'ChasePlayer',
-                speed: 1.45,
-                stopDist: 0,
-                speedFar: 1.45,
-                speedClose: 1.15,
-                closeDist: 2.2,
+                type: 'parallel',
+                name: 'chase_attack',
+                failureCount: 2,
+                children: [
+                  {
+                    type: 'action',
+                    name: 'chase',
+                    nodeType: 'ChasePlayer',
+                    target: 'blackboard',
+                    speed: 1.45,
+                    stopDist: 0,
+                    speedFar: 1.45,
+                    speedClose: 1.15,
+                    closeDist: 2.2,
+                  },
+                  {
+                    type: 'action',
+                    name: 'attack',
+                    nodeType: 'AttackPlayer',
+                    damage: 0,
+                    cooldown: 1.05,
+                    attackRange: 1.9,
+                  },
+                ],
               },
-              { type: 'action', name: 'attack', nodeType: 'AttackPlayer', damage: 0, cooldown: 1.05, attackRange: 1.9 },
             ],
           },
         ],
@@ -400,34 +441,44 @@ export const spiderBehavior = {
   root: {
     type: 'selector',
     name: 'spider_root',
+    recheck: true,
     children: [
       {
-        type: 'sequence',
-        name: 'combat',
+        type: 'parallel',
+        name: 'hunt',
         children: [
+          { type: 'action', name: 'track', nodeType: 'TrackPlayer', maxDist: 30, memory: MOB_AI.memory },
           {
-            type: 'condition',
-            name: 'can_see_player',
-            nodeType: 'DistanceLt',
-            target: 'player',
-            dist: 30,
-            horizontal: true,
-          },
-          {
-            type: 'parallel',
-            name: 'chase_attack',
+            type: 'sequence',
+            name: 'engage',
             children: [
+              { type: 'condition', name: 'has_target', nodeType: 'HasTarget' },
               {
-                type: 'action',
-                name: 'chase',
-                nodeType: 'ChasePlayer',
-                speed: 1.8,
-                stopDist: 0,
-                speedFar: 1.8,
-                speedClose: 1.4,
-                closeDist: 2.2,
+                type: 'parallel',
+                name: 'chase_attack',
+                failureCount: 2,
+                children: [
+                  {
+                    type: 'action',
+                    name: 'chase',
+                    nodeType: 'ChasePlayer',
+                    target: 'blackboard',
+                    speed: 1.8,
+                    stopDist: 0,
+                    speedFar: 1.8,
+                    speedClose: 1.4,
+                    closeDist: 2.2,
+                  },
+                  {
+                    type: 'action',
+                    name: 'attack',
+                    nodeType: 'AttackPlayer',
+                    damage: 3,
+                    cooldown: 1.05,
+                    attackRange: 1.8,
+                  },
+                ],
               },
-              { type: 'action', name: 'attack', nodeType: 'AttackPlayer', damage: 3, cooldown: 1.05, attackRange: 1.8 },
             ],
           },
         ],
