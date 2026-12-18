@@ -117,7 +117,9 @@ const isStack = (v: unknown): boolean => {
   if (v === null) return true;
   if (!v || typeof v !== 'object') return false;
   const s = v as Record<string, unknown>;
-  if (s.kind === 'block') return intIn(s.id, 0, 255);
+  // 方块 stack 的 id 上限是 16 位全表（MAX_BLOCK_ID），不是 255：
+  // 1.6.8-alpha.2 起新增方块 349~357，写死 255 会把合法存档判成坏档。
+  if (s.kind === 'block') return intIn(s.id, 0, MAX_BLOCK_ID);
   if (s.kind === 'item') return typeof s.id === 'string' && ITEM_KEY_RE.test(`i:${s.id}`);
   return false;
 };
@@ -359,7 +361,7 @@ export function validateSave(data: unknown): data is SaveData {
     if (!Array.isArray(e) || e.length !== 2 || typeof e[0] !== 'string') return false;
     if (!ITEM_KEY_RE.test(e[0]) && !BLOCK_KEY_RE.test(e[0])) return false;
     if (!intIn(e[1], 1, 999)) return false;
-    if (BLOCK_KEY_RE.test(e[0]) && !intIn(Number(e[0].slice(2)), 1, 255)) return false;
+    if (BLOCK_KEY_RE.test(e[0]) && !intIn(Number(e[0].slice(2)), 1, MAX_BLOCK_ID)) return false;
   }
   if (
     !finite(d.dayTime) ||

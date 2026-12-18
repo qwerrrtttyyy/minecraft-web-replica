@@ -1303,7 +1303,8 @@ describe('存档校验', () => {
         d.dayTime = 1.5;
       },
       (d) => {
-        d.survival.inventory = [['b:999', 1]];
+        // 方块 stack 的 id 上限是 16 位全表 MAX_BLOCK_ID，超过才判坏档
+        d.survival.inventory = [['b:65536', 1]];
       },
       (d) => {
         d.survival.inventory = [['i:apple', 0]];

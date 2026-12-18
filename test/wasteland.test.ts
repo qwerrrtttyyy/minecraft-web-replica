@@ -77,8 +77,8 @@ describe('wasteland', () => {
       WASTELAND_NAMES.every((n, i) => reg.byNameGet(n)?.id === 256 + i),
     );
     ok(
-      '历次内容用满 256~306、铜矿工艺 315~332 与农夫乐事 333~348 后 mod 分配器起点后移到 349、容量 65187',
-      MOD_BLOCK_ID_START === 349 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65187,
+      '历次内容用满 256~306、铜矿工艺 315~332、农夫乐事 333~348 与原版体验还原工程 349~357 后 mod 分配器起点后移到 358、容量 65178',
+      MOD_BLOCK_ID_START === 358 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65178,
     );
     ok(
       '鬼火火把十字面 12 级光源、鬼火灯笼 14 级、余烬岩 5 级（荒芜冷光体系）',

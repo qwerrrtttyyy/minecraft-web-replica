@@ -2,6 +2,7 @@ import { type BlockId, blockKey, CHUNK_SIZE, clamp, mulberry32, WORLD_HEIGHT } f
 import type { EventService } from '../services/events';
 import { AIR, type BlockRegistry, MAX_BLOCK_ID } from './blocks';
 import { copperExposedToAir, tickCopperOxidation } from './copperAging';
+import { CROP_SPECIES, MELON_BLOCK, MELON_STEM_BLOCK } from './crops';
 import { DEFAULT_PLANT_ENV, modifiers, type PlantEnv, scaledChance } from './ecology';
 import { type PlantRule, type PlantRuleContext, PlantRuleRegistry } from './plantRules';
 import { applyStrain, findCombo, STRAIN_ORDER, STRAINS, type StrainId, strainAt, strainIndexOf } from './plantStrains';
@@ -211,6 +212,10 @@ export class Botany {
   private readonly luminous = new Set<BlockId>();
   private readonly meadow: { id: BlockId; weight: number }[] = [];
   private meadowTotal = 0;
+  /** PR-4 农作物：苗期 id → 成熟目标与生长参数（数据见 world/crops.ts） */
+  private readonly cropStages = new Map<BlockId, { mature: BlockId; light: number; chance: number }>();
+  private melonStem: BlockId = 0;
+  private melon: BlockId = 0;
   /** 插件生态规则表：内置规则未命中时才分派，停用插件可整体注销 */
   private readonly rules: PlantRuleRegistry;
   /** 风场采样提供者：运行中由 WindSystem 注入，纯逻辑测试缺省为中性微风 */
@@ -279,6 +284,16 @@ export class Botany {
       tallFern: byName('tall_fern'),
       richSoil: byName('rich_soil'),
     };
+
+    // PR-4 农作物：把物种表解析成 id 表；未注册对应方块时静默跳过（旧档 / mod 环境安全）
+    this.cropStages = new Map();
+    for (const c of CROP_SPECIES) {
+      const seedling = byName(c.seedling);
+      const mature = byName(c.mature);
+      if (seedling && mature) this.cropStages.set(seedling, { mature, light: c.light, chance: c.chance });
+    }
+    this.melonStem = byName(MELON_STEM_BLOCK);
+    this.melon = byName(MELON_BLOCK);
 
     const flowerNames = [
       'poppy',
@@ -1124,6 +1139,15 @@ export class Botany {
       if (!this.supported(id, x, y, z)) return this.decay(x, y, z, id);
       return this.tickSapling(x, y, z, id, this.saplings.get(id)!, daylight);
     }
+    const crop = this.cropStages.get(id);
+    if (crop) {
+      if (!this.supported(id, x, y, z)) return this.decay(x, y, z, id);
+      return this.tickVanillaCrop(x, y, z, crop, daylight) || this.tickCrossbreed(x, y, z);
+    }
+    if (id === this.melonStem) {
+      if (!this.supported(id, x, y, z)) return this.decay(x, y, z, id);
+      return this.tickMelonStem(x, y, z, daylight);
+    }
     if (id === this.id.wheatSeedling || id === this.id.wheatGrowing) {
       if (!this.supported(id, x, y, z)) return this.decay(x, y, z, id);
       return this.tickWheat(x, y, z, id, daylight) || this.tickCrossbreed(x, y, z);
@@ -1396,6 +1420,39 @@ export class Botany {
     const rich = this.world.getBlock(x, y - 1, z) === this.id.richSoil;
     if (this.rng() > scaledChance(rich ? 0.44 : 0.22, this.env)) return false;
     return this.grow(x, y, z, next, 'grow', x, y, z, id);
+  }
+
+  /** PR-4 两阶段作物：苗期在光照与概率满足时转为成熟株（参数取自 world/crops.ts） */
+  private tickVanillaCrop(
+    x: number,
+    y: number,
+    z: number,
+    crop: { mature: BlockId; light: number; chance: number },
+    daylight: number,
+  ): boolean {
+    if (this.lightAt(x, y, z, daylight) < crop.light) return false;
+    if (this.rng() > scaledChance(crop.chance, this.env)) return false;
+    return this.grow(x, y, z, crop.mature, 'grow', x, y, z);
+  }
+
+  /** PR-4 西瓜藤：邻近空格结瓜（与南瓜同构，独立 id） */
+  private tickMelonStem(x: number, y: number, z: number, daylight: number): boolean {
+    if (this.melon === 0 || this.lightAt(x, y, z, daylight) < 8 || this.rng() > scaledChance(0.12, this.env)) {
+      return false;
+    }
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const nx = x + dx;
+      const nz = z + dz;
+      if (this.world.getBlock(nx, y, nz) !== AIR) continue;
+      if (!this.registry.isSolid(this.world.getBlock(nx, y - 1, nz))) continue;
+      return this.grow(nx, y, nz, this.melon, 'grow', x, y, z, this.melonStem);
+    }
+    return false;
   }
 
   private tickBerry(x: number, y: number, z: number, id: BlockId, daylight: number): boolean {

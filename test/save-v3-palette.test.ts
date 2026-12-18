@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { WORLD_HEIGHT } from '../src/core/types';
-import { LocalStorageProvider, loadSaveResult, parseSaveFile, type SaveData } from '../src/save/save';
+import { LocalStorageProvider, loadSaveResult, parseSaveFile, type SaveData, validateSave } from '../src/save/save';
 import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
 import { World } from '../src/world/world';
 
@@ -278,5 +278,20 @@ describe('save v3 palette', () => {
     store[SAVE_KEY] = '{ not json';
     const res = await loadSaveResult(new LocalStorageProvider());
     expect(res.status).toBe('corrupt');
+  });
+
+  it('校验：热键栏与背包接受新内置方块 id（349~357），上限取 MAX_BLOCK_ID 而非 255', () => {
+    const data = validSave();
+    data.hotbar[0] = { kind: 'block', id: 349 };
+    data.survival.inventory = [
+      ['b:357', 1],
+      ['i:carrot', 2],
+    ];
+    expect(validateSave(data)).toBe(true);
+
+    // 越界 id 仍须拒绝，避免把坏档放行
+    const bad = validSave();
+    bad.hotbar[1] = { kind: 'block', id: 65536 };
+    expect(validateSave(bad)).toBe(false);
   });
 });

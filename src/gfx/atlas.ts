@@ -27,7 +27,7 @@ export const ATLAS_CAPACITY = GRID * GRID;
  * 而不是等运行时抛「已满」。
  *
  * 取值保持「容量 25%」这条比例语义（1024 格 / 4096）：id 已是 16 位，图集才是真天花板，
- * 余量必须按「还能再塞一个内容 mod」来定 —— 1024 格 ≈ 341 个三面方块，
+ * 余量必须按「还能再塞一个内容 mod」来定 —— 1024 格 ≈ 357 个三面方块，
  * 是百方块级 mod（100 × 3 = 300 格）的 3.4 倍。写成 256 只剩 6.25%，守卫等于没守。
  */
 export const ATLAS_MIN_FREE_TILES = 1024;
@@ -2520,6 +2520,135 @@ function builtinPainters(): Record<string, Painter> {
       p.set(7, 3, 0xd8ffe8);
       p.set(8, 3, 0xd8ffe8);
     }) as Painter,
+    // ---- 原版体验还原工程 PR-4：农作物阶段 / 瓜 / 收获物图标 ----
+    carrot_seedling: cropPainter(0x5f9a3a, 0x86b854, 4, false),
+    carrot: cropPainter(0x6fa03e, 0xe07820, 9, true),
+    potato_seedling: cropPainter(0x5f9a3a, 0x7fb04a, 4, false),
+    potato: cropPainter(0x6f9a40, 0xd8c080, 9, true),
+    beetroot_seedling: cropPainter(0x5f9a3a, 0x7fb04a, 4, false),
+    beetroot: cropPainter(0x5f8a3a, 0xa02838, 9, true),
+    melon_stem: (p, rng) => {
+      p.clear();
+      curlStem(p, 7, 3, 15, 0x3f7a28, rng);
+      for (const [x, y] of [
+        [4, 9],
+        [10, 11],
+        [6, 6],
+      ]) {
+        p.set(x, y, 0x5aa236);
+        p.set(x + 1, y, 0x3f7a24);
+      }
+    },
+    melon_top: (p, rng) => {
+      fillNoise(p, rng, 0x4f8a34, 7);
+      for (const [x, y] of [
+        [3, 3],
+        [12, 3],
+        [3, 12],
+        [12, 12],
+        [7, 7],
+        [8, 8],
+      ])
+        p.set(x, y, jitter(0x2f6a1e, rng, 6));
+    },
+    melon_side: (p, rng) => {
+      fillNoise(p, rng, 0x6aa848, 8);
+      for (const x of [2, 6, 10, 14]) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x2f6a1e, rng, 7));
+      for (const y of [0, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x5a9a3c, rng, 6));
+    },
+    melon_bottom: (p, rng) => {
+      fillNoise(p, rng, 0x4f8a34, 7);
+      p.set(7, 7, 0x2f6a1e);
+      p.set(8, 8, 0x2f6a1e);
+    },
+    // 收获物 / 种子图标
+    carrot_item: (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 7; i++) {
+        const y = 4 + i;
+        const w = 3 - Math.floor(i / 2.5);
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(i % 2 ? 0xe07820 : 0xc86018, rng, 8));
+      }
+      p.set(8, 2, 0x5aa236);
+      p.set(7, 3, 0x6ab04a);
+    },
+    potato_item: (p, rng) => {
+      p.clear();
+      for (const [cx, cy, rx, ry] of [
+        [7, 8, 4, 3],
+        [10, 9, 3, 2],
+      ] as const) {
+        for (let y = -ry; y <= ry; y++)
+          for (let x = -rx; x <= rx; x++)
+            if ((x * x) / (rx * rx) + (y * y) / (ry * ry) <= 1) p.set(cx + x, cy + y, jitter(0xb08a50, rng, 10));
+      }
+      p.set(6, 7, 0x6a4a28);
+      p.set(9, 9, 0x6a4a28);
+    },
+    baked_potato: (p, rng) => {
+      p.clear();
+      for (const [cx, cy, rx, ry] of [[7, 8, 4, 3]] as const) {
+        for (let y = -ry; y <= ry; y++)
+          for (let x = -rx; x <= rx; x++)
+            if ((x * x) / (rx * rx) + (y * y) / (ry * ry) <= 1) p.set(cx + x, cy + y, jitter(0x8a5a2c, rng, 10));
+      }
+      // 烤裂口露出浅黄薯肉
+      for (const [x, y] of [
+        [6, 7],
+        [7, 7],
+        [8, 8],
+        [9, 8],
+        [10, 8],
+      ]) {
+        p.set(x, y, jitter(0xe8cf8a, rng, 8));
+      }
+    },
+    beetroot_item: (p, rng) => {
+      p.clear();
+      for (let y = 6; y < 13; y++)
+        for (let x = 5; x < 11; x++) if ((x - 8) ** 2 + (y - 9) ** 2 <= 9) p.set(x, y, jitter(0x8a2030, rng, 8));
+      p.set(8, 4, 0x4f8a34);
+      p.set(7, 5, 0x5aa236);
+      p.set(9, 5, 0x3f7a24);
+    },
+    beetroot_seeds: (p, rng) => {
+      p.clear();
+      for (const [x, y] of [
+        [5, 10],
+        [9, 8],
+        [11, 11],
+        [7, 12],
+      ]) {
+        p.set(x, y, jitter(0x8a2030, rng, 8));
+        p.set(x + 1, y, jitter(0xa83848, rng, 8));
+      }
+    },
+    melon_slice: (p, rng) => {
+      p.clear();
+      for (let y = 3; y < 13; y++) {
+        const w = 6 - Math.abs(y - 8);
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(0xd84048, rng, 8));
+      }
+      for (let x = 2; x < 14; x++) p.set(x, 13, jitter(0x4f8a34, rng, 6));
+      for (const [x, y] of [
+        [6, 6],
+        [9, 8],
+        [7, 10],
+      ])
+        p.set(x, y, 0x2a2a2a);
+    },
+    melon_seeds: (p, rng) => {
+      p.clear();
+      for (const [x, y] of [
+        [5, 9],
+        [9, 7],
+        [11, 11],
+        [6, 12],
+      ]) {
+        p.set(x, y, jitter(0x3a2a1a, rng, 6));
+        p.set(x + 1, y, jitter(0x5a4028, rng, 6));
+      }
+    },
   };
 }
 
@@ -3018,6 +3147,50 @@ const furnaceSidePainter: Painter = (p, rng) => {
     p.set(12, i, 0x9a9da0);
   }
   for (let x = 5; x < 11; x++) p.set(x, 11, jitter(0xd06018, rng, 10));
+};
+
+// ---- 原版体验还原工程：床（1.6.8-alpha.2）----
+// 单格无方向床：顶面 = 木框 + 枕头 + 红被；侧面 = 被沿 + 床身 + 床腿；底面深色木板。
+
+/** 床顶面：木框包边，一端枕头，其余红被与褶皱 */
+const bedTopPainter: Painter = (p, rng) => {
+  fillNoise(p, rng, 0x8a5f33, 9);
+  for (let x = 0; x < TILE; x++) {
+    p.set(x, 0, 0x6b4526);
+    p.set(x, 15, 0x6b4526);
+  }
+  for (let y = 0; y < TILE; y++) {
+    p.set(0, y, 0x6b4526);
+    p.set(15, y, 0x6b4526);
+  }
+  // 枕头
+  for (let y = 1; y < 5; y++) for (let x = 1; x < 15; x++) p.set(x, y, jitter(0xe9ecec, rng, 8));
+  p.set(1, 1, 0xcfd4d8);
+  p.set(14, 1, 0xcfd4d8);
+  // 红被
+  for (let y = 5; y < 15; y++) for (let x = 1; x < 15; x++) p.set(x, y, jitter(0xa82020, rng, 10));
+  for (const y of [7, 10, 13]) for (let x = 1; x < 15; x++) p.set(x, y, jitter(0x7c1414, rng, 8));
+};
+
+/** 床侧面：被沿压顶、床身木板、底部床腿 */
+const bedSidePainter: Painter = (p, rng) => {
+  fillNoise(p, rng, 0x8a5f33, 9);
+  for (let x = 0; x < TILE; x++) {
+    p.set(x, 0, jitter(0xa82020, rng, 8));
+    p.set(x, 1, 0x7c1414);
+  }
+  for (let x = 0; x < TILE; x++) {
+    p.set(x, 14, 0x5a3d22);
+    p.set(x, 15, 0x4a3018);
+  }
+  for (const x of [1, 8]) for (let y = 11; y < 14; y++) p.set(x, y, jitter(0x4a3018, rng, 6));
+};
+
+/** 床底面：深色木板，几乎不露出 */
+const bedBottomPainter: Painter = (p, rng) => {
+  fillNoise(p, rng, 0x5a3d22, 7);
+  for (let x = 0; x < TILE; x++) p.set(x, 0, 0x4a3018);
+  for (let y = 0; y < TILE; y++) p.set(0, y, 0x4a3018);
 };
 
 function woolPainter(hex: number): Painter {
@@ -3641,6 +3814,10 @@ export class TextureAtlas {
     // 熔炉两张补齐：blocks.ts 早已引用，此前缺失会回退到 slot 0
     this.painters.set('furnace_top', furnaceTopPainter);
     this.painters.set('furnace_side', furnaceSidePainter);
+    // 原版体验还原工程（1.6.8-alpha.2）：床三张，追加在末尾，既有 tile 索引不变
+    this.painters.set('bed_top', bedTopPainter);
+    this.painters.set('bed_bottom', bedBottomPainter);
+    this.painters.set('bed_side', bedSidePainter);
     // 熟食三张（PR4）：追加在全部既有纹理之后，既有 tile 索引保持不变
     this.painters.set('cooked_beef', cookedBeefPainter);
     this.painters.set('cooked_porkchop', cookedPorkchopPainter);

@@ -369,6 +369,53 @@ describe('botany', () => {
       ok('远处未加载区块不产生随机刻', Buffer.from(data).equals(Buffer.from(after)));
     }
 
+    // 9) PR-4 原版体验还原工程：两阶段作物 / 西瓜藤
+    {
+      const t = makeWorld();
+      const { CROP_SPECIES } = await import('../src/world/crops');
+      ok(
+        '作物物种表全部可解析到已注册方块',
+        CROP_SPECIES.every((c) => t.reg.byNameGet(c.seedling) && t.reg.byNameGet(c.mature)),
+      );
+
+      put(t, 6, 21, 6, 'carrot_seedling');
+      ok(
+        '胡萝卜苗长成成熟株',
+        until(t, 6, 21, 6, () => get(t, 6, 21, 6) === t.id('carrot')),
+      );
+      put(t, 8, 21, 8, 'potato_seedling');
+      ok(
+        '土豆苗长成成熟株',
+        until(t, 8, 21, 8, () => get(t, 8, 21, 8) === t.id('potato')),
+      );
+      put(t, 10, 21, 10, 'beetroot_seedling');
+      ok(
+        '甜菜苗长成成熟株',
+        until(t, 10, 21, 10, () => get(t, 10, 21, 10) === t.id('beetroot')),
+      );
+
+      put(t, 12, 21, 12, 'melon_stem');
+      let fruited = false;
+      for (let i = 0; i < 6000 && !fruited; i++) {
+        t.botany.tickAt(12, 21, 12, 1);
+        for (const [x, y, z] of [
+          [13, 21, 12],
+          [11, 21, 12],
+          [12, 21, 13],
+          [12, 21, 11],
+        ] as const) {
+          if (get(t, x, y, z) === t.id('melon')) fruited = true;
+        }
+      }
+      ok('西瓜藤在邻近空格结瓜', fruited);
+
+      // 光照门槛：全黑环境下作物不生长
+      const dark = makeWorld();
+      put(dark, 5, 21, 5, 'carrot_seedling');
+      for (let i = 0; i < 200; i++) dark.botany.tickAt(5, 21, 5, 0);
+      ok('黑暗处作物不生长', get(dark, 5, 21, 5) === dark.id('carrot_seedling'));
+    }
+
     log(`\nPASS 植物生态回归：${passed} 组断言全部通过`);
 
     if (typeof failures !== 'undefined' && failures > 0) throw new Error(`${failures} assertions failed`);

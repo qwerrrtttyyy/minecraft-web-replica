@@ -179,6 +179,19 @@ export const ITEMS: Record<string, ItemDefinition> = {
   corn_porridge: foodDef('corn_porridge', { label: '玉米粥', tile: 'corn_porridge' }),
   country_stew: foodDef('country_stew', { label: '农家炖菜', tile: 'country_stew' }),
   farmers_feast: foodDef('farmers_feast', { label: '农夫盛宴', tile: 'farmers_feast' }),
+  // ---- 原版体验还原工程：农作物与收获物（种植入口见 plant 字段）----
+  carrot: foodDef('carrot', { label: '胡萝卜', tile: 'carrot_item', plant: 'carrot_seedling' }),
+  potato: foodDef('potato', { label: '土豆', tile: 'potato_item', plant: 'potato_seedling' }),
+  beetroot: foodDef('beetroot', { label: '甜菜根', tile: 'beetroot_item' }),
+  beetroot_seeds: {
+    name: 'beetroot_seeds',
+    label: '甜菜种子',
+    tile: 'beetroot_seeds',
+    plant: 'beetroot_seedling',
+  },
+  melon_slice: foodDef('melon_slice', { label: '西瓜片', tile: 'melon_slice' }),
+  melon_seeds: { name: 'melon_seeds', label: '西瓜种子', tile: 'melon_seeds', plant: 'melon_stem' },
+  baked_potato: foodDef('baked_potato', { label: '烤土豆', tile: 'baked_potato' }),
   ...EQUIP_ITEMS,
 };
 
@@ -229,6 +242,11 @@ export class SurvivalState {
    * 默认 true 保持项目原有的友好行为；关闭后死亡会清空背包（原版默认行为）。
    */
   keepInventory = true;
+
+  /** 重生点写入唯一入口（世界出生点与床共用），避免外部直接改字段绕过存档标脏 */
+  setSpawn(pos: Vec3Like) {
+    this.spawn = { ...pos };
+  }
 
   /** key -> 数量，key 形如 b:12 / i:apple */
   readonly inventory = new Map<string, number>();
@@ -390,16 +408,23 @@ export class SurvivalState {
     if (this.dead) return;
     this.dead = true;
     this.deathCause = cause;
-    // 原版默认：死亡掉落（这里简化为清空背包）；开启 keepInventory 则保留。
+    // 原版默认：死亡掉落（把背包内容物变成掉落物，由组装根生成实体）；开启 keepInventory 则保留。
     let lost = 0;
+    const lostStacks: { key: string; count: number }[] = [];
     if (!this.keepInventory && this.isSurvival) {
-      for (const [key] of this.inventory) {
+      for (const [key, count] of this.inventory) {
         this.events.emit('inventory:change', { key, count: 0 });
+        lostStacks.push({ key, count });
         lost++;
       }
       this.inventory.clear();
     }
-    this.events.emit('survival:death', { cause, itemsLost: lost, keepInventory: this.keepInventory });
+    this.events.emit('survival:death', {
+      cause,
+      itemsLost: lost,
+      keepInventory: this.keepInventory,
+      lost: lostStacks,
+    });
   }
 
   respawn(pos: Vec3Like) {

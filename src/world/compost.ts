@@ -25,6 +25,17 @@ export const COMPOST_VALUES: Readonly<Record<string, number>> = {
   spruce_leaves: 1,
   wheat: 2,
   'item:sweet_berries': 2,
+  // 原版体验还原工程 PR-5：农作物与瓜（纤维 / 果肉可堆肥，瓜壳效率最高）
+  carrot: 2,
+  'item:carrot': 2,
+  potato: 1,
+  'item:potato': 1,
+  beetroot: 1,
+  'item:beetroot': 1,
+  'item:beetroot_seeds': 1,
+  melon: 3,
+  'item:melon_slice': 1,
+  'item:melon_seeds': 1,
 };
 
 /** block id → 堆肥等级（非堆肥桶返回 -1） */

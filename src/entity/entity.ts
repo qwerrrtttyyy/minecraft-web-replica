@@ -62,6 +62,7 @@ import {
   buildZombie,
   type MobModel,
 } from './models';
+import { canHostileSpawnAt, isOutsideSafeZone, SAFE_SPAWN_RADIUS } from './spawnRules';
 
 /**
  * 近战击退强度（含上限）：倍率乘基础速度后封顶。
@@ -1117,7 +1118,11 @@ export class EntityManager {
   }
 
   /** 在玩家附近的草方块上生成生物 */
-  trySpawnNear(playerPos: THREE.Vector3, typeId?: string) {
+  trySpawnNear(
+    playerPos: THREE.Vector3,
+    typeId?: string,
+    opts?: { hostile?: boolean; safeCenter?: { x: number; z: number } },
+  ) {
     if (!this.allowSpawn) return false;
     if (this.atCap()) return false;
     for (let attempt = 0; attempt < 12; attempt++) {
@@ -1131,12 +1136,23 @@ export class EntityManager {
       if (this.world.registry.get(top).name === 'grass' && above === 0 && h > 31) {
         // 火焰蔓延（PR3）：落点附近 3 格内有火 / 营火则本次尝试失败，避免刷怪送死
         if (isFireNear(this.world, x, h + 1, z, 3)) continue;
+        // 敌意生物额外要求：够暗 + 不在出生点安全区（规则见 spawnRules.ts）
+        if (opts?.hostile && !this.hostileSpotOk(x, h + 1, z, opts.safeCenter)) continue;
         const type = typeId ?? this.pickPassiveType();
         this.spawn(type, x + 0.5, h + 1.05, z + 0.5);
         return true;
       }
     }
     return false;
+  }
+
+  /** 敌意刷怪落点判定：光照门槛（足够暗）+ 出生点安全区 */
+  private hostileSpotOk(x: number, y: number, z: number, safeCenter?: { x: number; z: number }): boolean {
+    if (!canHostileSpawnAt(this.world.getSkyLight(x, y, z), this.world.getBlockLight(x, y, z), this.daylight)) {
+      return false;
+    }
+    if (safeCenter && !isOutsideSafeZone(x, z, safeCenter.x, safeCenter.z, SAFE_SPAWN_RADIUS)) return false;
+    return true;
   }
 
   /** 右键喂食：命中繁殖食物、成体且冷却结束时进入求爱窗口；其余情况静默失败 */
@@ -1598,6 +1614,8 @@ export class EntityManager {
       wet?: boolean;
       /** 热带风光：按列查群系（palm_beach / mangrove / volcano 的专属生物刷新用） */
       biomeAt?: (x: number, z: number) => string;
+      /** 出生点安全区中心（缺省不启用安全区）：范围内不刷敌意生物 */
+      safeCenter?: { x: number; z: number };
     },
   ) {
     this.daylight = opts.daylight;
@@ -1649,7 +1667,11 @@ export class EntityManager {
       // 敌对池扩充为四种：僵尸 / 骷髅 / 苦力怕 / 蜘蛛
       const hostilePool = ['zombie', 'skeleton', 'creeper', 'spider'];
       const hostileType = wantHostile ? hostilePool[(Math.random() * hostilePool.length) | 0] : undefined;
-      this.trySpawnNear(playerPos, hostileType);
+      this.trySpawnNear(
+        playerPos,
+        hostileType,
+        hostileType ? { hostile: true, safeCenter: opts.safeCenter } : undefined,
+      );
       if (!hostileType && Math.random() < 0.3) this.trySpawnSquid(playerPos);
       // 深邃之海：水域鱼群，独立于地面被动动物配额（鱼类共享 FISH.cap）
       if (Math.random() < 0.45) this.trySpawnFish(playerPos);

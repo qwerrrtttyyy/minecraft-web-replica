@@ -93,17 +93,18 @@ export const AIR: BlockId = 0;
  * （`gneiss` 295 … `skerry_coral` 306），307~314 留给内置插件 `core:sway-plants`
  * （风苇 307 … 风郁金香 314），315~332 为「铜矿工艺与青铜时代」
  * （`exposed_copper` 315 … `malachite_ore` 332），333~348 为「农夫乐事」
- * （`rich_soil` 333 … `cutting_board` 348）——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 349（容量 65187）。
+ * （`rich_soil` 333 … `cutting_board` 348），349~357 为「原版体验还原工程」
+ * （床 349、胡萝卜 / 土豆 / 甜菜两阶段 350~355、西瓜藤与西瓜 356~357）——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 358（容量 65178）。
  */
-export const MOD_BLOCK_ID_START = 349;
+export const MOD_BLOCK_ID_START = 358;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（349~65535，共 65187 个） */
+/** mod 方块槽位总数（358~65535，共 65178 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -211,11 +212,11 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 349）起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 358）起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
-   * 16 位 id 把槽位扩到 65221 个（315~65535）；若每次都从 mod 起点重扫就是 O(n²)（批量注册
+   * 16 位 id 把槽位扩到 65178 个（358~65535）；若每次都从 mod 起点重扫就是 O(n²)（批量注册
    * 上万方块会卡住）。注册表没有反注册，id 只增不减，因此用游标记住扫描位置即可，
    * 结果与「每次从 mod 起点重扫第一个空位」完全一致。
    */
@@ -1451,7 +1452,7 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   cube('skerry_coral', '礁珊瑚', {}, { id: 306, sound: 'stone', hardness: 1.2 });
   // ---- 铜矿工艺与青铜时代（1.6.8，id 315~332 末位追加，旧存档 edits 差分保持有效） ----
   // 飘摇的植物插件段 307~314 之后，本段从 315 起、孔雀石矿石收尾于 332；
-  // mod 分配器起点当时后移到 333，「农夫乐事」占用 333~348 后顺延到 349（容量 65187）。
+  // mod 分配器起点当时后移到 333，「农夫乐事」占用 333~348 后顺延到 358（容量 65178）。
   // 铜的氧化：铜块 → 斑驳 → 锈蚀 → 氧化，随机刻推进；涂蜡后不再氧化（配方见 crafting.ts）
   cube('exposed_copper', '斑驳铜块', {}, { id: 315, hardness: 3, sound: 'stone' });
   cube('weathered_copper', '锈蚀铜块', {}, { id: 316, hardness: 3, sound: 'stone' });
@@ -1495,8 +1496,8 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     { id: 332, hardness: 2.5, drops: [{ name: 'item:raw_copper', min: 2, max: 3 }] },
   );
   // ---- 农夫乐事（1.6.9，id 333~348 末位追加，旧存档 edits 差分保持有效） ----
-  // 铜矿工艺与青铜时代收尾于 332，本段从 333 起、砧板收尾于 348；
-  // mod 分配器起点随之后移到 349（容量 65187）。
+  // 铜矿工艺与青铜时代收尾于 332，农夫乐事占用 333~348，原版体验还原工程占用 349~357；
+  // mod 分配器起点随之后移到 358（容量 65178）。
   // 沃土：泥土 + 肥料的产物，作物在上面生长概率翻倍（见 botany.tickCrop）
   cube(
     'rich_soil',
@@ -1550,5 +1551,56 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     '砧板',
     { top: 'cutting_board_top', bottom: 'cutting_board_side', side: 'cutting_board_side' },
     { id: 348, sound: 'wood', hardness: 1.5 },
+  );
+  // ---- 原版体验还原工程（1.6.8-alpha.2，id 349~357 末位追加，顺延自农夫乐事 333~348）----
+  // ---- 原版体验还原工程（1.6.8-alpha.2，id 349~357 末位追加）----
+  // 床：半高板状（slab），需下方支撑；生存模式右键设重生点，夜晚就寝跳到日出。
+  // 明确简化：单格无方向——引擎按方块 id 存格、无 per-cell 元数据，不做两格床与朝向。
+  reg.register({
+    id: 349,
+    name: 'bed',
+    label: '床',
+    shape: 'slab',
+    solid: false,
+    opaque: false,
+    liquid: false,
+    transparentPass: false,
+    lightEmission: 0,
+    hardness: 0.5,
+    sound: 'cloth',
+    tiles: { top: 'bed_top', bottom: 'bed_bottom', side: 'bed_side' },
+    drops: [{ name: 'self' }],
+  });
+  // ---- 原版体验还原工程 PR-4：农作物（id 350~357 末位追加）----
+  // 两阶段作物（苗 → 成熟），生长规则见 world/crops.ts + Botany.tickCrop；
+  // 瓜类为「藤 + 果」，与南瓜同构但独立 id，避免共用南瓜藤。
+  plant('carrot_seedling', '胡萝卜苗', [], { id: 350, crossHeight: 0.45 });
+  plant('carrot', '胡萝卜（成熟）', [{ name: 'item:carrot', min: 1, max: 2 }], { id: 351, crossHeight: 0.85 });
+  plant('potato_seedling', '土豆苗', [], { id: 352, crossHeight: 0.45 });
+  plant('potato', '土豆（成熟）', [{ name: 'item:potato', min: 1, max: 2 }], { id: 353, crossHeight: 0.85 });
+  plant('beetroot_seedling', '甜菜苗', [], { id: 354, crossHeight: 0.45 });
+  plant(
+    'beetroot',
+    '甜菜根（成熟）',
+    [
+      { name: 'item:beetroot', count: 1 },
+      { name: 'item:beetroot_seeds', min: 1, max: 2 },
+    ],
+    { id: 355, crossHeight: 0.8 },
+  );
+  plant('melon_stem', '西瓜藤', [{ name: 'self' }], { id: 356, crossHeight: 0.7 });
+  cube(
+    'melon',
+    '西瓜',
+    { top: 'melon_top', bottom: 'melon_bottom', side: 'melon_side' },
+    {
+      id: 357,
+      sound: 'plant',
+      hardness: 0.6,
+      drops: [
+        { name: 'item:melon_slice', min: 3, max: 7 },
+        { name: 'item:melon_seeds', min: 1, max: 2 },
+      ],
+    },
   );
 }
