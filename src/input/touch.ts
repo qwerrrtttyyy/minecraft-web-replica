@@ -81,6 +81,8 @@ export class TouchControls {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        // 禁用态（空手 / 生存模式数量为 0）不响应按压，避免按钮亮起却放不出方块
+        if (el.classList.contains('disabled')) return;
         try {
           el.setPointerCapture(e.pointerId);
         } catch {
@@ -221,8 +223,11 @@ export class TouchControls {
     this.root.style.display = v ? '' : 'none';
   }
 
-  /** 放置键的语义：手持方块=放置，手持食物=进食，手持篮球=投掷，空手=禁用 */
-  setUseMode(mode: 'block' | 'item' | 'throw' | 'none') {
+  /**
+   * 放置键的语义：手持方块=放置，手持食物=进食，手持篮球=投掷，空手=禁用。
+   * usable：生存模式下背包数量不足时禁用；创造模式恒为可用。缺省 true 保持旧调用方行为。
+   */
+  setUseMode(mode: 'block' | 'item' | 'throw' | 'none', usable = true) {
     const btn = this.root.querySelector('[data-role="place"]') as HTMLElement;
     const throwIcon =
       '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 12h16M12 4c3.2 3.3 3.2 12.7 0 16M12 4c-3.2 3.3-3.2 12.7 0 16" fill="none" stroke="currentColor" stroke-width="1.5"/>';
@@ -233,8 +238,9 @@ export class TouchControls {
     const icon = mode === 'throw' ? throwIcon : mode === 'item' ? itemIcon : blockIcon;
     btn.querySelector('svg')!.innerHTML = icon;
     btn.setAttribute('aria-label', mode === 'throw' ? '投掷篮球' : mode === 'item' ? '进食' : '放置方块');
-    btn.classList.toggle('disabled', mode === 'none');
-    btn.style.opacity = mode === 'none' ? '0.35' : '';
+    const off = mode === 'none' || !usable;
+    btn.classList.toggle('disabled', off);
+    btn.style.opacity = off ? '0.35' : '';
   }
 
   /** 轻微触感反馈（不支持的设备静默跳过） */
