@@ -23,6 +23,7 @@ import { EXTENSION_POINTS, type ExtensionRegistry, type WorldgenColumnPayload } 
 import { AIR, type BlockRegistry } from './blocks';
 import type { IWorldGenerator } from './generator';
 import { LightEngine } from './light';
+import type { ColumnLightPre } from './lightColumn';
 import { PlanetTopology, type WorldDescriptor } from './planet';
 
 const CS = CHUNK_SIZE;
@@ -125,6 +126,31 @@ export class Chunk {
   /** 整列方块格数（= CS*CS*H），供线性扫描确定上界 */
   get blockCellCount(): number {
     return this.data.length;
+  }
+
+  /**
+   * 只读方块列视图：给「光照列扫描」这类纯计算读，**不得写入**。
+   * 与 `rawData()` 的区别是没有副作用（不重建 section 计数、不动列版本）。
+   */
+  blockColumn(): Uint16Array {
+    return this.data;
+  }
+
+  /**
+   * 装载整列天空光 / 方块光（光照初始化用）。
+   * `preserve` = 只写入计算出的非 0 值，其余保留原值（对已点亮区块重新初始化时，
+   * 等价于旧实现的「逐格 setSkyLightAt，没算到的格子不动」）。
+   */
+  loadLight(sky: Uint8Array, block: Uint8Array, preserve = false): void {
+    if (!preserve) {
+      this.sky.set(sky);
+      this.block.set(block);
+    } else {
+      for (let i = 0; i < this.sky.length; i++) {
+        if (sky[i] !== 0) this.sky[i] = sky[i];
+        if (block[i] !== 0) this.block[i] = block[i];
+      }
+    }
   }
 
   setSkyLight(x: number, y: number, z: number, level: number): void {
@@ -407,10 +433,10 @@ export class World {
   }
 
   /**
-   * Worker 生成路径：接收已算好的地形 data（Worker 只算 data，光照仍在这里初始化），
+   * Worker 生成路径：接收已算好的地形 data 与列内光照（`pre`），
    * 其余收尾与 ensureChunk 完全一致。已存在同 key 区块时忽略并返回 false。
    */
-  acceptGeneratedChunk(cx: number, cz: number, data: Uint16Array): boolean {
+  acceptGeneratedChunk(cx: number, cz: number, data: Uint16Array, pre?: ColumnLightPre): boolean {
     cx = this.planet.wrapChunk(cx);
     cz = this.planet.wrapChunk(cz);
     const key = chunkKey(cx, cz);
@@ -425,7 +451,7 @@ export class World {
     this.generatedCount++;
     if (this.everGenerated.has(key)) this.regeneratedCount++;
     else this.noteGenerated(key);
-    this.finalizeGenerated(cx, cz, chunk);
+    this.finalizeGenerated(cx, cz, chunk, pre);
     return true;
   }
 
@@ -440,8 +466,14 @@ export class World {
   }
 
   /** 生成落地后的公共收尾：扩展点改写 → 玩家差分 → 光照初始化 → 本列与邻居回脏 */
-  private finalizeGenerated(cx: number, cz: number, chunk: Chunk): void {
+  private finalizeGenerated(cx: number, cz: number, chunk: Chunk, pre?: ColumnLightPre): void {
     const key = chunkKey(cx, cz);
+    // Worker 预计算的光照只在「列内容与生成结果完全一致」时可用：
+    // 扩展点会就地改写方块、玩家差分会在光照前落盘，两者都会让列光失效 —— 有任一条就整段重算。
+    const usablePre =
+      pre && !this.extensions?.has(EXTENSION_POINTS.WORLDGEN_COLUMN) && !this.editsByChunk.get(key)?.size
+        ? pre
+        : undefined;
     // v1.6.0：世界生成扩展点。插件（JS / WASM）可在地形落地后改写列内容，
     // 发生在玩家编辑差分与光照初始化之前：编辑仍优先，新方块参与光照计算。
     if (this.extensions?.has(EXTENSION_POINTS.WORLDGEN_COLUMN)) {
@@ -487,7 +519,7 @@ export class World {
     }
     chunk.generated = true;
     // 生成 + 存档差分都已落地，再初始化天空光 / 方块光
-    this.light.initChunk(chunk);
+    this.light.initChunk(chunk, usablePre);
     // 本列全部 section 入队：生成结果落地后下一帧即可网格化，不必等兜底自愈扫描（0.25s）才出现
     this.markDirtyColumn(cx, cz);
     // 邻接已网格化区块需要重绘边界面；对角块也要算，因为 AO / 角点光照会采样对角 halo 格。

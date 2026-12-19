@@ -14,12 +14,14 @@ import type { TextureAtlas } from '../gfx/atlas';
 import type { EventService } from '../services/events';
 import { resolveResidencyPolicy, selectEvictions } from './chunkRetention';
 import type { IWorldGenerator, TerrainOptions } from './generator';
+import { buildLightTables } from './lightColumn';
 import { packVertexLights, unpackVertexLights, type VertexLightMode } from './lightPacking';
 import MeshWorker from './mesh.worker?worker&inline';
 import { MeshApplyQueue } from './meshApplyQueue';
 import { meshChunk } from './mesher';
 import { buildMeshConfig, buildMeshSnapshot, WorldMeshSource } from './meshSource';
 import {
+  type GenConfig,
   type GenResult,
   isStaleConfigRevision,
   MESH_CHANNELS,
@@ -501,10 +503,12 @@ export class ChunkManager implements System {
   /** main = 同步回退（自定义生成器 / 池构造失败 / 运行期错误） */
   private genMode: 'worker' | 'main' = 'main';
   /** 复刻生成器所需配置（构造期一次性取自 world.generator） */
-  private genConfig: WorkerGeneratable['workerConfig'] | null = null;
+  private genConfig: GenConfig | null = null;
   /** world.generator 是否可被 Worker 复刻（自定义生成器为 false，永远走主线程） */
   private genSupported = false;
   private pendingGen = new Map<string, PendingGen>();
+  /** 走 Worker 预计算光照落地的列数（诊断） */
+  private preLightColumns = 0;
   private pendingResults: WorkerResponse[] = [];
   private totals: MeshStats & { chunks: number } = { quads: 0, vertices: 0, merged: 0, ms: 0, chunks: 0 };
   /** 每帧网格落地预算（ms）：0 / Infinity = 不限制 */
@@ -657,11 +661,26 @@ export class ChunkManager implements System {
       // ids 必须给全量表：构造器除 30 个规范名外，群系 profile 还会按名查 surface /
       // filler / plants / strata 等，只带 this.ids 会让这些查询在 Worker 里退化成 0
       const cfg = generatable.workerConfig;
-      const ids: Record<string, number> = {};
-      for (const b of this.world.registry.all()) ids[b.name] = b.id;
-      this.genConfig = { seed: cfg.seed, ids, options: cfg.options };
+      this.genConfig = {
+        seed: cfg.seed,
+        ids: this.collectBlockIds(),
+        options: cfg.options,
+        light: this.buildLightTables(),
+      };
       this.spawnGenWorkers(ChunkManager.decideGenPoolSize(options.genWorkers, this.workers.length, this.mobileMode));
     }
+  }
+
+  /** 方块名 → id 全量表（生成 Worker 与主线程共用同一份来源） */
+  private collectBlockIds(): Record<string, number> {
+    const ids: Record<string, number> = {};
+    for (const b of this.world.registry.all()) ids[b.name] = b.id;
+    return ids;
+  }
+
+  /** 光照列扫描的按 id 属性表（与 LightEngine 内部那张表同一构建函数） */
+  private buildLightTables() {
+    return buildLightTables(this.world.registry.all());
   }
 
   /** 建立 Worker 池；构造不完整时整体回退主线程，不留「部分 Worker」残池 */
@@ -703,7 +722,7 @@ export class ChunkManager implements System {
       return;
     }
     this.genMode = 'worker';
-    const cfg = this.genConfig as WorkerGeneratable['workerConfig'];
+    const cfg = this.genConfig as GenConfig;
     for (const w of pool.workers) {
       // 两个池共用 pendingResults 缓冲，靠消息上的 channel 分流
       w.onmessage = (e: MessageEvent<WorkerResponse>) => {
@@ -869,6 +888,13 @@ export class ChunkManager implements System {
   /** 在途地形生成任务数（诊断 / 基准用） */
   get genPendingCount() {
     return this.pendingGen.size;
+  }
+  /**
+   * 走「生成 Worker 预计算光照」落地的列数（诊断用）。
+   * 与 generatedCount 的差值就是退回主线程补算的列（有编辑差分 / 扩展点改写 / 出错回退）。
+   */
+  get preLightColumnCount() {
+    return this.preLightColumns;
   }
   /** 生成 Worker 池规模（诊断用；0 = 未启用 / 已回退） */
   get genWorkerCount() {
@@ -1278,7 +1304,7 @@ export class ChunkManager implements System {
         return;
       }
       try {
-        this.world.acceptGeneratedChunk(cx, cz, msg.data);
+        if (this.world.acceptGeneratedChunk(cx, cz, msg.data, msg.light) && msg.light) this.preLightColumns++;
       } catch (e) {
         console.error(`[worldgen] 生成结果落地失败 (${cx}, ${cz})，主线程补算：`, e);
         try {
