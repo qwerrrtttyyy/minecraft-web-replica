@@ -925,6 +925,61 @@ img {
   overflow: hidden;
 }
 
+/* 调试面板容器：折叠按钮可点按；面板本体仍不拦截游戏触控 */
+.debug-wrap {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 62vw;
+  pointer-events: auto;
+}
+.debug-wrap .debug-panel {
+  position: static;
+  top: auto;
+  left: auto;
+}
+.debug-toggle {
+  align-self: flex-start;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 10, 14, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+  color: #e8e8e8;
+  cursor: pointer;
+}
+.debug-toggle svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.15s ease;
+}
+.debug-wrap.collapsed .debug-toggle svg {
+  transform: rotate(-90deg);
+}
+.debug-summary {
+  display: none;
+  max-width: 62vw;
+  padding: 4px 8px;
+  background: rgba(10, 10, 14, 0.5);
+  color: #e8e8e8;
+  font-family: "Courier New", monospace;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.debug-wrap.collapsed .debug-panel {
+  display: none;
+}
+
 /* 经验条（Java 版 1.20）：绿色横条 + 居中等级数字，紧贴快捷栏上方 */
 .xp-wrap {
   position: absolute;
@@ -1561,6 +1616,13 @@ img {
     inset 0 0 0 2px rgba(0, 0, 0, 0.5),
     0 1px 0 rgba(0, 0, 0, 0.6);
 }
+.tbtn--pe.disabled {
+  cursor: default;
+  filter: grayscale(0.5);
+}
+.tbtn--pe.disabled.active {
+  transform: none;
+}
 /* 分区：左下摇杆、右下动作簇；命中区全部 ≥44×44，且不压准星与快捷栏 */
 .tbtn-jump {
   right: calc(18px + env(safe-area-inset-right));
@@ -2190,6 +2252,51 @@ img {
   body #rotate-gate {
     display: none;
   }
+
+  /* 横屏短高度：菜单 / 设置 / 帮助面板收紧间距，内部保持纵向滚动，避免控件被压缩或溢出 */
+  .overlay {
+    padding: 8px;
+  }
+  .mc-panel {
+    padding: 12px;
+  }
+  .menu-panel,
+  .options-panel,
+  .help-panel {
+    max-height: calc(100vh - 16px);
+    min-height: 0;
+    gap: 6px;
+    overflow-y: auto;
+  }
+  .panel-title {
+    margin-bottom: 8px;
+    font-size: 16px;
+  }
+  .opt-group {
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .opt-row {
+    padding: 5px 10px;
+    font-size: 13px;
+    gap: 8px;
+  }
+  .slider-row {
+    gap: 4px;
+  }
+  .mc-slider {
+    height: 28px;
+  }
+  .menu-grid,
+  .menu-row,
+  .menu-new-world {
+    gap: 6px;
+  }
+  .mc-btn {
+    padding: 8px 10px;
+    min-height: 36px;
+    font-size: 13px;
+  }
 }
 
 /* 安全区 */
@@ -2317,7 +2424,7 @@ img {
 .landscape-mode .options-panel,
 .landscape-mode .menu-panel,
 .landscape-mode .help-panel {
-  max-height: 94vh;
+  max-height: calc(100vh - 16px);
 }
 .landscape-mode .title-inner {
   padding-top: 2vh;
