@@ -653,12 +653,19 @@ export class GameSession {
     );
   }
 
-  /** 移动端「放置」键的语义跟随手持物 */
+  /** 移动端「放置」键的语义跟随手持物；生存模式数量为 0 时按钮禁用，创造模式恒可用 */
   syncUseMode = (): void => {
+    const { survival } = this.survivalParts;
     const s = this.entityParts.player.selectedStack();
-    this.panels.touch?.setUseMode(
-      !s ? 'none' : s.kind === 'item' && s.id === 'basketball' ? 'throw' : s.kind === 'item' ? 'item' : 'block',
-    );
+    const usable = !s ? false : !survival.isSurvival || survival.countStack(s) >= 1;
+    const mode = !s
+      ? 'none'
+      : s.kind === 'item' && s.id === 'basketball'
+        ? 'throw'
+        : s.kind === 'item'
+          ? 'item'
+          : 'block';
+    this.panels.touch?.setUseMode(mode, usable);
   };
 
   private cycleCamera = (): void => {
