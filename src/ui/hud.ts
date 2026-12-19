@@ -268,6 +268,10 @@ export class HUD {
   private pluginOnClose: (() => void) | null = null;
   private itemName!: HTMLElement;
   private debugEl!: HTMLElement;
+  private debugWrap!: HTMLElement;
+  private debugToggle!: HTMLButtonElement;
+  private debugSummary!: HTMLElement;
+  private debugCollapsed = false;
   private journeyEl!: HTMLElement;
   private hintEl!: HTMLElement;
   private underwater!: HTMLElement;
@@ -826,10 +830,23 @@ export class HUD {
     topBar.append(this.soundBtn, this.flyBtn, camBtn, menuBtn);
     this.gameHud.appendChild(topBar);
 
-    // 调试面板
+    // 调试面板：外层容器带一个可点按的折叠按钮（触屏收起成一行摘要），F3 键盘切换保持不变
+    this.debugWrap = h('div', 'debug-wrap');
+    this.debugToggle = h('button', 'debug-toggle') as HTMLButtonElement;
+    this.debugToggle.type = 'button';
+    this.debugToggle.setAttribute('aria-label', '折叠或展开调试信息');
+    this.debugToggle.innerHTML =
+      '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    this.debugSummary = h('div', 'debug-summary');
     this.debugEl = h('pre', 'debug-panel');
     this.debugEl.style.display = 'none';
-    this.gameHud.appendChild(this.debugEl);
+    this.debugWrap.append(this.debugToggle, this.debugSummary, this.debugEl);
+    this.gameHud.appendChild(this.debugWrap);
+    this.debugToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.debugCollapsed = !this.debugCollapsed;
+      this.applyDebugVisibility();
+    });
 
     // 行星旅程信息：位于左上调试区下方，仅行星世界由组装根填充并显示
     this.journeyEl = h('pre', 'planet-journey');
@@ -1053,13 +1070,23 @@ export class HUD {
 
   setDebug(text: string | null) {
     if (text === null) {
+      this.debugWrap.style.display = 'none';
       this.debugEl.style.display = 'none';
       this.journeyEl.style.top = '';
-    } else {
-      this.debugEl.style.display = '';
-      this.debugEl.textContent = text;
-      this.journeyEl.style.top = `${this.debugEl.offsetHeight + 18}px`;
+      return;
     }
+    this.debugWrap.style.display = '';
+    this.debugEl.textContent = text;
+    this.debugSummary.textContent = text.split('\n')[0] ?? '';
+    this.applyDebugVisibility();
+    this.journeyEl.style.top = `${this.debugEl.offsetHeight + 18}px`;
+  }
+
+  /** 折叠态只保留一行摘要；展开态显示完整 F3 文本。折叠/展开只影响面板自身，不改变 F3 开关状态 */
+  private applyDebugVisibility(): void {
+    this.debugWrap.classList.toggle('collapsed', this.debugCollapsed);
+    this.debugEl.style.display = this.debugCollapsed ? 'none' : '';
+    this.debugSummary.style.display = this.debugCollapsed ? '' : 'none';
   }
 
   /** 行星旅程信息；null 隐藏。坐标由组装根传入规范值。 */
