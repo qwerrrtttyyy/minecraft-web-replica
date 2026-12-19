@@ -336,13 +336,26 @@ export class Entity implements PhysicsBody {
   }
 
   /**
+   * 离场清理：复位攻击 / 愤怒 / 逃跑 / 繁殖计时与速度，配合 EntityManager.despawn
+   * 清空 AI 黑板与记忆，避免被外部残留引用再次触发追击或伤害。
+   */
+  clearCombatState(): void {
+    this.attackCooldown = 0;
+    this.angerTimer = 0;
+    this.fleeTimer = 0;
+    this.loveTimer = 0;
+    this.cooldown = 0;
+    this.vel.set(0, 0, 0);
+  }
+
+  /**
    * 一次近战结算（AI 行为树与硬编码追击两条路径共用）。
    * 自爆生物（苦力怕）不在这里爆炸：引爆改由引信结算（见 update 的引信分支），
    * 贴近玩家后先嘶嘶作响并膨胀，给玩家留出逃离窗口。其余生物走普通伤害 + 前扑。
    * 冷却判定收在这里，调用方只需判断「在攻击距离内」。
    */
   private strike(ctx: EntityContext, damageScale = 1, crit = false, cooldownScale = 1): void {
-    if (this.attackCooldown > 0) return;
+    if (this.dead || this.attackCooldown > 0) return;
     this.attackCooldown = 1.05 * cooldownScale;
     // 自爆生物（苦力怕）不在这里结算伤害：引爆由引信分支负责
     if (this.type.explodeRadius) return;
@@ -393,7 +406,7 @@ export class Entity implements PhysicsBody {
       }
     }
     // 河豚（深邃之海）：玩家靠近时膨胀并造成接触伤害；远离缓慢回落
-    if (this.type.id === 'pufferfish' && ctx && !ctx.playerDead) {
+    if (this.type.id === 'pufferfish' && ctx && !ctx.playerDead && !this.dead) {
       const pdx = blockDelta(world, this.pos.x, ctx.playerPos.x);
       const pdy = Math.abs(ctx.playerPos.y - this.pos.y);
       const pdz = blockDelta(world, this.pos.z, ctx.playerPos.z);
@@ -502,7 +515,7 @@ export class Entity implements PhysicsBody {
         ai.blackboard.set('shootRequest', undefined);
         ai.blackboard.set('wantShoot', false);
       }
-      if (ai.blackboard.get<boolean>('wantAttack') === true && ctx && !ctx.playerDead) {
+      if (ai.blackboard.get<boolean>('wantAttack') === true && ctx && !ctx.playerDead && !this.dead) {
         const dy = Math.abs(ctx.playerPos.y - this.pos.y);
         const dist = Math.hypot(
           blockDelta(world, this.pos.x, ctx.playerPos.x),
@@ -522,7 +535,7 @@ export class Entity implements PhysicsBody {
         ai.blackboard.set('wantCrit', false);
       }
     } else {
-      if (this.hostile && ctx && !ctx.playerDead) {
+      if (this.hostile && ctx && !ctx.playerDead && !this.dead) {
         const dx = blockDelta(world, this.pos.x, ctx.playerPos.x);
         const dz = blockDelta(world, this.pos.z, ctx.playerPos.z);
         const dist = Math.hypot(dx, dz);
@@ -555,7 +568,7 @@ export class Entity implements PhysicsBody {
     }
 
     // 野牛反击：覆盖漫游，但不覆盖雪豹等已有行为树的主动攻击。
-    if (this.type.id === 'bison' && this.angerTimer > 0 && ctx && !ctx.playerDead) {
+    if (this.type.id === 'bison' && this.angerTimer > 0 && ctx && !ctx.playerDead && !this.dead) {
       // 始终追踪玩家当前位置：箭矢传入的是命中点而不是射手位置，
       // 不能把它当作近战距离，否则远处射箭也会触发野牛冲撞伤害。
       const tx = ctx.playerPos.x;
@@ -1265,7 +1278,14 @@ export class EntityManager {
   despawn(e: Entity) {
     const i = this.entities.indexOf(e);
     if (i >= 0) this.entities.splice(i, 1);
+    // 先清空 AI 黑板 / 记忆里缓存的玩家与邻近实体引用，再卸载组件，防止离场后残留感知状态
+    if (e.aiComponent) {
+      e.aiComponent.blackboard.clear();
+      e.aiComponent.memory.clear();
+    }
     this.aiService?.detach?.(e);
+    // 复位战斗 / 追击计时与速度：即便外部仍持有实体引用，也不能再造成伤害
+    e.clearCombatState();
     this.scene.remove(e.model.group);
     // 模型几何 / 材质 / 纹理由 modelResources 进程级共享，单个实例离场不得释放；
     // 页面卸载时由 clearModelResourceCache() 统一释放。
