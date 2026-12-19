@@ -94,13 +94,17 @@ export class LightEngine {
     // maxRoof 覆盖树冠 / 悬空结构下方的暗区，maxAttenY 覆盖树叶 / 水柱的竖向衰减。
     let maxRoof = -1;
     let maxAttenY = -1;
+    // 热路径：按线性下标读写（i = (y*CS + lz)*CS + lx，y 递减时用减法步进），
+    // 省掉按坐标访问器每格三次乘法的索引计算。数值与逐格写入的旧写法完全一致。
+    const layer = CS * CS;
     for (let lz = 0; lz < CS; lz++) {
       for (let lx = 0; lx < CS; lx++) {
         let level = 15;
         let lowest = H;
         let attenuated = false;
-        for (let y = H - 1; y >= 0; y--) {
-          const cost = this.columnCost(chunk.getBlockId(lx, y, lz));
+        let i = (H - 1) * layer + lz * CS + lx;
+        for (let y = H - 1; y >= 0; y--, i -= layer) {
+          const cost = this.columnCost(chunk.blockIdAt(i));
           if (cost >= 16) {
             if (y > maxRoof) maxRoof = y;
             break;
@@ -111,7 +115,7 @@ export class LightEngine {
             attenuated = true;
             if (y > maxAttenY) maxAttenY = y;
           }
-          chunk.setSkyLight(lx, y, lz, level);
+          chunk.setSkyLightAt(i, level);
           lowest = y;
         }
         if (lowest < minLitY) minLitY = lowest;
@@ -175,17 +179,19 @@ export class LightEngine {
     }
 
     // 3) 方块光种子
-    for (let y = 0; y < H; y++) {
-      for (let lz = 0; lz < CS; lz++) {
-        for (let lx = 0; lx < CS; lx++) {
-          const id = chunk.getBlockId(lx, y, lz);
-          if (id === AIR) continue;
-          const emission = this.emission(id);
-          if (emission > 0) {
-            chunk.setBlockLight(lx, y, lz, emission);
-            this.blockQ.push(x0 + lx, y, z0 + lz, emission);
-          }
-        }
+    //    平铺遍历整列：i = (y*CS + lz)*CS + lx（CS=16 时 x = i & 15、z = (i>>4) & 15、y = i>>8），
+    //    比三层嵌套 + 按坐标访问器的三次乘法快一倍以上；绝大多数格子是空气，先比 0 即可跳过。
+    const emitCache = this.emitCache;
+    const cells = chunk.blockCellCount;
+    for (let i = 0; i < cells; i++) {
+      const id = chunk.blockIdAt(i);
+      if (id === AIR) continue;
+      // 与 this.emission(id) 同语义：<256 走缓存（255 = 未命中），16 位 mod id 回源注册表
+      let emission = id < 256 ? emitCache[id] : 255;
+      if (emission === 255) emission = this.emission(id);
+      if (emission > 0) {
+        chunk.setBlockLightAt(i, emission);
+        this.blockQ.push(x0 + (i & 15), i >> 8, z0 + ((i >> 4) & 15), emission);
       }
     }
 

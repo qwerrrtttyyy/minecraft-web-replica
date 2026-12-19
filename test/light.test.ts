@@ -72,6 +72,19 @@ describe('light', () => {
         setBlockLight(x, y, z, level) {
           this.block[(y * CS + z) * CS + x] = level;
         },
+        // 线性下标热路径（生产 Chunk 同形：索引换算由调用方步进）
+        blockIdAt(i) {
+          return data[i];
+        },
+        setSkyLightAt(i, level) {
+          this.sky[i] = level;
+        },
+        setBlockLightAt(i, level) {
+          this.block[i] = level;
+        },
+        get blockCellCount() {
+          return data.length;
+        },
       };
       chunks.set(key(cx, cz), chunk);
       return chunk;

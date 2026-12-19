@@ -103,6 +103,30 @@ export class Chunk {
     return this.sky[this.idx(x, y, z)];
   }
 
+  // ---- 线性下标访问器（批量扫描热路径）----
+  // 坐标 → 下标的换算由调用方按 (y*CS + z)*CS + x 自行步进，省掉每格三次乘法；
+  // 语义与按坐标的访问器完全一致，存储表示再次变化时只改这三个方法。
+
+  /** 按线性下标读方块 id */
+  blockIdAt(i: number): BlockId {
+    return this.data[i];
+  }
+
+  /** 按线性下标写天空光 */
+  setSkyLightAt(i: number, level: number): void {
+    this.sky[i] = level;
+  }
+
+  /** 按线性下标写方块光 */
+  setBlockLightAt(i: number, level: number): void {
+    this.block[i] = level;
+  }
+
+  /** 整列方块格数（= CS*CS*H），供线性扫描确定上界 */
+  get blockCellCount(): number {
+    return this.data.length;
+  }
+
   setSkyLight(x: number, y: number, z: number, level: number): void {
     this.sky[this.idx(x, y, z)] = level;
   }

@@ -83,6 +83,11 @@ interface PendingGen {
 const GEN_BUDGET_MS = 4;
 /** 每帧向生成池派发的区块数（Worker 路径开销极小，限流只为控制 pending 规模） */
 const MAX_GEN_DISPATCH_PER_FRAME = 3;
+/**
+ * 每帧「生成结果落地」的时间预算（ms）。落地一块要跑光照初始化 + 脏标记，实测 ~1.8ms；
+ * 一帧连落 4~5 块就是 7~9ms 长帧。超预算的剩余消息原样留到下一帧再落，顺序不变。
+ */
+const GEN_LAND_BUDGET_MS = 4;
 /** 在途生成任务上限：超过后暂停派发新生成，优先让已有结果落地 */
 const MAX_PENDING_GEN = 24;
 /** 每帧最多派发多少个网格任务（section 粒度：18 段 ≈ 3.6 列；Worker 化后主线程只做快照与通信） */
@@ -273,7 +278,6 @@ function injectLight(
     float folMn = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
     float folMask = (1.0 - unlit) * step(0.5, vTint)
       * (1.0 - smoothstep(0.10, 0.22, folMx > 0.0 ? (folMx - folMn) / folMx : 0.0));
-    vec3 folTint = foliageTint(vFolPos.xz);
     float skyPart = vLight.x * uDaylight;
     float lit = max(skyPart, vLight.y);
     float blockLit = smoothstep(0.0, 0.08, vLight.y - skyPart);
@@ -281,7 +285,12 @@ function injectLight(
     vec3 lightTint = mix(skyTint * uSunTint, vec3(1.0), blockLit);
     // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
     diffuseColor.rgb *= mix(vShade * (0.07 + 0.93 * lit) * lightTint, vec3(vShade), unlit);
-    diffuseColor.rgb *= mix(vec3(1.0), folTint, folMask);`,
+    // 群系染色只对极少数据量的植被像素生效：石头 / 泥土 / 木头等像素整块跳过
+    // 两层噪声（8 次 hash + 插值）。同批像素的 folMask 高度一致，分支命中率高。
+    if (folMask > 0.001) {
+      vec3 folTint = foliageTint(vFolPos.xz);
+      diffuseColor.rgb *= mix(vec3(1.0), folTint, folMask);
+    }`,
     );
 }
 
@@ -1093,7 +1102,11 @@ export class ChunkManager implements System {
   private clearEmptyDirty(): void {
     if (this.world.dirty.size === 0) return;
     for (const key of this.world.dirty) {
-      const [cx, sy, cz] = parseSectionKey(key);
+      // 小优化：解析到复用数组，避免每个脏标记都分配一个 [x, sy, z] 数组
+      parseSectionKeyInto(key, this.dirtyKeyTmp);
+      const cx = this.dirtyKeyTmp[0];
+      const sy = this.dirtyKeyTmp[1];
+      const cz = this.dirtyKeyTmp[2];
       const chunk = this.world.getChunk(cx, cz);
       if (!chunk?.generated || !chunk.isSectionEmpty(sy)) continue;
       if (this.inFlight.has(key) || this.applyQueue.has(key)) continue;
@@ -1291,7 +1304,9 @@ export class ChunkManager implements System {
     // 交换空数组替代 splice(0)：省掉每帧一次 O(n) 元素拷贝与临时数组分配
     const batch = this.pendingResults;
     this.pendingResults = [];
-    for (const msg of batch) {
+    const landStart = performance.now();
+    for (let bi = 0; bi < batch.length; bi++) {
+      const msg = batch[bi];
       // 配置回执不占派发计数，先处理并跳过
       if (msg.type === 'config-ack') {
         if (this.workerConfig[msg.wid] !== undefined) this.workerConfig[msg.wid] = msg.revision;
@@ -1299,6 +1314,14 @@ export class ChunkManager implements System {
       }
       // 生成通道：独立队列与在途表，先行分流
       if (msg.channel === 'gen') {
+        // 生成落地是单次不可抢占的主线程重活（光照初始化 + 脏标记 ~1.8ms/块）。
+        // 本帧预算用尽就把这条和后面的消息原样塞回队列：派发顺序与代次配对都不变，
+        // 只是晚一帧落地，换来的是不再出现「一帧连落 5 块」的 9ms 长帧。
+        if (bi > 0 && performance.now() - landStart >= GEN_LAND_BUDGET_MS) {
+          // 同任务内不会有新的 onmessage 插入，直接 push 回空队列即可保序
+          for (let k = bi; k < batch.length; k++) this.pendingResults.push(batch[k]);
+          break;
+        }
         this.drainGen(msg);
         continue;
       }
