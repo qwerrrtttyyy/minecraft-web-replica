@@ -756,3 +756,73 @@ C2 的清扫候选仍应来自真机 `PerfService.top`（渲染 / 网格 / DOM�
 
 单 tick 从约 119µs 降到约 22µs（200 实体），且随实体数增长的斜率明显变缓（主要成本从
 分配转向回调遍历本身）。工具：`test/multiplayer-perf-bench.test.ts` 场景 E（不挂 verify）。
+
+## 17. 高性能服务体系：帧预算调度器与区块扫描热路径（2026-12-19）
+
+**背景**：需求是「增强性能 + 提供一个高性能服务体系」。先用 `PerfService.report()` 做逐系统剖面，
+定位到稳态下逐系统 CPU 合计仅约 0.5ms，尖峰集中在两处**周期性立方区域的 `world.getBlock` 密集扫描**：
+`warmth`（每 0.2s 扫 13³ 格）与 `fire`（每 0.25s 扫 25×17×25 格）。
+
+### 17.1 观测层（服务体系）
+
+- `PerfService`：定长环形窗口 `WINDOW=120`；`record()` 热路径零分配（命中 Map 后只写 `Float32Array`），
+  `report()` 低频按 p95 降序输出逐系统热点；`endFrame()` 记录整帧墙钟并统计 `overBudgetFrames`。
+- `FrameScheduler`：阶段 `input → simulate → render → post`，排序键 `phase → priority → seq`（稳定）；
+  `critical` 每帧必跑；`background` 在系统 CPU 累计 `spent >= budget` 时让位（`deferred < maxDeferFrames=6` 防饿死）；
+  `intervalFrames` 每 N 帧；系统抛错 `try/catch` 隔离并计数。软预算单一来源：`setBudget(ms)` 同时下推 `PerfService`。
+  接线在 `src/bootstrap/frame.ts`，预算由 `?sched=ms` 解析（默认 12ms，0 = 关裁剪）。
+- 纯逻辑回归：`test/perf-services.test.ts`（32 项，挂 verify）。
+
+### 17.2 E18：帧预算调度器同页受控实验（硬规则 #14）
+
+工具 `test/experiment-perf-scheduler.mjs`（**不挂 verify**）。同一页四相位 A(0) → B(12) → A'(0) → C(0.05)，
+逐相位前 `perf.reset()` 隔离窗口：
+
+| 相位 | budget | 帧 avg / p95 | 系统CPU p50 | bg 执行率 | 跳过 |
+| ---- | ------ | ------------ | ----------- | --------- | ---- |
+| A    | 0      | 185.0 / 252.8 | 0.400 ms | 100.0% | 0 |
+| B    | 12     | 182.1 / 255.1 | 0.300 ms | 100.0% | 0 |
+| A'   | 0      | 181.6 / 264.9 | 0.500 ms | 100.0% | 0 |
+| C    | 0.05   | 180.9 / 253.6 | 0.300 ms | 55.6% | 240 |
+
+读法：稳态 12ms 软预算**永不触发裁剪**（系统 CPU 合计远低于预算，符合预期）；C 相位证明让位机制有效，
+且 `critical` 系统 CPU 不因裁剪变慢。整帧墙钟（约 180ms）由无头软件 WebGL 主导，不代表真机。
+
+### 17.3 热路径：warmth / fire 的立方扫描
+
+**根因（含一处隐藏的内存泄漏）**：温暖系统的逐格热源判定原先调用 `Smelting.cell(x,y,z).burn`——
+而 `cell()` 是**写路径**（缺省会创建空 cell 并入 `cells` 表）。13³ 格 / 每 0.2s 等于每秒给熔炉表插入约
+1.1 万个空 cell，随玩家移动无限膨胀（GC 压力 + Map 扩容，即 warmth 3.3ms 尖峰的来源）。
+
+改动（不改玩法数值与存档结构）：
+
+- `Smelting.heatAt()`：只读访问器（不创建 cell）；`hasBurning` 加 `cells.size === 0` 短路，常态零分配。
+- 热源名一次性解析为方块 id 集合，热路径改按 id 数值预筛（省去逐格 `registry.get(id).name` 的 Map 查找 + 字符串比较）。
+- `scanHeatSources` 遍历顺序改为 **x/z 在外、y 在内**：y 不改变区块列，可让 `World.chunkAt` 的单条目
+  区块缓存整列命中，避免逐格换列触发 `chunkKey` 字符串构造 + Map 哈希（命中集合不变，仅 `onFound` 顺序不同）。
+- 装配根 `gameplay` 的 `entities.update` / `maintainPopulation` 参数对象与闭包提升为复用对象（沿用 `aiFrameCtx` 做法）。
+
+**实测**（`PerfService` 逐系统剖面，无头 Chromium + 软件 WebGL，seed=2026，各 300 帧）：
+
+| 系统     | 指标 | 优化前  | 优化后  |
+| -------- | ---- | ------- | ------- |
+| warmth   | max  | 3.300ms | 0.300ms |
+| warmth   | p95  | 0.900ms | 0.200ms |
+| fire     | max  | 3.200ms | 0.900ms |
+| fire     | p95  | 0.600ms | 0.400ms |
+| gameplay | p95  | 0.500ms | 0.400ms |
+
+护栏：`test/smelting.test.ts` 新增「大量只读探测不膨胀 cells 表」；`test:warmth` / `test:fire` 语义不变。
+
+**验证口径**：`verify` 的版本 / 清单 / lint / typecheck / build / 逻辑 / AI / 服务 / 诊断 / 地形 / 内容 /
+移动端 / 视觉各组全绿。浏览器端到端 `test:smoke` 在**空闲环境**下 142 项全过（`SMOKE_EXIT=0`）；
+唯一不稳定项是「玩家受伤」类时序断言（火焰灼烧、僵尸攻击、摄影预览位移阈值）——它们对帧率敏感，
+在软件渲染 + 并发负载下（实测帧时可达 287ms avg / 500ms p95，即约 3~4 fps）会偶发轮询超时，
+**同一二进制多次运行 pass/fail 不一致**，属沙箱环境抖动而非产品回归（火焰灼烧走的伤害分支
+`FireSystem.applyDamage → isHeatAt(脚下格)` 不经过本轮改动的任何代码路径）。
+
+顺带修一处harness 不确定性（硬规则 #16「产品对、测试错就修正测试」）：`test/survival-smoke.mjs`
+的僵尸用例原先依赖 `Entity.yaw` 的随机初值（`Math.random()`），而 AI 目标选择首步 `CanSeeTarget`
+受 120° FOV 约束——僵尸若出生即背对玩家则不会主动转身，只能等游荡状态机每 3.5~7.5s 随机换向，
+低帧率下极易超出 10s 轮询窗口。改为出生后把僵尸 yaw 正对玩家（`atan2(-dx,-dz)`，与 entity.ts 追敌同式），
+使该断言只检验产品行为本身。浏览器组在本沙箱需 `CHROME_PATH` 指向缓存 Chrome。
