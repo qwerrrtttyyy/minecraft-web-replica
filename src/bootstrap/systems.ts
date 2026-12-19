@@ -23,7 +23,7 @@ import { DesertHeatSystem } from '../world/desertHeat';
 import { DESERT_PLANT_RULES } from '../world/desertPlantRules';
 import { DustStormSystem } from '../world/dustStorm';
 import { seasonAt } from '../world/ecology';
-import { FireSystem, isHeatBlock } from '../world/fire';
+import { FireSystem } from '../world/fire';
 import { classifyZone, clearTransientWrites, type GeoWrite, GeoWriteQueue } from '../world/geoHazards';
 import { GeologySystem } from '../world/geology';
 import { HeatSystem } from '../world/heat';
@@ -177,11 +177,20 @@ export function buildSystems(
 
   // 温暖系统：靠近热源积累温暖，提供轻量回血增益与视觉表现。
   // 热源判定集中在此：火 / 营火 / 灯笼 / 蜡烛，或燃烧中的熔炉。
+  // 逐格探测是温暖系统的热路径（每 0.2s 扫 13³ 格），因此热源名先解析成方块 id 集合做数值预筛，
+  // 熔炉则用只读 heatAt（不创建 cell）+ hasBurning 预筛，避免旧写法 smelting.cell() 逐格插入空 cell。
+  const heatBlockIds = new Set<number>();
+  for (const name of ['fire', 'campfire', 'lantern', 'candle']) {
+    const def = registry.byNameGet(name);
+    if (def) heatBlockIds.add(def.id);
+  }
   const warmth = new WarmthSystem({
     survival,
     isHeatAt: (x, y, z) => {
-      const name = registry.get(world.getBlock(x, y, z)).name;
-      return isHeatBlock(name) || name === 'lantern' || name === 'candle' || smelting.cell(x, y, z).burn > 0;
+      const id = world.getBlock(x, y, z);
+      if (id === AIR) return false;
+      if (heatBlockIds.has(id)) return true;
+      return smelting.hasBurning && smelting.heatAt(x, y, z);
     },
     environmentPenalty: () =>
       environmentPenalty(

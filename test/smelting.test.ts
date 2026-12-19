@@ -212,6 +212,33 @@ describe('smelting', () => {
     smelting6.tick(-5);
     ok('负 dt 不使燃烧倒增', cell6.burn === burnAtStart);
 
+    // ---- 7. 只读热源探测：heatAt 不创建 cell（温暖系统逐格扫描的性能护栏）----
+    // 旧写法在温暖系统的 13³ 立方扫描里用 cell()，缺省会为每个坐标插入一个空 cell，
+    // 使 cells 表随扫描坐标无限膨胀。heatAt 必须保持纯读。
+    const smelting7 = new Smelting();
+    survival.addItem('coal', 1);
+    survival.addItem('raw_iron', 1);
+    smelting7.putFuelFrom(survival, 7, 0, 0, 'coal', 1, { kind: 'item', id: 'coal' });
+    smelting7.putInput(survival, 7, 0, 0, 'raw_iron', 1, { kind: 'item', id: 'raw_iron' });
+    ok('heatAt 未点燃熔炉返回 false', smelting7.heatAt(7, 0, 0) === false);
+    ok('hasBurning 无炉在烧时为 false', smelting7.hasBurning === false);
+    smelting7.tick(0.001); // 点燃
+    ok('heatAt 燃烧中的熔炉返回 true', smelting7.heatAt(7, 0, 0) === true);
+    ok('heatAt 未燃烧坐标返回 false', smelting7.heatAt(8, 0, 0) === false);
+    ok('hasBurning 有炉在烧时为 true', smelting7.hasBurning === true);
+    const cellsBefore = smelting7.cells.size;
+    let probeHits = 0;
+    for (let x = -11; x <= 11; x++) {
+      for (let y = -11; y <= 11; y++) {
+        for (let z = -11; z <= 11; z++) if (smelting7.heatAt(x, y, z)) probeHits++;
+      }
+    }
+    ok(
+      'heatAt 只读：大量探测不膨胀 cells 表',
+      smelting7.cells.size === cellsBefore && probeHits === 1,
+      `size=${smelting7.cells.size} hits=${probeHits}`,
+    );
+
     log(`含健壮性共 ${passed} 项断言通过`);
     console.log('SMELTING OK');
 

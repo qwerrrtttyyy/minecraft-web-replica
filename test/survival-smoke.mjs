@@ -1181,7 +1181,13 @@ try {
     const mc = window.__mc;
     mc.sky.dayTime = 0.82;
     const p = mc.player.pos;
-    mc.entities.spawn('zombie', p.x + 0.9, p.y, p.z);
+    const z = mc.entities.spawn('zombie', p.x + 0.9, p.y, p.z);
+    // 消除初始朝向随机性：僵尸 yaw 默认 Math.random()（entity.ts），而 AI 目标选择的第一步
+    // CanSeeTarget 受 120° FOV 约束；若出生即背对玩家，僵尸不会主动转身，只能等游荡状态机
+    // 每 3.5~7.5s 随机换向时才可能发现玩家，在软件渲染（3~4 fps）下极易超出 10s 轮询窗口。
+    // 这里让僵尸正对玩家（forward = (-sin yaw, -cos yaw)，与 entity.ts 追敌同式），
+    // 使「僵尸能攻击玩家」只检验产品行为本身，不掺杂随机朝向带来的时序抖动。
+    if (z) z.yaw = Math.atan2(-(p.x - z.pos.x), -(p.z - z.pos.z));
   });
   await sleep(600);
   ok('夜间存在敌对生物', await page.evaluate(() => window.__mc.entities.entities.some((e) => e.type.hostile)));
