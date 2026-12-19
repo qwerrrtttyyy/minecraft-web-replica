@@ -262,12 +262,13 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     } else {
       const v = entity.village;
       if (!v) return;
-      offers = villagerOffers(seed, villagerOfferKey(seed, v.gx, v.gz, v.index));
+      // 职业：实体侧按村内序号绑定工作站，开面板时把职业带进报价池
+      offers = villagerOffers(seed, villagerOfferKey(seed, v.gx, v.gz, v.index), entity.profession);
     }
     tradeTarget = p;
     hooks.pauseForPanel();
     hud.showMenu(false);
-    tradePanel.show(p.entityId, p.kind, offers);
+    tradePanel.show(p.entityId, p.kind, offers, p.kind === 'villager' ? entity.profession : undefined);
     hooks.markDirty();
   }
 

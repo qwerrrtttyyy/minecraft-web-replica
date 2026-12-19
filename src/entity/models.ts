@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { professionDef } from '../core/village';
 import { BALL } from './basketball';
 import {
   sharedBasic,
@@ -146,6 +147,8 @@ export interface MobModel {
   group: THREE.Group;
   /** 第三参仅篮球使用：自旋角速度，用于分格线的轻微摆动 */
   animate(phase: number, moving: boolean, spin?: { x: number; y: number; z: number }): void;
+  /** 可选：在岗开关（村民用）。实体的在岗判定变化时调用，模型据此切换工作动作 */
+  setWorking?(on: boolean): void;
 }
 
 /** 猪 */
@@ -1446,16 +1449,19 @@ export function buildFish(body: number, belly: number, fin: number, opts: { puff
 
 /**
  * 村民（1.6.3 村民与村庄）：长袍 + 长鼻 + 合拢双臂 + 胸前绿宝石扣。
- * 袍色本批固定（实体 build() 无参，群系派生留待后续批次）。
+ * 1.6.8-alpha.2 起按职业换袍色 / 胸扣色与配件（草帽 / 围裙 / 斗笠 / 头巾 / 眼镜与书 / 背囊）；
+ * 未指定职业时保持 1.6.3 的默认外观。材质一律按颜色走 modelResources 的共享缓存，
+ * 不按实例克隆，因此 6 个职业的材质总量有上界（见 test/entity-model-share.test.ts）。
  */
-export function buildVillager(): MobModel {
+export function buildVillager(profession?: string): MobModel {
   const group = new THREE.Group();
+  const def = professionDef(profession);
   const skin = lambert(0xbd8b68);
-  const robe = lambert(0x6b4a2f);
-  const robeDark = lambert(0x4f3521);
+  const robe = lambert(def?.robe ?? 0x6b4a2f);
+  const robeDark = lambert(def?.robeDark ?? 0x4f3521);
   const brow = lambert(0x3a2a1c);
   const eyeM = lambert(0x1f6f4a);
-  const gem = lambert(0x2fd67a);
+  const gem = lambert(def?.gem ?? 0x2fd67a);
 
   const body = box(0.5, 0.75, 0.3, robe);
   body.position.y = 1.125;
@@ -1496,14 +1502,87 @@ export function buildVillager(): MobModel {
   }
 
   group.add(body, skirt, head, nose, browMesh, eyeL, eyeR, brooch);
+
+  // 职业配件（1.6.8-alpha.2）：只加盒装部件，材质按颜色走共享缓存
+  const add = (m: THREE.Mesh) => group.add(m);
+  switch (def?.id) {
+    case 'farmer': {
+      const straw = lambert(0xd9b860);
+      const brim = box(0.64, 0.06, 0.64, straw);
+      brim.position.y = 2.09;
+      const crown = box(0.36, 0.12, 0.36, straw);
+      crown.position.y = 2.17;
+      add(brim);
+      add(crown);
+      break;
+    }
+    case 'smith': {
+      const apron = box(0.42, 0.52, 0.04, lambert(0x3a2a1c));
+      apron.position.set(0, 1.0, 0.17);
+      add(apron);
+      break;
+    }
+    case 'fisher': {
+      const hat = box(0.66, 0.1, 0.66, lambert(0xc9a85a));
+      hat.position.y = 2.11;
+      add(hat);
+      break;
+    }
+    case 'butcher': {
+      const cloth = lambert(0xf2e6dc);
+      const apron = box(0.44, 0.5, 0.04, cloth);
+      apron.position.set(0, 1.0, 0.17);
+      const band = box(0.52, 0.08, 0.52, cloth);
+      band.position.y = 1.96;
+      add(apron);
+      add(band);
+      break;
+    }
+    case 'librarian': {
+      const frame = lambert(0xe8d9a0);
+      const lensL = box(0.14, 0.1, 0.02, frame);
+      lensL.position.set(-0.12, 1.84, 0.265);
+      const lensR = box(0.14, 0.1, 0.02, frame);
+      lensR.position.set(0.12, 1.84, 0.265);
+      const book = box(0.22, 0.28, 0.06, lambert(0x7a4f8c));
+      book.position.set(0, 1.18, 0.3);
+      add(lensL);
+      add(lensR);
+      add(book);
+      break;
+    }
+    case 'cartographer': {
+      const pack = box(0.36, 0.42, 0.16, lambert(0x624a2a));
+      pack.position.set(0, 1.15, -0.24);
+      const roll = box(0.44, 0.08, 0.08, lambert(0xe8dcc0));
+      roll.position.set(0, 1.42, -0.24);
+      add(pack);
+      add(roll);
+      break;
+    }
+    default:
+      break;
+  }
+
+  let working = false;
   return {
     group,
     animate(phase, moving) {
       const s = moving ? Math.sin(phase) * 0.55 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
-      arms[0].rotation.x = -0.95 + s * 0.15;
-      arms[1].rotation.x = -0.95 - s * 0.15;
+      if (working && !moving) {
+        // 在岗：双臂交替上下挥动（打铁 / 翻土 / 整理的通用动作）
+        const w = Math.sin(phase * 2.2);
+        arms[0].rotation.x = -0.95 - 0.35 * Math.max(0, w);
+        arms[1].rotation.x = -0.95 - 0.35 * Math.max(0, -w);
+      } else {
+        arms[0].rotation.x = -0.95 + s * 0.15;
+        arms[1].rotation.x = -0.95 - s * 0.15;
+      }
+    },
+    setWorking(on) {
+      working = on;
     },
   };
 }

@@ -9,6 +9,7 @@
 
 import * as THREE from 'three';
 import { GEO } from '../core/tuning';
+import { professionDef } from '../core/village';
 import { canPickup } from '../entity/basketball';
 import { canWritePlayerCamera } from '../photo/photoFrames';
 import { isHeatSource } from '../player/cooking';
@@ -366,6 +367,38 @@ export function registerFrameSystems(deps: FrameDeps): void {
       heat.update(dt);
       aridity.update(dt);
       desertHeat.update(dt);
+    },
+  });
+
+  // 村民在岗环境粒子：纯表现层，低频、少量、按职业色在工作站上方冒一簇；
+  // 受设置项「粒子效果」与「村庄内容」双重门控，关闭时不产生任何粒子。
+  let ambienceTimer = 0;
+  scheduler.add({
+    name: 'villageAmbience',
+    phase: 'simulate',
+    priority: 10,
+    update: (dt) => {
+      if (session.mode !== 'playing') return;
+      if (!settings.villageContent || !particles.enabled) return;
+      ambienceTimer -= dt;
+      if (ambienceTimer > 0) return;
+      ambienceTimer = 0.9;
+      for (const e of entities.entities) {
+        if (!e.working || !e.station || !e.profession) continue;
+        const def = professionDef(e.profession);
+        if (!def) continue;
+        const y = world.surfaceHeight(e.station.x, e.station.z);
+        particles.burst(
+          e.station.x + 0.5,
+          y + 1.3,
+          e.station.z + 0.5,
+          [def.particle[0], def.particle[1], def.particle[2]],
+          4,
+          0.18,
+          0.9,
+          0.8,
+        );
+      }
     },
   });
 
