@@ -15,6 +15,13 @@
  */
 export type MessageHandler = (from: string, data: Uint8Array) => void;
 
+/**
+ * 出站通道。`reliable` 有序可靠（编辑 / 控制 / 补发），`live` 无序不可靠
+ * （位置 / 实体增量）。缺省实现只有可靠通道，`sendOn('live', …)` 必须退回
+ * `send`，保证新旧端互通。
+ */
+export type NetChannel = 'reliable' | 'live';
+
 /** 连接状态快照：字段与具体实现无关，UI / 诊断只读它 */
 export interface TransportState {
   readonly signaling?: string;
@@ -22,17 +29,32 @@ export interface TransportState {
   readonly channel?: string;
 }
 
+/** 出站背压统计（诊断面板 / 回归断言用） */
+export interface TransportStats {
+  readonly queuedFrames: number;
+  readonly queuedBytes: number;
+  readonly droppedFrames: number;
+  readonly droppedBytes: number;
+}
+
 export interface NetTransport {
   /** 本端标识；对端在回调的 `from` 里看到的就是它 */
   readonly selfId: string;
-  /** 交给对端一条已编码好的消息（字节内容由协议层决定） */
+  /** 交给对端一条已编码好的消息（默认走可靠通道） */
   send(data: Uint8Array): void;
+  /**
+   * 可选：按通道投递。`live` 允许实现在背压时丢弃最新低价值帧；不支持的实现
+   * 应退回可靠通道，而不是静默丢弃关键帧。
+   */
+  sendOn?(channel: NetChannel, data: Uint8Array): void;
   /** 可选：定向投给指定 peer（多访客宿主用）；不实现则上层退回广播 */
   sendTo?(peerId: string, data: Uint8Array): void;
   onMessage(handler: MessageHandler): void;
   close(): void;
   /** 可选：连接状态快照（真实 RTC 与回环都实现，测试假传输可不实现） */
   state?(): TransportState;
+  /** 可选：出站队列 / 丢弃统计 */
+  stats?(): TransportStats;
 }
 
 interface PeerRef {
@@ -53,6 +75,11 @@ class LoopbackEndpoint implements NetTransport {
   send(data: Uint8Array): void {
     if (this.closed) return;
     for (const peer of this.peers) this.deliver(peer, data);
+  }
+
+  sendOn(_channel: NetChannel, data: Uint8Array): void {
+    // 回环没有真实背压：两种通道同一条总线，语义不变。
+    this.send(data);
   }
 
   sendTo(peerId: string, data: Uint8Array): void {
@@ -86,6 +113,10 @@ class LoopbackEndpoint implements NetTransport {
       connection: this.closed ? 'closed' : 'connected',
       channel: this.closed ? 'closed' : 'open',
     };
+  }
+
+  stats(): TransportStats {
+    return { queuedFrames: 0, queuedBytes: 0, droppedFrames: 0, droppedBytes: 0 };
   }
 }
 

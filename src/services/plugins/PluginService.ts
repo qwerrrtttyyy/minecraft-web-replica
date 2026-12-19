@@ -610,7 +610,11 @@ export class PluginService implements Disposable {
           return () => {
             /* 插件不得销毁宿主注册表 */
           };
-        if (typeof prop === 'string' && ['list', 'has', 'stats'].includes(prop)) {
+        // reduce 与 list/has/stats 同为只读数据面：它按优先级执行处理器并回收
+        // 载荷，不涉及宿主写入面，无需守卫，必须与 `has` 白名单保持一致——
+        // 否则 `has()` 为真而 `reduce()` 是 undefined，联机插件的玩家状态管道会
+        // 在运行时抛 TypeError（真机双页冒烟实测每 500ms 一次）。
+        if (typeof prop === 'string' && ['list', 'has', 'stats', 'reduce'].includes(prop)) {
           const fn = (target as unknown as Record<string, (...args: unknown[]) => unknown>)[prop];
           return (...args: unknown[]) => fn.apply(target, args);
         }

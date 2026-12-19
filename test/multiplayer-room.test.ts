@@ -321,6 +321,70 @@ describe('多访客信令分桶（MultiplayerLink）', () => {
     expect(decodeSignals(link.code(DEFAULT_PEER))).toHaveLength(1); // 握手中 → 保留
     link.dispose();
   });
+
+  it('命名 peer 的举手占位：建链但不计投递，默认通道随之退役', () => {
+    const { link, peers } = createHarness();
+    link.hostRoom(makeStubWorld().world);
+    expect(link.status().peers).toContain(DEFAULT_PEER); // 开房预建，等旧访客
+    // 真实 RTC 下未握手完成的默认通道停在 connecting；夹具默认 open 会命中
+    // 「旧访客优先」分支，这里显式置为握手中
+    peers.get(DEFAULT_PEER)!.channelOverride = 'connecting';
+
+    const delivered = link.submitCode(encodeSignals([{ peer: 'g1' }]));
+    expect(delivered).toBe(0); // 占位没有 SDP / ICE，不算投递
+    expect(link.status().peers).toEqual(['g1']); // 空跑的默认通道已被回收
+    expect(peers.get('g1')).toBeDefined();
+    link.dispose();
+  });
+
+  it('默认通道仍开放时，举手不拆它（旧访客优先）', () => {
+    const { link, peers } = createHarness();
+    link.hostRoom(makeStubWorld().world);
+    peers.get(DEFAULT_PEER)!.channelOverride = 'open';
+    link.submitCode(encodeSignals([{ peer: 'g1' }]));
+    expect(link.status().peers).toContain(DEFAULT_PEER);
+    expect(link.status().peers).toContain('g1');
+    link.dispose();
+  });
+
+  it('先收带标签 SDP、后收占位：命名通道已建也仍执行退役', () => {
+    const { link, peers } = createHarness();
+    link.hostRoom(makeStubWorld().world);
+    peers.get(DEFAULT_PEER)!.channelOverride = 'connecting';
+    // 直发标签 SDP 时走的是 addPeer 分支，绕过了 adoptNamedPeer
+    link.submitCode(encodeSignals([{ description: { type: 'offer', sdp: 'a' }, peer: 'g1' }]));
+    expect(link.status().peers).toContain('g1');
+    link.submitCode(encodeSignals([{ peer: 'g1' }]));
+    expect(link.status().peers).toEqual(['g1']); // 僵尸默认通道不得残留
+    link.dispose();
+  });
+
+  it('旧访客用过默认通道后，举手不再拆它', () => {
+    const { link, peers } = createHarness();
+    link.hostRoom(makeStubWorld().world);
+    peers.get(DEFAULT_PEER)!.channelOverride = 'connecting';
+    // 无标签 SDP 只可能来自旧协议访客
+    link.submitCode(encodeSignals([{ description: { type: 'offer', sdp: 'a' } }]));
+    link.submitCode(encodeSignals([{ peer: 'g1' }]));
+    expect(link.status().peers).toContain(DEFAULT_PEER);
+    expect(link.status().peers).toContain('g1');
+    link.dispose();
+  });
+
+  it('掉线清理后，该 peer 的待发桶不得再进聚合串', () => {
+    const { link, peers, sigs } = createHarness();
+    link.hostRoom(makeStubWorld().world);
+    link.submitCode(encodeSignals([{ peer: 'g1' }]));
+    peers.get('g1')!.channelOverride = 'connecting';
+    sigs.get('g1')!.produce({ candidate: { candidate: 'candidate:g1' }, peer: 'g1' });
+    link.tick();
+    expect(decodeSignals(link.code())).toHaveLength(1);
+
+    peers.get('g1')!.channelOverride = 'closed';
+    link.pump(); // pollDeadPeers → removePeer + produced.delete
+    expect(decodeSignals(link.code())).toHaveLength(0);
+    link.dispose();
+  });
 });
 
 describe('多访客编排（MultiplayerLink 信令路由）', () => {
@@ -349,6 +413,36 @@ describe('多访客编排（MultiplayerLink 信令路由）', () => {
     expect(link.isActive).toBe(true);
 
     link.dispose();
+  });
+
+  it('访客只接受发给自己的信令（无标签 offer 必须丢弃，否则往返错配）', () => {
+    const t = new FakePeer('guest');
+    const link = new MultiplayerLink({ pumpIntervalMs: 0, transportFactory: () => t });
+    const { world } = makeStubWorld();
+    link.joinRoom(world, '');
+    const tag = link.selfId;
+
+    // 举手已经入桶：只有信标，没有 SDP / ICE
+    const raised = decodeSignals(link.code());
+    expect(raised).toHaveLength(1);
+    expect(raised[0]).toMatchObject({ peer: tag });
+    expect(raised[0].description).toBeUndefined();
+    expect(raised[0].candidate).toBeUndefined();
+
+    expect(link.submitCode(encodeSignals([{ description: { type: 'offer', sdp: 'x' } }]))).toBe(0);
+    expect(link.submitCode(encodeSignals([{ description: { type: 'offer', sdp: 'y' }, peer: 'g-other' }]))).toBe(0);
+    // 真实面板一次投递的是聚合串：无标签 offer + 他人标签 + 本端标签混在一起
+    expect(
+      link.submitCode(
+        encodeSignals([
+          { description: { type: 'offer', sdp: 'x' } },
+          { description: { type: 'offer', sdp: 'y' }, peer: 'g-other' },
+          { description: { type: 'offer', sdp: 'z' }, peer: tag },
+        ]),
+      ),
+    ).toBe(1);
+
+    link.dispose(); // 归还「停掉本地世界系统」的策略位
   });
 
   it('无标签信令归入默认通道（旧格式兼容）', () => {
