@@ -95,17 +95,18 @@ export const AIR: BlockId = 0;
  * （`exposed_copper` 315 … `malachite_ore` 332），333~348 为「农夫乐事」
  * （`rich_soil` 333 … `cutting_board` 348），349~357 为「原版体验还原工程」
  * （床 349、胡萝卜 / 土豆 / 甜菜两阶段 350~355、西瓜藤与西瓜 356~357），
- * 358 为「绘画台与画」的 `painting_table`——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 359（容量 65177）。
+ * 358 为「绘画台与画」的 `painting_table`，359~364 为「村民职业与工作站」
+ * （`farmer_station` 359 … `cartographer_station` 364）——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 365（容量 65171）。
  */
-export const MOD_BLOCK_ID_START = 359;
+export const MOD_BLOCK_ID_START = 365;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（359~65535，共 65177 个） */
+/** mod 方块槽位总数（365~65535，共 65171 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -1610,5 +1611,45 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     '绘画台',
     { top: 'painting_table_top', bottom: 'painting_table_side', side: 'painting_table_side' },
     { id: 358, hardness: 2, sound: 'wood' },
+  );
+  // ---- 村民职业与工作站（1.6.9-alpha.3，id 359~364 末位追加，旧存档 edits 差分保持有效） ----
+  // 绘画台收尾于 358，本段从 359 起；mod 分配器起点随之后移到 365（容量 65171）。
+  // 工作站由村庄布局摆放（world/structures.ts 的 villageLayout），也可合成；
+  // 铁砧 / 熏肉炉带炉火余温的自发光，夜里村庄多一层暖光。
+  cube(
+    'farmer_station',
+    '农具台',
+    { top: 'farmer_station_top', bottom: 'station_base', side: 'farmer_station_side' },
+    { id: 359, hardness: 2.5, sound: 'wood' },
+  );
+  cube(
+    'smith_station',
+    '铁砧',
+    { top: 'smith_station_top', bottom: 'station_base', side: 'smith_station_side' },
+    { id: 360, hardness: 3.5, sound: 'stone', lightEmission: 13 },
+  );
+  cube(
+    'fisher_station',
+    '晒鱼架',
+    { top: 'fisher_station_top', bottom: 'station_base', side: 'fisher_station_side' },
+    { id: 361, hardness: 2, sound: 'wood' },
+  );
+  cube(
+    'butcher_station',
+    '熏肉炉',
+    { top: 'butcher_station_top', bottom: 'station_base', side: 'butcher_station_side' },
+    { id: 362, hardness: 3, sound: 'stone', lightEmission: 12 },
+  );
+  cube(
+    'librarian_station',
+    '讲台',
+    { top: 'librarian_station_top', bottom: 'station_base', side: 'librarian_station_side' },
+    { id: 363, hardness: 2.5, sound: 'wood' },
+  );
+  cube(
+    'cartographer_station',
+    '制图台',
+    { top: 'cartographer_station_top', bottom: 'station_base', side: 'cartographer_station_side' },
+    { id: 364, hardness: 2.5, sound: 'wood' },
   );
 }

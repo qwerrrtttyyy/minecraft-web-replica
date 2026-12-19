@@ -895,11 +895,95 @@ export const VILLAGER = {
 } as const;
 
 /**
+ * 村民职业（1.6.8-alpha.2「村民职业与工作站」）：
+ * - 职业由村内工作站决定（结构布局派生，见 world/structures.ts 的 villageLayout）；
+ * - station 是内置方块名，村庄生成时按布局摆放；
+ * - badge 是图集 tile 名，交易面板用它渲染职业徽标；
+ * - robe / robeDark / gem 是模型材质色（走 modelResources 的共享缓存，不按实例克隆）；
+ * - particle 是在岗环境粒子的颜色（表现层，0~1）。
+ */
+export interface ProfessionDef {
+  /** 稳定 id（报价表 profession 键 / 实体 profession 字段 / 测试断言用） */
+  id: string;
+  label: string;
+  station: string;
+  badge: string;
+  robe: number;
+  robeDark: number;
+  gem: number;
+  particle: readonly [number, number, number];
+}
+
+export const PROFESSIONS: readonly ProfessionDef[] = [
+  {
+    id: 'farmer',
+    label: '农夫',
+    station: 'farmer_station',
+    badge: 'badge_farmer',
+    robe: 0x6f7f35,
+    robeDark: 0x4f5c25,
+    gem: 0xd9c14a,
+    particle: [0.55, 0.75, 0.3],
+  },
+  {
+    id: 'smith',
+    label: '铁匠',
+    station: 'smith_station',
+    badge: 'badge_smith',
+    robe: 0x4a4a52,
+    robeDark: 0x2f2f36,
+    gem: 0xff8a3c,
+    particle: [1.0, 0.55, 0.15],
+  },
+  {
+    id: 'fisher',
+    label: '渔夫',
+    station: 'fisher_station',
+    badge: 'badge_fisher',
+    robe: 0x3f6f86,
+    robeDark: 0x2c4f61,
+    gem: 0x7fd0e8,
+    particle: [0.45, 0.75, 0.95],
+  },
+  {
+    id: 'butcher',
+    label: '屠夫',
+    station: 'butcher_station',
+    badge: 'badge_butcher',
+    robe: 0x8c3b34,
+    robeDark: 0x632621,
+    gem: 0xf2e6dc,
+    particle: [0.85, 0.35, 0.3],
+  },
+  {
+    id: 'librarian',
+    label: '图书管理员',
+    station: 'librarian_station',
+    badge: 'badge_librarian',
+    robe: 0x7a4f8c,
+    robeDark: 0x573664,
+    gem: 0xe8d9a0,
+    particle: [0.9, 0.85, 0.65],
+  },
+  {
+    id: 'cartographer',
+    label: '制图师',
+    station: 'cartographer_station',
+    badge: 'badge_cartographer',
+    robe: 0x8a6b3f,
+    robeDark: 0x624a2a,
+    gem: 0x6fd0c0,
+    particle: [0.8, 0.7, 0.5],
+  },
+];
+
+/**
  * 村庄实体侧参数（结构布局参数在 world/structures.ts，这里只管「人」）：
  * - radius：村界半径，村民徘徊与落点范围；
  * - capPerVillage / capTotal：单村与全局容量（商人不单列，共享 capTotal）；
  * - spawnRange：玩家距村中心多近才补生成；
- * - offersPerVillager：单个村民抽取的报价条数。
+ * - offersPerVillager：单个村民抽取的报价条数；
+ * - workRange：村民距自己的工作站多近算「在岗」（表现层在岗动作与粒子的判定距离）。
  */
 export const VILLAGES = {
   radius: 26,
@@ -907,6 +991,7 @@ export const VILLAGES = {
   capTotal: 12,
   spawnRange: 56,
   offersPerVillager: 5,
+  workRange: 2.4,
 } as const;
 
 /**
@@ -942,7 +1027,7 @@ export const TRADER = {
 export interface TradeOffer {
   /** 稳定 id（事件负载与测试断言用） */
   id: string;
-  /** 预留：按职业过滤的键，本批不设（等价于「任何职业」） */
+  /** 按职业过滤的键；缺省 = 通用报价（任何职业 / 无职业村民都可见） */
   profession?: string;
   give: { mat: string; count: number };
   get: { mat: string; count: number };
@@ -983,6 +1068,81 @@ export const TRADES: readonly TradeOffer[] = [
     get: { mat: 'item:wheat_seeds', count: 6 },
   },
   { id: 'barter_cotton_string', give: { mat: 'item:cotton', count: 4 }, get: { mat: 'item:string', count: 4 } },
+  // —— 职业专属（1.6.8-alpha.2）：只对绑定该职业的村民可见，通用池之外各加 2 条 ——
+  {
+    id: 'farmer_sell_rice',
+    profession: 'farmer',
+    give: { mat: 'item:rice', count: 10 },
+    get: { mat: 'item:emerald', count: 1 },
+  },
+  {
+    id: 'farmer_buy_seeds',
+    profession: 'farmer',
+    give: { mat: 'item:emerald', count: 1 },
+    get: { mat: 'item:wheat_seeds', count: 8 },
+  },
+  {
+    id: 'smith_sell_raw_iron',
+    profession: 'smith',
+    give: { mat: 'item:raw_iron', count: 4 },
+    get: { mat: 'item:emerald', count: 1 },
+  },
+  {
+    id: 'smith_buy_bronze',
+    profession: 'smith',
+    give: { mat: 'item:emerald', count: 2 },
+    get: { mat: 'item:bronze_ingot', count: 1 },
+    jitter: 1,
+  },
+  {
+    id: 'fisher_sell_cod',
+    profession: 'fisher',
+    give: { mat: 'item:cod', count: 8 },
+    get: { mat: 'item:emerald', count: 1 },
+  },
+  {
+    id: 'fisher_buy_cooked_salmon',
+    profession: 'fisher',
+    give: { mat: 'item:emerald', count: 1 },
+    get: { mat: 'item:cooked_salmon', count: 3 },
+  },
+  {
+    id: 'butcher_sell_porkchop',
+    profession: 'butcher',
+    give: { mat: 'item:porkchop', count: 6 },
+    get: { mat: 'item:emerald', count: 1 },
+  },
+  {
+    id: 'butcher_buy_cooked_porkchop',
+    profession: 'butcher',
+    give: { mat: 'item:emerald', count: 1 },
+    get: { mat: 'item:cooked_porkchop', count: 4 },
+  },
+  {
+    id: 'librarian_sell_ink',
+    profession: 'librarian',
+    give: { mat: 'item:ink_sac', count: 6 },
+    get: { mat: 'item:emerald', count: 1 },
+  },
+  {
+    id: 'librarian_buy_lapis',
+    profession: 'librarian',
+    give: { mat: 'item:emerald', count: 2 },
+    get: { mat: 'item:lapis', count: 4 },
+    jitter: 1,
+  },
+  {
+    id: 'cartographer_sell_glow_spore',
+    profession: 'cartographer',
+    give: { mat: 'item:glow_spore', count: 6 },
+    get: { mat: 'item:emerald', count: 1 },
+  },
+  {
+    id: 'cartographer_buy_lantern',
+    profession: 'cartographer',
+    give: { mat: 'item:emerald', count: 2 },
+    get: { mat: 'lantern', count: 2 },
+  },
 ];
 
 /** 流浪商人报价池：偏向别处难稳定获取的货，一律收绿宝石 */

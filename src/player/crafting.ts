@@ -559,6 +559,44 @@ export const CRAFTING_RECIPES: Recipe[] = [
     key: { W: 'white_wool', S: 'item:stick' },
     result: { material: 'item:canvas', count: 2 },
   },
+  // —— 村民职业与工作站（1.6.9-alpha.3）：6 个工作站方块均可自制 ——
+  {
+    id: 'farmer_station',
+    label: '农具台',
+    shapeless: ['#planks', '#planks', 'item:stick', 'item:stick', 'item:iron_ingot'],
+    result: { material: 'farmer_station', count: 1 },
+  },
+  {
+    id: 'smith_station',
+    label: '铁砧',
+    pattern: ['III', ' C ', 'CCC'],
+    key: { I: 'item:iron_ingot', C: 'cobblestone' },
+    result: { material: 'smith_station', count: 1 },
+  },
+  {
+    id: 'fisher_station',
+    label: '晒鱼架',
+    shapeless: ['item:stick', 'item:stick', 'item:stick', 'item:string', 'item:string'],
+    result: { material: 'fisher_station', count: 1 },
+  },
+  {
+    id: 'butcher_station',
+    label: '熏肉炉',
+    shapeless: ['furnace', 'item:coal', '#log'],
+    result: { material: 'butcher_station', count: 1 },
+  },
+  {
+    id: 'librarian_station',
+    label: '讲台',
+    shapeless: ['#planks', '#planks', '#planks', 'item:leather', 'item:feather'],
+    result: { material: 'librarian_station', count: 1 },
+  },
+  {
+    id: 'cartographer_station',
+    label: '制图台',
+    shapeless: ['#planks', '#planks', 'item:leather', 'item:ink_sac', 'item:feather'],
+    result: { material: 'cartographer_station', count: 1 },
+  },
 ]; /** 合成格里的一个材料：方块名或 'item:xxx' */
 export type GridMaterial = MaterialId;
 

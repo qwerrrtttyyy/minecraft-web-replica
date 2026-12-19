@@ -6,8 +6,10 @@
  * 「同一个村民的报价变了」，联机观察时两端也会看到不同价格。
  *
  * 本模块是纯函数模块：不 import three / World / DOM，可直接进 Vitest。
+ *
+ * 1.6.8-alpha.2「村民职业与工作站」追加：职业表查表与「村内序号 → 职业」的确定性绑定。
  */
-import { TRADER, TRADER_TRADES, TRADES, type TradeOffer, VILLAGES } from './tuning';
+import { PROFESSIONS, type ProfessionDef, TRADER, TRADER_TRADES, TRADES, type TradeOffer, VILLAGES } from './tuning';
 
 /** 32 位整数混合哈希，返回 [0,1)。同一组入参永远同一结果 */
 export function villageHash(...parts: readonly number[]): number {
@@ -33,7 +35,11 @@ export function hashText(text: string): number {
 
 /**
  * 从报价池确定性抽取 count 条（Fisher–Yates + 哈希随机）。
- * profession 传入时只保留「未指定职业」与「该职业」的条目（本批不传）。
+ *
+ * 职业口径（1.6.8-alpha.2）：带 `profession` 的条目只对绑定该职业的村民可见；
+ * 缺省 `profession` 的条目是通用报价，任何村民都看得到。
+ * 未传职业（无工作站的旧村 / 关闭村庄内容）时**只看通用池**——
+ * 职业专属报价不该出现在无职业村民的货架上。
  */
 export function pickOffers(
   table: readonly TradeOffer[],
@@ -42,7 +48,7 @@ export function pickOffers(
   count: number,
   profession?: string,
 ): TradeOffer[] {
-  const pool = profession ? table.filter((o) => !o.profession || o.profession === profession) : table;
+  const pool = table.filter((o) => !o.profession || o.profession === profession);
   const order = pool.map((_, i) => i);
   for (let i = order.length - 1; i > 0; i--) {
     const j = Math.floor(villageHash(seed, entityId, i, 0x7a11) * (i + 1));
@@ -80,6 +86,24 @@ const resolve = (offers: readonly TradeOffer[], seed: number, entityId: number):
 /** 某个村民的报价（条数取 VILLAGES.offersPerVillager） */
 export function villagerOffers(seed: number, entityId: number, profession?: string): ResolvedOffer[] {
   return resolve(pickOffers(TRADES, seed, entityId, VILLAGES.offersPerVillager, profession), seed, entityId);
+}
+
+/** 职业表查表：未知 id（含 undefined）返回 undefined，调用方回退到通用外观 / 通用报价 */
+export function professionDef(id: string | undefined): ProfessionDef | undefined {
+  return id === undefined ? undefined : PROFESSIONS.find((p) => p.id === id);
+}
+
+/**
+ * 村内第 index 位村民绑定的职业：按工作站列表顺序取模。
+ *
+ * 绑定关系完全由村庄布局决定（布局本身是确定性哈希派生），因此同一世界、同一村、
+ * 同一序号的村民永远同一职业；重进世界与联机两端结论一致，且不需要进存档。
+ * 没有工作站（旧村 / 布局未含工作站）时返回 undefined，实体与报价都走通用口径。
+ */
+export function villagerProfession(stations: readonly { profession: string }[], index: number): string | undefined {
+  if (stations.length === 0) return undefined;
+  const n = stations.length;
+  return stations[((index % n) + n) % n].profession;
 }
 
 /** 某个流浪商人的报价（条数取 TRADER.offers） */

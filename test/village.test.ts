@@ -112,8 +112,16 @@ describe('village', () => {
       }
       ok('不同 entityId 抽取结果两两不同', allDiff);
 
-      ok('请求条数超过池容量时取满池', pickOffers(TRADES, 2026, 42, 999).length === TRADES.length);
+      const generic = TRADES.filter((o) => !o.profession);
+      ok(
+        '请求条数超过池容量时取满池（未指定职业 = 通用池）',
+        pickOffers(TRADES, 2026, 42, 999).length === generic.length,
+      );
       ok('请求 0 条返回空', pickOffers(TRADES, 2026, 42, 0).length === 0);
+      ok(
+        '无职业村民只看通用池：职业专属条目不出现在货架上',
+        pickOffers(TRADES, 2026, 42, TRADES.length).every((o) => !o.profession),
+      );
 
       // 职业过滤：指定职业的条目只对该职业可见，未指定职业的条目对所有职业可见
       const withProfession = [

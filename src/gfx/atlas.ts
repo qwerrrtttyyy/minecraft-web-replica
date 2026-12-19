@@ -5574,6 +5574,244 @@ export class TextureAtlas {
       }
       shadeEdges(p, 0.92);
     });
+    // ---- 村民职业与工作站（1.6.8-alpha.2）：共用底面 + 6 组顶面 / 侧面 + 6 个职业徽标 ----
+    // 工作站底面共用一张木台底；顶面 / 侧面各画职业标识；徽标供交易面板渲染职业图标。
+    this.painters.set('station_base', (p, rng) => {
+      fillNoise(p, rng, 0x7a5a36, 6);
+      for (const y of [0, 5, 10, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x5e4426, rng, 4));
+      shadeEdges(p, 0.92);
+    });
+    const stationFrame = (p: Px, rng: () => number, body: number, dark: number) => {
+      fillNoise(p, rng, body, 6);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, jitter(dark, rng, 4));
+        p.set(i, 15, jitter(dark, rng, 4));
+        p.set(0, i, jitter(dark, rng, 4));
+        p.set(15, i, jitter(dark, rng, 4));
+      }
+    };
+    const stationTop =
+      (body: number, dark: number, work: (p: Px, rng: () => number) => void): Painter =>
+      (p, rng) => {
+        stationFrame(p, rng, body, dark);
+        work(p, rng);
+        shadeEdges(p, 0.94);
+      };
+    const stationSide =
+      (body: number, dark: number, emblem: (p: Px, rng: () => number) => void): Painter =>
+      (p, rng) => {
+        stationFrame(p, rng, body, dark);
+        emblem(p, rng);
+        shadeEdges(p, 0.92);
+      };
+    // 农具台：台面摆麦束，侧面挂农具
+    this.painters.set(
+      'farmer_station_top',
+      stationTop(0x8a6a3c, 0x5e4426, (p, rng) => {
+        for (const x of [4, 7, 10]) {
+          for (let y = 4; y <= 11; y++) p.set(x, y, jitter(y < 7 ? 0xe2c15a : 0xb8922f, rng, 5));
+          p.set(x, 12, 0x6b4a2f);
+        }
+      }),
+    );
+    this.painters.set(
+      'farmer_station_side',
+      stationSide(0x7a5a36, 0x4f3920, (p, rng) => {
+        for (let y = 5; y <= 10; y++) {
+          p.set(6, y, jitter(0xe2c15a, rng, 5));
+          p.set(9, y, jitter(0xe2c15a, rng, 5));
+        }
+        rect(p, 5, 11, 6, 1, 0x6b4a2f);
+      }),
+    );
+    // 铁砧：亮色工作面 + 锤痕，侧面底部带炉火余温
+    this.painters.set(
+      'smith_station_top',
+      stationTop(0x4a4a52, 0x2c2c33, (p, rng) => {
+        rect(p, 3, 5, 10, 6, jitter(0x8a8a94, rng, 4));
+        rect(p, 5, 7, 6, 2, 0xb8b8c2);
+        p.set(6, 6, 0x2c2c33);
+        p.set(9, 9, 0x2c2c33);
+      }),
+    );
+    this.painters.set(
+      'smith_station_side',
+      stationSide(0x3a3a42, 0x22222a, (p, rng) => {
+        rect(p, 4, 5, 8, 4, jitter(0x8a8a94, rng, 4));
+        for (let x = 2; x < 14; x++) {
+          p.set(x, 12, jitter(0xc24a1a, rng, 8));
+          p.set(x, 13, jitter(0xff7a2a, rng, 10));
+        }
+      }),
+    );
+    // 晒鱼架：台面两条银蓝小鱼，侧面挂鱼
+    this.painters.set(
+      'fisher_station_top',
+      stationTop(0x8a6f48, 0x5e4a2e, (p, rng) => {
+        for (const y of [5, 10]) {
+          for (let x = 3; x <= 11; x++) p.set(x, y, jitter(0x9cc8dc, rng, 6));
+          p.set(12, y, 0x6f9fb6);
+          p.set(13, y - 1, 0x6f9fb6);
+          p.set(13, y + 1, 0x6f9fb6);
+        }
+      }),
+    );
+    this.painters.set(
+      'fisher_station_side',
+      stationSide(0x7a6240, 0x4f3f26, (p, rng) => {
+        for (const x of [5, 10]) {
+          for (let y = 4; y <= 11; y++) p.set(x, y, jitter(0x9cc8dc, rng, 6));
+          p.set(x, 3, 0x4f3f26);
+        }
+      }),
+    );
+    // 熏肉炉：炉箅 + 腌肉，侧面底部带炭火
+    this.painters.set(
+      'butcher_station_top',
+      stationTop(0x7a3b34, 0x4f2420, (p, rng) => {
+        for (const x of [3, 6, 9, 12]) for (let y = 3; y <= 12; y++) p.set(x, y, jitter(0x2c2424, rng, 4));
+        rect(p, 4, 5, 4, 2, 0xc85a4a);
+        rect(p, 8, 9, 4, 2, 0xb04a3c);
+      }),
+    );
+    this.painters.set(
+      'butcher_station_side',
+      stationSide(0x6b352f, 0x451f1c, (p, rng) => {
+        rect(p, 4, 5, 8, 3, jitter(0xc85a4a, rng, 6));
+        rect(p, 5, 6, 6, 1, 0xe08a7a);
+        for (let x = 2; x < 14; x++) p.set(x, 13, jitter(0xff7a2a, rng, 10));
+      }),
+    );
+    // 讲台：摊开的书，侧面是书脊
+    this.painters.set(
+      'librarian_station_top',
+      stationTop(0x6b4a2f, 0x45301d, (p, rng) => {
+        rect(p, 3, 4, 5, 8, jitter(0xefe6d0, rng, 4));
+        rect(p, 8, 4, 5, 8, jitter(0xe2d8bf, rng, 4));
+        for (let y = 4; y <= 11; y++) p.set(7, y, 0x5a3d24);
+        for (const y of [6, 8, 10]) {
+          p.set(4, y, 0x8a7f6a);
+          p.set(9, y, 0x8a7f6a);
+        }
+      }),
+    );
+    this.painters.set(
+      'librarian_station_side',
+      stationSide(0x5e4129, 0x3d2a19, (p, rng) => {
+        rect(p, 5, 4, 6, 8, jitter(0x7a4f8c, rng, 5));
+        rect(p, 6, 5, 4, 1, 0xe8d9a0);
+      }),
+    );
+    // 制图台：摊开的地图 + 红色标记，侧面是罗盘
+    this.painters.set(
+      'cartographer_station_top',
+      stationTop(0x7a5f3a, 0x4f3c22, (p, rng) => {
+        rect(p, 2, 3, 12, 10, jitter(0xe8dcc0, rng, 4));
+        for (let i = 0; i < 6; i++) p.set(4 + i, 9 - (i % 3), 0x6f6248);
+        p.set(11, 5, 0xc0392b);
+        p.set(12, 5, 0xc0392b);
+      }),
+    );
+    this.painters.set(
+      'cartographer_station_side',
+      stationSide(0x6b5232, 0x45351e, (p, rng) => {
+        for (let y = 4; y <= 11; y++) {
+          for (let x = 4; x <= 11; x++) {
+            const d = Math.hypot(x - 7.5, y - 7.5);
+            if (d > 3.2 && d < 4.2) p.set(x, y, jitter(0x6fd0c0, rng, 5));
+          }
+        }
+        p.set(7, 7, 0xc0392b);
+        p.set(8, 8, 0xefe6d0);
+      }),
+    );
+    // 职业徽标：圆底 + 职业色描边，供交易面板与 HUD 渲染
+    const badgeDisc = (p: Px, rng: () => number, fill: number) => {
+      for (let y = 1; y < 15; y++) {
+        for (let x = 1; x < 15; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          if (d <= 6.8) p.set(x, y, jitter(d > 5.8 ? 0x2a2a2a : fill, rng, 4));
+        }
+      }
+    };
+    const badge =
+      (draw: (p: Px, rng: () => number) => void): Painter =>
+      (p, rng) => {
+        p.clear();
+        draw(p, rng);
+        shadeEdges(p, 0.9);
+      };
+    this.painters.set(
+      'badge_farmer',
+      badge((p, rng) => {
+        badgeDisc(p, rng, 0x6f7f35);
+        for (let y = 4; y <= 11; y++) {
+          p.set(7, y, 0xe2c15a);
+          p.set(8, y, 0xb8922f);
+        }
+        p.set(6, 5, 0xe2c15a);
+        p.set(9, 6, 0xe2c15a);
+      }),
+    );
+    this.painters.set(
+      'badge_smith',
+      badge((p, rng) => {
+        badgeDisc(p, rng, 0x4a4a52);
+        rect(p, 4, 6, 8, 2, 0xb8b8c2);
+        rect(p, 6, 8, 4, 3, 0x8a8a94);
+        p.set(7, 4, 0xff8a3c);
+        p.set(8, 5, 0xff8a3c);
+      }),
+    );
+    this.painters.set(
+      'badge_fisher',
+      badge((p, rng) => {
+        badgeDisc(p, rng, 0x3f6f86);
+        for (let x = 4; x <= 10; x++) {
+          p.set(x, 7, 0x9cc8dc);
+          p.set(x, 8, 0x6f9fb6);
+        }
+        p.set(11, 6, 0x9cc8dc);
+        p.set(11, 9, 0x9cc8dc);
+        p.set(12, 7, 0x9cc8dc);
+        p.set(12, 8, 0x9cc8dc);
+      }),
+    );
+    this.painters.set(
+      'badge_butcher',
+      badge((p, rng) => {
+        badgeDisc(p, rng, 0x8c3b34);
+        rect(p, 5, 5, 6, 4, 0xf2e6dc);
+        p.set(7, 9, 0xf2e6dc);
+        p.set(8, 9, 0xf2e6dc);
+        p.set(7, 10, 0xc85a4a);
+      }),
+    );
+    this.painters.set(
+      'badge_librarian',
+      badge((p, rng) => {
+        badgeDisc(p, rng, 0x7a4f8c);
+        rect(p, 4, 5, 4, 6, 0xefe6d0);
+        rect(p, 8, 5, 4, 6, 0xe2d8bf);
+        for (let y = 5; y <= 10; y++) p.set(7, y, 0x5a3d24);
+      }),
+    );
+    this.painters.set(
+      'badge_cartographer',
+      badge((p, rng) => {
+        badgeDisc(p, rng, 0x8a6b3f);
+        for (let y = 4; y <= 11; y++) {
+          for (let x = 4; x <= 11; x++) {
+            const d = Math.hypot(x - 7.5, y - 7.5);
+            if (d > 3 && d < 4) p.set(x, y, 0x6fd0c0);
+          }
+        }
+        p.set(7, 6, 0xc0392b);
+        p.set(7, 7, 0xc0392b);
+        p.set(8, 8, 0xefe6d0);
+        p.set(8, 9, 0xefe6d0);
+      }),
+    );
     // 青铜锭：铜锡合金的金褐色金属条
     this.painters.set('bronze_ingot', ingotPainter(0xc9a15a, 0x8a6a34, 0xe8cf96));
     // 铜 / 青铜工具图标：斜置木柄 + 金属工作端，补上既有装备缺失的物品贴图

@@ -1,4 +1,5 @@
 import type { ResolvedOffer } from '../core/village';
+import { professionDef } from '../core/village';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { MaterialId } from '../player/crafting';
 import type { BlockRegistry } from '../world/blocks';
@@ -67,9 +68,27 @@ export function settleTrade(host: TradeHost, resolved: ResolvedOffer): TradeResu
   return { ok: true, give: { mat: give.mat, count: cost }, get: { mat: get.mat, count: get.count } };
 }
 
+/** 报价分组（按玩家视角）：出售换绿宝石 / 购买花绿宝石 / 以物易物 */
+const TRADE_GROUPS = [
+  { id: 'sell', title: '出售（换绿宝石）' },
+  { id: 'buy', title: '购买（花绿宝石）' },
+  { id: 'barter', title: '以物易物' },
+] as const;
+type TradeGroupId = (typeof TRADE_GROUPS)[number]['id'];
+
+const EMERALD = 'item:emerald';
+
+/** 报价所属分组：玩家拿到绿宝石 = 出售；付绿宝石 = 购买；两边都不是 = 以物易物 */
+export function tradeGroupOf(offer: { give: { mat: string }; get: { mat: string } }): TradeGroupId {
+  if (offer.get.mat === EMERALD) return 'sell';
+  if (offer.give.mat === EMERALD) return 'buy';
+  return 'barter';
+}
+
 export class TradePanel {
   readonly root: HTMLElement;
   private titleEl!: HTMLElement;
+  private badgeEl!: HTMLImageElement;
   private listEl!: HTMLElement;
   private hintEl!: HTMLElement;
   private bagEl!: HTMLElement;
@@ -91,6 +110,11 @@ export class TradePanel {
     const panel = h('div', 'mc-panel trade-panel');
 
     const head = h('div', 'crafting-head');
+    this.badgeEl = h('img') as HTMLImageElement;
+    this.badgeEl.className = 'trade-badge';
+    this.badgeEl.draggable = false;
+    this.badgeEl.alt = '';
+    this.badgeEl.style.display = 'none';
     this.titleEl = h('div', 'panel-title', '村民');
     const close = h('button', 'mc-btn-small crafting-close', '✕') as HTMLButtonElement;
     close.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -98,7 +122,7 @@ export class TradePanel {
       e.stopPropagation();
       this.close();
     });
-    head.append(this.titleEl, close);
+    head.append(this.badgeEl, this.titleEl, close);
     panel.appendChild(head);
 
     this.listEl = h('div', 'trade-list');
@@ -131,12 +155,20 @@ export class TradePanel {
     return this.kind;
   }
 
-  show(entityId: number, kind: TradeKind, offers: readonly ResolvedOffer[]) {
+  show(entityId: number, kind: TradeKind, offers: readonly ResolvedOffer[], profession?: string) {
     this.entityId = entityId;
     this.kind = kind;
     this.offers = [...offers];
     this.hint = '';
-    this.titleEl.textContent = kind === 'trader' ? '流浪商人' : '村民';
+    const def = professionDef(profession);
+    this.titleEl.textContent = kind === 'trader' ? '流浪商人' : def ? `村民 · ${def.label}` : '村民';
+    if (def) {
+      this.badgeEl.src = this.atlas.itemIcon(def.badge, 48).toDataURL();
+      this.badgeEl.alt = def.label;
+      this.badgeEl.style.display = '';
+    } else {
+      this.badgeEl.style.display = 'none';
+    }
     this.root.style.display = '';
     this.refresh();
   }
@@ -189,21 +221,29 @@ export class TradePanel {
     }
     const have = new Map<string, number>();
     for (const m of this.host.getMaterials()) have.set(m.material, m.count);
-    this.offers.forEach((resolved, i) => {
-      const row = h('button', 'trade-row') as HTMLButtonElement;
-      row.dataset.offer = resolved.offer.id;
-      if ((have.get(resolved.offer.give.mat) ?? 0) < resolved.cost) row.classList.add('trade-row-poor');
-      row.append(
-        this.sideOf(resolved.offer.give.mat, resolved.cost),
-        h('span', 'trade-arrow', '→'),
-        this.sideOf(resolved.offer.get.mat, resolved.offer.get.count),
-      );
-      row.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.onOfferClick(i);
-      });
-      this.listEl.appendChild(row);
-    });
+    // 按分组渲染（1.6.8-alpha.2）：分组只影响显示顺序，点击仍按原始下标结算，报价语义不变
+    for (const group of TRADE_GROUPS) {
+      const rows = this.offers
+        .map((resolved, i) => ({ resolved, i }))
+        .filter(({ resolved }) => tradeGroupOf(resolved.offer) === group.id);
+      if (rows.length === 0) continue;
+      this.listEl.appendChild(h('div', 'trade-group', group.title));
+      for (const { resolved, i } of rows) {
+        const row = h('button', 'trade-row') as HTMLButtonElement;
+        row.dataset.offer = resolved.offer.id;
+        if ((have.get(resolved.offer.give.mat) ?? 0) < resolved.cost) row.classList.add('trade-row-poor');
+        row.append(
+          this.sideOf(resolved.offer.give.mat, resolved.cost),
+          h('span', 'trade-arrow', '→'),
+          this.sideOf(resolved.offer.get.mat, resolved.offer.get.count),
+        );
+        row.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.onOfferClick(i);
+        });
+        this.listEl.appendChild(row);
+      }
+    }
   }
 
   /** 报价一侧：图标 + 数量 + 名称 */

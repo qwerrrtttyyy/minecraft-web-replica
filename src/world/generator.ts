@@ -5,6 +5,7 @@ import { PlanetTopology } from './planet';
 import {
   BRONZE_RUIN_PALETTE,
   buildLamp,
+  buildStation,
   buildStructure,
   buildWell,
   DUNGEON_PALETTE,
@@ -1630,6 +1631,7 @@ export class DefaultGenerator implements IWorldGenerator {
       cz: layout.cz + dz,
       houses: layout.houses.map((house) => ({ ...house, x: house.x + dx, z: house.z + dz })),
       lamps: layout.lamps.map((lamp) => ({ x: lamp.x + dx, z: lamp.z + dz })),
+      stations: layout.stations.map((station) => ({ ...station, x: station.x + dx, z: station.z + dz })),
     };
   }
 
@@ -1661,6 +1663,11 @@ export class DefaultGenerator implements IWorldGenerator {
         const b = this.biomeAt(layout.cx + dx, layout.cz + dz);
         if (b === 'ocean' || b === 'beach') return null;
       }
+    }
+    // 工作站逐列判定：抽样步长 2 可能漏掉单列水塘，工作站不能落在水里
+    for (const station of layout.stations) {
+      const b = this.biomeAt(station.x, station.z);
+      if (b === 'ocean' || b === 'beach') return null;
     }
     return layout;
   }
@@ -1709,6 +1716,15 @@ export class DefaultGenerator implements IWorldGenerator {
       const y = this.surfaceHeight(l.x, l.z);
       this.flattenFootprint(ctx, data, lamp, l.x, l.z, y, cobble);
       this.writeTemplate(ctx, data, lamp, l.x, l.z, y);
+    }
+
+    // 工作站（1.6.8-alpha.2）：圆石基座 + 职业工作站方块；未知职业跳过（模板为 null）
+    for (const station of layout.stations) {
+      const shape = buildStation(station.profession);
+      if (!shape) continue;
+      const y = this.surfaceHeight(station.x, station.z);
+      this.flattenFootprint(ctx, data, shape, station.x, station.z, y, cobble);
+      this.writeTemplate(ctx, data, shape, station.x, station.z, y);
     }
 
     for (const slot of layout.houses) {

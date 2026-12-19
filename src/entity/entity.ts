@@ -23,7 +23,7 @@ import {
   VULTURE,
 } from '../core/tuning';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../core/types';
-import { villageHash } from '../core/village';
+import { villageHash, villagerProfession } from '../core/village';
 import type { Particles } from '../gfx/particles';
 import { moveBody, type PhysicsBody } from '../player/physics';
 import type { EventService } from '../services/events';
@@ -100,7 +100,8 @@ export interface EntityType {
   width: number;
   height: number;
   speed: number;
-  build(): MobModel;
+  /** 模型构建；variant 供「同类型多形态」使用（村民按职业换袍色与配件），其余模型忽略 */
+  build(variant?: string): MobModel;
   /** 敌对：发现玩家后追击并攻击 */
   hostile?: boolean;
   /** 生命值，默认 10 */
@@ -129,7 +130,7 @@ export interface EntityType {
   explodeRadius?: number;
   /**
    * 村庄成员（村民 / 流浪商人）：不参与普通种群抽取与配额、受惊逃跑、可交易。
-   * 职业字段 `profession` 本批不启用，仅在数据结构上预留（见 docs/VILLAGE-UPGRADE.md §4.1）。
+   * profession 由村庄布局派生（1.6.8-alpha.2「村民职业与工作站」），缺省 = 无职业通用村民。
    */
   village?: boolean;
   profession?: string;
@@ -230,6 +231,14 @@ export class Entity implements PhysicsBody {
   puff = 0;
   /** 村庄归属（仅 village 类型）：候选格 + 村内序号，报价与落点都按它确定性派生 */
   village?: { gx: number; gz: number; index: number };
+  /** 职业 id（1.6.8-alpha.2）：由村内工作站按序号取模绑定，缺省 = 无职业 */
+  profession?: string;
+  /** 绑定的工作站列（表现层在岗判定与粒子用；世界坐标） */
+  station?: { x: number; z: number };
+  /** 是否在岗（距工作站 ≤ VILLAGES.workRange 且未受惊）：只影响动作与粒子 */
+  working = false;
+  /** 在岗判定的节流计时（每 0.4s 复核一次，避免每帧算距离） */
+  private workTimer = 0;
   /** 受惊剩余秒数：村庄成员与麋鹿被攻击后背向玩家逃跑，覆盖 AI 决策 */
   fleeTimer = 0;
   /** 1.7.0 大陆：反击标记。野牛受击后进入短时愤怒，主动追击玩家。 */
@@ -261,6 +270,7 @@ export class Entity implements PhysicsBody {
     private events: EventService,
     netId?: string,
     private world?: World,
+    variant?: string,
   ) {
     this.netId = netId ?? `m:${type.id}:${NEXT_NET_ID++}`;
     this.width = type.width;
@@ -268,7 +278,7 @@ export class Entity implements PhysicsBody {
     this.pos.set(x, y, z);
     this.maxHp = type.health ?? 10;
     this.hp = this.maxHp;
-    this.model = type.build();
+    this.model = type.build(variant);
   }
 
   get dead() {
@@ -628,10 +638,25 @@ export class Entity implements PhysicsBody {
       this.blockedTime = Math.max(0, this.blockedTime - dt);
     }
 
-    if (moving || this.type.flying) this.phase += dt * (this.type.flying ? 10 : 7);
+    // 动画相位：行走 / 飞行时推进；在岗但站定（打铁 / 翻土）时也要推进，否则工作动作会冻住
+    if (moving || this.type.flying || this.working) this.phase += dt * (this.type.flying ? 10 : 7);
     this.model.group.position.copy(this.pos);
     this.model.group.rotation.y = this.yaw + Math.PI;
     const animating = (moving && Math.abs(this.vel.x) + Math.abs(this.vel.z) > 0.2) || !!this.type.flying;
+    // 在岗判定（1.6.8-alpha.2）：节流复核与工作站的距离，只驱动动作与粒子，不改移动
+    if (this.station) {
+      this.workTimer -= dt;
+      if (this.workTimer <= 0) {
+        this.workTimer = 0.4;
+        const sdx = blockDelta(world, this.pos.x, this.station.x);
+        const sdz = blockDelta(world, this.pos.z, this.station.z);
+        const near = this.fleeTimer <= 0 && Math.hypot(sdx, sdz) <= VILLAGES.workRange;
+        if (near !== this.working) {
+          this.working = near;
+          this.model.setWorking?.(near);
+        }
+      }
+    }
     this.model.animate(this.phase, animating);
     // 上下浮动必须叠加在实体位置上，不能由 animate() 直接写绝对坐标
     if (animating) {
@@ -1184,10 +1209,10 @@ export class EntityManager {
     this.aiService = ai;
   }
 
-  spawn(typeId: string, x: number, y: number, z: number, netId?: string): Entity | null {
+  spawn(typeId: string, x: number, y: number, z: number, netId?: string, variant?: string): Entity | null {
     const type = this.types.get(typeId);
     if (!type) return null;
-    const e = new Entity(type, x, y, z, this.events, netId, this.world);
+    const e = new Entity(type, x, y, z, this.events, netId, this.world, variant);
     this.entities.push(e);
     this.scene.add(e.model.group);
     this.aiService?.attach(e, typeId);
@@ -1482,6 +1507,10 @@ export class EntityManager {
         for (let i = 0; i < VILLAGES.capPerVillage; i++) {
           if (used.has(i)) continue;
           if (this.entities.filter((e) => e.type.village).length >= VILLAGES.capTotal) return;
+          // 职业按村内序号取模绑定工作站（1.6.8-alpha.2）：布局是确定性派生，实体侧与 Worker 结论一致
+          const stations = layout.stations ?? [];
+          const profession = villagerProfession(stations, i);
+          const station = stations.find((s) => s.profession === profession);
           // 同一 index 最多试 4 个确定性落点（全部无效则本轮跳过，下轮重试）
           for (let attempt = 0; attempt < 4; attempt++) {
             const k = i + attempt * 31;
@@ -1494,9 +1523,11 @@ export class EntityManager {
             if (h <= 1 || h >= 250) continue;
             const top = this.world.getBlock(x, h, z);
             if (this.world.getBlock(x, h + 1, z) !== 0 || this.world.registry.get(top).liquid) continue;
-            const e = this.spawn('villager', x + 0.5, h + 1.05, z + 0.5);
+            const e = this.spawn('villager', x + 0.5, h + 1.05, z + 0.5, undefined, profession);
             if (!e) continue;
             e.village = { gx: villageGx, gz: villageGz, index: i };
+            e.profession = profession;
+            e.station = station ? { x: station.x, z: station.z } : undefined;
             // AI 需要村中心与村界：写进黑板，VillageWander / GoHome 据此约束
             e.aiComponent?.blackboard.set('home', { x: layout.cx, z: layout.cz, radius: layout.radius });
             break;

@@ -2399,6 +2399,20 @@ img {
   flex-direction: column;
   gap: 6px;
 }
+/* 职业徽标：贴在标题左侧，像素风放大不模糊 */
+.trade-badge {
+  width: 24px;
+  height: 24px;
+  image-rendering: pixelated;
+  pointer-events: none;
+  flex: 0 0 auto;
+}
+.trade-group {
+  font-size: 12px;
+  color: #a8a8a8;
+  padding: 2px 2px 0;
+  text-shadow: 1px 1px 0 #1a1a1a;
+}
 .trade-row {
   display: flex;
   align-items: center;

@@ -7,7 +7,12 @@
  * DefaultGenerator 在构造时把方块名解析为 id，Worker 通过 blockIdSource(config.ids)
  * 复刻同一份生成器即可逐位得到相同的结构。
  */
-import { villageHash } from '../core/village';
+
+import { PROFESSIONS } from '../core/tuning';
+import { professionDef, villageHash } from '../core/village';
+
+/** 职业 id 列表（布局派生与模板登记共用，顺序即 PROFESSIONS 的声明顺序） */
+const PROFESSION_IDS: readonly string[] = PROFESSIONS.map((p) => p.id);
 
 export type StructureKind =
   | 'village_house'
@@ -24,7 +29,7 @@ export type StructureKind =
   // 铜矿工艺与青铜时代
   | 'bronze_ruin';
 /** 村庄设施部件：不走 STRUCTURE_KINDS 的网格判定，由村庄布局直接摆放 */
-export type StructurePartKind = StructureKind | 'village_well' | 'village_lamp';
+export type StructurePartKind = StructureKind | 'village_well' | 'village_lamp' | 'village_station';
 
 export interface StructureBlock {
   dx: number;
@@ -694,11 +699,12 @@ export const STRUCTURE_BLOCK_NAMES: ReadonlySet<string> = new Set([
       ]),
     ].flatMap((palette) => buildStructure(kind, palette).blocks.map((b) => b.block)),
   ),
-  // 村庄设施：井 / 路灯（配色只影响井盖）+ 村道铺装
+  // 村庄设施：井 / 路灯（配色只影响井盖）+ 村道铺装 + 工作站
   ...[...new Set(Object.values(STRUCTURE_PALETTES))].flatMap((palette) =>
     buildWell(palette).blocks.map((b) => b.block),
   ),
   ...buildLamp().blocks.map((b) => b.block),
+  ...PROFESSION_IDS.flatMap((id) => buildStation(id)?.blocks.map((b) => b.block) ?? []),
   'gravel',
 ]);
 
@@ -733,6 +739,14 @@ export const VILLAGE = {
   spawnClear: 48,
   /** 村中心坡度上限 */
   maxSlope: 0.35,
+  /**
+   * 工作站（1.6.8-alpha.2）：数量区间与摆放环半径。
+   * 环半径 10 落在路灯环（6）与房屋环（15~19）之间，既不压井 / 路灯也不撞房屋；
+   * 数量上限 4 时最小角差 ≈ 90°-0.3rad，弦长 ≈ 11.9 格，远大于单格工作站。
+   */
+  stationsMin: 3,
+  stationsMax: 4,
+  stationRing: 10,
 } as const;
 
 export interface VillageHouseSlot {
@@ -743,12 +757,22 @@ export interface VillageHouseSlot {
   rot: number;
 }
 
+export interface VillageStationSlot {
+  /** 工作站所在列（世界坐标） */
+  x: number;
+  z: number;
+  /** 该工作站绑定的职业 id（PROFESSIONS 之一） */
+  profession: string;
+}
+
 export interface VillageLayout {
   /** 村中心（井所在列） */
   cx: number;
   cz: number;
   houses: readonly VillageHouseSlot[];
   lamps: readonly { x: number; z: number }[];
+  /** 工作站（1.6.8-alpha.2）：村内序号的村民按顺序取模绑定职业 */
+  stations: readonly VillageStationSlot[];
   radius: number;
 }
 
@@ -796,7 +820,24 @@ export function villageLayout(gx: number, gz: number, seed: number): VillageLayo
   ];
   const lamps = lampOffsets.slice(0, lampCount).map(([ox, oz]) => ({ x: cx + ox, z: cz + oz }));
 
-  return { cx, cz, houses, lamps, radius };
+  // 工作站（1.6.8-alpha.2）：环半径 stationRing，角度均分 + 抖动；职业从 PROFESSIONS 连续取段，
+  // 保证同村工作站职业互不相同，且全部参数来自 villageHash（确定性，跨 Worker 一致）。
+  const { stationsMin, stationsMax, stationRing } = VILLAGE;
+  const stationCount = stationsMin + Math.floor(villageHash(seed, gx, gz, salt + 6) * (stationsMax - stationsMin + 1));
+  const stationBase = villageHash(seed, gx, gz, salt + 7) * Math.PI * 2;
+  const professionStart = Math.floor(villageHash(seed, gx, gz, salt + 8) * PROFESSION_IDS.length);
+  const stations: VillageStationSlot[] = [];
+  for (let i = 0; i < stationCount; i++) {
+    const angle =
+      stationBase + (i / stationCount) * Math.PI * 2 + (villageHash(seed, gx, gz, salt + 40 + i) - 0.5) * 0.3;
+    stations.push({
+      x: Math.round(cx + Math.cos(angle) * stationRing),
+      z: Math.round(cz + Math.sin(angle) * stationRing),
+      profession: PROFESSION_IDS[(professionStart + i) % PROFESSION_IDS.length],
+    });
+  }
+
+  return { cx, cz, houses, lamps, stations, radius };
 }
 
 /** 顺时针旋转模板 rot 个 90°；blocks 坐标与包围盒尺寸同步变换 */
@@ -840,6 +881,25 @@ export function buildLamp(): StructureTemplate {
       { dx: 0, dy: 0, dz: 0, block: 'cobblestone' },
       { dx: 0, dy: 1, dz: 0, block: 'cobblestone' },
       { dx: 0, dy: 2, dz: 0, block: 'lantern' },
+    ],
+  };
+}
+
+/**
+ * 工作站（1.6.8-alpha.2 村民职业与工作站）：圆石基座 + 职业工作站方块。
+ * 未知职业（PROFESSIONS 查不到）返回 null，调用方跳过该工作站。
+ */
+export function buildStation(profession: string): StructureTemplate | null {
+  const def = professionDef(profession);
+  if (!def) return null;
+  return {
+    kind: 'village_station',
+    width: 1,
+    height: 2,
+    depth: 1,
+    blocks: [
+      { dx: 0, dy: 0, dz: 0, block: 'cobblestone' },
+      { dx: 0, dy: 1, dz: 0, block: def.station },
     ],
   };
 }

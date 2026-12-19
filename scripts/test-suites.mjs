@@ -287,6 +287,13 @@ export const SUITES = [
     cmd: 'npm run test:ranged',
     label: 'PR-2 弓蓄力曲线 / 初速伤害映射 / 雪球物品与配方',
   },
+  {
+    id: 'profession',
+    group: 'gameplay',
+    cmd: 'npm run test:profession',
+    label:
+      '村民职业与工作站：职业表 / 工作站方块段 359~364 / 职业报价池隔离 / 布局与生成落地 / 职业外观材质共享 / 徽标 tile / 工作站合成配方',
+  },
   { id: 'smelting', group: 'gameplay', cmd: 'npm run test:smelting', label: '熔炉烧炼' },
   {
     id: 'painting',
