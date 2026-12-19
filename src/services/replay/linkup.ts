@@ -18,6 +18,8 @@ import type { BlockId, EditSource } from '../../core/types';
 import type { WorldDescriptor } from '../../world/planet';
 import { DEFAULT_TRANSPORT_ID, encodeCustomMessage, type NetCustomSender, NetRegistry } from '../net/NetRegistry';
 import {
+  type AudiencePoint,
+  DEFAULT_AOI_RADIUS,
   type DropLike,
   ENTITY_KIND,
   type EntityDespawnEvent,
@@ -29,6 +31,7 @@ import {
   encodeEntitySpawn,
   encodeEntitySpawnBatch,
   HostEntityBroadcaster,
+  isWithinAoi,
   type MobLike,
 } from './entitySync';
 import { DEFAULT_PEER, HostTransport } from './hostTransport';
@@ -83,7 +86,7 @@ export interface LinkStatus {
   readonly logs: readonly string[];
 }
 
-const LOG_LIMIT = 8;
+const LOG_LIMIT = 12;
 
 /** 空集合共享实例：慢 peer 未命中时避免每次 new Set */
 const NO_SLOW_PEERS: ReadonlySet<string> = new Set<string>();
@@ -168,6 +171,11 @@ export interface MultiplayerLinkOptions {
   readonly outbound?: { readonly windowMs?: number; readonly maxBytesPerWindow?: number };
   /** 房间默认选项（宿主侧） */
   readonly room?: RoomOptions;
+  /**
+   * 兴趣域半径（格，M2）：实体位移与位置帧只发给了该半径内的成员。
+   * 默认 64（约 4 区块）；传 Infinity 可退回全房间广播。
+   */
+  readonly aoiRadius?: number;
 }
 
 /**
@@ -249,6 +257,12 @@ export class MultiplayerLink {
   private releaseSimulation: (() => void) | null = null;
   /** 待搬运信令按 peer 分桶（键 = 信标 / 默认对端）：多访客下各发各的，互不串台 */
   private readonly produced = new Map<string, SignalMessage[]>();
+  /**
+   * 默认通道是否被**真实旧访客**使用过（收到过它的 SDP / ICE）。
+   * 空跑的默认通道 DC 也停在 connecting，仅凭 channel 状态分不出「有人在
+   * 握手」与「没人用」；这个标记才是混合房间兼容的准确依据。
+   */
+  private defaultPeerUsed = false;
   private logs: string[] = [];
   private readonly pumpIntervalMs: number;
   private readonly positionIntervalMs: number;
@@ -265,9 +279,15 @@ export class MultiplayerLink {
   private playerStateTimer = 0;
   /** v8：生成 / 移除批量窗口（毫秒），窗口内事件合并成一帧 */
   private static readonly ENTITY_BATCH_MS = 50;
+  /** M2：实体位移扫描周期（毫秒）；与旧广播器默认节奏一致 */
+  private static readonly ENTITY_MOVE_MS = 200;
   private readonly pendingSpawns: EntitySpawnEvent[] = [];
   private readonly pendingDespawns: EntityDespawnEvent[] = [];
   private entityBatchTimer = 0;
+  /** 兴趣域半径（M2）：超出该水平距离的成员不收实体位移 / 对端位置 */
+  private readonly aoiRadius: number;
+  /** M2：实体位移定时器；由编排手动驱动，便于按收件人裁剪 */
+  private entityMoveTimer = 0;
   /** 时延探测间隔（v7）：0 表示关闭定时器 */
   private readonly pingIntervalMs: number;
   /** 时延探测定时器（v7） */
@@ -315,6 +335,7 @@ export class MultiplayerLink {
     this.positionIntervalMs = opts.positionIntervalMs ?? 66;
     this.playerStateIntervalMs = opts.playerStateIntervalMs ?? 500;
     this.pingIntervalMs = opts.pingIntervalMs ?? 1000;
+    this.aoiRadius = opts.aoiRadius ?? DEFAULT_AOI_RADIUS;
     this.roomOptions = opts.room;
     this.outboundBudget = new OutboundBudget(opts.outbound ?? {});
   }
@@ -360,7 +381,9 @@ export class MultiplayerLink {
       slowPeers: () => this.host?.slowPeers() ?? NO_SLOW_PEERS,
     });
     this.hostTransport = hostTransport;
-    // 立即建立默认对端通道：本机编辑才有出口，dispose 也有传输可关（单访客兼容路径）
+    // 预建默认对端通道：它是**旧协议单访客**的兼容入口，也让离线假传输有出口。
+    // 本版本访客会先「举手」（见 joinRoom），随后由命名通道接管；默认通道
+    // 在首个命名 peer 建立时退役（submitCode），避免一条永远握不上手的空跑 PC。
     hostTransport.addPeer(DEFAULT_PEER);
     const host = new HostSession({
       transport: hostTransport,
@@ -371,6 +394,8 @@ export class MultiplayerLink {
         if (peerId !== undefined) hostTransport.sendOutTo(peerId, data, cls);
         else hostTransport.sendOut(data, cls);
       },
+      // M2：位置帧按各成员最近已知位置做水平面 AOI 裁剪；位置未知者保留
+      positionRecipients: (pos) => this.positionAudience(pos),
       // 访客位置到达：只记录给渲染面，不写世界、不参与权威
       onPeerPosition: (peerId, pos) => {
         this.remotePositions.set(peerId, pos);
@@ -420,6 +445,10 @@ export class MultiplayerLink {
     const tag = newGuestTag();
     this.selfPeerId = tag;
     const transport = this.createTransport('guest', true, tag);
+    // 举手：告诉宿主「我是这个信标」，宿主据此为本端建一条独立 PC + offer。
+    // 没有这一步就形成死锁——宿主不知道该给谁发 offer，而本端又在等 offer。
+    // 空占位消息不携带 SDP / ICE，宿主只用它建链，不计入投递条数。
+    this.guestSignaling.produce({ peer: tag });
     const session = new GuestSession({
       transport,
       world,
@@ -646,6 +675,7 @@ export class MultiplayerLink {
       return false;
     }
     if (this.transport instanceof HostTransport) this.transport.removePeer(peerId);
+    this.produced.delete(peerId); // 掉线/移出后其待发桶不得再进聚合串
     this.remotePositions.delete(peerId);
     this.remotePlayerStates.delete(peerId);
     this.pings.delete(peerId);
@@ -781,6 +811,44 @@ export class MultiplayerLink {
     for (const listener of [...this.entityListeners]) listener(event);
   }
 
+  /** M2：位置帧收件人——按各成员最近已知位置做水平面 AOI 裁剪；未知者保留。 */
+  private positionAudience(pos: NetPosition): string[] {
+    const out: string[] = [];
+    for (const m of this.host?.memberList ?? []) {
+      const remote = this.remotePositions.get(m.id);
+      if (!remote || isWithinAoi(pos.x, pos.z, remote.x, remote.z, this.aoiRadius)) out.push(m.id);
+    }
+    return out;
+  }
+
+  /** M2：实体位移收件人——键为 peerId；位置未知者标 null，由广播器整收不裁剪。 */
+  private entityAudiences(): AudiencePoint[] {
+    const out: AudiencePoint[] = [];
+    for (const m of this.host?.memberList ?? []) {
+      const remote = this.remotePositions.get(m.id);
+      out.push(remote ? { id: m.id, x: remote.x, z: remote.z } : { id: m.id, x: null, z: null });
+    }
+    return out;
+  }
+
+  /** M2：实体位移定向发送（单访客 / 测试假传输无聚合定向能力时退回整播）。 */
+  private sendEntityFrameTo(peerId: string, data: Uint8Array): void {
+    const t = this.transport;
+    if (t instanceof HostTransport) {
+      t.sendOutTo(peerId, data, 'entity');
+    } else {
+      this.sendEntityFrame(data);
+    }
+  }
+
+  /** M2：单次实体位移扫描 + 按收件人裁剪分发（替代广播器的全局 tick）。 */
+  private tickEntityMoves(broadcaster: HostEntityBroadcaster): void {
+    if (!this.isActive) return;
+    const audiences = this.entityAudiences();
+    if (audiences.length === 0) return;
+    broadcaster.tickTo(audiences, (peerId, data) => this.sendEntityFrameTo(peerId, data));
+  }
+
   /**
    * 原始数据出口：实体帧只有宿主广播（访客不上报实体），因此不加方向参数。
    * 未开房 / 无传输时静默丢弃，避免面板空转时产生无意义报错。
@@ -789,8 +857,13 @@ export class MultiplayerLink {
     if (!this.isActive) return;
     const t = this.transport;
     // 实体增量是非关键帧：多访客下经预算与慢 peer 降级；单访客路径不变
-    if (t instanceof HostTransport) t.sendOut(data, 'entity');
-    else t?.send(data);
+    if (t instanceof HostTransport) {
+      t.sendOut(data, 'entity');
+    } else if (t?.sendOn) {
+      t.sendOn('live', data);
+    } else {
+      t?.send(data);
+    }
   }
 
   /** v8：生成事件入队（窗口内合并成一帧，省帧头与逐条调用） */
@@ -876,13 +949,22 @@ export class MultiplayerLink {
       }),
     );
     source.setDropRemoved((netId) => this.queueEntityDespawn({ kind: ENTITY_KIND.DROP, netId }));
-    const broadcaster = new HostEntityBroadcaster((data) => this.sendEntityFrame(data), {
+    // 位移不走广播器自带定时器：改由编排按 200ms 手动驱动 tickTo，逐收件人裁剪
+    const broadcaster = new HostEntityBroadcaster(undefined, {
       eachMob: source.eachMob,
       eachDrop: source.eachDrop,
     });
-    broadcaster.start();
+    if (this.entityMoveTimer === 0) {
+      this.entityMoveTimer = setInterval(
+        () => this.tickEntityMoves(broadcaster),
+        MultiplayerLink.ENTITY_MOVE_MS,
+      ) as unknown as number;
+    }
     const stop = (): void => {
-      broadcaster.stop();
+      if (this.entityMoveTimer !== 0) {
+        clearInterval(this.entityMoveTimer);
+        this.entityMoveTimer = 0;
+      }
       // v8：停掉批量窗口定时器，并把窗口内剩余事件立刻冲出去（不丢事件）
       if (this.entityBatchTimer !== 0) {
         clearInterval(this.entityBatchTimer);
@@ -940,6 +1022,7 @@ export class MultiplayerLink {
     if (this.hostTransport) {
       for (const peerId of this.hostTransport.pollDeadPeers()) {
         this.hostTransport.removePeer(peerId);
+        this.produced.delete(peerId); // 同 kickPeer：桶随通道一起消失
         this.host?.dropPeer(peerId);
         // 远端表现由渲染层按「源表消失」剔除，这里同步清掉位置表与玩家状态表
         // （否则 HUD 会继续显示已离开的访客——状态表没有「源表消失」之外的其他出口）
@@ -985,6 +1068,15 @@ export class MultiplayerLink {
       // 按 `peer` 标签路由到对应 PeerConnection；无标签归入默认对端（旧格式兼容）
       for (const msg of messages) {
         const peerId = msg.peer ?? DEFAULT_PEER;
+        if (!msg.description && !msg.candidate) {
+          // 举手占位：只有信标、没有 SDP / ICE。它唯一的作用是让宿主为本端
+          // 建链；不计入投递条数，也不喂给传输层（无事可处理）。
+          if (peerId !== DEFAULT_PEER) this.adoptNamedPeer(peerId);
+          continue;
+        }
+        // 无标签 SDP / ICE 只可能来自旧协议访客：标记默认通道「被用过」，
+        // 之后即便来了命名访客也不得把它退役（旧访客优先）。
+        if (peerId === DEFAULT_PEER) this.defaultPeerUsed = true;
         if (!this.hostTransport.hasPeer(peerId)) this.hostTransport.addPeer(peerId);
         const signaling = this.hostTransport.signalingOf(peerId);
         if (signaling) {
@@ -993,11 +1085,44 @@ export class MultiplayerLink {
         }
       }
     } else {
-      for (const msg of messages) this.guestSignaling.deliverRemote(msg);
-      delivered = messages.length;
+      // 只接受发给本端的信令。宿主预建的默认通道发的是**无标签** offer，
+      // 收下它必然错配（answer 会带着本端标签回到另一条 PC，直接
+      // setRemoteDescription 失败）；本版本宿主只为举过手的信标建链，
+      // 因此过滤掉非本端标签即可让每条 PC 的 offer/answer 往返闭合。
+      let ignored = 0;
+      for (const msg of messages) {
+        if (msg.peer !== this.selfPeerId) {
+          ignored += 1;
+          continue;
+        }
+        this.guestSignaling.deliverRemote(msg);
+        delivered += 1;
+      }
+      if (ignored > 0) this.log(`已忽略 ${ignored} 条非本端信令`);
     }
-    if (messages.length > 0) this.log(`已投递 ${messages.length} 条信令`);
+    if (delivered > 0) this.log(`已投递 ${delivered} 条信令`);
     return delivered;
+  }
+
+  /**
+   * 命名 peer 的首条占位到达：本端建链，并让预建的默认通道退役。
+   * 默认通道发的是无标签 offer，只有旧协议访客会用；它一旦收到带标签的
+   * 消息就说明对面是本版本访客，那条空跑 PC 只剩浪费，关掉即可。
+   * 但旧访客已经用过它（defaultPeerUsed）或它已握上手时不拆，兼容混合房间。
+   */
+  private adoptNamedPeer(peerId: string): void {
+    if (!this.hostTransport) return;
+    this.hostTransport.addPeer(peerId); // 幂等：已建则原样取回
+    // 退役条件：默认通道既没被旧访客用过，也没握上手。注意不能在
+    // hasPeer(peerId) 时提前 return——否则「先收带标签 SDP、后收占位」
+    // 的顺序下僵尸 PC 永远留着。
+    if (this.defaultPeerUsed) return;
+    const fallbackChannel = this.hostTransport.channelOf(DEFAULT_PEER);
+    if (fallbackChannel === undefined || fallbackChannel === 'open') return;
+    this.hostTransport.removePeer(DEFAULT_PEER);
+    this.produced.delete(DEFAULT_PEER);
+    // 这行同时是实机冒烟的观测点：确认空跑的默认通道真的被回收了
+    this.log('默认通道已退役：命名对端接管');
   }
 
   /** 面板定时轮询：收集本地新产生的信令，按 peer 分桶 */
@@ -1045,6 +1170,10 @@ export class MultiplayerLink {
   dispose(): void {
     this.stopPump();
     this.stopPositionPump();
+    if (this.entityMoveTimer !== 0) {
+      clearInterval(this.entityMoveTimer);
+      this.entityMoveTimer = 0;
+    }
     this.positionProvider = null;
     this.lastSent = null;
     this.remotePositions.clear();
@@ -1080,6 +1209,9 @@ export class MultiplayerLink {
       this.world.editHook = this.priorHook;
     }
     this.publisher = null;
+    // 访客信令不清空的话，被踢后复用同一 link 再 join 会把带旧 tag 的
+    // answer / candidate 发给新宿主，宿主据此建一条幻影通道。
+    this.guestSignaling.clear();
     // 宿主卸载 = 关房：发 ROOM_CLOSED 让全房间按「房间已关」处理；访客退出仍发 BYE
     this.host?.close(true);
     this.guest?.close();

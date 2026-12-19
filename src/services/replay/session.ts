@@ -167,6 +167,12 @@ export interface HostSessionOptions {
    * 未注入时这些帧退回普通广播（旧行为不变）。
    */
   readonly sendOut?: OutboundSender;
+  /**
+   * 收件人解析（M2 兴趣域）：给定位置，返回该向哪些在线 peer 发送。
+   * 返回空数组表示不发；未注入时保持全房间广播（旧行为不变）。
+   * 装配侧按各 peer 最近已知位置做水平面 AOI 过滤；位置未知的成员默认保留。
+   */
+  readonly positionRecipients?: (pos: NetPosition) => readonly string[];
   /** 宿主世界身份：可选；提供 generator.seed / planet.descriptor 时参与握手校验。 */
   readonly world?: SessionWorldIdentity;
   /**
@@ -217,6 +223,7 @@ export class HostSession {
   private readonly selfId: string;
   private readonly onPeerPosition: HostSessionOptions['onPeerPosition'];
   private readonly sendOut: OutboundSender | undefined;
+  private readonly positionRecipients: HostSessionOptions['positionRecipients'];
   private readonly worldIdentity: WorldIdentity | undefined;
   private readonly onUnknownType: HostSessionOptions['onUnknownType'];
   private readonly onPeerState: HostSessionOptions['onPeerState'];
@@ -232,6 +239,7 @@ export class HostSession {
     this.selfId = opts.selfId ?? 'host';
     this.onPeerPosition = opts.onPeerPosition;
     this.sendOut = opts.sendOut;
+    this.positionRecipients = opts.positionRecipients;
     this.onUnknownType = opts.onUnknownType;
     this.onPeerState = opts.onPeerState;
     this.onAttackIntent = opts.onAttackIntent;
@@ -253,8 +261,45 @@ export class HostSession {
   /** 本机位置出口：采样器驱动，广播一条 POSITION（id 为本端标识） */
   publishPosition(pos: Omit<NetPosition, 'id'>): void {
     if (this.closed) return;
-    const frame = encodePositionsMessage(MESSAGE_TYPE.POSITION, [{ ...pos, id: this.selfId }]);
-    if (frame) this.out(frame, 'position');
+    const full: NetPosition = { ...pos, id: this.selfId };
+    const frame = encodePositionsMessage(MESSAGE_TYPE.POSITION, [full]);
+    if (!frame) return;
+    if (this.positionRecipients) this.sendToTargets(frame, [this.positionRecipients(full)]);
+    else this.out(frame, 'position');
+  }
+
+  /**
+   * 定向 / 广播二选一的位置投递：
+   *  - 覆盖全体成员时走一次广播（省掉逐 peer 重复帧头）；
+   *  - 部分覆盖时优先分类出口（预算与慢 peer 降级生效），否则退回 sendTo 逐条；
+   *  - 既无分类出口又无定向能力的传输：**不发送**。宁可丢一帧表现层，
+   *    也不能把域外成员裁出来的位置又整播回去（那等于绕过 AOI 契约）。
+   *    生产链路（linkup）恒注入 sendOut，不会走到这里。
+   */
+  private sendToTargets(frame: Uint8Array, targetSets: readonly (readonly string[])[]): void {
+    const all = new Set<string>(this.members.keys());
+    // 还没有任何成员登记（例如刚开房、访客尚未 HELLO）：无从判断子集，
+    // 退回整播，保持「空房间也照发」的旧行为。
+    if (all.size === 0) {
+      this.out(frame, 'position');
+      return;
+    }
+    const merged = new Set<string>();
+    for (const set of targetSets) for (const id of set) if (all.has(id)) merged.add(id);
+    if (merged.size === 0) return;
+    if (merged.size === all.size && all.size > 0) {
+      this.out(frame, 'position');
+      return;
+    }
+    if (this.sendOut) {
+      for (const id of merged) this.sendOut(frame, 'position', id);
+      return;
+    }
+    if (this.transport.sendTo) {
+      for (const id of merged) this.transport.sendTo(id, frame);
+      return;
+    }
+    // 无法定向：丢弃本次投递（见方法注释）
   }
 
   /** 本机主动改动出口：分配 seq → 记录 → 广播（对应 World.editHook） */
@@ -394,8 +439,15 @@ export class HostSession {
       if (!positions || positions.length === 0) return;
       // 位置不是权威状态：不做范围校验（量化层已饱和），只通知渲染面
       for (const p of positions) this.onPeerPosition?.(p.id || from, p);
-      // 同一 body 原样重封成 POSITION 广播——省一次重编码，也保证帧格式一致
-      this.out(encodeMessage(MESSAGE_TYPE.POSITION, msg.body), 'position');
+      // 同一 body 原样重封成 POSITION——省一次重编码，也保证帧格式一致。
+      // 注入了 AOI 解析时按收件人分组发送；否则保持全房间广播。
+      const frame = encodeMessage(MESSAGE_TYPE.POSITION, msg.body);
+      if (this.positionRecipients) {
+        const sets = positions.map((p) => this.positionRecipients!(p.id ? p : { ...p, id: from }));
+        this.sendToTargets(frame, sets);
+      } else {
+        this.out(frame, 'position');
+      }
     } else if (msg.type === MESSAGE_TYPE.PLAYER_STATE) {
       const state = decodePlayerState(msg);
       if (state) this.onPeerState?.(state.id || from, state);
@@ -628,7 +680,10 @@ export class GuestSession {
   publishPosition(pos: Omit<NetPosition, 'id'>): void {
     if (this.closed) return;
     const frame = encodePositionsMessage(MESSAGE_TYPE.CLIENT_POSITION, [{ ...pos, id: this.peerId }]);
-    if (frame) this.transport.send(frame);
+    if (!frame) return;
+    // 位置是最新状态流：支持 live 通道的传输走无序通道；旧传输退回可靠 send。
+    if (this.transport.sendOn) this.transport.sendOn('live', frame);
+    else this.transport.send(frame);
   }
 
   /** 发起加入：仅一条 HELLO，其余等宿主回应 */

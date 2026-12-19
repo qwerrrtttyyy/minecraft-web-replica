@@ -11,8 +11,18 @@
  * `HostTransport` 的 `slowPeers` 判定后直接只收关键帧）。测试注入 `now` 即可离线驱动。
  */
 
+import type { NetChannel } from './transport';
+
 /** 出站分类：critical 不受配额约束，其余三类按优先级共用窗口（数值本身无顺序含义） */
 export type OutboundClass = 'critical' | 'resync' | 'position' | 'entity';
+
+/**
+ * 分类 → 物理通道。位置 / 实体是「最新状态流」，走无序 live；编辑、补发与控制
+ * 必须可靠有序。注意这里是建议而非强制：不支持 sendOn 的传输会退回 send()。
+ */
+export function outboundChannelOf(cls: OutboundClass): NetChannel {
+  return cls === 'position' || cls === 'entity' ? 'live' : 'reliable';
+}
 
 export interface OutboundBudgetOptions {
   /** 窗口长度（毫秒），默认 1000 */

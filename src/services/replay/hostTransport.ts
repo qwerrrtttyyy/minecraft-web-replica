@@ -11,7 +11,7 @@
  * 单访客向后兼容：`DEFAULT_PEER` 是内部默认键，其传输不设信令标签，编码结果与 v3 一致。
  */
 
-import type { OutboundBudget, OutboundClass, OutboundStats } from './outboundBudget';
+import { type OutboundBudget, type OutboundClass, type OutboundStats, outboundChannelOf } from './outboundBudget';
 import { ManualSignaling, RtcTransport, type SignalMessage } from './rtcTransport';
 import type { MessageHandler, NetTransport, TransportState } from './transport';
 
@@ -142,7 +142,7 @@ export class HostTransport implements NetTransport {
     for (const [peerId, { transport }] of this.peers) {
       if (slow?.has(peerId)) continue; // 慢 peer 只收关键帧
       if (this.budget && !this.budget.charge(peerId, data.length, cls)) continue;
-      transport.send(data);
+      this.deliver(transport, cls, data);
     }
   }
 
@@ -155,7 +155,14 @@ export class HostTransport implements NetTransport {
     // 超大补发不会挤暴窗口，只是不会被「表现层降级」误伤。
     if (cls !== 'resync' && this.slowPeers?.().has(peerId)) return;
     if (this.budget && !this.budget.charge(peerId, data.length, cls)) return;
-    entry.transport.send(data);
+    this.deliver(entry.transport, cls, data);
+  }
+
+  /** 按分类选物理通道；不支持 sendOn 的传输退回可靠 send（旧路径 / 回环）。 */
+  private deliver(transport: NetTransport, cls: OutboundClass, data: Uint8Array): void {
+    const channel = outboundChannelOf(cls);
+    if (channel === 'live' && transport.sendOn) transport.sendOn('live', data);
+    else transport.send(data);
   }
 
   /** 出站预算统计（诊断 / 面板 / 实验读它） */

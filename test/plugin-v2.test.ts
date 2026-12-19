@@ -492,6 +492,24 @@ describe('plugin-v2', () => {
         assert.strictEqual(ctx.services.provide, undefined);
       });
 
+      await ok('ctx.extensions.reduce 对插件可用（只读数据面不得被权限视图裁掉）', async () => {
+        const { ps } = make();
+        let ctx: PluginContext | undefined;
+        ps.register({
+          manifest: { id: 'p:red' },
+          setup(c) {
+            ctx = c;
+            c.extensions.register('p:pipeline', 'p:red', (p: { n: number }) => ({ n: p.n + 1 }));
+          },
+        });
+        await ps.enable('p:red');
+        // 修复前：Proxy 白名单只有 list/has/stats，reduce 是 undefined，
+        // 联机插件的玩家状态管道每次调用都抛 TypeError（真机冒烟实测）。
+        const r = ctx.extensions.reduce<{ n: number }>('p:pipeline', { n: 1 });
+        assert.strictEqual(r.payload.n, 2);
+        assert.deepStrictEqual(r.errors, []);
+      });
+
       await ok('ctx.services 默认拒绝 CraftAPI / Events / BuiltinDeps 等原始令牌', async () => {
         const { ps } = make();
         let ctx: PluginContext | undefined;

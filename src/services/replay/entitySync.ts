@@ -375,6 +375,33 @@ const angleDelta = (a: number, b: number): number => {
   return Math.abs(((((a - b) % twoPi) + twoPi * 1.5) % twoPi) - Math.PI);
 };
 
+/** 默认兴趣半径（格）：超出该距离的实体 / 位置不再向该收件人发送。 */
+export const DEFAULT_AOI_RADIUS = 64;
+
+/**
+ * 收件人兴趣点：只关心水平面距离（垂直方向随区块加载，不作为主判据）。
+ * `x` / `z` 为 null 表示该成员位置未知——按「不裁剪」处理，避免新加入者
+ * 在首次位置到达前漏掉位移帧。
+ */
+export interface AudiencePoint {
+  readonly id: string;
+  readonly x: number | null;
+  readonly z: number | null;
+}
+
+export function isWithinAoi(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  radius: number = DEFAULT_AOI_RADIUS,
+): boolean {
+  if (!(radius >= 0)) return true;
+  const dx = ax - bx;
+  const dz = az - bz;
+  return dx * dx + dz * dz <= radius * radius;
+}
+
 /** 位移门限：低于它不发（实体走路本身平滑，宁可丢几帧也不刷屏） */
 const MOVE_EPS_SQ = (1 / 32) ** 2;
 const MOVE_ANGLE_EPS = 0.05;
@@ -385,7 +412,7 @@ const MOVE_ANGLE_EPS = 0.05;
  * onItemSpawned / onItemRemoved）里调 encode* 发送，本类只管增量。
  */
 export class HostEntityBroadcaster {
-  private readonly send: (data: Uint8Array) => void;
+  private readonly send: ((data: Uint8Array) => void) | undefined;
   private readonly sources: BroadcasterSources;
   private readonly snapshots = new Map<string, Snapshot>();
   /** 复用的变更缓冲：只有真正移动的条目才会产生新记录对象 */
@@ -394,7 +421,7 @@ export class HostEntityBroadcaster {
   private timer = 0;
   private intervalMs: number;
 
-  constructor(send: (data: Uint8Array) => void, sources: BroadcasterSources, intervalMs = 200) {
+  constructor(send: ((data: Uint8Array) => void) | undefined, sources: BroadcasterSources, intervalMs = 200) {
     this.send = send;
     this.sources = sources;
     this.intervalMs = intervalMs;
@@ -411,8 +438,20 @@ export class HostEntityBroadcaster {
     this.timer = 0;
   }
 
-  /** 单次扫描（定时器驱动；测试可直接调） */
+  /** 单次扫描（定时器驱动；测试可直接调）。 */
   tick(): void {
+    const records = this.collectChanged();
+    if (records.length === 0) return;
+    const frame = encodeEntityMove(records);
+    if (frame) this.send?.(frame);
+  }
+
+  /**
+   * 扫描并返回本 tick 的位移记录；快照去重 / 消失清理与 `tick()` 共用。
+   * 返回的是内部复用缓冲：只能即刻读取，不要跨 tick 持有引用
+   * （记录对象本身每次新建、不复用，但数组会被下一次扫描清空）。
+   */
+  collectChanged(): EntityMoveRecord[] {
     this.epoch++;
     const changed = this.changed;
     changed.length = 0;
@@ -438,8 +477,49 @@ export class HostEntityBroadcaster {
     for (const [id, snap] of this.snapshots) {
       if (snap.epoch !== this.epoch) this.snapshots.delete(id);
     }
+    return changed;
+  }
 
-    const frame = encodeEntityMove(changed);
-    if (frame) this.send(frame);
+  /**
+   * AOI 分发：同一批位移记录按收件人裁剪后分别编码、定向发送。
+   * 单收件人走无 Map 快路径，但**同样要过 AOI**——否则单人房间会退化成全量广播。
+   */
+  tickTo(audiences: readonly AudiencePoint[], sendTo: (audienceId: string, data: Uint8Array) => void): void {
+    // 无收件人时连扫描都不做：既省一次全表遍历，也避免把「本 tick 见过」
+    // 提前写进快照，导致下一次有收件人时漏发首帧。
+    if (audiences.length === 0) return;
+    const records = this.collectChanged();
+    if (records.length === 0) return;
+    if (audiences.length === 1) {
+      const audience = audiences[0];
+      const ax = audience.x;
+      const az = audience.z;
+      const picked = ax === null || az === null ? records : records.filter((r) => isWithinAoi(r.x, r.z, ax, az));
+      if (picked.length === 0) return;
+      const frame = encodeEntityMove(picked);
+      if (frame) sendTo(audience.id, frame);
+      return;
+    }
+    const grouped = new Map<string, EntityMoveRecord[]>();
+    for (const rec of records) {
+      for (const audience of audiences) {
+        // 位置未知的成员一律保留：宁可多发一帧，也不让刚进来的访客看到实体僵住
+        if (audience.x === null || audience.z === null) {
+          // fallthrough 到入组
+        } else if (!isWithinAoi(rec.x, rec.z, audience.x, audience.z)) {
+          continue;
+        }
+        let list = grouped.get(audience.id);
+        if (!list) {
+          list = [];
+          grouped.set(audience.id, list);
+        }
+        list.push(rec);
+      }
+    }
+    for (const [id, list] of grouped) {
+      const frame = encodeEntityMove(list);
+      if (frame) sendTo(id, frame);
+    }
   }
 }
