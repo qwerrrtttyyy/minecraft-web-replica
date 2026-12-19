@@ -39,6 +39,7 @@ import type { PrimedTnt } from '../entity/tnt';
 import { boxIntersectsBlock } from '../player/physics';
 import { Player } from '../player/player';
 import { MAX_HEALTH } from '../player/survival';
+import { PaintingStore } from '../world/paintings';
 import type { BaseParts } from './base';
 import type { BootstrapCtx } from './ctx';
 import type { LaunchState } from './launch';
@@ -53,6 +54,7 @@ export interface EntityParts {
   falling: FallingSystem;
   tntList: PrimedTnt[];
   player: Player;
+  paintings: PaintingStore;
 }
 
 export function buildEntities(
@@ -104,6 +106,9 @@ export function buildEntities(
   // 1.6.3 流浪商人：只在到访落点附近徘徊
   aiService.registerType('trader', traderBehavior);
 
+  // 画仓库：1.6.9 绘画台与画系统
+  const paintings = new PaintingStore();
+
   const player = new Player(
     world,
     engine.camera,
@@ -119,6 +124,7 @@ export function buildEntities(
     engine.scene,
     isMobile,
   );
+  player.paintings = paintings;
 
   // 可见掉落物：拾取回写生存背包；几何与材质由 DropManager 内部共享缓存
   const drops = new DropManager({
@@ -205,5 +211,5 @@ export function buildEntities(
     survival.dead = false;
   }
 
-  return { entities, aiService, drops, arrows, falling, tntList, player };
+  return { entities, aiService, drops, arrows, falling, tntList, player, paintings };
 }

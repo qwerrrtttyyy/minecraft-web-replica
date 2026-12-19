@@ -1,4 +1,4 @@
-import { ITEMS } from '../../player/survival';
+import { itemDef } from '../../player/survival';
 import { TOKENS } from '../../services';
 import type { PluginDefinition } from '../../services/plugins';
 import { AIR } from '../../world/blocks';
@@ -27,7 +27,7 @@ export const hudFeedbackPlugin: PluginDefinition = {
         d.hud.showItemName(d.registry.get(block).label);
       } else {
         const s = d.hotbar.slots[index];
-        if (s && s.kind === 'item') d.hud.showItemName(ITEMS[s.id as string]?.label ?? '');
+        if (s && s.kind === 'item') d.hud.showItemName(itemDef(s.id as string)?.label ?? '');
       }
     });
 

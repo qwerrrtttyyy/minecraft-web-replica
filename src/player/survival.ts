@@ -4,6 +4,7 @@ import type { EventService } from '../services/events';
 import { type DamageKind, EXTENSION_POINTS } from '../services/plugins/extensions';
 import { altitudeExhaustionScale } from '../world/altitude';
 import type { BlockRegistry } from '../world/blocks';
+import { paintingIdOf } from '../world/paintings';
 import { EQUIPMENT } from './equipment';
 
 /**
@@ -192,8 +193,27 @@ export const ITEMS: Record<string, ItemDefinition> = {
   melon_slice: foodDef('melon_slice', { label: '西瓜片', tile: 'melon_slice' }),
   melon_seeds: { name: 'melon_seeds', label: '西瓜种子', tile: 'melon_seeds', plant: 'melon_stem' },
   baked_potato: foodDef('baked_potato', { label: '烤土豆', tile: 'baked_potato' }),
+  /** 绘画台耗材：一张空白画布，在绘画台上画成「画」 */
+  canvas: { name: 'canvas', label: '画布', tile: 'canvas' },
   ...EQUIP_ITEMS,
 };
+
+/** 画物品的通用图标 tile（真正的画面由 HUD 的图标提供方按像素绘制） */
+const PAINTING_TILE = 'painting_item';
+
+/**
+ * 物品名 → 定义。
+ *
+ * 静态表 `ITEMS` 查不到时再解析动态物品（`painting:<id>`）：画是玩家在绘画台上现画的，
+ * 数量不定、id 不固定，不能往静态表里塞 N 条记录；动态定义让画和普通物品一样
+ * 能入包 / 堆叠 / 消耗 / 显示，而静态表（方块库、JEI、配方）保持只有真正的内置物品。
+ */
+export function itemDef(name: string): ItemDefinition | undefined {
+  const base = ITEMS[name];
+  if (base) return base;
+  const id = paintingIdOf(name);
+  return id === null ? undefined : { name, label: `画 #${id}`, tile: PAINTING_TILE };
+}
 
 export const itemKey = (name: string) => `i:${name}`;
 export const blockKeyOf = (id: BlockId) => `b:${id}`;
@@ -282,7 +302,7 @@ export class SurvivalState {
 
   addItem(name: string, count = 1): boolean {
     if (!this.isSurvival) return false;
-    if (!ITEMS[name] || count <= 0) return false;
+    if (!itemDef(name) || count <= 0) return false;
     this.addKey(itemKey(name), count);
     return true;
   }
@@ -290,7 +310,7 @@ export class SurvivalState {
   /** 按掉落表名加入背包：'self' 需调用方换成方块名；返回是否真的加入 */
   addDrop(name: string, count = 1): boolean {
     if (name.startsWith('item:')) return this.addItem(name.slice(5), count);
-    if (ITEMS[name]) return this.addItem(name, count); // CraftAPI.survival.give('apple') 也能用
+    if (itemDef(name)) return this.addItem(name, count); // CraftAPI.survival.give('apple') 也能用
     const def = this.registry.byNameGet(name);
     if (!def) return false;
     this.addBlock(def.id, count);

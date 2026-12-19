@@ -12,7 +12,7 @@ import { type BlockId, clamp, type GameMode } from '../core/types';
 import { ENGINE_NAME, PLUGIN_API_VERSION, RELEASE, VERSION } from '../core/version';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { HotbarState, MiningState } from '../player/player';
-import { ITEMS, MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack } from '../player/survival';
+import { ITEMS, itemDef, MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack } from '../player/survival';
 import type { HudAnchor, SlotDecorator } from '../services/ui/PanelHost';
 import type { BlockRegistry } from '../world/blocks';
 import { PLANET_SIZE_PRESETS, type WorldDescriptor, type WorldKind } from '../world/planet';
@@ -140,6 +140,13 @@ export interface HUDOptions {
   onResetBindings: () => void;
   isSurvival: () => boolean;
   getCount: (s: Stack) => number;
+  /**
+   * 动态物品（画）的图标：按像素实时绘制并自带版本缓存；返回 null 表示不是动态物品。
+   * 画的画面会被改写，不能进 HUD 的静态图标缓存。
+   */
+  itemIconUrl?: (name: string) => string | null;
+  /** 动态物品名列表（如背包里的画）：与内置物品一起列进方块库，否则玩家取不回快捷栏 */
+  extraItems?: () => string[];
   /** 关于页展示的地形生成器版本（由组装根从版本注册表派生；缺省时隐藏该行） */
   generatorVersionText?: string;
 }
@@ -407,12 +414,17 @@ export class HUD {
 
   private icon(stack: Stack): string {
     const key = `${stack.kind}:${stack.id}`;
+    if (stack.kind === 'item') {
+      // 动态物品（画）的内容会被改写，不进静态缓存：提供方按像素版本自行缓存
+      const dynamic = this.opts.itemIconUrl?.(stack.id as string);
+      if (dynamic) return dynamic;
+    }
     let url = this.iconCache.get(key);
     if (!url) {
       if (stack.kind === 'block') {
         url = this.opts.atlas.icon(this.opts.registry.get(stack.id as BlockId), 48).toDataURL();
       } else {
-        const item = ITEMS[stack.id as string];
+        const item = itemDef(stack.id as string);
         url = item ? this.opts.atlas.itemIcon(item.tile, 48).toDataURL() : '';
       }
       this.iconCache.set(key, url);
@@ -948,7 +960,7 @@ export class HUD {
         img.alt =
           stack.kind === 'block'
             ? this.opts.registry.get(stack.id as BlockId).label
-            : (ITEMS[stack.id as string]?.label ?? '');
+            : (itemDef(stack.id as string)?.label ?? '');
         img.style.visibility = '';
       } else {
         img.removeAttribute('src');
@@ -2018,6 +2030,16 @@ export class HUD {
     // 物品也要能重新指派，否则苹果等被取样覆盖后就再也拿不回快捷栏
     for (const [name, item] of Object.entries(ITEMS)) {
       if (f && !item.label.toLowerCase().includes(f) && !name.includes(f)) continue;
+      const stack: Stack = { kind: 'item', id: name };
+      const count = this.opts.getCount(stack);
+      if (survival && count <= 0) continue;
+      addCell(stack, item.label, count, this.icon(stack));
+    }
+    // 动态物品（画）：不在静态表里，但背包里有就得能指派到快捷栏
+    for (const name of this.opts.extraItems?.() ?? []) {
+      if (f && !name.includes(f)) continue;
+      const item = itemDef(name);
+      if (!item) continue;
       const stack: Stack = { kind: 'item', id: name };
       const count = this.opts.getCount(stack);
       if (survival && count <= 0) continue;

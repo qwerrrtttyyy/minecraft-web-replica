@@ -15,6 +15,7 @@ import type { EntityManager } from '../entity/entity';
 import type { TextureAtlas } from '../gfx/atlas';
 import { CrackOverlay } from '../gfx/crackOverlay';
 import { BlockHighlight } from '../gfx/highlight';
+import type { PaintingRenderer } from '../gfx/paintingRenderer';
 import type { Sky } from '../gfx/sky';
 import type { Input } from '../input/input';
 import type { TouchControls } from '../input/touch';
@@ -22,16 +23,18 @@ import { PhotoMode } from '../photo/PhotoMode';
 import { type CookingPots, type KitchenHost, useCookingPot, useCuttingBoard } from '../player/cooking';
 import type { Player } from '../player/player';
 import type { Smelting } from '../player/smelting';
-import { ITEMS, type Stack, type SurvivalState } from '../player/survival';
+import { itemDef, type Stack, type SurvivalState } from '../player/survival';
 import type { EventService } from '../services/events';
 import { PanelHost } from '../services/ui/PanelHost';
 import type { CraftingHost } from '../ui/crafting';
 import { FurnacePanel } from '../ui/furnace';
 import type { HUD } from '../ui/hud';
 import { JeiPanel } from '../ui/jei';
+import { PaintingTablePanel } from '../ui/paintingTable';
 import { TradePanel } from '../ui/trade';
 import type { BlockRegistry } from '../world/blocks';
 import type { ChunkManager } from '../world/chunkManager';
+import { type PaintingStore, paintingIdOf, paintingItemName } from '../world/paintings';
 import type { WeatherSystem } from '../world/weatherSystem';
 import type { World } from '../world/world';
 
@@ -65,6 +68,8 @@ export interface PanelDeps {
   cooking: CookingPots;
   drops: DropManager;
   entities: EntityManager;
+  paintings: PaintingStore;
+  paintingRenderer: PaintingRenderer;
   sound: SoundEngine;
   events: EventService;
   hud: HUD;
@@ -120,6 +125,8 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     cooking,
     drops,
     entities,
+    paintings,
+    paintingRenderer,
     sound,
     events,
     hud,
@@ -333,6 +340,56 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     }
   }
 
+  // ---- 绘画台：右键打开画板，暂停态与熔炉 / 交易面板同款 ----
+  const paintingPanel = new PaintingTablePanel({
+    commit: (id, pixels) => {
+      if (!paintings.setPixels(id, pixels)) return false;
+      paintingRenderer.sync();
+      events.emit('painting:commit', { id });
+      hooks.markDirty();
+      return true;
+    },
+    onClose: () => closePaintingTable(),
+  });
+  uiRoot.appendChild(paintingPanel.root);
+
+  /**
+   * 打开画板：手持的画优先（改画）；否则消耗一张画布新建一幅空白画并直接入包。
+   * 画在提交前一直留在仓库里（未挂墙），关闭界面 / 刷新都不会丢。
+   */
+  function openPaintingTable() {
+    if (!survival.isSurvival) return;
+    const stack = player.selectedStack();
+    let id = stack && stack.kind === 'item' ? paintingIdOf(stack.id as string) : null;
+    if (id !== null && !paintings.has(id)) id = null;
+    if (id === null) {
+      if (survival.countKey('i:canvas') <= 0) {
+        hud.toast('需要画布（3 个白色羊毛 + 2 根木棍），或手持一幅画来修改');
+        return;
+      }
+      if (!survival.consume({ kind: 'item', id: 'canvas' }, 1)) return;
+      const created = paintings.create();
+      if (!created) {
+        survival.addItem('canvas', 1); // 画已满：画布还给玩家，不能白吃
+        hud.toast('画的数量已达上限（255 幅）');
+        return;
+      }
+      id = created.id;
+      survival.addItem(paintingItemName(id), 1);
+    }
+    hooks.pauseForPanel();
+    hud.showMenu(false);
+    paintingPanel.show(id, paintings.get(id)!.pixels, `画 #${id}`);
+    hooks.markDirty();
+  }
+
+  function closePaintingTable() {
+    paintingPanel.hide();
+    hud.updateHotbar();
+    hooks.resume();
+    hooks.markDirty();
+  }
+
   // ---- 摄影模式：接管相机 / 覆盖层 / 同帧导出；世界系统继续跑，玩家单独冻结 ----
   const photo = new PhotoMode({
     engine,
@@ -373,6 +430,29 @@ export function buildPanels(deps: PanelDeps): PanelParts {
   events.on('furnace:open', (p) => openFurnace(p as { x: number; y: number; z: number }));
   events.on('trade:open', (p) => openTrade(p as { entityId: number; kind: 'villager' | 'trader' }));
   events.on('campfire:open', ({ x, y, z }) => openCampfire(x, y, z));
+  events.on('painting:open', () => openPaintingTable());
+
+  // 画的支撑方块被破坏（挖掘 / 爆炸统一走 block:break）→ 画从墙上掉下来
+  events.on('block:break', ({ x, y, z }) => {
+    const hanging = paintings.onSupport(x, y, z);
+    if (hanging.length === 0) return;
+    for (const p of hanging) {
+      const place = p.place;
+      if (!place || !paintings.unplace(p.id)) continue;
+      if (survival.isSurvival) {
+        drops.spawn(
+          `item:${paintingItemName(p.id)}`,
+          1,
+          place.x + 0.5,
+          place.y + 0.2,
+          place.z + 0.5,
+          `painting:${p.id}`,
+        );
+      }
+      events.emit('painting:remove', { id: p.id, x: place.x, y: place.y, z: place.z });
+    }
+    hooks.markDirty();
+  });
 
   // 熔炉被挖掉（玩家破坏 / 爆炸统一走 block:break）→ 释放方块实体并把三槽内容掉出
   events.on('block:break', ({ x, y, z, block }) => {
@@ -396,7 +476,7 @@ export function buildPanels(deps: PanelDeps): PanelParts {
   });
 
   // ---- 农夫乐事：砧板 / 汤锅宿主（toast + 音效 + 事件 + 脏标记）----
-  const labelOf = (item: string) => ITEMS[item]?.label ?? item;
+  const labelOf = (item: string) => itemDef(item)?.label ?? item;
   const kitchenHost: KitchenHost = {
     use(kind, x, y, z, stack) {
       if (kind === 'board') {

@@ -10,7 +10,7 @@ import { clamp } from '../core/types';
 import { CookingPots } from '../player/cooking';
 import type { HotbarState } from '../player/player';
 import { Smelting } from '../player/smelting';
-import { ITEMS, type Stack, SurvivalState } from '../player/survival';
+import { itemDef, type Stack, SurvivalState } from '../player/survival';
 import type { BootstrapCtx } from './ctx';
 import type { LaunchState } from './launch';
 import type { WorldParts } from './world';
@@ -51,7 +51,7 @@ export function buildSurvival(ctx: BootstrapCtx, worldParts: WorldParts, launch:
       if (slot.kind === 'block' && typeof slot.id === 'number' && slot.id > 0 && registry.get(slot.id).id === slot.id) {
         return { kind: 'block' as const, id: slot.id };
       }
-      if (slot.kind === 'item' && typeof slot.id === 'string' && ITEMS[slot.id]) {
+      if (slot.kind === 'item' && typeof slot.id === 'string' && itemDef(slot.id)) {
         return { kind: 'item' as const, id: slot.id };
       }
       return null;

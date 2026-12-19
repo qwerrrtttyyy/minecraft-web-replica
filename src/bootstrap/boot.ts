@@ -120,6 +120,7 @@ export async function boot(): Promise<void> {
     qualityGovernor: base.qualityGovernor,
     particles: base.particles,
     flowerParticles: systemParts.flowerParticles,
+    paintingIcons: systemParts.paintingIcons,
     chunks: worldParts.chunks,
     sky: worldParts.sky,
     player: entityParts.player,
@@ -168,6 +169,8 @@ export async function boot(): Promise<void> {
     cooking: survivalParts.cooking,
     drops: entityParts.drops,
     entities: entityParts.entities,
+    paintings: entityParts.paintings,
+    paintingRenderer: systemParts.paintingRenderer,
     sound: base.sound,
     events: base.services.events,
     hud: hudBundle.hud,
@@ -191,6 +194,7 @@ export async function boot(): Promise<void> {
     state,
     cmd,
     wasm,
+    paintings: entityParts.paintings,
   });
   session.applyLandscape = landscape.apply;
 

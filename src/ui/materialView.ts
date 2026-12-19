@@ -9,24 +9,24 @@
 
 import type { TextureAtlas } from '../gfx/atlas';
 import type { MaterialId } from '../player/crafting';
-import { ITEMS } from '../player/survival';
+import { itemDef } from '../player/survival';
 import type { BlockRegistry } from '../world/blocks';
 
 /** 材料显示名：`item:` 前缀 / 裸物品名 / 方块名 三种写法都能给出中文标签 */
 export function materialLabel(material: MaterialId, registry: BlockRegistry): string {
-  if (material.startsWith('item:')) return ITEMS[material.slice(5)]?.label ?? material;
-  return registry.byNameGet(material)?.label ?? ITEMS[material]?.label ?? material;
+  if (material.startsWith('item:')) return itemDef(material.slice(5))?.label ?? material;
+  return registry.byNameGet(material)?.label ?? itemDef(material)?.label ?? material;
 }
 
 /** 材料图标 DataURL：方块用等距图，物品用扁平精灵；解析失败返回空串由调用方兜底 */
 export function materialIcon(material: MaterialId, atlas: TextureAtlas, registry: BlockRegistry, size = 48): string {
   if (material.startsWith('item:')) {
-    const item = ITEMS[material.slice(5)];
+    const item = itemDef(material.slice(5));
     return item ? atlas.itemIcon(item.tile, size).toDataURL() : '';
   }
   const def = registry.byNameGet(material);
   if (def) return atlas.icon(def, size).toDataURL();
   // 裸物品名（熔炼产物 / 燃料 / 掉落表）
-  const item = ITEMS[material];
+  const item = itemDef(material);
   return item ? atlas.itemIcon(item.tile, size).toDataURL() : '';
 }

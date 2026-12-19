@@ -48,16 +48,17 @@ export const ATLAS_CAPACITY = 4096;
 /** 图集最低剩余格数（镜像 `ATLAS_MIN_FREE_TILES`） */
 export const ATLAS_MIN_FREE_TILES = 1024;
 /**
- * 内置 + 内置插件已占用的图集格数基线（1.6.9 实测：内置 464 + 插件植物 36）。
+ * 内置 + 内置插件已占用的图集格数基线（1.6.9-alpha.2 实测：内置 468 + 插件植物 36）。
  *
  * 只能写死：真实值要实例化 `TextureAtlas`（需要 canvas），静态脚本拿不到。
  * 取**偏大**的保守口径——低估会让门禁放行超限的 mod，高估只会让门禁更严。
  * 1.6.8「铜矿工艺与青铜时代」追加 32 张纹理（18 方块 + 青铜锭 + 9 青铜装备 + 4 铜工具图标），
  * 内置从 369 涨到 401；1.6.9「农夫乐事」再追加 43 张（21 方块面 + 22 物品图标）涨到 444；
  * 原版体验还原工程追加 20 张（床 3 + 农作物 / 瓜 / 收获物 17）涨到 464；
- * 插件植物 28 + 飘摇植物 8 按 36 全额计入。
+ * 1.6.9-alpha.2「绘画台」追加 4 张（绘画台顶面 / 侧面 + 画布 + 画物品图标）涨到 468；
+ * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 504）。
  */
-export const ATLAS_USED_TILES_BASELINE = 500;
+export const ATLAS_USED_TILES_BASELINE = 504;
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;
