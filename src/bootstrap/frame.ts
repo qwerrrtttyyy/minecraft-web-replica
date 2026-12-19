@@ -78,6 +78,32 @@ export function registerFrameSystems(deps: FrameDeps): void {
   // AI 每帧帧上下文复用对象（AIService.update 只读取、不持有）：避免每帧新建字面量
   const aiFrameCtx = { playerPos: player.pos, daylight: 1, playerDead: false };
 
+  // 实体帧上下文 / 种群刷新参数复用对象（EntityManager.update / maintainPopulation 均只同步读取、
+  // 不持有）：与上方 aiFrameCtx 同理，省去每帧新建字面量与闭包。可变字段在调用点逐帧刷新。
+  const entityFrameCtx = {
+    playerPos: player.pos,
+    daylight: 1,
+    playerDead: false,
+    playing: true,
+    hurtPlayer: (amount: number, cause: string, kind?: 'attack') => survival.damage(amount, cause, true, kind),
+    explode: (x: number, y: number, z: number, radius: number) => session.explode(x, y, z, radius),
+  };
+  const titleEntityFrameCtx = {
+    playerPos: player.pos,
+    daylight: 1,
+    playerDead: true,
+    playing: false,
+    hurtPlayer: () => false,
+    explode: () => {},
+  };
+  const populationOpts = {
+    survival: true,
+    daylight: 1,
+    flowerAt: (x: number, y: number, z: number) => botany.isFlowerAt(x, y, z),
+    wet: false,
+    biomeAt: (x: number, z: number) => generator.columnInfo?.(x, z)?.biome ?? 'ocean',
+  };
+
   // ---- 标题电影镜头 ----
   const cinematic = (t: number) => {
     const c = player.pos;
@@ -205,14 +231,10 @@ export function registerFrameSystems(deps: FrameDeps): void {
           aiFrameCtx.daylight = sky.daylight;
           aiFrameCtx.playerDead = survival.dead;
           aiService.update(dt, aiFrameCtx);
-          entities.update(dt, {
-            playerPos: player.pos,
-            daylight: sky.daylight,
-            playerDead: survival.dead,
-            playing: session.mode === 'playing',
-            hurtPlayer: (amount, cause, kind) => survival.damage(amount, cause, true, kind),
-            explode: (x, y, z, radius) => session.explode(x, y, z, radius),
-          });
+          entityFrameCtx.playerPos = player.pos;
+          entityFrameCtx.daylight = sky.daylight;
+          entityFrameCtx.playerDead = survival.dead;
+          entities.update(dt, entityFrameCtx);
           // 篮球走近自动拾取（倒序原地遍历：despawn 会删除元素，倒序不受索引位移影响）
           const entityList = entities.entities;
           for (let ei = entityList.length - 1; ei >= 0; ei--) {
@@ -230,13 +252,10 @@ export function registerFrameSystems(deps: FrameDeps): void {
             if (picked) hud.toast('篮球已收回');
             services.events.emit('basketball:pickup', { x, y, z });
           }
-          entities.maintainPopulation(dt, player.pos, {
-            survival: survival.isSurvival,
-            daylight: sky.daylight,
-            flowerAt: (x, y, z) => botany.isFlowerAt(x, y, z),
-            wet: weather.current.form !== 'none',
-            biomeAt: (x, z) => generator.columnInfo?.(x, z)?.biome ?? 'ocean',
-          });
+          populationOpts.survival = survival.isSurvival;
+          populationOpts.daylight = sky.daylight;
+          populationOpts.wet = weather.current.form !== 'none';
+          entities.maintainPopulation(dt, player.pos, populationOpts);
           for (let ti = tntList.length - 1; ti >= 0; ti--) {
             const tnt = tntList[ti];
             tnt.update(dt);
@@ -259,14 +278,9 @@ export function registerFrameSystems(deps: FrameDeps): void {
       } else if (session.mode === 'title') {
         cinematic(t);
         if (worldSimulationPolicy.simulateWorldSystems) {
-          entities.update(dt, {
-            playerPos: player.pos,
-            daylight: sky.daylight,
-            playerDead: true,
-            playing: false,
-            hurtPlayer: () => false,
-            explode: () => {},
-          });
+          titleEntityFrameCtx.playerPos = player.pos;
+          titleEntityFrameCtx.daylight = sky.daylight;
+          entities.update(dt, titleEntityFrameCtx);
         }
       }
     },

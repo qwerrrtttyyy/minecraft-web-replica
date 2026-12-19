@@ -97,14 +97,19 @@ export function scanHeatSources(
   // registry.get(id).name 的 Map 查找 + 字符串比较（非热源格是绝大多数）。
   const fireId = registry.byNameGet('fire')?.id;
   const campfireId = registry.byNameGet('campfire')?.id;
+  // 遍历顺序：x / z 在外、y 在内。y 不改变区块列，把 y 放最内层可让 World.chunkAt 的
+  // 单条目区块缓存（见 world.ts）在整条 y 列上命中，避免逐格换列触发 chunkKey 字符串构造 + Map 哈希。
+  // 扫描集合与命中结果不变，仅 onFound 的调用顺序不同。
   for (let dx = -r; dx <= r; dx++) {
-    for (let dy = -v; dy <= v; dy++) {
-      const y = y0 + dy;
-      if (y < 0) continue;
-      for (let dz = -r; dz <= r; dz++) {
-        const id = world.getBlock(x0 + dx, y, z0 + dz);
+    const x = x0 + dx;
+    for (let dz = -r; dz <= r; dz++) {
+      const z = z0 + dz;
+      for (let dy = -v; dy <= v; dy++) {
+        const y = y0 + dy;
+        if (y < 0) continue;
+        const id = world.getBlock(x, y, z);
         if (id === AIR) continue;
-        if (id === fireId || id === campfireId) onFound(x0 + dx, y, z0 + dz);
+        if (id === fireId || id === campfireId) onFound(x, y, z);
       }
     }
   }

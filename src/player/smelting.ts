@@ -200,6 +200,7 @@ export class Smelting {
 
   /** 是否存在任意正在燃烧的熔炉（供逐格热源探测做廉价预筛：无炉在烧时直接跳过查表） */
   get hasBurning(): boolean {
+    if (this.cells.size === 0) return false;
     for (const c of this.cells.values()) if (c.burn > 0) return true;
     return false;
   }
