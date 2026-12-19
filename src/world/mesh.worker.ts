@@ -1,5 +1,6 @@
 import { CHUNK_SIZE, SECTION_HEIGHT, WORLD_HEIGHT } from '../core/types';
 import { blockIdSource, DefaultGenerator } from './generator';
+import { initColumnLight, type LightTables } from './lightColumn';
 import { meshChunk } from './mesher';
 import { type MeshConfig, packMesh, type WorkerRequest, type WorkerResponse } from './meshTypes';
 import { SnapshotMeshSource } from './snapshotSource';
@@ -14,8 +15,10 @@ let config: MeshConfig | null = null;
 /** config 下发前到达的 mesh 请求先排队：运行期重建 Worker 池时不再报「配置未就绪」 */
 const queued: Extract<WorkerRequest, { type: 'mesh' }>[] = [];
 
-// ---- 地形生成（只算 data；光照初始化由主线程 initChunk 完成）----
+// ---- 地形生成（只算 data + 列内光照；跨块 BFS 由主线程完成）----
 let generator: DefaultGenerator | null = null;
+/** 光照列扫描的属性表（随 genConfig 下发，与主线程 buildLightTables 同源） */
+let lightTables: LightTables | null = null;
 /** genConfig 初始化失败标记：后续 gen 请求直接报错退回，不再无限排队 */
 let genFailed = false;
 /** genConfig 下发 / 初始化完成前到达的 gen 请求先排队，语义与 mesh 队列一致 */
@@ -75,12 +78,24 @@ const runMesh = (msg: Extract<WorkerRequest, { type: 'mesh' }>) => {
   }
 };
 
-/** 跑一次地形生成：整块 data 转移回主线程，不在 Worker 内保留区块状态 */
+/** 跑一次地形生成：整块 data 转移回主线程，列内光照也在这里算完一并回传 */
 const runGen = (msg: Extract<WorkerRequest, { type: 'gen' }>) => {
   try {
     // 16 位方块 id：整列 16×16×256 = 65536 格 → 128KB
     const data = new Uint16Array(CHUNK_SIZE * CHUNK_SIZE * WORLD_HEIGHT);
     generator!.generateChunk(msg.cx, msg.cz, data);
+    // 光照初始化里与邻居无关的三步（天空光列 / 列内种子 / 方块光种子）在这里算，
+    // 主线程只做跨块种子与 BFS：这部分是「每列固定开销」里最贵的一块。
+    const light = lightTables ? initColumnLight(data, msg.cx, msg.cz, lightTables) : undefined;
+    const transfer: ArrayBuffer[] = [data.buffer as ArrayBuffer];
+    if (light) {
+      transfer.push(
+        light.sky.buffer as ArrayBuffer,
+        light.block.buffer as ArrayBuffer,
+        light.skySeeds.buffer as ArrayBuffer,
+        light.blockSeeds.buffer as ArrayBuffer,
+      );
+    }
     post(
       {
         type: 'genResult',
@@ -90,8 +105,9 @@ const runGen = (msg: Extract<WorkerRequest, { type: 'gen' }>) => {
         cz: msg.cz,
         generation: msg.generation,
         data,
+        light,
       },
-      [data.buffer],
+      transfer,
     );
   } catch (err) {
     post({
@@ -117,6 +133,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
     return;
   }
   if (msg.type === 'genConfig') {
+    lightTables = msg.config.light;
     try {
       // Worker 内没有 BlockRegistry / WASM 后端：JS 噪声参考与主线程逐位等价
       generator = new DefaultGenerator(msg.config.seed, blockIdSource(msg.config.ids), msg.config.options);
