@@ -288,6 +288,12 @@ export const SUITES = [
     label: 'PR-2 弓蓄力曲线 / 初速伤害映射 / 雪球物品与配方',
   },
   { id: 'smelting', group: 'gameplay', cmd: 'npm run test:smelting', label: '熔炉烧炼' },
+  {
+    id: 'painting',
+    group: 'gameplay',
+    cmd: 'npm run test:painting',
+    label: '绘画台与画：像素算子 / RLE 存档 / 画仓库 / 射线拾取 / 配方 / 存档校验',
+  },
 
   // ---- 7. 浏览器实景（整组必须在同一个 xvfb-run 会话内）----
   { id: 'smoke', group: 'browser', cmd: 'npm run test:smoke', label: '桌面 + 移动端冒烟 125 项' },

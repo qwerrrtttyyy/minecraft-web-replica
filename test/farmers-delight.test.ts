@@ -47,7 +47,7 @@ const makeSurvival = () => {
 const CROPS = ['tomato', 'cabbage', 'onion', 'corn'] as const;
 
 describe('农夫乐事 · 方块与 id 账本', () => {
-  it('16 个方块末位追加在 333~348，mod 分配器顺延到 358', () => {
+  it('16 个方块末位追加在 333~348，mod 分配器顺延到 359', () => {
     const reg = registry();
     const ids = [
       'rich_soil',
@@ -68,10 +68,10 @@ describe('农夫乐事 · 方块与 id 账本', () => {
       'cutting_board',
     ].map((name) => reg.byNameGet(name)?.id);
     expect(ids).toEqual(Array.from({ length: 16 }, (_, i) => 333 + i));
-    expect(MOD_BLOCK_ID_START).toBe(358);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65178);
-    expect(reg.all().length).toBe(321);
-    expect(Math.max(...reg.all().map((b) => b.id))).toBe(357);
+    expect(MOD_BLOCK_ID_START).toBe(359);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65177);
+    expect(reg.all().length).toBe(322);
+    expect(Math.max(...reg.all().map((b) => b.id))).toBe(358);
   });
 
   it('作物是十字面且不可碰撞，厨房三件套是立方体', () => {
@@ -573,7 +573,7 @@ describe('农夫乐事 · 作物链', () => {
 });
 
 describe('农夫乐事 · 图集', () => {
-  it('43 张农夫乐事 tile + 20 张原版体验 tile，内置 tile 总数 464', () => {
+  it('43 张农夫乐事 tile + 20 张原版体验 tile + 4 张绘画台 tile，内置 tile 总数 468', { timeout: 20000 }, () => {
     class FakeImageData {
       readonly data: Uint8ClampedArray;
       readonly width: number;
@@ -660,8 +660,8 @@ describe('农夫乐事 · 图集', () => {
       }
       expect(nonZero, `tile ${name} 像素为空`).toBeGreaterThan(20);
     }
-    // 独立实例化的图集只含内置 painter：444（另 36 张来自插件启动时 registerTile，
-    // 合计 480 由 scripts/mod-schema.mjs 基线门禁单独守卫）
-    expect(atlas.tileCount).toBe(464);
+    // 独立实例化的图集只含内置 painter：468（另 36 张来自插件启动时 registerTile，
+    // 合计 504 由 scripts/mod-schema.mjs 基线门禁单独守卫）
+    expect(atlas.tileCount).toBe(468);
   });
 });

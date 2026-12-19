@@ -10,6 +10,8 @@
 import { DESERT_BIOMES } from '../core/desertTuning';
 import { GEO } from '../core/tuning';
 import { FlowerParticles } from '../gfx/flowerParticles';
+import { PaintingIcons } from '../gfx/paintingIcons';
+import { PaintingRenderer } from '../gfx/paintingRenderer';
 import type { DamageKind } from '../services/plugins/extensions';
 import { altitudeColdPenalty } from '../world/altitude';
 import { AriditySystem } from '../world/aridity';
@@ -56,6 +58,8 @@ export interface SystemParts {
   wind: WindSystem;
   botany: Botany;
   flowerParticles: FlowerParticles;
+  paintingRenderer: PaintingRenderer;
+  paintingIcons: PaintingIcons;
   geoQueue: GeoWriteQueue;
   /** 瞬时水面坐标（geo 消退时写回 air） */
   geoTransient: GeoWrite[];
@@ -297,6 +301,15 @@ export function buildSystems(
     isPlayerBusy: hooks.isPlayerBusy,
   });
 
+  // ---- 画（1.6.10）：单 draw call 渲染器 + 物品图标缓存 ----
+  const paintingRenderer = new PaintingRenderer({
+    scene: ctx.engine.scene,
+    store: entityParts.paintings,
+    world,
+    daylight: () => sky.daylight,
+  });
+  const paintingIcons = new PaintingIcons(entityParts.paintings);
+
   return {
     fire,
     warmth,
@@ -313,6 +326,8 @@ export function buildSystems(
     wind,
     botany,
     flowerParticles,
+    paintingRenderer,
+    paintingIcons,
     geoQueue,
     geoTransient,
     geoDamageAcc,

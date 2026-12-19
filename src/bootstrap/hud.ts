@@ -26,6 +26,7 @@ import type { EntityManager } from '../entity/entity';
 import type { FallingSystem } from '../entity/falling';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { FlowerParticles } from '../gfx/flowerParticles';
+import type { PaintingIcons } from '../gfx/paintingIcons';
 import type { Particles } from '../gfx/particles';
 import type { PostFX } from '../gfx/postFx';
 import type { QualityGovernor } from '../gfx/qualityGovernor';
@@ -116,6 +117,7 @@ export interface HudDeps {
   qualityGovernor: QualityGovernor;
   particles: Particles;
   flowerParticles: FlowerParticles;
+  paintingIcons: PaintingIcons;
   chunks: ChunkManager;
   sky: Sky;
   player: Player;
@@ -268,6 +270,7 @@ export function buildHud(deps: HudDeps): HudBundle {
     qualityGovernor,
     particles,
     flowerParticles,
+    paintingIcons,
     chunks,
     sky,
     player,
@@ -707,6 +710,15 @@ export function buildHud(deps: HudDeps): HudBundle {
     onResetBindings: () => input.resetBindings(),
     isSurvival: () => survival.isSurvival,
     getCount: (s) => survival.countStack(s),
+    // 画的图标按像素实时绘制（带版本缓存）；背包里的画也要列进方块库，否则取不回快捷栏
+    itemIconUrl: (name) => paintingIcons.url(name, 48),
+    extraItems: () => {
+      const out: string[] = [];
+      for (const [key, count] of survival.inventory) {
+        if (count > 0 && key.startsWith('i:painting:')) out.push(key.slice(2));
+      }
+      return out;
+    },
   });
 
   hud.setSound(settings.sound);

@@ -17,14 +17,21 @@ import { AIR, type BlockDefinition, type BlockRegistry, needsSupport } from '../
 import type { Botany } from '../world/botany';
 import { COMPOST_VALUES, COMPOSTER_ID, harvestOf as composterHarvest, nextId as composterNext } from '../world/compost';
 import { rollDrops } from '../world/drops';
+import {
+  type PaintingFace,
+  type PaintingStore,
+  paintingIdOf,
+  paintingItemName,
+  raycastPaintings,
+} from '../world/paintings';
 import type { RayHit, World } from '../world/world';
 import { BED_BLOCK } from './bedRules';
 import { attackTimeOf, isCritical, knockbackOf } from './combatRules';
-import { INTERACTIVE_BLOCK } from './crafting';
+import { INTERACTIVE_BLOCK, PAINTING_TABLE_BLOCK } from './crafting';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
 import { heldToolId, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
 import { arrowDamageAt, arrowSpeedAt, drawScale } from './rangedRules';
-import { ITEMS, MAX_HUNGER, type Stack, type SurvivalState } from './survival';
+import { itemDef, MAX_HUNGER, type Stack, type SurvivalState } from './survival';
 import { isStuck, resolvePenetration, type SolidPredicate } from './unstuck';
 
 /** 快捷栏一格：方块或物品（生存模式会带数量） */
@@ -78,6 +85,13 @@ export class Player implements System, PhysicsBody {
   viewBob = true;
   target: RayHit | null = null;
   entityTarget: { entity: Entity; dist: number } | null = null;
+  /** 准星下的画 id（比它身后的方块更近时才有值）；画仓库由组装根注入 */
+  paintingTarget: number | null = null;
+  /** 上一帧准星到画的距离（与实体目标比较先后） */
+  private paintingDist = 0;
+  /** 上一帧准星到画的距离（与实体目标比较先后） */
+  /** 画仓库（挂墙 / 取下 / 射线拾取）；未注入时与无画的世界完全一致 */
+  paintings: PaintingStore | null = null;
   /**
    * 联机访客注入（v6）：返回准星下的**远端**目标（生物 netId + 位置）。
    * 命中时本地不做伤害结算，改为经 `onRemoteAttack` 上报宿主仲裁。
@@ -236,7 +250,7 @@ export class Player implements System, PhysicsBody {
 
   selectedItem() {
     const s = this.selectedStack();
-    return s && s.kind === 'item' ? (ITEMS[s.id as string] ?? null) : null;
+    return s && s.kind === 'item' ? (itemDef(s.id as string) ?? null) : null;
   }
 
   setHeldStack(stack: Stack | null) {
@@ -256,7 +270,7 @@ export class Player implements System, PhysicsBody {
       const heldScale = def.shape === 'cross' ? 0.34 : def.shape === 'candle' ? 0.42 : 0.3;
       this.heldMesh.scale.setScalar(heldScale);
     } else {
-      const item = ITEMS[stack.id as string];
+      const item = itemDef(stack.id as string);
       if (!item) return;
       this.heldMesh = new THREE.Mesh(this.atlas.makeItemGeometry(item.tile), this.heldMaterial);
       this.heldMesh.scale.setScalar(0.34);
@@ -549,6 +563,21 @@ export class Player implements System, PhysicsBody {
     this.eyePosition(this.tmpEye);
     this.viewDirection(this.tmpDir);
     this.target = this.world.raycast(this.tmpEye, this.tmpDir, REACH);
+    // 画挂在墙前面的空气格里：与方块射线比距离，谁近谁挡在前面
+    const pHit = this.paintings
+      ? raycastPaintings(
+          this.paintings,
+          this.tmpEye.x,
+          this.tmpEye.y,
+          this.tmpEye.z,
+          this.tmpDir.x,
+          this.tmpDir.y,
+          this.tmpDir.z,
+          REACH,
+        )
+      : null;
+    this.paintingDist = pHit ? pHit.dist : 0;
+    this.paintingTarget = pHit && (!this.target || pHit.dist <= this.target.dist) ? pHit.id : null;
     const eHit = this.entities.raycast(this.tmpEye, this.tmpDir, ENTITY_REACH);
     const blockDist = this.target ? this.target.dist : 999;
     this.entityTarget = eHit && eHit.dist < Math.min(blockDist, ENTITY_REACH) ? eHit : null;
@@ -569,6 +598,17 @@ export class Player implements System, PhysicsBody {
       this.swing();
       this.attackTimer = 0;
       this.onRemoteAttack?.(remoteTarget);
+    } else if (
+      input.breaking &&
+      this.paintingTarget !== null &&
+      (!this.entityTarget || this.paintingDist < this.entityTarget.dist)
+    ) {
+      // 画挡在墙前面：左键直接取下，不走挖掘计时，也不会误伤身后的墙
+      this.resetMining();
+      if (this.breakTimer <= 0) {
+        this.breakTimer = 0.24;
+        this.hitPainting();
+      }
     } else if (this.entityTarget && input.breaking) {
       // 命中篮球优先拍打（主理人拍板）：拍球覆盖攻击，且绝不破坏准星后的方块
       if (this.entityTarget.entity.type.id === 'basketball') this.patBasketball(this.entityTarget);
@@ -716,6 +756,25 @@ export class Player implements System, PhysicsBody {
       return;
     }
 
+    // 触屏轻点：准星下的画直接取下（与左键同口径）
+    if (this.paintings) {
+      const pHit = raycastPaintings(
+        this.paintings,
+        this.tmpEye.x,
+        this.tmpEye.y,
+        this.tmpEye.z,
+        this.tmpDir.x,
+        this.tmpDir.y,
+        this.tmpDir.z,
+        REACH,
+      );
+      if (pHit && (!blockHit || pHit.dist <= blockHit.dist)) {
+        this.paintingTarget = pHit.id;
+        this.hitPainting();
+        return;
+      }
+    }
+
     if (!this.survival.isSurvival) {
       this.breakBlock();
       return;
@@ -828,6 +887,10 @@ export class Player implements System, PhysicsBody {
     if (this.tryTrade()) return;
     // 厨房：对准砧板 / 汤锅时右键一律交给宿主（优先于放置 / 进食，避免把菜放到锅里）
     if (this.tryKitchen()) return;
+    // 绘画台：右键即开（不要求空手，手持画布时也能直接上台）
+    if (this.tryPaintingTable()) return;
+    // 手持画右键墙面：挂画
+    if (this.tryHangPainting()) return;
     const stack = this.selectedStack();
     // 插件（如护甲右键穿戴）可声明已处理，截断默认放置 / 进食流程
     if (stack && resolveUseItem(this.extensions, stack)) return;
@@ -1036,6 +1099,68 @@ export class Player implements System, PhysicsBody {
     return false;
   }
 
+  /**
+   * 右键绘画台 → 发出 painting:open，由组装根装配画板。
+   * 与工作台 / 熔炉不同，这里**不要求空手**：手持画布时也能直接上台。
+   */
+  private tryPaintingTable(): boolean {
+    const hit = this.target;
+    if (!hit || !this.survival.isSurvival) return false;
+    if (this.registry.get(hit.block).name !== PAINTING_TABLE_BLOCK) return false;
+    this.events.emit('painting:open', { x: hit.x, y: hit.y, z: hit.z });
+    this.swing();
+    return true;
+  }
+
+  /**
+   * 手持画右键竖直墙面 → 把画挂到墙前的空气格。
+   * 校验：画存在且未挂出、命中面是侧面、支撑方块实心、目标格不是实心且该朝向没有别的画。
+   */
+  private tryHangPainting(): boolean {
+    const stack = this.selectedStack();
+    if (!stack || stack.kind !== 'item' || !this.paintings) return false;
+    const id = paintingIdOf(stack.id as string);
+    if (id === null || !this.paintings.has(id) || this.paintings.get(id)!.place) return false;
+    const hit = this.target;
+    if (!hit || hit.ny !== 0 || !this.registry.isSolid(hit.block)) return false;
+    const x = hit.x + hit.nx;
+    const y = hit.y + hit.ny;
+    const z = hit.z + hit.nz;
+    if (y < 1 || y >= WORLD_HEIGHT) return false;
+    if (this.registry.get(this.world.getBlock(x, y, z)).solid) return false;
+    const face: PaintingFace | null =
+      hit.nx === 1 ? 0 : hit.nx === -1 ? 1 : hit.nz === 1 ? 2 : hit.nz === -1 ? 3 : null;
+    if (face === null || this.paintings.at(x, y, z, face)) return false;
+    if (this.survival.isSurvival && !this.survival.has(stack, 1)) return false;
+    if (!this.paintings.place(id, x, y, z, face)) return false;
+    if (!this.survival.consume(stack, 1)) {
+      this.paintings.unplace(id); // 扣物品失败必须回滚，不能白挂
+      return false;
+    }
+    this.sound.place('wood');
+    this.swing();
+    this.events.emit('painting:place', { id, x, y, z, face });
+    return true;
+  }
+
+  /** 取下准星下的画：生存模式掉出画本身，创造模式直接移除 */
+  private hitPainting(): void {
+    const id = this.paintingTarget;
+    if (id === null || !this.paintings) return;
+    const painting = this.paintings.get(id);
+    if (!painting?.place) return;
+    const { x, y, z } = painting.place;
+    if (!this.paintings.unplace(id)) return;
+    this.paintingTarget = null;
+    this.swing();
+    this.sound.dig('wood', 0.8);
+    this.particles.burst(x + 0.5, y + 0.5, z + 0.5, [0.55, 0.38, 0.2], 8, 0.3, 1.2);
+    if (this.survival.isSurvival) {
+      this.dropManager?.spawn(`item:${paintingItemName(id)}`, 1, x + 0.5, y + 0.2, z + 0.5, `painting:${id}`);
+    }
+    this.events.emit('painting:remove', { id, x, y, z });
+  }
+
   /** 空手右键蓄能植物：采集花蜜 / 额外作物，植物保留并消耗能量 */
   private harvestPlant(): boolean {
     const hit = this.target;
@@ -1070,6 +1195,8 @@ export class Player implements System, PhysicsBody {
     if (y < 1 || y >= WORLD_HEIGHT) return false;
     const existing = this.registry.get(this.world.getBlock(x, y, z));
     if (existing.solid) return false;
+    // 画占着的空气格不能塞方块（画是独立渲染实体，塞进去会被方块挡住）
+    if (this.paintings && this.paintings.inCell(x, y, z).length > 0) return false;
     if (boxIntersectsBlock(this.pos, this.width, this.height, x, y, z)) return false;
     if (def.id === AIR) return false;
     if (needsSupport(def.shape) && !this.world.isSolidAt(x, y - 1, z)) return false;

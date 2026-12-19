@@ -59,6 +59,7 @@ export function registerFrameSystems(deps: FrameDeps): void {
     wind,
     botany,
     flowerParticles,
+    paintingRenderer,
     geoQueue,
     geoDamageAcc,
     applyGeoWrite,
@@ -299,6 +300,15 @@ export function registerFrameSystems(deps: FrameDeps): void {
           weather: weatherAt(launch.seed, sky.dayCount),
         });
       }
+    },
+  });
+  scheduler.add({
+    name: 'paintings',
+    phase: 'simulate',
+    priority: 4,
+    update: (dt) => {
+      // 事件驱动：没有画 / 没有变化时内部只做一次整数比较
+      paintingRenderer.update(dt);
     },
   });
   scheduler.add({

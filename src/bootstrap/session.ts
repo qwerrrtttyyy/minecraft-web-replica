@@ -31,6 +31,7 @@ import type { HUD } from '../ui/hud';
 import type { ColdWavePhase } from '../world/coldWave';
 import { clearTransientWrites, eruptionWrites, type GeoWrite, quakeWrites, tsunamiWrites } from '../world/geoHazards';
 import type { GeoPhase } from '../world/geology';
+import { isPaintingsSave, type PaintingStore } from '../world/paintings';
 import { normalizeWorldDescriptor, type WorldDescriptor } from '../world/planet';
 import type { WeatherKind } from '../world/weather';
 import type { BaseParts } from './base';
@@ -57,6 +58,7 @@ export interface SessionDeps {
   state: UiMutableState;
   cmd: HudCommands;
   wasm: import('../wasm/runtime').WasmRuntime;
+  paintings: PaintingStore;
 }
 
 export class GameSession {
@@ -72,6 +74,7 @@ export class GameSession {
   readonly cmd: HudCommands;
   readonly state: UiMutableState;
   readonly wasm: SessionDeps['wasm'];
+  readonly paintings: PaintingStore;
   readonly diagnostics: DiagnosticsBundle;
 
   mode: Mode = 'title';
@@ -111,8 +114,20 @@ export class GameSession {
   private readonly hudMiningInterval: number;
 
   constructor(deps: SessionDeps) {
-    const { base, launch, worldParts, survivalParts, entityParts, systemParts, hudBundle, panels, state, cmd, wasm } =
-      deps;
+    const {
+      base,
+      launch,
+      worldParts,
+      survivalParts,
+      entityParts,
+      systemParts,
+      hudBundle,
+      panels,
+      state,
+      cmd,
+      wasm,
+      paintings,
+    } = deps;
 
     this.base = base;
     this.launch = launch;
@@ -126,6 +141,7 @@ export class GameSession {
     this.cmd = cmd;
     this.state = state;
     this.wasm = wasm;
+    this.paintings = paintings;
     this.saved = launch.saved;
     this.gameMode = launch.gameMode;
     this.loadWarning = launch.loadWarning;
@@ -722,6 +738,7 @@ export class GameSession {
       botany: botany.serializeEcology(),
       furnaces: { v: 1, cells: smelting.serialize() },
       cookingPots: { v: 1, cells: this.survivalParts.cooking.serialize() },
+      paintings: this.paintings.serialize(),
       // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
       plugins: this.mode === 'title' ? this.saved?.plugins : this.collectPluginData(),
       savedAt: Date.now(),
@@ -782,6 +799,12 @@ export class GameSession {
       if (warnings.length > 0) {
         console.warn('[save] 导入降级：', warnings);
         sessionStorage.setItem('mc-ts-save-warnings', JSON.stringify(warnings));
+      }
+    }
+    if (normalized.paintings) {
+      // 画仓库字段为可选（绘画台与画，1.6.9），旧档缺省仍通过；条目非法即整份存档判坏
+      if (!isPaintingsSave(normalized.paintings)) {
+        console.warn('[save] 导入降级：无效的画仓库快照');
       }
     }
     await this.launch.provider.save(normalized);
@@ -1466,6 +1489,10 @@ export class GameSession {
       console.warn('[save] 汤锅降级：', potWarnings);
       const msg = `汤锅里有 ${degradedPots} 项材料未注册，已清空`;
       this.loadWarning = this.loadWarning ? `${this.loadWarning}；${msg}` : msg;
+    }
+    // 画仓库（绘画台与画，1.6.9）：与熔炉 / 汤锅同口径，旧档缺省即无画
+    if (saved?.paintings) {
+      this.paintings.restore(saved.paintings);
     }
   }
 

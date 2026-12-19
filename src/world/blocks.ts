@@ -94,17 +94,18 @@ export const AIR: BlockId = 0;
  * （风苇 307 … 风郁金香 314），315~332 为「铜矿工艺与青铜时代」
  * （`exposed_copper` 315 … `malachite_ore` 332），333~348 为「农夫乐事」
  * （`rich_soil` 333 … `cutting_board` 348），349~357 为「原版体验还原工程」
- * （床 349、胡萝卜 / 土豆 / 甜菜两阶段 350~355、西瓜藤与西瓜 356~357）——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 358（容量 65178）。
+ * （床 349、胡萝卜 / 土豆 / 甜菜两阶段 350~355、西瓜藤与西瓜 356~357），
+ * 358 为「绘画台与画」的 `painting_table`——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 359（容量 65177）。
  */
-export const MOD_BLOCK_ID_START = 358;
+export const MOD_BLOCK_ID_START = 359;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（358~65535，共 65178 个） */
+/** mod 方块槽位总数（359~65535，共 65177 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -1602,5 +1603,12 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
         { name: 'item:melon_seeds', min: 1, max: 2 },
       ],
     },
+  );
+  // 绘画台：右键打开 16×16 像素画板（画本身是独立渲染实体，不占方块 id / 朝向元数据）
+  cube(
+    'painting_table',
+    '绘画台',
+    { top: 'painting_table_top', bottom: 'painting_table_side', side: 'painting_table_side' },
+    { id: 358, hardness: 2, sound: 'wood' },
   );
 }
