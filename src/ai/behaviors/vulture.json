@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "root": {
+    "type": "action",
+    "name": "fly",
+    "nodeType": "Wander",
+    "speed": 1.6,
+    "idleMin": 2.5,
+    "idleMax": 4.5,
+    "walkMin": 3,
+    "walkMax": 5
+  },
+  "goals": {
+    "forage": {
+      "type": "action",
+      "name": "graze",
+      "nodeType": "EatGrass",
+      "duration": 2.5
+    },
+    "wander": {
+      "type": "action",
+      "name": "wander",
+      "nodeType": "Wander",
+      "speed": 1.6,
+      "idleMin": 2.5,
+      "idleMax": 4.5,
+      "walkMin": 3,
+      "walkMax": 5
+    }
+  }
+}

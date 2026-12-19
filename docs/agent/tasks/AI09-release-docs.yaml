@@ -1,0 +1,30 @@
+id: AI09
+title: 文档与版本收口——1.6.10-alpha.1 心智觉醒
+description: |
+  版本与文档同一批收口（RUNBOOK 铁律 1：版本 bump 与断言同步必须同 commit）：
+  - src/core/version.ts：VERSION = '1.6.10-alpha.1'（RELEASE 仍 v1）；package.json.version 同步；
+    README「当前非正式版」行同步
+  - CHANGELOG 顶部新增 [1.6.10-alpha.1] 心智觉醒（内容更新 / 兼容性 / 验证三段）
+  - docs/ARCHITECTURE.md 新增「实体 AI 五层架构」章节
+  - docs/TESTING.md 登记新测试组与断言数；docs/README.md 索引补充
+  - AGENTS.md 目录地图补 src/ai/ 分层说明与新测试组
+
+  CHANGELOG 需逐条写清修掉的 P1~P12。
+touch:
+  allow:
+    - src/core/version.ts
+    - package.json
+    - README.md
+    - AGENTS.md
+    - CHANGELOG.md
+    - docs/ARCHITECTURE.md
+    - docs/TESTING.md
+    - docs/README.md
+  deny:
+    - src/**
+    - test/**
+outputs:
+  - ai overhaul release: 版本三处同步为 1.6.10-alpha.1，check:version 绿
+  - ai overhaul release: CHANGELOG 含 [1.6.10-alpha.1] 心智觉醒章节并写清 P1~P12
+  - ai overhaul release: ARCHITECTURE / TESTING / README / AGENTS 同步且 check:docs 绿
+  - verify 全绿

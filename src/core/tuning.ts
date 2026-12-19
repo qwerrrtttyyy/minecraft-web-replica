@@ -1279,3 +1279,50 @@ export const GEO = {
   damageInterval: 1.2,
   damage: 1,
 } as const;
+
+/** 实体 AI 感知参数（1.6.10-alpha.1「心智觉醒」）。 */
+export const AI_PERCEPTION = {
+  /** 水平视野角（度）；实体无朝向信息时不限制视野 */
+  fovDeg: 120,
+  /** 垂直视野角（度） */
+  verticalFovDeg: 90,
+  /** 听觉基准半径（格） */
+  hearingRadius: 14,
+  /** 邻近实体采样半径（格） */
+  nearbyRadius: 8,
+  /** 感知刷新间隔（tick）：每 N tick 拉一次邻近实体快照 */
+  refreshTicks: 4,
+  /** 可跨越的高度差（格） */
+  stepHeight: 1,
+  /** 可承受的落差（格） */
+  maxFall: 3,
+  /** A* 单次展开上限（超限视为不可达，退化为直冲） */
+  pathMaxExpansions: 512,
+  /** 路径节点的到达半径（格） */
+  pathNodeRadius: 0.45,
+  /** 卡住判定：连续多少 tick 位移不足即视为卡住 */
+  stuckTicks: 12,
+  /** 卡住判定的位移阈值（格） */
+  stuckEpsilon: 0.05,
+  /** 每秒重规划次数上限 */
+  replanPerSecond: 2,
+} as const;
+
+/**
+ * 难度档系数（1.6.10-alpha.1）。
+ *
+ * normal 档对齐升级前的手感基线：敌对上限 4（= 旧 POPULATION.hostileCap）、
+ * 伤害 1、记忆 12 秒、攻击冷却 1 倍。
+ */
+export const AI_DIFFICULTY = {
+  peaceful: { vision: 0, hearing: 0, damage: 0, hostileCap: 0, memoryTtl: 0, attackCooldown: 1 },
+  easy: { vision: 14, hearing: 10, damage: 0.75, hostileCap: 2, memoryTtl: 8, attackCooldown: 1.1 },
+  normal: { vision: 24, hearing: 14, damage: 1, hostileCap: 4, memoryTtl: 12, attackCooldown: 1 },
+  hard: { vision: 32, hearing: 20, damage: 1.25, hostileCap: 7, memoryTtl: 18, attackCooldown: 0.9 },
+} as const;
+
+/** 难度档名。 */
+export type Difficulty = keyof typeof AI_DIFFICULTY;
+
+/** 生物跳跃初速（格 / 秒）：与玩家跳跃量级一致，够跨 1 格高差。 */
+export const AI_JUMP_VELOCITY = 8.4;

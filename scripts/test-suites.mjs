@@ -60,6 +60,13 @@ export const SUITES = [
   { id: 'drop', group: 'kernel', cmd: 'npm run test:drop', label: '掉落物纯逻辑' },
   { id: 'ai-vitest', group: 'kernel', cmd: 'npm run test:ai:vitest', label: '实体 AI Vitest' },
   { id: 'ai-cjs', group: 'kernel', cmd: 'npm run test:ai', label: '旧 CJS AI 回归（对照）' },
+  {
+    id: 'ai-overhaul',
+    group: 'kernel',
+    cmd: 'npm run test:ai:overhaul',
+    label: '实体 AI 五层回归（感知 / 记忆 / 寻路 / 目标 / 战斗 / 行为树 v2 / 服务 / 难度）',
+  },
+  { id: 'ai-perf', group: 'kernel', cmd: 'npm run test:ai:perf', label: 'AI 帧预算守卫' },
   { id: 'wasm', group: 'kernel', cmd: 'npm run test:wasm', label: 'WASM ABI / 等价性 / 权限' },
   { id: 'wasm-choice', group: 'kernel', cmd: 'npm run test:wasm-choice', label: 'WASM 后端选择' },
   { id: 'wasm-install-decision', group: 'kernel', cmd: 'npm run test:wasm-install-decision', label: 'WASM 安装决策' },

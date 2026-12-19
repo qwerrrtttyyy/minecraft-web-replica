@@ -113,3 +113,28 @@ export class RandomSelector extends Node {
     for (const c of this.children) c.reset();
   }
 }
+
+/**
+ * 目标选择器（v2）：按目标层写入黑板的 'goal' 选择对应子树。
+ *
+ * 没有匹配分支时走 fallback；都没有则 Failure。
+ * 子树各自维护运行时状态，切换目标时不会丢失正在执行的子节点状态。
+ */
+export class GoalSelector extends Node {
+  constructor(
+    private readonly branches: Record<string, Node>,
+    private readonly fallback?: Node,
+  ) {
+    super();
+  }
+  tick(ctx: TickContext): NodeStatus {
+    const goal = ctx.blackboard.get<string>('goal');
+    const node = (goal ? this.branches[goal] : undefined) ?? this.fallback;
+    if (!node) return NodeStatus.Failure;
+    return node.tick(ctx);
+  }
+  reset(): void {
+    for (const node of Object.values(this.branches)) node.reset();
+    this.fallback?.reset();
+  }
+}

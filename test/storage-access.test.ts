@@ -361,7 +361,9 @@ function listTsFiles(dir: string): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) out.push(...listTsFiles(full));
-    else if (entry.name.endsWith('.ts')) out.push(full);
+    // src 下现在同时有 .ts 与行为配置 .json（resolveJsonModule 会把它们带进程序），
+    // 扫描面自检要按「程序里实际包含的文件」口径统计，否则两端口径不一致会误报。
+    else if (entry.name.endsWith('.ts') || entry.name.endsWith('.json')) out.push(full);
   }
   return out;
 }

@@ -7,7 +7,7 @@ import type {
   QualityMode,
   RandomTickSpeed,
 } from '../core/options';
-import { COLD, WARMTH } from '../core/tuning';
+import { COLD, type Difficulty, WARMTH } from '../core/tuning';
 import { type BlockId, clamp, type GameMode } from '../core/types';
 import { ENGINE_NAME, PLUGIN_API_VERSION, RELEASE, VERSION } from '../core/version';
 import type { TextureAtlas } from '../gfx/atlas';
@@ -116,6 +116,8 @@ export interface HUDOptions {
   onVanillaUI: (v: boolean) => void;
   /** 3D 实验：密度场地形（创建世界页的默认地形选项） */
   onDensityTerrain: (v: boolean) => void;
+  /** 难度档：影响生物感知 / 伤害 / 数量（即时生效） */
+  onDifficulty: (v: Difficulty) => void;
   /** 3D 实验：导入 ZIP / PNG 材质包 */
   onTexturePackImport: (files: File[]) => void;
   /** 导出当前设置为 JSON 文本（设置页「导出设置」） */
@@ -211,6 +213,14 @@ const AUTOSAVE_CHOICES: { value: number; label: string }[] = [
   { value: 15, label: '15 秒' },
   { value: 30, label: '30 秒' },
 ];
+/** 难度档候选（对齐 AI_DIFFICULTY 的四档） */
+const DIFFICULTY_CHOICES: readonly { value: Difficulty; label: string }[] = [
+  { value: 'peaceful', label: '和平' },
+  { value: 'easy', label: '简单' },
+  { value: 'normal', label: '普通' },
+  { value: 'hard', label: '困难' },
+];
+
 /** 实验性玩法「随机刻速度」候选档位（对齐原版 /gamerule randomTickSpeed 的语义） */
 const TICK_SPEED_CHOICES: { value: RandomTickSpeed; label: string }[] = [
   { value: 0, label: '暂停' },
@@ -340,6 +350,8 @@ export class HUD {
   private gravityRow?: HTMLButtonElement;
   private correctToolRow?: HTMLButtonElement;
   private fireSpreadRow?: HTMLButtonElement;
+  /** 难度档循环行 */
+  private difficultyRow?: HTMLButtonElement;
   private weatherRow?: HTMLButtonElement;
   private coldWaveRow?: HTMLButtonElement;
   private villageRow?: HTMLButtonElement;
@@ -1625,6 +1637,13 @@ export class HUD {
       this.syncOptions(this.opts.getOptions());
     });
     gamerules.appendChild(this.keepInvRow);
+    this.difficultyRow = this.cycleRow(
+      '难度',
+      DIFFICULTY_CHOICES,
+      () => this.opts.getOptions().difficulty,
+      (v) => this.opts.onDifficulty(v),
+    );
+    gamerules.appendChild(this.difficultyRow);
     this.mobSpawnRow = this.optionRow('生物生成', () => {
       this.opts.onMobSpawning(!this.opts.getOptions().doMobSpawning);
       this.syncOptions(this.opts.getOptions());
@@ -1873,6 +1892,7 @@ export class HUD {
       this.setRowVal(this.tickSpeedRow, choiceLabel(TICK_SPEED_CHOICES, o.randomTickSpeed), o.randomTickSpeed === 0);
     if (this.daylightRow) this.setRowVal(this.daylightRow, o.doDaylightCycle ? '开' : '关', !o.doDaylightCycle);
     if (this.keepInvRow) this.setRowVal(this.keepInvRow, o.keepInventory ? '开' : '关', !o.keepInventory);
+    if (this.difficultyRow) this.setRowVal(this.difficultyRow, choiceLabel(DIFFICULTY_CHOICES, o.difficulty));
     if (this.mobSpawnRow) this.setRowVal(this.mobSpawnRow, o.doMobSpawning ? '开' : '关', !o.doMobSpawning);
     if (this.cloudsRow) this.setRowVal(this.cloudsRow, o.showClouds ? '开' : '关', !o.showClouds);
     if (this.gravityRow) this.setRowVal(this.gravityRow, o.blockGravity ? '开' : '关', !o.blockGravity);

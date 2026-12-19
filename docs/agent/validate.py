@@ -666,6 +666,97 @@ CHECKS = [
         "W02：test:ranged 挂入 verify/verify:node",
         lambda: "test:ranged" in pkg_scripts() and (ROOT / "test/ranged.test.ts").exists() and "test:ranged" in verify_chain(),
     ),
+    # ---- 实体 AI 全面升级（AI00~AI09 / 1.6.10-alpha.1 心智觉醒）----
+    # 阶段 A（设计期）只断言「关键词在声明它的任务卡中出现」；
+    # 阶段 C（实现落地）已逐条收紧为真实符号检查：
+    # 文件存在 / 导出存在 / verify 链包含 / CHANGELOG 章节存在。
+    (
+        "ai overhaul tasks",
+        "AI00：实体 AI 升级十张任务卡齐备（AI00~AI09）",
+        lambda: len(list((ROOT / "docs/agent/tasks").glob("AI0*.yaml"))) >= 10
+        and "ai overhaul tasks" in read("docs/agent/tasks/AI00-validator.yaml"),
+    ),
+    (
+        "ai overhaul spec",
+        "AI00：设计规格存在且含「决策记录」与「验收标准」",
+        lambda: (ROOT / "docs/superpowers/specs/2026-12-06-entity-ai-overhaul-design.md").exists()
+        and "决策记录" in read("docs/superpowers/specs/2026-12-06-entity-ai-overhaul-design.md")
+        and "验收标准" in read("docs/superpowers/specs/2026-12-06-entity-ai-overhaul-design.md"),
+    ),
+    (
+        "ai overhaul plan",
+        "AI00：实施计划存在且含「Review Focus」与任务分解",
+        lambda: (ROOT / "docs/superpowers/plans/2026-12-06-entity-ai-overhaul.md").exists()
+        and "## Review Focus" in read("docs/superpowers/plans/2026-12-06-entity-ai-overhaul.md")
+        and "### Task 1" in read("docs/superpowers/plans/2026-12-06-entity-ai-overhaul.md"),
+    ),
+    (
+        "ai perception v2",
+        "AI01：感知层 v2（sensors.ts 快照类型 + Perception.sense + FOV / DDA 遮挡）",
+        lambda: (ROOT / "src/ai/sensors.ts").exists()
+        and "export interface SensorSnapshot" in read("src/ai/sensors.ts")
+        and "sense(" in read("src/ai/Perception.ts")
+        and "inFov(" in read("src/ai/Perception.ts")
+        and "blocked(" in read("src/ai/Perception.ts"),
+    ),
+    (
+        "ai memory",
+        "AI02：记忆层（memory.ts 导出 Memory，TTL 与置信度衰减）",
+        lambda: "export class Memory" in read("src/ai/memory.ts")
+        and "confidence" in read("src/ai/memory.ts"),
+    ),
+    (
+        "ai pathfinding",
+        "AI03：寻路与运动（pathfind.ts 导出 findPath，locomotion.ts 导出 Locomotion）",
+        lambda: "export function findPath" in read("src/ai/pathfind.ts")
+        and "export class Locomotion" in read("src/ai/locomotion.ts")
+        and "jumpRequested" in read("src/ai/locomotion.ts"),
+    ),
+    (
+        "ai goals",
+        "AI04：目标层（goals.ts 导出 scoreGoals / selectGoal）",
+        lambda: "export function scoreGoals" in read("src/ai/goals.ts")
+        and "export function selectGoal" in read("src/ai/goals.ts"),
+    ),
+    (
+        "ai combat",
+        "AI05：战斗升级（targeting.ts 导出 pickTarget，actions 含 ShootArrow / SeekShade）",
+        lambda: "export function pickTarget" in read("src/ai/targeting.ts")
+        and "export class ShootArrow" in read("src/ai/actions.ts")
+        and "export class SeekShade" in read("src/ai/actions.ts"),
+    ),
+    (
+        "ai difficulty",
+        "AI06：难度系统（tuning 导出 AI_DIFFICULTY，options 有 difficulty 字段）",
+        lambda: "export const AI_DIFFICULTY" in read("src/core/tuning.ts")
+        and "difficulty: Difficulty" in read("src/core/options.ts"),
+    ),
+    (
+        "ai tree v2",
+        "AI07：行为树 v2（goalSelector 复合节点 + schemaVersion 双 schema）",
+        lambda: "goalSelector" in read("src/ai/BehaviorTree.ts")
+        and "schemaVersion" in read("src/ai/BehaviorTree.ts")
+        and "export class GoalSelector" in read("src/ai/composites.ts"),
+    ),
+    (
+        "ai suite",
+        "AI08：测试组接入门禁（8 个新测试文件 + test:ai:overhaul / test:ai:perf 进 verify 链）",
+        lambda: all((ROOT / f"test/{n}.test.ts").exists() for n in (
+            "ai-perception", "ai-memory", "ai-pathfind", "ai-goals",
+            "ai-combat", "ai-tree-v2", "ai-service", "ai-difficulty",
+        ))
+        and "test:ai:overhaul" in pkg_scripts()
+        and "test:ai:overhaul" in verify_chain()
+        and "test:ai:perf" in verify_chain(),
+    ),
+    (
+        "ai overhaul release",
+        "AI09：版本与文档收口（版本三处一致 + CHANGELOG 有 1.6.10-alpha.1 章节）",
+        lambda: "VERSION = '1.6.10-alpha.1'" in read("src/core/version.ts")
+        and '"version": "1.6.10-alpha.1"' in read("package.json")
+        and "[1.6.10-alpha.1]" in read("CHANGELOG.md")
+        and "1.6.10-alpha.1" in read("README.md"),
+    ),
 ]
 
 

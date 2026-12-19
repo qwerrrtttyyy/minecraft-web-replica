@@ -126,6 +126,7 @@ export async function boot(): Promise<void> {
     player: entityParts.player,
     survival: survivalParts.survival,
     entities: entityParts.entities,
+    aiService: entityParts.aiService,
     falling: entityParts.falling,
     fire: systemParts.fire,
     weather: systemParts.weather,
