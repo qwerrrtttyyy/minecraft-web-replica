@@ -186,6 +186,24 @@ export class Smelting {
     return c;
   }
 
+  /**
+   * 只读探测：该坐标的熔炉是否正在燃烧（不创建也不缓存 cell）。
+   *
+   * 与 `cell()` 的关键区别是**不写入**：`cell()` 缺省会创建空 cell 并插入 `cells`。
+   * 逐格热源探测（温暖系统的立方扫描）若误用 `cell()`，会让 `cells` 随扫描坐标无限膨胀，
+   * 且每格多一次字符串键与对象分配——这正是温暖系统尖峰的来源。
+   */
+  heatAt(x: number, y: number, z: number): boolean {
+    const c = this.cells.get(this.keyOf(x, y, z));
+    return c !== undefined && c.burn > 0;
+  }
+
+  /** 是否存在任意正在燃烧的熔炉（供逐格热源探测做廉价预筛：无炉在烧时直接跳过查表） */
+  get hasBurning(): boolean {
+    for (const c of this.cells.values()) if (c.burn > 0) return true;
+    return false;
+  }
+
   /** 释放某坐标的熔炉状态（方块被挖掉时调用，返回其三槽内容供掉落） */
   take(x: number, y: number, z: number): (Slot | null)[] {
     const key = this.keyOf(x, y, z);

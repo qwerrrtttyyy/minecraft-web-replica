@@ -93,6 +93,10 @@ export function scanHeatSources(
   const z0 = Math.floor(cz);
   const r = Math.max(0, Math.floor(radius));
   const v = Math.max(0, Math.floor(vertical));
+  // 热源方块 id 预筛：热路径每拍扫 25×17×25 格，按 id 数值比较可省去逐格
+  // registry.get(id).name 的 Map 查找 + 字符串比较（非热源格是绝大多数）。
+  const fireId = registry.byNameGet('fire')?.id;
+  const campfireId = registry.byNameGet('campfire')?.id;
   for (let dx = -r; dx <= r; dx++) {
     for (let dy = -v; dy <= v; dy++) {
       const y = y0 + dy;
@@ -100,7 +104,7 @@ export function scanHeatSources(
       for (let dz = -r; dz <= r; dz++) {
         const id = world.getBlock(x0 + dx, y, z0 + dz);
         if (id === AIR) continue;
-        if (isHeatBlock(registry.get(id).name)) onFound(x0 + dx, y, z0 + dz);
+        if (id === fireId || id === campfireId) onFound(x0 + dx, y, z0 + dz);
       }
     }
   }
