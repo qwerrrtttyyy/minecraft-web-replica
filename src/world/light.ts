@@ -9,6 +9,7 @@ import {
   WORLD_HEIGHT,
 } from '../core/types';
 import { AIR } from './blocks';
+import { buildLightTables, type ColumnLightPre, initColumnLight, type LightTables } from './lightColumn';
 import type { Chunk, World } from './world';
 
 const CS = CHUNK_SIZE;
@@ -73,14 +74,39 @@ export class LightEngine {
    */
   private skyHead = 0;
   private blockHead = 0;
+  /** 列内光照表的缓存（与 Worker 侧 genConfig.light 同源） */
+  private lightTables: LightTables | null = null;
+  private lightTablesSize = -1;
+  /** 主线程补算列内光照时的复用缓冲（Worker 路径不存在这次分配） */
+  private readonly columnScratch = { sky: new Uint8Array(CS * CS * H), block: new Uint8Array(CS * CS * H) };
 
   constructor(
     private world: World,
     private budgetMs = 2,
   ) {}
 
-  /** 区块生成（含编辑差分）后初始化光照 */
-  initChunk(chunk: Chunk) {
+  /**
+   * 列内光照计算用的两张按 id 索引的表。注册表变化（插件注册方块）后自动重建，
+   * 与 Worker 侧 genConfig 里的同一张表保持同源。
+   */
+  private tables(): LightTables {
+    const defs = this.world.registry.all();
+    if (!this.lightTables || this.lightTablesSize !== defs.length) {
+      this.lightTables = buildLightTables(defs);
+      this.lightTablesSize = defs.length;
+    }
+    return this.lightTables;
+  }
+
+  /**
+   * 区块生成（含编辑差分）后初始化光照。
+   *
+   * 列内三步（天空光列 / 列内天空光种子 / 方块光种子）由纯函数 `initColumnLight` 负责：
+   * 生成 Worker 路径在 Worker 里算好随 genResult 回传（`pre`），主线程同步回退与
+   * 自定义生成器路径在这里就地补算 —— 两条路径共用同一份实现，数值逐位一致。
+   * 跨块三步（本块四条边的天空光种子、邻块边界种子、BFS 扩散）必须留在这里。
+   */
+  initChunk(chunk: Chunk, pre?: ColumnLightPre) {
     const x0 = chunk.cx * CS;
     const z0 = chunk.cz * CS;
     // 运行时 initChunk 只作用于全新区块（sky/block 缓冲为 0）。记录这一点，
@@ -88,76 +114,47 @@ export class LightEngine {
     // 重新初始化的情况，此时仍按完整 y 范围扫描，保持旧语义。
     const fresh = !chunk.lit;
 
-    // 1) 天空光列
-    let minLitY = H;
-    // 天空光种子上界：高于「最高地表 / 最高遮蔽起点」的格子全是 15，不可能产生种子。
-    // maxRoof 覆盖树冠 / 悬空结构下方的暗区，maxAttenY 覆盖树叶 / 水柱的竖向衰减。
-    let maxRoof = -1;
-    let maxAttenY = -1;
-    for (let lz = 0; lz < CS; lz++) {
-      for (let lx = 0; lx < CS; lx++) {
-        let level = 15;
-        let lowest = H;
-        let attenuated = false;
-        for (let y = H - 1; y >= 0; y--) {
-          const cost = this.columnCost(chunk.getBlockId(lx, y, lz));
-          if (cost >= 16) {
-            if (y > maxRoof) maxRoof = y;
-            break;
-          }
-          level -= cost;
-          if (level <= 0) break;
-          if (!attenuated && level < 15) {
-            attenuated = true;
-            if (y > maxAttenY) maxAttenY = y;
-          }
-          chunk.setSkyLight(lx, y, lz, level);
-          lowest = y;
-        }
-        if (lowest < minLitY) minLitY = lowest;
-      }
-    }
+    // 1) 天空光列 + 列内天空光种子 + 方块光种子（Worker 已算好就直接装填）
+    const col =
+      pre ?? initColumnLight(chunk.blockColumn(), chunk.cx, chunk.cz, this.tables(), fresh, this.columnScratch);
+    // 非全新区块保留「本次没重算」的旧光照，与逐格 setSkyLightAt 的旧语义一致
+    chunk.loadLight(col.sky, col.block, !fresh);
     chunk.lit = true;
+    for (let k = 0; k < col.skySeeds.length; k += 4) {
+      this.skyQ.push(col.skySeeds[k], col.skySeeds[k + 1], col.skySeeds[k + 2], col.skySeeds[k + 3]);
+    }
+    for (let k = 0; k < col.blockSeeds.length; k += 4) {
+      this.blockQ.push(col.blockSeeds[k], col.blockSeeds[k + 1], col.blockSeeds[k + 2], col.blockSeeds[k + 3]);
+    }
+    const { minLitY, maxRoof, maxAttenY } = col;
 
-    // 2) 天空光种子：只把影子边界放进队列
-    //    边界格若外侧没有更暗的已点亮邻居，推入也只会被立即丢弃，这里直接过滤。
-    //    四个邻居只查一次：边界格逐 y 调用时不再反复 getChunk（字符串 key + Map 哈希）。
+    // 2) 天空光种子·本块四条边：判据是「外侧已点亮的邻块格能否被照亮」，必须读邻块数据。
+    //    列内（含影子边界）的种子已经由 initColumnLight 算完，这里只补边。
+    //    与旧实现唯一差别：边格若同时是列内种子会被推两次，重复种子只多一次出队、
+    //    不改变 BFS 不动点（旧实现自己也依赖这个性质处理角格）。
     const nLeft = this.world.getChunk(chunk.cx - 1, chunk.cz);
     const nRight = this.world.getChunk(chunk.cx + 1, chunk.cz);
     const nBack = this.world.getChunk(chunk.cx, chunk.cz - 1);
     const nFront = this.world.getChunk(chunk.cx, chunk.cz + 1);
     // +1 是必要的：水柱顶格上方那一层仍可能向 level-2 的水面播种。
-    // 高于此层时本块每格都是 15，内部邻居不可能更暗；但这些格子仍可能是
-    // 「把光带进邻块侧面暗区（洞口 / 悬崖下）」的边界种子，所以上面只扫边。
     const interiorEnd = fresh ? Math.min(H - 1, Math.max(maxAttenY, maxRoof) + 1) : H - 1;
     for (let y = fresh ? minLitY : 0; y <= interiorEnd; y++) {
-      for (let lz = 0; lz < CS; lz++) {
-        for (let lx = 0; lx < CS; lx++) {
-          const level = chunk.getSkyLight(lx, y, lz);
-          if (level <= 1) continue;
-          const left = lx > 0 ? chunk.getSkyLight(lx - 1, y, lz) : 16;
-          const right = lx < CS - 1 ? chunk.getSkyLight(lx + 1, y, lz) : 16;
-          const back = lz > 0 ? chunk.getSkyLight(lx, y, lz - 1) : 16;
-          const front = lz < CS - 1 ? chunk.getSkyLight(lx, y, lz + 1) : 16;
-          const below = y > 0 ? chunk.getSkyLight(lx, y - 1, lz) : 16;
-          let seed =
-            left < level - 1 || right < level - 1 || back < level - 1 || front < level - 1 || below < level - 1;
-          // 更暗但不透光的邻居推入队列也会被 BFS 的 opacity>=16 丢弃，这里提前跳过。
-          // 大多数候选是「脚下是石头」的地表列，先查 below 通常一次就能否掉。
-          if (seed) {
-            seed =
-              (below < level - 1 && y > 0 && this.opacity(chunk.getBlockId(lx, y - 1, lz)) < 16) ||
-              (left < level - 1 && lx > 0 && this.opacity(chunk.getBlockId(lx - 1, y, lz)) < 16) ||
-              (right < level - 1 && lx < CS - 1 && this.opacity(chunk.getBlockId(lx + 1, y, lz)) < 16) ||
-              (back < level - 1 && lz > 0 && this.opacity(chunk.getBlockId(lx, y, lz - 1)) < 16) ||
-              (front < level - 1 && lz < CS - 1 && this.opacity(chunk.getBlockId(lx, y, lz + 1)) < 16);
-          }
-          // 边界格：只有能照亮外侧已点亮的邻居时才需要作为种子（角格两侧都查）
-          if (!seed && lx === 0) seed = this.borderSkyImprovesAt(nLeft, CS - 1, y, lz, level);
-          if (!seed && lx === CS - 1) seed = this.borderSkyImprovesAt(nRight, 0, y, lz, level);
-          if (!seed && lz === 0) seed = this.borderSkyImprovesAt(nBack, lx, y, CS - 1, level);
-          if (!seed && lz === CS - 1) seed = this.borderSkyImprovesAt(nFront, lx, y, 0, level);
-          if (seed) this.skyQ.push(x0 + lx, y, z0 + lz, level);
+      for (let i = 0; i < CS; i++) {
+        // 西边（lx=0）
+        let level = chunk.getSkyLight(0, y, i);
+        if (level > 1 && this.borderSkyImprovesAt(nLeft, CS - 1, y, i, level)) this.skyQ.push(x0, y, z0 + i, level);
+        // 东边（lx=CS-1）
+        level = chunk.getSkyLight(CS - 1, y, i);
+        if (level > 1 && this.borderSkyImprovesAt(nRight, 0, y, i, level)) {
+          this.skyQ.push(x0 + CS - 1, y, z0 + i, level);
+        }
+        // 北边（lz=0）
+        level = chunk.getSkyLight(i, y, 0);
+        if (level > 1 && this.borderSkyImprovesAt(nBack, i, y, CS - 1, level)) this.skyQ.push(x0 + i, y, z0, level);
+        // 南边（lz=CS-1）
+        level = chunk.getSkyLight(i, y, CS - 1);
+        if (level > 1 && this.borderSkyImprovesAt(nFront, i, y, 0, level)) {
+          this.skyQ.push(x0 + i, y, z0 + CS - 1, level);
         }
       }
     }
@@ -170,21 +167,6 @@ export class LightEngine {
           if (this.borderSkyImprovesAt(nRight, 0, y, i, 15)) this.skyQ.push(x0 + CS - 1, y, z0 + i, 15);
           if (this.borderSkyImprovesAt(nBack, i, y, CS - 1, 15)) this.skyQ.push(x0 + i, y, z0, 15);
           if (this.borderSkyImprovesAt(nFront, i, y, 0, 15)) this.skyQ.push(x0 + i, y, z0 + CS - 1, 15);
-        }
-      }
-    }
-
-    // 3) 方块光种子
-    for (let y = 0; y < H; y++) {
-      for (let lz = 0; lz < CS; lz++) {
-        for (let lx = 0; lx < CS; lx++) {
-          const id = chunk.getBlockId(lx, y, lz);
-          if (id === AIR) continue;
-          const emission = this.emission(id);
-          if (emission > 0) {
-            chunk.setBlockLight(lx, y, lz, emission);
-            this.blockQ.push(x0 + lx, y, z0 + lz, emission);
-          }
         }
       }
     }

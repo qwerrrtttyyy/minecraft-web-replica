@@ -72,6 +72,34 @@ describe('light', () => {
         setBlockLight(x, y, z, level) {
           this.block[(y * CS + z) * CS + x] = level;
         },
+        // 线性下标热路径（生产 Chunk 同形：索引换算由调用方步进）
+        blockIdAt(i) {
+          return data[i];
+        },
+        setSkyLightAt(i, level) {
+          this.sky[i] = level;
+        },
+        setBlockLightAt(i, level) {
+          this.block[i] = level;
+        },
+        get blockCellCount() {
+          return data.length;
+        },
+        // 列内光照计算 / 装载（生产 Chunk 的同一组接口）
+        blockColumn() {
+          return data;
+        },
+        loadLight(sky, block, preserve = false) {
+          if (!preserve) {
+            this.sky.set(sky);
+            this.block.set(block);
+            return;
+          }
+          for (let i = 0; i < this.sky.length; i++) {
+            if (sky[i] !== 0) this.sky[i] = sky[i];
+            if (block[i] !== 0) this.block[i] = block[i];
+          }
+        },
       };
       chunks.set(key(cx, cz), chunk);
       return chunk;
@@ -269,6 +297,44 @@ describe('light', () => {
     settleLight();
     ok('后生成的平地把光送进高崖洞口', cliff.sky[cliff.idx(0, 50, 8)] === 14, `got=${cliff.sky[cliff.idx(0, 50, 8)]}`);
     ok('洞口向内按距离衰减', cliff.sky[cliff.idx(3, 50, 8)] === 11, `got=${cliff.sky[cliff.idx(3, 50, 8)]}`);
+
+    // ---- Worker 预计算路径与主线程路径逐格等价 ----
+    // 生成 Worker 把「天空光列 / 列内种子 / 方块光种子」算好后随 genResult 回传，
+    // 主线程只做跨块种子与 BFS。这里用同一份地形在远处再建一片区域，中心区块走
+    // pre 路径，与上面主线程算完的 center 逐格比对。
+    {
+      const { initColumnLight, buildLightTables } = await import('../src/world/lightColumn');
+      const tables = buildLightTables(reg.all());
+      // 纯函数自检：平地没有影子边界；带「开了天窗的屋顶」才会产生列内天空光种子
+      const roof = makeChunk(60, 60);
+      for (let lx = 0; lx < CS; lx++) {
+        for (let lz = 0; lz < CS; lz++) {
+          if (lx === 8 && lz === 8) continue; // 天窗
+          roof.data[roof.idx(lx, SURFACE + 6, lz)] = stone;
+        }
+      }
+      const probe = initColumnLight(roof.blockColumn(), 60, 60, tables, true);
+      ok('屋顶下方产生列内天空光种子', probe.skySeeds.length > 0, `seeds=${probe.skySeeds.length / 4}`);
+      ok('屋顶上方仍是露天 15', probe.sky[roof.idx(8, SURFACE + 7, 8)] === 15);
+      roof.data[roof.idx(8, SURFACE + 2, 8)] = lantern;
+      ok('方块光种子随光源方块产出', initColumnLight(roof.blockColumn(), 60, 60, tables, true).blockSeeds.length > 0);
+      // 两块互不接触的原始地形：一片走主线程补算，一片中心区块走 Worker 预计算路径
+      const regionMain = [];
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) regionMain.push(makeChunk(80 + dx, 80 + dz));
+      const region = [];
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) region.push(makeChunk(40 + dx, 40 + dz));
+      const mainCenter = chunks.get(key(80, 80));
+      const preCenter = chunks.get(key(40, 40));
+      const pre = initColumnLight(preCenter.blockColumn(), 40, 40, tables, true);
+      for (const chunk of regionMain) light.initChunk(chunk);
+      for (const chunk of region) light.initChunk(chunk, chunk === preCenter ? pre : undefined);
+      settleLight();
+      let diff = 0;
+      for (let i = 0; i < preCenter.sky.length; i++) {
+        if (preCenter.sky[i] !== mainCenter.sky[i] || preCenter.block[i] !== mainCenter.block[i]) diff++;
+      }
+      ok('预计算路径与主线程路径逐格等价', diff === 0, `差异格=${diff}`);
+    }
 
     console.log(`PASS 光照回归：${passed} 组断言全部通过`);
 

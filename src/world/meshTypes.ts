@@ -1,5 +1,6 @@
 import type { BlockId } from '../core/types';
 import type { TerrainOptions } from './generator';
+import type { ColumnLightPre, LightTables } from './lightColumn';
 
 /**
  * 网格数据契约（主线程 / Worker 共享）。
@@ -262,11 +263,13 @@ export function packMesh(d: ChunkMeshData): { mesh: PackedMesh; transfer: ArrayB
 /**
  * 地形生成的最小配置：Worker 内没有 BlockRegistry / World，
  * 只靠「种子 + 方块名→id + 地形参数」即可复刻 DefaultGenerator。
+ * `light` 是光照列扫描需要的按 id 属性表（遮光代价 / 发光强度），与主线程同一份构建函数产出。
  */
 export interface GenConfig {
   seed: number;
   ids: Record<string, BlockId>;
   options: TerrainOptions;
+  light: LightTables;
 }
 
 export interface MeshRequest {
@@ -321,7 +324,7 @@ export interface MeshResult {
   snapshotBuffers: ArrayBuffer[];
 }
 
-/** 生成结果：只回传地形数据（120KB 级），天空光 / 方块光由主线程 initChunk 计算 */
+/** 生成结果：地形数据 + 列内光照（天空光列 / 列内种子 / 方块光种子），跨块 BFS 仍留主线程 */
 export interface GenResult {
   type: 'genResult';
   channel: 'gen';
@@ -331,6 +334,11 @@ export interface GenResult {
   generation: number;
   /** 16 位方块 id 整列数据（16×16×80 个元素 = 160KB） */
   data: Uint16Array;
+  /**
+   * 光照初始化的列内部分，生成 Worker 已按与主线程同一份纯函数算好。
+   * 主线程落地时只需装填 + 做跨块种子与 BFS；缺失（错误回退 / 旧消息）则整段补算。
+   */
+  light?: ColumnLightPre;
 }
 
 export type WorkerResponse =

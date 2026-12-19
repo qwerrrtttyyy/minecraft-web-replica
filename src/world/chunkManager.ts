@@ -14,12 +14,14 @@ import type { TextureAtlas } from '../gfx/atlas';
 import type { EventService } from '../services/events';
 import { resolveResidencyPolicy, selectEvictions } from './chunkRetention';
 import type { IWorldGenerator, TerrainOptions } from './generator';
+import { buildLightTables } from './lightColumn';
 import { packVertexLights, unpackVertexLights, type VertexLightMode } from './lightPacking';
 import MeshWorker from './mesh.worker?worker&inline';
 import { MeshApplyQueue } from './meshApplyQueue';
 import { meshChunk } from './mesher';
 import { buildMeshConfig, buildMeshSnapshot, WorldMeshSource } from './meshSource';
 import {
+  type GenConfig,
   type GenResult,
   isStaleConfigRevision,
   MESH_CHANNELS,
@@ -83,6 +85,11 @@ interface PendingGen {
 const GEN_BUDGET_MS = 4;
 /** 每帧向生成池派发的区块数（Worker 路径开销极小，限流只为控制 pending 规模） */
 const MAX_GEN_DISPATCH_PER_FRAME = 3;
+/**
+ * 每帧「生成结果落地」的时间预算（ms）。落地一块要跑光照初始化 + 脏标记，实测 ~1.8ms；
+ * 一帧连落 4~5 块就是 7~9ms 长帧。超预算的剩余消息原样留到下一帧再落，顺序不变。
+ */
+const GEN_LAND_BUDGET_MS = 4;
 /** 在途生成任务上限：超过后暂停派发新生成，优先让已有结果落地 */
 const MAX_PENDING_GEN = 24;
 /** 每帧最多派发多少个网格任务（section 粒度：18 段 ≈ 3.6 列；Worker 化后主线程只做快照与通信） */
@@ -273,7 +280,6 @@ function injectLight(
     float folMn = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
     float folMask = (1.0 - unlit) * step(0.5, vTint)
       * (1.0 - smoothstep(0.10, 0.22, folMx > 0.0 ? (folMx - folMn) / folMx : 0.0));
-    vec3 folTint = foliageTint(vFolPos.xz);
     float skyPart = vLight.x * uDaylight;
     float lit = max(skyPart, vLight.y);
     float blockLit = smoothstep(0.0, 0.08, vLight.y - skyPart);
@@ -281,7 +287,12 @@ function injectLight(
     vec3 lightTint = mix(skyTint * uSunTint, vec3(1.0), blockLit);
     // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
     diffuseColor.rgb *= mix(vShade * (0.07 + 0.93 * lit) * lightTint, vec3(vShade), unlit);
-    diffuseColor.rgb *= mix(vec3(1.0), folTint, folMask);`,
+    // 群系染色只对极少数据量的植被像素生效：石头 / 泥土 / 木头等像素整块跳过
+    // 两层噪声（8 次 hash + 插值）。同批像素的 folMask 高度一致，分支命中率高。
+    if (folMask > 0.001) {
+      vec3 folTint = foliageTint(vFolPos.xz);
+      diffuseColor.rgb *= mix(vec3(1.0), folTint, folMask);
+    }`,
     );
 }
 
@@ -492,10 +503,12 @@ export class ChunkManager implements System {
   /** main = 同步回退（自定义生成器 / 池构造失败 / 运行期错误） */
   private genMode: 'worker' | 'main' = 'main';
   /** 复刻生成器所需配置（构造期一次性取自 world.generator） */
-  private genConfig: WorkerGeneratable['workerConfig'] | null = null;
+  private genConfig: GenConfig | null = null;
   /** world.generator 是否可被 Worker 复刻（自定义生成器为 false，永远走主线程） */
   private genSupported = false;
   private pendingGen = new Map<string, PendingGen>();
+  /** 走 Worker 预计算光照落地的列数（诊断） */
+  private preLightColumns = 0;
   private pendingResults: WorkerResponse[] = [];
   private totals: MeshStats & { chunks: number } = { quads: 0, vertices: 0, merged: 0, ms: 0, chunks: 0 };
   /** 每帧网格落地预算（ms）：0 / Infinity = 不限制 */
@@ -648,11 +661,26 @@ export class ChunkManager implements System {
       // ids 必须给全量表：构造器除 30 个规范名外，群系 profile 还会按名查 surface /
       // filler / plants / strata 等，只带 this.ids 会让这些查询在 Worker 里退化成 0
       const cfg = generatable.workerConfig;
-      const ids: Record<string, number> = {};
-      for (const b of this.world.registry.all()) ids[b.name] = b.id;
-      this.genConfig = { seed: cfg.seed, ids, options: cfg.options };
+      this.genConfig = {
+        seed: cfg.seed,
+        ids: this.collectBlockIds(),
+        options: cfg.options,
+        light: this.buildLightTables(),
+      };
       this.spawnGenWorkers(ChunkManager.decideGenPoolSize(options.genWorkers, this.workers.length, this.mobileMode));
     }
+  }
+
+  /** 方块名 → id 全量表（生成 Worker 与主线程共用同一份来源） */
+  private collectBlockIds(): Record<string, number> {
+    const ids: Record<string, number> = {};
+    for (const b of this.world.registry.all()) ids[b.name] = b.id;
+    return ids;
+  }
+
+  /** 光照列扫描的按 id 属性表（与 LightEngine 内部那张表同一构建函数） */
+  private buildLightTables() {
+    return buildLightTables(this.world.registry.all());
   }
 
   /** 建立 Worker 池；构造不完整时整体回退主线程，不留「部分 Worker」残池 */
@@ -694,7 +722,7 @@ export class ChunkManager implements System {
       return;
     }
     this.genMode = 'worker';
-    const cfg = this.genConfig as WorkerGeneratable['workerConfig'];
+    const cfg = this.genConfig as GenConfig;
     for (const w of pool.workers) {
       // 两个池共用 pendingResults 缓冲，靠消息上的 channel 分流
       w.onmessage = (e: MessageEvent<WorkerResponse>) => {
@@ -860,6 +888,13 @@ export class ChunkManager implements System {
   /** 在途地形生成任务数（诊断 / 基准用） */
   get genPendingCount() {
     return this.pendingGen.size;
+  }
+  /**
+   * 走「生成 Worker 预计算光照」落地的列数（诊断用）。
+   * 与 generatedCount 的差值就是退回主线程补算的列（有编辑差分 / 扩展点改写 / 出错回退）。
+   */
+  get preLightColumnCount() {
+    return this.preLightColumns;
   }
   /** 生成 Worker 池规模（诊断用；0 = 未启用 / 已回退） */
   get genWorkerCount() {
@@ -1093,7 +1128,11 @@ export class ChunkManager implements System {
   private clearEmptyDirty(): void {
     if (this.world.dirty.size === 0) return;
     for (const key of this.world.dirty) {
-      const [cx, sy, cz] = parseSectionKey(key);
+      // 小优化：解析到复用数组，避免每个脏标记都分配一个 [x, sy, z] 数组
+      parseSectionKeyInto(key, this.dirtyKeyTmp);
+      const cx = this.dirtyKeyTmp[0];
+      const sy = this.dirtyKeyTmp[1];
+      const cz = this.dirtyKeyTmp[2];
       const chunk = this.world.getChunk(cx, cz);
       if (!chunk?.generated || !chunk.isSectionEmpty(sy)) continue;
       if (this.inFlight.has(key) || this.applyQueue.has(key)) continue;
@@ -1265,7 +1304,7 @@ export class ChunkManager implements System {
         return;
       }
       try {
-        this.world.acceptGeneratedChunk(cx, cz, msg.data);
+        if (this.world.acceptGeneratedChunk(cx, cz, msg.data, msg.light) && msg.light) this.preLightColumns++;
       } catch (e) {
         console.error(`[worldgen] 生成结果落地失败 (${cx}, ${cz})，主线程补算：`, e);
         try {
@@ -1291,7 +1330,9 @@ export class ChunkManager implements System {
     // 交换空数组替代 splice(0)：省掉每帧一次 O(n) 元素拷贝与临时数组分配
     const batch = this.pendingResults;
     this.pendingResults = [];
-    for (const msg of batch) {
+    const landStart = performance.now();
+    for (let bi = 0; bi < batch.length; bi++) {
+      const msg = batch[bi];
       // 配置回执不占派发计数，先处理并跳过
       if (msg.type === 'config-ack') {
         if (this.workerConfig[msg.wid] !== undefined) this.workerConfig[msg.wid] = msg.revision;
@@ -1299,6 +1340,14 @@ export class ChunkManager implements System {
       }
       // 生成通道：独立队列与在途表，先行分流
       if (msg.channel === 'gen') {
+        // 生成落地是单次不可抢占的主线程重活（光照初始化 + 脏标记 ~1.8ms/块）。
+        // 本帧预算用尽就把这条和后面的消息原样塞回队列：派发顺序与代次配对都不变，
+        // 只是晚一帧落地，换来的是不再出现「一帧连落 5 块」的 9ms 长帧。
+        if (bi > 0 && performance.now() - landStart >= GEN_LAND_BUDGET_MS) {
+          // 同任务内不会有新的 onmessage 插入，直接 push 回空队列即可保序
+          for (let k = bi; k < batch.length; k++) this.pendingResults.push(batch[k]);
+          break;
+        }
         this.drainGen(msg);
         continue;
       }
