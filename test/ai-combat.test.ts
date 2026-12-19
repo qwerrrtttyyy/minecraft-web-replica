@@ -108,7 +108,9 @@ describe('战斗 · 远程射击', () => {
   function shootCtx(world: WorldView, playerPos = { x: 6, y: 1, z: 0 }) {
     const ctx = ctxWith(world, playerPos);
     const log: { type: string; payload: Record<string, unknown> }[] = [];
-    ctx.events = { emit: (type: string, payload: unknown) => log.push({ type, payload: payload as Record<string, unknown> }) } as never;
+    ctx.events = {
+      emit: (type: string, payload: unknown) => log.push({ type, payload: payload as Record<string, unknown> }),
+    } as never;
     return { ctx, log };
   }
 

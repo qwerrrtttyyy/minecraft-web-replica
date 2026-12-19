@@ -169,11 +169,9 @@ export class Perception {
     const tDeltaX = stepX === 0 ? Infinity : Math.abs(1 / dx);
     const tDeltaY = stepY === 0 ? Infinity : Math.abs(1 / dy);
     const tDeltaZ = stepZ === 0 ? Infinity : Math.abs(1 / dz);
-    let tMaxX =
-      stepX === 0 ? Infinity : (stepX > 0 ? x + 1 - from.x : from.x - x) * tDeltaX;
+    let tMaxX = stepX === 0 ? Infinity : (stepX > 0 ? x + 1 - from.x : from.x - x) * tDeltaX;
     let tMaxY = stepY === 0 ? Infinity : (stepY > 0 ? y + 1 - fromY : fromY - y) * tDeltaY;
-    let tMaxZ =
-      stepZ === 0 ? Infinity : (stepZ > 0 ? z + 1 - from.z : from.z - z) * tDeltaZ;
+    let tMaxZ = stepZ === 0 ? Infinity : (stepZ > 0 ? z + 1 - from.z : from.z - z) * tDeltaZ;
 
     // 上限：格距的曼哈顿长度，防止病态输入造成死循环
     const limit = Math.abs(dx) + Math.abs(dy) + Math.abs(dz) + 2;

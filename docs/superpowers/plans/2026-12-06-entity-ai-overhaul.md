@@ -52,6 +52,7 @@ Node 侧 `verify:node` 为本机验收权威，浏览器实景组由 CI 覆盖�
 **Files:** 无源码修改（只读 + 建分支）。
 
 **Interfaces:**
+
 - Consumes: `origin/main @ ec4d15e`。
 - Produces: `feat/ai-overhaul` 分支 + 基线门禁日志 + 缺陷复现脚本（`test/ai-regress.test.ts`，把 P3 / P4 / P5 固化成失败断言）。
 
@@ -86,6 +87,7 @@ Expected: 4 条断言 FAIL，且失败原因与 spec 的 P2 / P3 / P4 / P5 一�
 **Files:** `src/ai/AIService.ts`、`src/ai/AIContext.ts`、`test/ai-regress.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1 的复现断言。
 - Produces: `AIService.rngFor(entityId)` 持久流；优先级调度 + 断点续跑的 `update()`。
 
@@ -122,6 +124,7 @@ Expected: 提交成功，工作区干净。
 **Files:** `src/ai/Perception.ts`、新增 `src/ai/sensors.ts`、`src/ai/AIService.ts`、`src/core/tuning.ts`、`test/ai-perception.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 2 的调度骨架。
 - Produces: `SensorSnapshot`、`SoundBus`、`Perception.sense()`、`AI_PERCEPTION` 数值中心。
 
@@ -163,6 +166,7 @@ Run: `git add src/ai test/ai-perception.test.ts src/core/tuning.ts && git commit
 **Files:** 新增 `src/ai/memory.ts`、`src/ai/AIService.ts`、`test/ai-memory.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 3 的 `SensorSnapshot`。
 - Produces: `Memory`（`remember/recall/forget/tick`）、`MemoryEntry`。
 
@@ -191,10 +195,11 @@ Run: `git add src/ai/memory.ts src/ai/AIService.ts test/ai-memory.test.ts && git
 **Files:** 新增 `src/ai/pathfind.ts`、`src/ai/locomotion.ts`、`src/ai/actions.ts`、`src/entity/entity.ts`（仅新增 `jumpRequested` 消费）、`test/ai-pathfind.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 3 的世界视图接口。
 - Produces: `findPath(world, start, goal, opts)`、`Locomotion`、黑板字段 `jumpRequested`。
 
-- [ ] **Step 1: A* 寻路**
+- [ ] _*Step 1: A* 寻路_*
 
 8 邻域；高度差 ≤ 1 可跨越；落差 > 3 不可通行；`maxExpansions` 默认 512，超限返回失败（不抛异常、不卡死）。
 
@@ -231,6 +236,7 @@ Run: `git add src/ai/pathfind.ts src/ai/locomotion.ts src/ai/actions.ts src/enti
 **Files:** 新增 `src/ai/goals.ts`、`src/ai/BehaviorTree.ts`、`src/ai/composites.ts`、`src/ai/behaviors.ts`、`test/ai-goals.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 3 / 4 的 `SensorSnapshot` 与 `Memory`。
 - Produces: `scoreGoals(ctx, memory)`、`Goal`、复合节点 `GoalSelector`。
 
@@ -266,6 +272,7 @@ Run: `git add src/ai/goals.ts src/ai/BehaviorTree.ts src/ai/composites.ts src/ai
 **Files:** `src/ai/actions.ts`、`src/ai/behaviors.ts`、新增 `src/ai/targeting.ts`、`src/entity/entity.ts`（仅 `shootRequest` 消费）、`test/ai-combat.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 4 的威胁记忆、Task 5 的运动层。
 - Produces: `pickTarget()`、`ShootArrow`、`SeekShade`、`AttackPlayer` 前摇。
 
@@ -306,6 +313,7 @@ Run: `git add src/ai src/entity/entity.ts test/ai-combat.test.ts && git commit -
 **Files:** `src/core/tuning.ts`、`src/core/options.ts`、`src/entity/entity.ts`（刷怪量缩放）、`src/ui/**`（设置页一行）、`test/ai-difficulty.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 3 / 7 的感知与战斗系数。
 - Produces: `AI_DIFFICULTY` 数值中心、`Options.difficulty`。
 
@@ -338,6 +346,7 @@ Run: `git add src/core/tuning.ts src/core/options.ts src/entity/entity.ts src/ui
 **Files:** `src/ai/BehaviorTree.ts`、`src/ai/conditions.ts`、`src/ai/actions.ts`、`src/ai/registry.ts`、`src/ai/behaviors/**`、`src/ai/behaviors.ts`、`src/main.ts`、`test/ai-tree-v2.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 3~7 的新节点。
 - Produces: v1 / v2 双 schema 编译、节点扩库、插件注册入口。
 
@@ -380,6 +389,7 @@ Run: `git add src/ai src/main.ts test/ai-tree-v2.test.ts && git commit -m "feat(
 **Files:** `package.json`、`scripts/test-suites.mjs`、`.github/workflows/verify.yml`、新增 `test/ai-perf.test.ts`、`docs/agent/validate.py`
 
 **Interfaces:**
+
 - Consumes: Task 3~9 的全部测试文件。
 - Produces: 新测试组在 verify / verify:node / 清单 / CI 四处齐全；`validate.py` 收紧为真实符号检查。
 
@@ -426,6 +436,7 @@ Run: `git add package.json scripts/test-suites.mjs .github/workflows/verify.yml 
 **Files:** `src/core/version.ts`、`package.json`、`README.md`、`AGENTS.md`、`CHANGELOG.md`、`docs/ARCHITECTURE.md`、`docs/TESTING.md`、`docs/README.md`
 
 **Interfaces:**
+
 - Consumes: Task 3~10 的实现与测试。
 - Produces: 版本 `1.6.10-alpha.1`，三处同步；CHANGELOG 新章节；文档索引更新。
 
@@ -460,6 +471,7 @@ Run: `git add src/core/version.ts package.json README.md AGENTS.md CHANGELOG.md 
 **Files:** 无源码修改（GitHub 操作 + 验收取证）。
 
 **Interfaces:**
+
 - Consumes: Task 1~11 的全部提交。
 - Produces: `npm run verify` 全绿的证据 + PR #83。
 
@@ -512,18 +524,18 @@ Expected: 全部 check SUCCESS、`mergeable=MERGEABLE`。有 FAIL 则回对应 T
 
 ### 修掉的问题（全部有回归断言）
 
-| 编号 | 问题 | 修复 |
-| --- | --- | --- |
+| 编号  | 问题                           | 修复                            |
+| ----- | ------------------------------ | ------------------------------- |
 | P1/P2 | 感知每 tick 重建、邻近实体恒空 | 感知 v2 复用快照 + 实体列表注入 |
-| P3 | 逃跑动作不产生移动 | 逃跑写移动意图，实体层消费 |
-| P4 | 每帧重掷同一个随机数 | 每实体每 label 一条持久 RNG 流 |
-| P5 | AI 预算超支＝当帧丢弃实体 | 优先级调度 + 断点续跑 |
-| P6 | 直线追击、遇墙卡死 | A* 寻路 + 跳跃 + 卡住重规划 |
-| P7/P8 | 无 FOV、无记忆、隔墙锁定 | FOV + 遮挡 + 威胁记忆 + 搜索 |
-| P9 | 骷髅用近战行为 | 远程射箭（复用既有箭矢系统） |
-| P10 | 白天敌对生物仍贴脸 | 白天寻阴凉 + 灼烧优先逃跑 |
-| P11 | 无难度概念 | 四档难度数值中心 + 设置项 |
-| P12 | 记忆无过期机制 | TTL + 置信度衰减 |
+| P3    | 逃跑动作不产生移动             | 逃跑写移动意图，实体层消费      |
+| P4    | 每帧重掷同一个随机数           | 每实体每 label 一条持久 RNG 流  |
+| P5    | AI 预算超支＝当帧丢弃实体      | 优先级调度 + 断点续跑           |
+| P6    | 直线追击、遇墙卡死             | A* 寻路 + 跳跃 + 卡住重规划     |
+| P7/P8 | 无 FOV、无记忆、隔墙锁定       | FOV + 遮挡 + 威胁记忆 + 搜索    |
+| P9    | 骷髅用近战行为                 | 远程射箭（复用既有箭矢系统）    |
+| P10   | 白天敌对生物仍贴脸             | 白天寻阴凉 + 灼烧优先逃跑       |
+| P11   | 无难度概念                     | 四档难度数值中心 + 设置项       |
+| P12   | 记忆无过期机制                 | TTL + 置信度衰减                |
 
 ### 兼容性
 
@@ -542,15 +554,15 @@ Expected: 全部 check SUCCESS、`mergeable=MERGEABLE`。有 FAIL 则回对应 T
 
 ## 附录：任务卡与提交对应关系
 
-| 任务卡 | 标题 | 对应 Task | 主要产出 |
-| --- | --- | --- | --- |
-| AI00 | 校验器扩展（本批次关键词） | Task 10 Step 6 | `docs/agent/validate.py` |
-| AI01 | 感知层 v2 | Task 3 | `src/ai/sensors.ts`、`Perception` 改造 |
-| AI02 | 记忆层 | Task 4 | `src/ai/memory.ts` |
-| AI03 | 寻路与运动 | Task 5 | `src/ai/pathfind.ts`、`src/ai/locomotion.ts` |
-| AI04 | 目标层 | Task 6 | `src/ai/goals.ts`、`GoalSelector` |
-| AI05 | 战斗与远程 | Task 7 | `src/ai/targeting.ts`、`ShootArrow`、`SeekShade` |
-| AI06 | 难度系统 | Task 8 | `AI_DIFFICULTY`、`Options.difficulty` |
-| AI07 | 行为树 v2 与行为迁移 | Task 9 | 双 schema、节点扩库、13 份 JSON |
-| AI08 | 测试组接入门禁 | Task 10 | verify / 清单 / CI / 性能守卫 |
-| AI09 | 文档与版本收口 | Task 11 | 版本 1.6.10-alpha.1、CHANGELOG、文档同步 |
+| 任务卡 | 标题                       | 对应 Task      | 主要产出                                         |
+| ------ | -------------------------- | -------------- | ------------------------------------------------ |
+| AI00   | 校验器扩展（本批次关键词） | Task 10 Step 6 | `docs/agent/validate.py`                         |
+| AI01   | 感知层 v2                  | Task 3         | `src/ai/sensors.ts`、`Perception` 改造           |
+| AI02   | 记忆层                     | Task 4         | `src/ai/memory.ts`                               |
+| AI03   | 寻路与运动                 | Task 5         | `src/ai/pathfind.ts`、`src/ai/locomotion.ts`     |
+| AI04   | 目标层                     | Task 6         | `src/ai/goals.ts`、`GoalSelector`                |
+| AI05   | 战斗与远程                 | Task 7         | `src/ai/targeting.ts`、`ShootArrow`、`SeekShade` |
+| AI06   | 难度系统                   | Task 8         | `AI_DIFFICULTY`、`Options.difficulty`            |
+| AI07   | 行为树 v2 与行为迁移       | Task 9         | 双 schema、节点扩库、13 份 JSON                  |
+| AI08   | 测试组接入门禁             | Task 10        | verify / 清单 / CI / 性能守卫                    |
+| AI09   | 文档与版本收口             | Task 11        | 版本 1.6.10-alpha.1、CHANGELOG、文档同步         |
