@@ -1696,8 +1696,8 @@ export class GameSession {
     const { highlight, crack } = this.panels;
     const { legacyWater } = this.launch;
 
-    // 昼夜强度写进区块 shader；天气变暗因子与 sky.ts 的实体光共用同一函数
-    const daylight = (0.16 + 0.84 * sky.daylight) * weather.darknessFactor();
+    // 昼夜强度写进区块 shader；基值由 Sky 按太阳高度给出，天气变暗因子与实体光共用同一函数
+    const daylight = sky.lightBase * weather.darknessFactor();
     chunks.lightUniform.value = daylight;
     chunks.sunTint.value.copy(sky.sunTint);
     // 灵动视效水面：随档位平滑启停；方向 / 颜色复用 Sky 真源，不另立时钟

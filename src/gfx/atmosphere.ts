@@ -8,7 +8,7 @@
  * 颜色一律使用 sRGB 十六进制，与 `new THREE.Color(hex)` 同域，便于和既有调色常量逐位对齐。
  */
 
-import { clamp, lerp } from '../core/types';
+import { clamp, lerp, smoothstep } from '../core/types';
 
 export type Hex = number;
 
@@ -34,8 +34,9 @@ const SKY_STOPS: readonly SkyStop[] = [
   { elev: -0.07, top: 0x27355f, horizon: 0x8a5f74, dawnHorizon: 0x7d6480 },
   { elev: 0.0, top: 0x46567f, horizon: 0xe8995f, dawnHorizon: 0xdf8f9c },
   { elev: 0.09, top: 0x5a7fb8, horizon: 0xeebd93, dawnHorizon: 0xe7b0b4 },
-  { elev: 0.22, top: 0x5f9dff, horizon: 0xc4ddff },
-  { elev: 0.6, top: 0x5f9dff, horizon: 0xc4ddff },
+  // 白天两帧：比改造前略深一档。编码修正后旧常量在天穹上会发白，远景雾也偏灰
+  { elev: 0.22, top: 0x4f93ff, horizon: 0xb7d4ff },
+  { elev: 0.6, top: 0x4f93ff, horizon: 0xb7d4ff },
 ];
 
 /** 太阳染色关键帧：地平线附近偏暖，正午回到既有 0xfff2c0；深空回到近白，避免给夜间方块光染橙 */
@@ -170,19 +171,41 @@ export interface LightPlan {
 }
 
 /**
+ * 太阳高度对可见光强的贡献：正午 1、地平线 0、日落后 0。
+ * 只用 `daylight` 做光比会在地平线附近仍保持「正午亮度」，天空已经变色而地面没暗，
+ * 观感像贴了一层滤镜——这里用太阳高度单独压一条曲线，让暖光真正落在世界上。
+ */
+export function sunHeightFactor(elevation: number): number {
+  return smoothstep(-0.02, 0.4, elevation);
+}
+
+/**
  * 昼夜光比：夜里太阳光退到环境底噪，改由冷色月光提供方向性。
  * 返回的是**未乘天气因子**的基值，天气因子由 Sky 统一乘一次（诊断据此反推一致性）。
+ * `sunHeight` 缺省等于 `daylight`，便于不关心太阳高度曲线的调用方保持旧行为。
  */
-export function lightPlan(daylight: number): LightPlan {
+export function lightPlan(daylight: number, sunHeight = daylight): LightPlan {
   const d = clamp(daylight, 0, 1);
+  const s = clamp(sunHeight, 0, 1);
   // 月光在太阳贴近地平线时淡入（daylight 0.30 → 0.04），深夜满强度
   const moonGate = clamp((0.3 - d) / 0.26, 0, 1);
   return {
-    sun: 0.12 + 0.95 * d,
+    sun: 0.1 + 0.98 * s,
     moon: 0.36 * moonGate * moonGate * (3 - 2 * moonGate),
-    hemi: 0.3 + 0.5 * d,
-    hemiGround: mixHex(NIGHT_GROUND, DAY_GROUND, d),
+    // 半球光主要来自天穹亮度，受太阳高度影响但衰减更缓：黎明 / 黄昏保留柔和环境光
+    hemi: 0.3 + 0.5 * (0.5 * d + 0.5 * s),
+    hemiGround: mixHex(NIGHT_GROUND, DAY_GROUND, clamp(0.5 * d + 0.5 * s, 0, 1)),
   };
+}
+
+/**
+ * 区块天空光基值（未乘天气因子）：跟**天穹亮度**（daylight）走，
+ * 只对低太阳做温和惩罚，避免黎明把世界压成剪影（区块没有方向光，压太狠会一片死黑）。
+ */
+export function skyLightBase(daylight: number, sunHeight: number): number {
+  const d = clamp(daylight, 0, 1);
+  const s = clamp(sunHeight, 0, 1);
+  return 0.16 + 0.84 * d * (0.45 + 0.55 * s);
 }
 
 /** 视线高度归一（0 = 海平面及以下，1 = 约 120 格高） */

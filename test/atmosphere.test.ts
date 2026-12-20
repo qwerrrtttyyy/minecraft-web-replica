@@ -14,7 +14,9 @@ import {
   MOON_TINT,
   mixHex,
   skyColors,
+  skyLightBase,
   starVisibility,
+  sunHeightFactor,
   sunTintHex,
   weatherMist,
 } from '../src/gfx/atmosphere';
@@ -43,11 +45,14 @@ describe('mixHex', () => {
 });
 
 describe('skyColors', () => {
-  it('白天与改造前常量逐位一致（正午观感不漂移）', () => {
+  it('白天稳定在新基线（比改造前深一档，正午不再发白）', () => {
     const day = skyColors(0.5, 0);
-    expect(day.top).toBe(0x5f9dff);
-    expect(day.horizon).toBe(0xc4ddff);
+    expect(day.top).toBe(0x4f93ff);
+    expect(day.horizon).toBe(0xb7d4ff);
     expect(skyColors(0.9, 1)).toEqual(day);
+    // 与改造前的 0x5f9dff / 0xc4ddff 明确拉开，避免回归到发白版本
+    expect(day.top).not.toBe(0x5f9dff);
+    expect(day.horizon).not.toBe(0xc4ddff);
   });
   it('深夜压到新基线，且比白天暗', () => {
     const night = skyColors(-0.8, 0);
@@ -164,18 +169,43 @@ describe('fogRange', () => {
   });
 });
 
+describe('sunHeightFactor', () => {
+  it('正午为 1、地平线接近 0、日落后为 0', () => {
+    expect(sunHeightFactor(0.6)).toBe(1);
+    expect(sunHeightFactor(0)).toBeLessThan(0.02);
+    expect(sunHeightFactor(-0.3)).toBe(0);
+  });
+  it('地平线以上单调上升，且与 daylight 不等价（黄昏已明显衰减）', () => {
+    let prev = sunHeightFactor(-0.02);
+    for (let e = -0.02; e <= 0.45; e += 0.005) {
+      const cur = sunHeightFactor(e);
+      expect(cur).toBeGreaterThanOrEqual(prev - 1e-9);
+      prev = cur;
+    }
+    // 黄昏太阳高度约 0.125：daylight 仍接近 1，但高度光强只有三成多
+    expect(sunHeightFactor(0.125)).toBeGreaterThan(0.2);
+    expect(sunHeightFactor(0.125)).toBeLessThan(0.45);
+  });
+});
+
 describe('lightPlan', () => {
   it('白天太阳满强度、无月光', () => {
     const plan = lightPlan(1);
-    expect(plan.sun).toBeCloseTo(1.07, 6);
+    expect(plan.sun).toBeCloseTo(1.08, 6);
     expect(plan.moon).toBe(0);
   });
   it('夜里太阳退到环境底噪，月光接替方向光', () => {
     const plan = lightPlan(0);
-    expect(plan.sun).toBeCloseTo(0.12, 6);
+    expect(plan.sun).toBeCloseTo(0.1, 6);
     expect(plan.moon).toBeCloseTo(0.36, 6);
     // 夜间总方向光仍弱于白天日照，夜空不会亮成白昼
     expect(plan.moon + plan.sun).toBeLessThan(lightPlan(1).sun);
+  });
+  it('黄昏按太阳高度压暗直射光，但保留较高环境光', () => {
+    const noon = lightPlan(1, 1);
+    const dusk = lightPlan(0.96, sunHeightFactor(0.125));
+    expect(dusk.sun).toBeLessThan(noon.sun * 0.5);
+    expect(dusk.hemi).toBeGreaterThan(noon.hemi * 0.6);
   });
   it('月光在太阳贴近地平线时淡入，且始终非负', () => {
     const dusk = lightPlan(0.15).moon;
@@ -191,6 +221,25 @@ describe('lightPlan', () => {
   });
   it('太阳基值恒为正（诊断反推天气因子的分母安全）', () => {
     for (let d = 0; d <= 1; d += 0.05) expect(lightPlan(d).sun).toBeGreaterThan(0);
+  });
+});
+
+describe('skyLightBase', () => {
+  it('正午为 1、深夜为底噪 0.16，与实体光同向压暗', () => {
+    expect(skyLightBase(1, 1)).toBeCloseTo(1, 6);
+    expect(skyLightBase(0, 0)).toBeCloseTo(0.16, 6);
+  });
+  it('黄昏区块天空光低于正午（与地形一起暗下来，但不至于死黑）', () => {
+    const dusk = skyLightBase(0.96, sunHeightFactor(0.125));
+    expect(dusk).toBeGreaterThan(0.55);
+    expect(dusk).toBeLessThan(0.72);
+    expect(dusk).toBeLessThan(skyLightBase(1, 1) * 0.75);
+  });
+  it('黎明仍有可读的填充光（不把世界压成剪影）', () => {
+    // 日出后瞬间：daylight 约 0.61、太阳高度光强仅 0.07
+    const dawn = skyLightBase(0.61, sunHeightFactor(0.031));
+    expect(dawn).toBeGreaterThan(0.35);
+    expect(dawn).toBeLessThan(0.5);
   });
 });
 

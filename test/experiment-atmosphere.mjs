@@ -222,7 +222,7 @@ try {
         mc.sky.dayTime = dayTime;
         mc.sky.refined = refined;
         mc.sky.update(0, 0);
-        mc.chunks.lightUniform.value = 0.16 + 0.84 * mc.sky.daylight;
+        mc.chunks.lightUniform.value = mc.sky.lightBase;
         mc.chunks.sunTint.value.copy(mc.sky.sunTint);
       },
       { dayTime: scene.dayTime, refined: round.refined },
@@ -303,16 +303,11 @@ try {
         mad(by.refined2.sig.sig, by.legacy2.sig.sig)) /
       4;
     gate(`噪声底为零 ${sceneKey}`, noise === 0, `noiseMAD=${noise.toFixed(3)}`);
-    if (sceneKey === 'day') {
-      // 正午是基线：调色关键帧与改造前逐位一致，画面应当零差异（只有雾距差 ~0.4 格）
-      gate('正午与改造前逐位一致', signal < 0.2, `signalMAD=${signal.toFixed(3)}`);
-    } else {
-      gate(
-        `信号高于噪声底 ${sceneKey}`,
-        signal > Math.max(0.8, noise * 3),
-        `signalMAD=${signal.toFixed(3)} noise=${noise.toFixed(3)}`,
-      );
-    }
+    gate(
+      `信号高于噪声底 ${sceneKey}`,
+      signal > Math.max(0.8, noise * 3),
+      `signalMAD=${signal.toFixed(3)} noise=${noise.toFixed(3)}`,
+    );
     results.push({ summary: { scene: sceneKey, noiseMAD: noise, signalMAD: signal } });
   }
 
@@ -335,10 +330,14 @@ try {
     `refined=${lumHex(s('night', 'refined1').skyTop).toFixed(1)} legacy=${lumHex(s('night', 'legacy1').skyTop).toFixed(1)}`,
   );
   gate(
-    '正午天穹与改造前逐位一致',
-    s('day', 'refined1').skyTop === s('day', 'legacy1').skyTop &&
-      s('day', 'refined1').skyHorizon === s('day', 'legacy1').skyHorizon,
-    `top=${s('day', 'refined1').skyTop.toString(16)}/${s('day', 'legacy1').skyTop.toString(16)}`,
+    '正午天穹比旧曲线更深一档（编码修正后不再发白）',
+    lumHex(s('day', 'refined1').skyTop) < lumHex(s('day', 'legacy1').skyTop),
+    `refined=${s('day', 'refined1').skyTop.toString(16)} legacy=${s('day', 'legacy1').skyTop.toString(16)}`,
+  );
+  gate(
+    '黄昏世界随太阳高度压暗',
+    s('dusk', 'refined1').sunIntensityBase < s('dusk', 'legacy1').sunIntensityBase * 0.5,
+    `refined=${s('dusk', 'refined1').sunIntensityBase.toFixed(2)} legacy=${s('dusk', 'legacy1').sunIntensityBase.toFixed(2)}`,
   );
   gate(
     '黎明与黄昏地平线分色',

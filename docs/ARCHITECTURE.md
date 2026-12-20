@@ -743,7 +743,9 @@ v1.6.7-alpha.2 曾以独立第四档 `cinematic`（焕然视效）交付整体�
   天空。水面复用 8.11 的 `uVivid` 升级，不另立第二套时钟。
 - **大气模型**（`src/gfx/atmosphere.ts`）：天空调色 / 雾区间 / 昼夜光比 / 月光 / 星空门控收敛为纯函数，
   以**太阳高度角**为自变量做关键帧插值；`Sky.update()` 只负责读模型写 uniform 与灯光。
-  白天关键帧与旧常量逐位一致；夜间太阳方向光退到环境底噪，改由与太阳反向的冷色月光打光；
+  天穹 shader 自带 sRGB 编码（裸 ShaderMaterial 不会走 `<colorspace_fragment>`，漏编码会让天空偏暗偏艳、
+  与雾/地形出现地平线色差）；直射光与区块天空光都乘太阳高度曲线，黄昏/黎明世界会一起暗下来；
+  夜间太阳方向光退到环境底噪，改由与太阳反向的冷色月光打光；
   雾距随降水压短、随海拔拉长。`?atmos=legacy`（或 `Sky.refined = false`）回到改造前曲线，
   供受控实验同页翻转，见 [EXPERIMENTS.md](EXPERIMENTS.md) 第 18 节。
 - **验证**：`test:post-fx-logic` 断言档位恰为三档、无独立 cinematic、`vivid` 辉光 / 对比强于
