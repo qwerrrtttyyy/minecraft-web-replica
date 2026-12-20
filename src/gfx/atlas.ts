@@ -6062,6 +6062,220 @@ export class TextureAtlas {
       p.set(10, 6, 0xf2d04b);
       p.set(11, 6, 0xf2d04b);
     });
+    // ---- 基础体验还原工程 第二轮（1.6.10-alpha.2）：箱子 2 张 + 钓鱼竿 1 张，末位追加 ----
+    this.painters.set('chest_top', (p, rng) => {
+      // 木板底纹 + 深色包边 + 金属角钉
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          const plank = y % 5 === 0;
+          let hex = edge ? 0x4a321c : plank ? 0x6b4a2b : 0xa37548;
+          if (!edge && (x + y * 3) % 7 === 0) hex = 0x8a5f38;
+          p.set(x, y, jitter(hex, rng, 6));
+        }
+      }
+      for (const [x, y] of [
+        [3, 3],
+        [12, 3],
+        [3, 12],
+        [12, 12],
+      ]) {
+        p.set(x, y, 0xc9b48a);
+        p.set(x + 1, y, 0x8a7a58);
+      }
+    });
+    this.painters.set('chest_side', (p, rng) => {
+      // 木板箱身 + 中部横向铁箍 + 正面锁扣
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          const band = y === 6 || y === 7;
+          const plank = y % 5 === 0;
+          let hex = edge ? 0x4a321c : plank ? 0x6b4a2b : 0xa37548;
+          if (band) hex = y === 6 ? 0x9aa0ac : 0x70767f;
+          if (!edge && (x + y * 3) % 7 === 0) hex = 0x8a5f38;
+          p.set(x, y, jitter(hex, rng, 6));
+        }
+      }
+      rect(p, 7, 6, 2, 4, 0xd8c890);
+      p.set(7, 9, 0x8a7a58);
+      p.set(8, 9, 0x8a7a58);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('fishing_rod', (p, rng) => {
+      p.clear();
+      // 斜置竹木竿身 + 竿梢下垂的钓线
+      for (let k = 0; k < 11; k++) {
+        const x = 3 + k;
+        const y = 13 - k;
+        p.set(x, y, jitter(0x9a6b3a, rng, 8));
+        p.set(x, y + 1, jitter(0x6b4520, rng, 6));
+      }
+      p.set(14, 2, 0xd8d0bc);
+      // 钓线：从竿梢垂到水面
+      for (let y = 3; y <= 11; y++) p.set(14, y, jitter(0xe6dfc4, rng, 5));
+      // 浮漂：红白两节
+      p.set(14, 12, 0xd84a3a);
+      p.set(14, 13, 0xf0f0f0);
+      // 握把
+      rect(p, 2, 13, 3, 2, 0x4a321c);
+    });
+    // ---- 动态海洋与更真实的岛屿：新方块纹理（追加在全部既有 painter 之后，tile 索引只追加） ----
+    // 石质底纹（与 builtinPainters 内的 stoneBase 同构，但作用域仅在本构造函数）
+    const islandStoneBase: Painter = (p, r) => {
+      fillNoise(p, r, 0x7c7f82, 9);
+      blob(p, r, 0x6a6d70, 7, 9);
+      blob(p, r, 0x8c8f92, 4, 5);
+    };
+    // 湿沙：比干沙更暗、带水渍斑点
+    this.painters.set('wet_sand', (p, rng) => {
+      fillNoise(p, rng, 0xb9a878, 8);
+      blob(p, rng, 0x9c8c60, 11, 3);
+      blob(p, rng, 0x8a7a52, 6, 2);
+      for (let i = 0; i < 12; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0xd6c89a, rng, 6));
+    });
+    // 潮池：半透明浅水，横向波纹 + 深色池底
+    this.painters.set('tide_pool', (p, rng) => {
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x4a8fb0, rng, 8), 225);
+      }
+      for (let i = 0; i < 8; i++) {
+        const y = 1 + ((rng() * 14) | 0);
+        const x0 = (rng() * 8) | 0;
+        for (let k = 0; k < 6; k++) p.set(x0 + k, y, jitter(0x7fc4dc, rng, 8), 235);
+      }
+      blob(p, rng, 0x2f6b86, 6, 4);
+    });
+    // 藤壶岩：灰岩底 + 一圈圈白色藤壶壳
+    this.painters.set('barnacle_rock', (p, rng) => {
+      islandStoneBase(p, rng);
+      for (let i = 0; i < 12; i++) {
+        const x = 1 + ((rng() * 14) | 0);
+        const y = 1 + ((rng() * 14) | 0);
+        p.set(x, y, jitter(0xe8e4d6, rng, 8));
+        p.set(x + 1, y, jitter(0xd0cabc, rng, 8));
+        p.set(x, y + 1, jitter(0xc0b8a8, rng, 8));
+        p.set(x + 1, y + 1, jitter(0x6a6258, rng, 8));
+      }
+    });
+    // 贻贝床：密集的青黑贝壳，带高光边
+    this.painters.set('mussel_bed', (p, rng) => {
+      fillNoise(p, rng, 0x4a4d52, 6);
+      for (const [cx, cy] of [
+        [4, 5],
+        [11, 4],
+        [7, 10],
+        [13, 11],
+        [2, 12],
+      ] as const) {
+        ellipse(p, cx, cy, 2.4, 1.5, 0x2f3540, rng, 7);
+        p.set(cx - 1, cy - 1, jitter(0x7a8998, rng, 8));
+        p.set(cx, cy - 1, jitter(0x9aa8b4, rng, 8));
+      }
+    });
+    // 玄武岩：深灰细粒 + 柱状节理竖纹
+    this.painters.set('basalt', (p, rng) => {
+      fillNoise(p, rng, 0x3a3b3e, 8);
+      blob(p, rng, 0x2a2b2e, 8, 5);
+      for (const x of [2, 6, 10, 14]) {
+        for (let y = 0; y < TILE; y++) if (rng() < 0.85) p.set(x, y, jitter(0x4a4b4e, rng, 6));
+      }
+      for (let i = 0; i < 5; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x5a5b5e, rng, 6));
+    });
+    // 浮石：浅灰多孔，密布气孔
+    this.painters.set('pumice', (p, rng) => {
+      fillNoise(p, rng, 0x8e8d88, 9);
+      blob(p, rng, 0xa6a59f, 6, 4);
+      for (let i = 0; i < 26; i++) {
+        const x = (rng() * TILE) | 0;
+        const y = (rng() * TILE) | 0;
+        p.set(x, y, jitter(0x4a4944, rng, 10));
+        if (rng() < 0.4) p.set(x + 1, y, 0x3a3934);
+      }
+    });
+    // 鸟粪岩：岩面上覆白黄结晶层
+    this.painters.set('guano_rock', (p, rng) => {
+      islandStoneBase(p, rng);
+      blob(p, rng, 0xdcd6b0, 12, 4);
+      blob(p, rng, 0xbfc084, 8, 3);
+      for (let i = 0; i < 10; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0xf2edd0, rng, 8));
+    });
+    // 珊瑚碎屑：砂岩底 + 粉橙色珊瑚断枝
+    this.painters.set('coral_rubble', (p, rng) => {
+      fillNoise(p, rng, 0xc9bfa0, 8);
+      blob(p, rng, 0xb3a888, 7, 4);
+      for (const [cx, cy, hex] of [
+        [4, 5, 0xe98a86],
+        [11, 8, 0xf0a878],
+        [7, 12, 0xd8748a],
+        [13, 3, 0xe8a0a0],
+      ] as const) {
+        ellipse(p, cx, cy, 2, 1.6, hex, rng, 9);
+        p.set(cx, cy - 2, jitter(hex, rng, 8));
+        p.set(cx + 1, cy - 2, jitter(hex, rng, 8));
+      }
+    });
+    // 灯塔灯：深色铜框 + 中央暖白灯芯
+    this.painters.set('lighthouse_lamp', (p, rng) => {
+      fillNoise(p, rng, 0x4a4030, 6);
+      for (const x of [0, 15]) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x6b5840, rng, 6));
+      for (const y of [0, 15]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x6b5840, rng, 6));
+      for (let y = 4; y <= 11; y++) {
+        for (let x = 4; x <= 11; x++) p.set(x, y, jitter(y <= 7 ? 0xffeeb0 : 0xf6c860, rng, 10));
+      }
+      p.set(7, 6, 0xfffbe8);
+      p.set(8, 6, 0xfffbe8);
+      p.set(7, 7, 0xfffbe8);
+      p.set(8, 7, 0xfffbe8);
+    });
+    // 棕榈叶：十字面，主脉 + 两侧放射小叶
+    this.painters.set('palm_frond', (p, rng) => {
+      p.clear();
+      for (let y = 15; y >= 1; y--) {
+        const x = 8 + ((Math.sin(y * 0.35) * 1.2) | 0);
+        p.set(x, y, jitter(0x4e8a34, rng, 7));
+        if (y % 2 === 0) {
+          const w = 2 + ((rng() * 3) | 0);
+          for (let k = 1; k <= w; k++) {
+            p.set(x - k, y - (k >> 1), jitter(0x6fa844, rng, 8));
+            p.set(x + k, y - (k >> 1), jitter(0x6fa844, rng, 8));
+          }
+        }
+      }
+      shadeEdges(p, 0.88);
+    });
+    // 海玻璃：磨砂青绿 + 高光
+    this.painters.set('sea_glass', (p, rng) => {
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x8fd8c8, rng, 9), 215);
+      }
+      for (const [x, y] of [
+        [5, 4],
+        [6, 4],
+        [5, 5],
+        [4, 6],
+      ] as const)
+        p.set(x, y, 0xf4fffa, 235);
+      blob(p, rng, 0x6ab8b0, 5, 3);
+    });
+    // 贝壳堆：暖白/米色底 + 数枚扇形贝壳纹（潮间带可采集）
+    this.painters.set('seashell', (p, rng) => {
+      fillNoise(p, rng, 0xd9c9a8, 7);
+      for (const [cx, cy] of [
+        [5, 6],
+        [11, 9],
+        [7, 12],
+      ] as const) {
+        for (let k = 0; k <= 4; k++) {
+          const y = cy - k;
+          const half = k >> 1;
+          for (let x = cx - half; x <= cx + half; x++) p.set(x, y, jitter(k % 2 ? 0xf6ead6 : 0xe8d6ba, rng, 6));
+        }
+        p.set(cx, cy - 4, 0xfffaf0);
+      }
+      shadeEdges(p, 0.9);
+    });
+
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

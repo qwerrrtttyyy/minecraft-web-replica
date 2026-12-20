@@ -263,3 +263,74 @@ const columnKey = (x, z) => {
 `test:terrain-cache-key`（4 项）断言打包在 ±2048 采样范围内无碰撞、边界落在安全整数、
 越界回退字符串；`gen-hash` 守住逐位哈希不变。若未来把 key 改回字符串，性能会隐性回退，
 本测试不直接测速度（机器噪声），但记录了设计意图与正确口径供复核。
+
+---
+
+## 11. 世界方块访问与地形生成热路径（2026-12-20）
+
+### 背景
+
+用 Node CPU 采样（`--cpu-prof`）定位到两类稳态热点：
+
+- `World.getBlock / getSkyLight / getBlockLight / isSolidAt`：旧实现先 `chunkAt(x,z)` 再做一次
+  `chunkCoords(x,z)`，同一坐标换算两次、每格分配两个临时对象；`writeBlock / setBlocks` 还通过
+  `touchChunk(cx,cz)` 重复 wrap + 构造 `chunkKey` 字符串。
+- 地形生成：`stageColumns`（洞穴 `planet3` 逐 y 调用）、`noise3`（`hash3` 三层查表）、`base` /
+  `continentalField`（字符串 key、重复计算 warp）、`initColumnLight` 与 `initChunk`（邻块边界种子、
+  BFS `runQueue` 每节点 `cell()` 对象分配）。
+
+### 优化
+
+1. **World 热路径**（`src/world/world.ts`）
+   - 无限世界（`planet.enabled === false`）跳过 `wrapBlock`；
+   - 新增 `chunkAtCanonical / ensureChunkCanonical`（调用方完成 wrap 后复用单条目区块缓存）；
+   - `getBlock / getSkyLight / getBlockLight / isSolidAt` 内联坐标换算，只算一次并直接传本地坐标；
+   - `writeBlock / setBlocks` 直接 `chunk.lastTouch = this.time`，并用已解析坐标的 `recordEditAt`
+     写入差分（免去 `blockKey` 反解析与二次换算）。
+2. **地形生成**（`src/world/generator.ts`）
+   - `continentalCache` / `villageCache` 改用 `columnKey` 数值 key；
+   - `continentalField` 的 `warped(x,z)` 改为缓存未命中时再算（`base()` 命中大陆场缓存时不再白算
+     两次 warp 噪声）；
+   - `stageColumns` 把洞穴噪声的 XZ 域坐标提出 y 循环，并用线性下标步进替代逐格 `idx()` 调用；
+   - `stageColumns` 洞穴双判据在阈值 `>= 1` 时直接跳过对应噪声求值（噪声输出 ∈ `[-1,1]`，
+     判据必不成立），第一判据命中后短路第二噪声求值（结果逐位一致）。
+3. **噪声**（`src/world/noiseMath.ts` / `src/world/noise.ts`）
+   - `makeNoiseFunctions` / `makePeriodicNoiseFunctions` 的 `hash2 / hash3` 改为按轴复用整数置换表
+     查表（纯整数查表等价；浮点表达式与 `lerp` 顺序逐字未动，结果逐位一致）；
+   - `Noise.planet2 / planet3 / planetFbm2 / planetFbm3 / planetRidged2` 在无限世界
+     （`periodX <= 0`）直接调用 JS 实现，跳过 `scalePlanet`。
+4. **光照**（`src/world/light.ts` / `src/world/lightColumn.ts`）
+   - `initColumnLight` 天空光列扫描改为 y 外层连续访问（列状态放 256 项小数组），
+     避免按列跨步 256 反复换缓存行；逐列语义与统计上界不变；
+   - `initChunk` 邻块边界种子循环合并空值判断（`sl <= 1 && bl <= 1` 直接跳过方块 / 遮光查询）；
+   - `runQueue` 内联坐标换算，去掉每个 BFS 节点与 6 个邻居的 `cell()` 对象分配，并新增
+     `chunkAtCanonical` 避免重复 `wrapChunk`。
+
+### 基准结果（Node v24.21.0，同进程交替，best of 5）
+
+World 访问热路径（100 万 / 400 万次调用）：
+
+| 基准                      | 基线     | 优化后   | 提速  |
+| ------------------------- | -------- | -------- | ----- |
+| `getBlock` 同区块 4M      | 458.3 ms | 329.5 ms | 1.39× |
+| `getBlock` 跨区块 1M      | 161.9 ms | 130.3 ms | 1.24× |
+| `isSolidAt` 跨区块 1M     | 168.0 ms | 140.2 ms | 1.20× |
+| `getSkyLight` 同区块 2M   | 223.0 ms | 166.6 ms | 1.34× |
+| `getBlockLight` 同区块 2M | 223.4 ms | 166.9 ms | 1.34× |
+
+地形生成（seed=2026；冷启动 = 新生成器 4×4 区块；热路径 = 同生成器重复 4×4；
+世界 = `World.ensureChunk` 48 区块，含光照初始化与收尾）：
+
+| 场景               | 基线      | 优化后   | 提速  |
+| ------------------ | --------- | -------- | ----- |
+| 16 区块冷启动      | 297.1 ms  | 217.0 ms | 1.37× |
+| 16 区块热路径      | 162.1 ms  | 103.9 ms | 1.56× |
+| 48 区块 World 落地 | 1012.9 ms | 923.3 ms | 1.10× |
+
+绝对数值随机器浮动，以同进程交替的相对提速为判据。
+
+### 等价性守护
+
+`test:gen-hash`（主线程与 gen 池 89 区块逐位一致）、`test:planet`、`test:world-edits`、
+`test:light`、`test:world-creation`、`test:3d-experiments`、`test:chunk-retention` 全部通过；
+地形输出与光照结果不变。

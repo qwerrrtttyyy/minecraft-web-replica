@@ -17,6 +17,7 @@ import {
   parrotBehavior,
   pigBehavior,
   scorpionBehavior,
+  seagullBehavior,
   sheepBehavior,
   skeletonBehavior,
   snowLeopardBehavior,
@@ -38,6 +39,7 @@ import { FallingSystem } from '../entity/falling';
 import { buildBasketball } from '../entity/models';
 import { ArrowManager } from '../entity/projectile';
 import type { PrimedTnt } from '../entity/tnt';
+import { mobXp } from '../player/experience';
 import { boxIntersectsBlock } from '../player/physics';
 import { Player } from '../player/player';
 import { MAX_HEALTH } from '../player/survival';
@@ -129,6 +131,8 @@ export function buildEntities(
   // 荒芜的大陆：秃鹫盘旋 / 蝎子夜行追击行为树
   aiService.registerType('vulture', vultureBehavior);
   aiService.registerType('scorpion', scorpionBehavior);
+  // 动态海洋：海鸥海岸踱步（起飞 / 怕玩家飞离由 Entity.update 同帧接管）
+  aiService.registerType('seagull', seagullBehavior);
   // 大陆：雪豹伏击 / 金雕俯冲
   aiService.registerType('snow_leopard', snowLeopardBehavior);
   aiService.registerType('golden_eagle', goldenEagleBehavior);
@@ -201,6 +205,13 @@ export function buildEntities(
     if (!survival.isSurvival) return;
     drops.spawn(name, count, x, y, z, source);
   };
+
+  // 击杀经验（基础体验还原工程 第二轮）：仅玩家造成的死亡给经验，自然死亡 / 环境致死不给
+  events.on('entity:dead', ({ type, byPlayer }) => {
+    if (!byPlayer || !survival.isSurvival) return;
+    const xp = mobXp(type, entities.getType(type)?.hostile === true);
+    if (xp > 0) survival.addXp(xp);
+  });
 
   const tntList: PrimedTnt[] = [];
 

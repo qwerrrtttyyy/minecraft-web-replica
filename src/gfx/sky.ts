@@ -16,11 +16,14 @@ import {
   sunTintHex,
   weatherMist,
 } from './atmosphere';
+import { oceanFxLevel } from './qualityGovernor';
 
 /** 水下环境色：天穹整体压向这一色相，与 HUD 的水下叠层共同构成水下氛围 */
 const UNDERWATER_SKY = 0x0e2f5e;
 /** 水下雾色（比天穹更饱和一点，靠近观察者处仍保留可读性） */
 const UNDERWATER_FOG = 0x124079;
+/** 深水雾色：仅随深度渐变使用，越深越暗越蓝；近观察者处仍保持可读（历史调过的水下可读性） */
+const UNDERWATER_FOG_DEEP = 0x071f45;
 
 /**
  * 天空系统：渐变天穹 + 方形太阳/月亮 + 星空 + 体素云层 + 昼夜循环。
@@ -126,6 +129,7 @@ export class Sky implements System {
   private cUnderFog = new THREE.Color(UNDERWATER_FOG);
   /** 夜色云层染色：与月光同色，避免灰云块浮在蓝夜空上 */
   private cMoonTint = new THREE.Color(MOON_TINT);
+  private cUnderDeep = new THREE.Color(UNDERWATER_FOG_DEEP);
 
   constructor(
     scene: THREE.Scene,
@@ -557,6 +561,16 @@ export class Sky implements System {
       // 远景更早雾化，海面与天穹之间不再硬切
       this.fog.near = lerp(R * 0.42, 2, sub);
       this.fog.far = lerp(R * 0.92, R * 0.42, sub);
+    }
+    // A5 深度雾：越深越暗越蓝、雾越浓。?perf=off / governor 低档时 fx=0，
+    // 完全保留上面这条历史基线（水下可读性曾专门调过，绝不回退）。
+    const oceanFx = oceanFxLevel();
+    if (sub > 0.001 && oceanFx > 0) {
+      const depth = Math.max(0, SEA_LEVEL - cam.y);
+      const dF = clamp(depth / 28, 0, 1) * sub * oceanFx;
+      this.fog.color.lerp(this.cUnderDeep, dF * 0.55);
+      this.fog.near = Math.max(0.6, this.fog.near - 1.1 * dF);
+      this.fog.far = Math.max(this.fog.near + 4, this.fog.far - R * 0.28 * dF);
     }
 
     // 实体光照

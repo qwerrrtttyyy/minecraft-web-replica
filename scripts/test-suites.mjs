@@ -26,6 +26,7 @@ export const SUITES = [
   // ---- 1. 静态门禁 ----
   { id: 'version', group: 'gate', cmd: 'npm run check:version', label: '双轨版本一致性' },
   { id: 'docs', group: 'gate', cmd: 'npm run check:docs', label: '文档一致性门禁' },
+  { id: 'rules', group: 'gate', cmd: 'npm run check:rules', label: 'Agent 规则集门禁' },
   // 任务卡契约：CI 一直单独执行它，但清单漏登记，导致本地 `verify` 全绿而
   // CI 在这条上失败（bootstrap 重构后有 5 张卡的接线断言恒假就是这么漏过去的）。
   { id: 'tasks', group: 'gate', cmd: 'npm run check:tasks', label: '任务卡契约（validate.py --strict）' },
@@ -218,6 +219,24 @@ export const SUITES = [
   { id: 'bee', group: 'gameplay', cmd: 'npm run test:bee', label: '蜜蜂模型 / 飞行 / 访花 / 种群' },
   { id: 'ocean', group: 'gameplay', cmd: 'npm run test:ocean', label: '深邃之海：群系 / 方块段 / 鱼群 / 食物链' },
   {
+    id: 'tide',
+    group: 'gameplay',
+    cmd: 'npm run test:tide',
+    label: '潮汐：确定性 / 半日周期 / 视觉位移包络 / phase 四态 / 不读系统时间',
+  },
+  {
+    id: 'current',
+    group: 'gameplay',
+    cmd: 'npm run test:current',
+    label: '洋流：确定性 / 强度范围 / 行星回绕连续',
+  },
+  {
+    id: 'islands',
+    group: 'gameplay',
+    cmd: 'npm run test:islands',
+    label: '岛屿：确定性 / 跨区块完整 / 剖面单调 / 出生点保护 / 行星回绕 / 旧档逐位不变',
+  },
+  {
     id: 'tropic',
     group: 'gameplay',
     cmd: 'npm run test:tropic',
@@ -319,6 +338,24 @@ export const SUITES = [
     group: 'gameplay',
     cmd: 'npm run test:painting',
     label: '绘画台与画：像素算子 / RLE 存档 / 画仓库 / 射线拾取 / 配方 / 存档校验',
+  },
+  {
+    id: 'experience',
+    group: 'gameplay',
+    cmd: 'npm run test:experience',
+    label: '基础体验还原 第二轮：经验曲线 / 等级进度 / 矿石与击杀经验 / 生存状态机 xp / 存档校验',
+  },
+  {
+    id: 'chest',
+    group: 'gameplay',
+    cmd: 'npm run test:chest',
+    label: '基础体验还原 第二轮：箱子方块 377 / 27 格堆叠合并 / 存档往返与过滤 / 配方 / 存档校验',
+  },
+  {
+    id: 'fishing',
+    group: 'gameplay',
+    cmd: 'npm run test:fishing',
+    label: '基础体验还原 第二轮：钓鱼竿物品与配方 / 战利品表 / 状态机 / 经验常量',
   },
 
   // ---- 7. 浏览器实景（整组必须在同一个 xvfb-run 会话内）----

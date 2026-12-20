@@ -281,4 +281,51 @@ describe('ocean', () => {
       ok('气泡柱内可回满氧气', s.breath === 15);
     }
   }, 120000);
+
+  it('动态海洋：潮间带方块 / 新方块段 / 表现数值包络', async () => {
+    const assert = await import('node:assert');
+    const { BlockRegistry, registerBuiltinBlocks } = await import('../src/world/blocks');
+    const { OCEAN } = await import('../src/core/oceanTuning');
+    const ok = (label: string, cond: unknown, detail = '') => {
+      assert.ok(cond, `${label}${detail ? ` — ${detail}` : ''}`);
+    };
+
+    const reg = new BlockRegistry();
+    registerBuiltinBlocks(reg);
+
+    // 12 个新方块按此顺序分配 id 365~376（末位追加、连续无空洞）。
+    // 原清单的 driftwood 早已在热带风光段注册，跳过，改由 seashell 补齐第 12 个。
+    // 变基到远程后顺延 16 位（远程占用 349~364：原版还原 / 绘画台 / 村民职业）。
+    const NEW_NAMES = [
+      'wet_sand',
+      'tide_pool',
+      'barnacle_rock',
+      'mussel_bed',
+      'basalt',
+      'pumice',
+      'guano_rock',
+      'coral_rubble',
+      'lighthouse_lamp',
+      'palm_frond',
+      'sea_glass',
+      'seashell',
+    ];
+    ok(
+      '动态海洋段 12 方块 id 365~376 连续无空洞',
+      NEW_NAMES.every((n, i) => reg.byNameGet(n)?.id === 365 + i),
+      NEW_NAMES.map((n) => `${n}:${reg.byNameGet(n)?.id}`).join(' '),
+    );
+    ok(
+      '潮间带四块（湿沙 / 潮池 / 藤壶岩 / 贻贝床）全部存在',
+      ['wet_sand', 'tide_pool', 'barnacle_rock', 'mussel_bed'].every((n) => !!reg.byNameGet(n)),
+    );
+    ok('灯塔灯自发光（15 级）', (reg.byNameGet('lighthouse_lamp')?.lightEmission ?? 0) >= 15);
+
+    // 海洋权重 / 表现数值包络：潮差与浪不越过方块顶面，洋流速度受限
+    ok(
+      '海洋表现数值包络：潮幅 ≤0.5 / 洋流 ≤0.5 / 泡沫带宽 >0 / 波浪叠层 ≥4',
+      OCEAN.TIDE_AMPLITUDE <= 0.5 && OCEAN.CURRENT_MAX <= 0.5 && OCEAN.FOAM_BAND_WIDTH > 0 && OCEAN.WAVE_BANDS >= 4,
+      JSON.stringify(OCEAN),
+    );
+  }, 30000);
 });

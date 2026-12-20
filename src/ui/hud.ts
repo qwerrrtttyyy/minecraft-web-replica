@@ -72,6 +72,10 @@ export interface HUDOptions {
   onAutoJump: (v: boolean) => void;
   onTouchSensitivity: (v: number) => void;
   onDebugOverlay: (v: boolean) => void;
+  /** 细腻着色（逐像素太阳方向调制）开关 */
+  onRefinedShading: (v: boolean) => void;
+  /** 开发者工具面板开关 */
+  onDevTools: (v: boolean) => void;
   onGreedy: (v: boolean) => void;
   onMesherThreads: (v: MesherThreads) => void;
   onAutosaveInterval: (v: number) => void;
@@ -335,6 +339,8 @@ export class HUD {
   private viewBobRow!: HTMLButtonElement;
   private autoJumpRow!: HTMLButtonElement;
   private debugRow!: HTMLButtonElement;
+  private refinedShadingRow!: HTMLButtonElement;
+  private devToolsRow!: HTMLButtonElement;
   private greedyRow!: HTMLButtonElement;
   private threadsRow!: HTMLButtonElement;
   private autosaveRow!: HTMLButtonElement;
@@ -1725,6 +1731,16 @@ export class HUD {
       this.syncOptions(this.opts.getOptions());
     });
     dev.appendChild(this.debugRow);
+    this.devToolsRow = this.optionRow('开发者工具面板 (F3)', () => {
+      this.opts.onDevTools(!this.opts.getOptions().devTools);
+      this.syncOptions(this.opts.getOptions());
+    });
+    dev.appendChild(this.devToolsRow);
+    this.refinedShadingRow = this.optionRow('细腻着色（太阳方向调制）', () => {
+      this.opts.onRefinedShading(!this.opts.getOptions().refinedShading);
+      this.syncOptions(this.opts.getOptions());
+    });
+    dev.appendChild(this.refinedShadingRow);
     this.greedyRow = this.optionRow('Greedy 网格合并', () => {
       this.opts.onGreedy(!this.opts.getOptions().greedy);
       this.syncOptions(this.opts.getOptions());
@@ -1876,6 +1892,8 @@ export class HUD {
     this.setRowVal(this.viewBobRow, o.viewBob ? '开' : '关', !o.viewBob);
     this.setRowVal(this.autoJumpRow, o.autoJump ? '开' : '关', !o.autoJump);
     this.setRowVal(this.debugRow, o.debugOverlay ? '开' : '关', !o.debugOverlay);
+    this.setRowVal(this.refinedShadingRow, o.refinedShading ? '开' : '关', !o.refinedShading);
+    this.setRowVal(this.devToolsRow, o.devTools ? '开' : '关', !o.devTools);
     this.setRowVal(this.greedyRow, o.greedy ? '开' : '关', !o.greedy);
     this.setRowVal(this.qualityRow, choiceLabel(QUALITY_CHOICES, o.quality));
     this.setRowVal(this.postFxRow, choiceLabel(POST_FX_CHOICES, o.postFx));

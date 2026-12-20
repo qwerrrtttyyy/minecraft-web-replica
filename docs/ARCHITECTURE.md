@@ -2,8 +2,34 @@
 
 > 目标：把**插件**与**事件**相关的 API 从 `main.ts` 中彻底独立为服务，形成可替换、
 > 可测试、有生命周期的架构分层；同时修复实测暴露的缺陷并补齐工程化闭环。
+>
+> **相关规则**：架构与依赖方向的硬约束见 [agent/rules/architecture.md](agent/rules/architecture.md)
+> （ARC-001~ARC-011）；动手前先读 [agent/rules/README.md](agent/rules/README.md)。
+> 玩法层面的说明见 [features/](features/)，本文只讲结构与原理。
 
 ---
+
+## 0. 设计要点速览
+
+> 这一节是整体结构的速查条目，细节见下文各节。
+
+### 关键设计
+
+- **服务化扩展点**：事件不再是散落的 `new EventBus()`，插件不再是一堆自由函数。
+  两者都有身份、生命周期、依赖与权限，统一由 `ServiceContainer` 装配。
+- **插件可热插拔**：`CraftAPI.plugins.register/enable/disable/unload`，停用自动撤销
+  事件订阅、执行 teardown；初始化失败隔离为 `failed` 并发出 `plugin:error`。
+- **事件错误隔离**：单个订阅者抛错不再中断同事件其他订阅者或整帧逻辑。
+- **数据驱动**：方块全部经 `BlockRegistry` 注册，渲染 / 碰撞 / 音效 / 图标只查属性，不硬编码 id。
+- **三通道网格**：不透明（含镂空植物 alphaTest，以及 `aTint=2` 的自发光方块）/ 半透明 / 水。
+- **烘焙光照**：面定向明暗 + 逐顶点 AO 写入顶点色，世界用 `MeshBasicMaterial`，无实时阴影开销；
+  天空光 / 方块光也随顶点传入 shader，昼夜与火把照明不增加 draw call。
+- **流式加载背压 + 自愈**：dirty 积压超 24 暂停生成；视距内「已生成但无网格」的区块
+  每帧自动重新入队；卸载按 `world.chunks` 遍历，杜绝幽灵区块与内存泄漏。
+- **性能预算**：像素比封顶、每帧限时生成与网格化、编辑差分按 chunkKey 分桶、粒子单 draw call。
+- **运行时诊断**：`CraftAPI.diagnostics.run()` / F3 面板 / 每 10 秒自动采样，覆盖 Worker 配置 ACK、
+  幽灵网格、插件依赖悬空、生存数值一致性、存档脏标记老化等不变量；高风险不变量配套注入式回归。
+- **存档差分 + 全量校验**：只记录玩家改动；`validateSave()` 一次校验所有字段，坏档当作无存档。
 
 ## 1. 旧架构的问题（v1.1.2）
 
@@ -538,7 +564,7 @@ Worker 都确认当前 `revision` 后才为 true。运行时注册方块 / 纹�
 | `structures` | 村庄小屋 / 废弃矿井 / 地牢（按世界网格哈希放置）                              | 跨区块裁剪与树木同样确定；模板按世界网格哈希固定   |
 
 地表 / 填充 / 装饰 / 浅滩黏土 / 仙人掌 / 甘蔗 / 树种 / 水下植物 / 睡莲 / 南瓜由
-`BIOME_PROFILES`（38 个群系）统一描述，构造时解析为方块 id；`TERRAIN_STAGES` 与实例
+`BIOME_PROFILES`（39 个群系）统一描述（含环礁 atoll），构造时解析为方块 id；`TERRAIN_STAGES` 与实例
 `stageNames` 是对外可读的契约，`test/terrain-system.test.ts` 直接断言阶段顺序与
 配置表驱动的自然生成位置。
 

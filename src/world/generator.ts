@@ -1,5 +1,7 @@
 import { type BlockId, CHUNK_SIZE, clamp, lerp, mulberry32, SEA_LEVEL, smoothstep, WORLD_HEIGHT } from '../core/types';
 import { villageHash } from '../core/village';
+import { resolveGeneratorVersion } from './generatorVersion';
+import { ISLAND_SPAWN_GUARD, type IslandSample, islandFieldAt } from './islandField';
 import { Noise } from './noise';
 import { PlanetTopology } from './planet';
 import {
@@ -9,8 +11,12 @@ import {
   buildStructure,
   buildWell,
   DUNGEON_PALETTE,
+  ISLAND_STRUCTURE_KINDS,
+  islandStructureBaseY,
+  LIGHTHOUSE_PALETTE,
   MINE_PALETTE,
   OCEAN_RUINS_PALETTE,
+  PIER_PALETTE,
   paletteFor,
   rotateStructure,
   SHIPWRECK_PALETTE,
@@ -174,7 +180,7 @@ export class DefaultGenerator implements IWorldGenerator {
   private readonly ids: Record<string, number>;
   private readonly profiles: Record<BiomeId, ResolvedProfile>;
   /** 候选格成村判定缓存（每个候选格只做一次整村判定） */
-  private readonly villageCache = new Map<string, VillageLayout | null>();
+  private readonly villageCache = new Map<ColumnKey, VillageLayout | null>();
 
   /** 生成阶段顺序（测试 / 调试可读） */
   readonly stageNames: readonly TerrainStage[] = TERRAIN_STAGES;
@@ -187,6 +193,8 @@ export class DefaultGenerator implements IWorldGenerator {
   readonly worldType: WorldType;
   /** 当前地形生成方式（超平坦世界固定为高度场，不参与生成） */
   readonly terrainMode: TerrainMode;
+  /** 岛屿生成开关：仅 classic-v3-islands 版本为 true，旧档永远走原路径（逐位哈希不变） */
+  private readonly islandsEnabled: boolean;
 
   /** 是否超平坦世界（生成阶段与公开高度 / 群系查询共用） */
   get isFlat(): boolean {
@@ -205,7 +213,7 @@ export class DefaultGenerator implements IWorldGenerator {
   }
 
   /** 大陆板块构造场（缓存）：mask / ridge / plateau，三者只在大陆核心内有效 */
-  private readonly continentalCache = new Map<string, ContinentalField>();
+  private readonly continentalCache = new Map<ColumnKey, ContinentalField>();
 
   /** 构造期解析出的全部「源名→id」（含别名表未覆盖的 oak_log 等源名），供 workerConfig 往返 */
   private readonly resolvedNames: Record<string, BlockId> = {};
@@ -226,11 +234,16 @@ export class DefaultGenerator implements IWorldGenerator {
     const legacyDensity = options.densityTerrain === true && options.terrainMode === undefined;
     this.worldType = options.worldType ?? 'default';
     this.terrainMode = legacyDensity ? 'density' : (options.terrainMode ?? 'heightfield');
+    // 单一版本分流：旧档（无字段 / 旧 id）解析到旧版本，islandsEnabled=false，地形逐位不变。
+    this.islandsEnabled =
+      resolveGeneratorVersion(this.worldType, this.terrainMode, options.generatorVersion).id === 'classic-v3-islands';
     this.opt = {
       ...DEFAULT_TERRAIN,
       ...options,
       worldType: this.worldType,
       terrainMode: this.terrainMode,
+      // 显式带上版本 id：workerConfig.options 是纯数据，Worker 侧据此复刻同一分流判定
+      generatorVersion: options.generatorVersion,
       densityTerrain: this.terrainMode === 'density',
       treeDensity: { ...DEFAULT_TERRAIN.treeDensity, ...options.treeDensity },
     };
@@ -423,8 +436,8 @@ export class DefaultGenerator implements IWorldGenerator {
    * 空间尺度约 2,000~4,000 格；阈值较高，因此不是每个出生区旁边都有大陆。
    * 出生保底半径内强制为 0，过渡带使用 smoothstep，避免新场破坏旧种子的出生地形。
    */
-  private continentalField(x: number, z: number, wx: number, wz: number): ContinentalField {
-    const key = `${x},${z}`;
+  private continentalField(x: number, z: number, wx?: number, wz?: number): ContinentalField {
+    const key = columnKey(x, z);
     const cached = this.continentalCache.get(key);
     if (cached) return cached;
     const strength = this.opt.continents ?? 1;
@@ -433,6 +446,12 @@ export class DefaultGenerator implements IWorldGenerator {
       const distance = Math.hypot(x, z);
       const farFromSpawn = smoothstep(180, 650, distance);
       if (farFromSpawn > 0) {
+        // 扭曲坐标只在大陆场真正计算（缓存未命中）时才需要
+        if (wx === undefined || wz === undefined) {
+          const w = this.warped(x, z);
+          wx = w[0];
+          wz = w[1];
+        }
         // 扭曲坐标让海岸线与山系不沿噪声网格重复；第二组频率负责大陆内部的半岛 / 海湾。
         const plate = this.continentalPlate.fbm2(wx / 820 + 71, wz / 820 - 43, 4);
         const shelf = this.continentalPlate.noise2(wx / 260 - 19, wz / 260 + 31) * 0.16;
@@ -449,6 +468,42 @@ export class DefaultGenerator implements IWorldGenerator {
     evictOldest(this.continentalCache);
     this.continentalCache.set(key, field);
     return field;
+  }
+
+  /**
+   * 岛屿剖面（B2）：按归一化距离 r 分段建模，返回目标海床高度；r>1.6 返回 null 表示不干预。
+   * 分段从外到内：礁盘（海平面下 1~3）→ 沙滩带（海平面 ~ +1）→ 丘陵 → 岛心
+   * （火山锥带山顶火山口 / 环礁礁环+潟湖 / 沙洲低平）。调用点在 oceanDepth 海沟场之后，
+   * 礁盘高度直接覆盖沟底，显式保证「礁盘压过海沟」的先后顺序。岸线由调用方传入的
+   * warped 坐标打散，避免正圆；再叠一点低频细节噪声让剖面不呈完美同心环。
+   */
+  private islandSeabed(sample: IslandSample, x: number, z: number): number | null {
+    const r = sample.r;
+    if (r > 1.6) return null;
+    let target: number;
+    if (sample.kind === 'atoll') {
+      if (r < 0.58)
+        target = SEA_LEVEL - 2; // 潟湖浅水
+      else if (r < 1.02)
+        target = SEA_LEVEL + 1; // 环礁礁环（低平岛）
+      else if (r < 1.1)
+        target = SEA_LEVEL; // 礁冠 / 沙滩带
+      else target = SEA_LEVEL - 3 + Math.round(((r - 1.1) / 0.5) * 2); // 礁盘
+    } else if (r > 1.1) {
+      target = SEA_LEVEL - 3 + Math.round(((r - 1.1) / 0.5) * 2);
+    } else if (r > 1.0) {
+      target = SEA_LEVEL + 1;
+    } else if (r > 0.4) {
+      target = SEA_LEVEL + 2 + Math.round(((1.0 - r) / 0.6) * 6);
+    } else if (sample.kind === 'volcanic') {
+      const t = r / 0.4;
+      target = SEA_LEVEL + 9 + Math.round((1 - t) * 20);
+      if (r < 0.1) target -= Math.round(((0.1 - r) / 0.1) * 8); // 山顶火山口
+    } else {
+      target = SEA_LEVEL + 2; // 沙洲：低平狭长
+    }
+    const detail = this.hills.planet2(x / 26 + 511, z / 26 - 293, 26) * 1.5;
+    return clamp(Math.round(target + detail), 4, H - 14);
   }
 
   private rawHeight(x: number, z: number, wx: number, wz: number): number {
@@ -654,12 +709,37 @@ export class DefaultGenerator implements IWorldGenerator {
 
     // 1.7.0 大陆高地：只改写大陆核心内的陆地，海洋细化与旧 30 群系级联均保持原样。
     // 阈值同时看实际高度与构造场，避免普通孤山被误判为大陆，也避免高原被脊线噪声切碎。
-    const [wx, wz] = this.warped(x, z);
-    const continental = this.continentalField(x, z, wx, wz);
+    const continental = this.continentalField(x, z);
     if (continental.mask > 0.45 && seabed > SEA_LEVEL + 3) {
       if (seabed >= 112 || (continental.ridge > 0.16 && seabed > 90)) biome = 'cloud_peaks';
       else if (seabed >= 76 && (continental.plateau > 0.1 || seabed >= 96)) biome = 'continental_plateau';
       else if (seabed <= 92 && m > 0.32) biome = 'continental_forest';
+    }
+
+    // 岛屿更新（B2/B3）：仅 classic-v3-islands 版本生效，旧档在此完全跳过（逐位哈希不变）。
+    // 用 warped 坐标采样岛场，岸线被域扭曲打散、避免正圆；大陆板块内不生成岛。
+    // 关键顺序：此处位于 oceanDepth 海沟场之后，礁盘目标高度直接覆盖沟底海床——
+    // 否则岛会浮在海沟上方或被海沟压平。群系改写与海洋细分同口径（级联结束后只改写海洋/海岸格）。
+    if (this.islandsEnabled && continental.mask < 0.02) {
+      // 出生点保护用未扭曲坐标复核：warped 位移最多 ±warp 格，不能把岛拽进保护圈。
+      const spawnDistance = this.planet.enabled ? this.planet.spawnDistance(x, z) : Math.hypot(x, z);
+      if (spawnDistance >= ISLAND_SPAWN_GUARD) {
+        const [wx, wz] = this.warped(x, z);
+        const island = islandFieldAt(this.seed, wx, wz, this.planet);
+        if (island && island.r <= 1.6) {
+          const islandBed = this.islandSeabed(island, x, z);
+          if (islandBed !== null) seabed = islandBed;
+          if (island.kind === 'atoll' && island.r <= 1.1) {
+            const marineish =
+              biome === 'ocean' ||
+              biome === 'beach' ||
+              biome === 'palm_beach' ||
+              biome === 'skerry' ||
+              MARINE_BIOMES.includes(biome);
+            if (marineish) biome = 'atoll';
+          }
+        }
+      }
     }
 
     const info: ColumnBase = { height: seabed, biome, temperature, humidity, continental: continental.mask };
@@ -800,13 +880,19 @@ export class DefaultGenerator implements IWorldGenerator {
 
   private stageColumns(ctx: GenContext, data: Uint16Array): void {
     const I = this.ids;
-    const { x0, z0, at, idx } = ctx;
+    const { x0, z0, at } = ctx;
+    const layer = CS * CS;
     for (let lz = 0; lz < CS; lz++) {
       for (let lx = 0; lx < CS; lx++) {
         const c = at(lx, lz);
         const h = c.height;
         const wx = x0 + lx;
         const wz = z0 + lz;
+        // 洞穴噪声的 XZ 域坐标只依赖列：提到 y 循环外，避免逐格重复除法
+        const caveX = wx / 26;
+        const caveZ = wz / 26;
+        const cave2X = wx / 16 + 50;
+        const cave2Z = wz / 16 - 30;
         const profile = this.profiles[c.biome];
         // sandy：沙质海床 / 沙漠地表，陡坡不露石头。deep_ocean 计入，
         // 让海沟沟壁保持海沟石 / 深海泥材质而不是普通石头。
@@ -828,7 +914,7 @@ export class DefaultGenerator implements IWorldGenerator {
         }
         // 浅水海床铺黏土：只在海平面下 3 格内的浅滩，深水保持各自海床材质。
         // 深邃之海起海洋群系共享这条浅滩规则（clayChance 由各群系配置表给值）。
-        const marine = c.biome === 'ocean' || MARINE_BIOMES.includes(c.biome);
+        const marine = c.biome === 'ocean' || MARINE_BIOMES.includes(c.biome) || c.biome === 'atoll';
         if (
           marine &&
           profile.clayChance > 0 &&
@@ -860,7 +946,8 @@ export class DefaultGenerator implements IWorldGenerator {
         const strata = profile.strataIds;
         // wobble 只依赖列坐标，是列常量：提到 y 循环外，避免每格重复做整数哈希
         const strataWobble = strata.length > 0 ? this.hash2i(wx, wz, 0x7c19) * 1.5 : 0;
-        for (let y = 0; y <= h; y++) {
+        const colBase = lz * CS + lx;
+        for (let y = 0, di = colBase; y <= h; y++, di += layer) {
           let id: number;
           if (y === 0) {
             id = I.bedrock;
@@ -877,15 +964,25 @@ export class DefaultGenerator implements IWorldGenerator {
             // 否则会形成被海水压住的空气袋（玩家游过突然能呼吸、渲染出现水下空洞）
             const fade = h >= SEA_LEVEL ? smoothstep(minCover, minCover + 5, cover) : 0;
             if (fade > 0 && y > 3 && cover > 3) {
-              const n1 = this.cave.planet3(wx / 26, y / 11, wz / 26, 26);
-              const n2 = this.cave2.planet3(wx / 16 + 50, y / 13, wz / 16 - 30, 16);
-              const tunnel = 1 - Math.abs(n1);
-              if (tunnel > lerp(1.1, 0.905, fade) || n2 > lerp(1.1, 0.6, fade)) id = 0;
+              // 两个判据的阈值都 ≤ 1.1：噪声输出 ∈ [-1,1]，阈值 ≥ 1 时该判据必不成立，
+              // 直接跳过对应噪声求值（结果与原「先算两个再比较」逐位一致）。
+              const tunnelLimit = lerp(1.1, 0.905, fade);
+              const caveLimit = lerp(1.1, 0.6, fade);
+              let carved = false;
+              if (tunnelLimit < 1) {
+                const n1 = this.cave.planet3(caveX, y / 11, caveZ, 26);
+                if (1 - Math.abs(n1) > tunnelLimit) carved = true;
+              }
+              if (!carved && caveLimit < 1) {
+                const n2 = this.cave2.planet3(cave2X, y / 13, cave2Z, 16);
+                if (n2 > caveLimit) carved = true;
+              }
+              if (carved) id = 0;
             }
           } else {
             id = top;
           }
-          data[idx(lx, y, lz)] = id;
+          data[di] = id;
         }
 
         if (this.terrainMode === 'density' && h >= SEA_LEVEL) {
@@ -893,7 +990,9 @@ export class DefaultGenerator implements IWorldGenerator {
         }
 
         if (h < SEA_LEVEL) {
-          for (let y = h + 1; y <= SEA_LEVEL; y++) data[idx(lx, y, lz)] = I.water;
+          for (let y = h + 1, di = (h + 1) * layer + colBase; y <= SEA_LEVEL; y++, di += layer) {
+            data[di] = I.water;
+          }
         }
       }
     }
@@ -1459,6 +1558,14 @@ export class DefaultGenerator implements IWorldGenerator {
             this.placeUnderwaterStructure(kind, wx, wz, ctx, data);
             continue;
           }
+          // 动态海洋：灯塔 / 栈桥走独立岛屿放置路径（灯塔立岛心高地、栈桥架海面上，
+          // 不套用整平地基路径）；仅在 v3 群岛版本启用，旧档不会生成。
+          if (ISLAND_STRUCTURE_KINDS.includes(kind as (typeof ISLAND_STRUCTURE_KINDS)[number])) {
+            if (this.islandsEnabled) {
+              this.placeIslandStructure(kind as (typeof ISLAND_STRUCTURE_KINDS)[number], wx, wz, ctx, data);
+            }
+            continue;
+          }
           const originBiome = this.biomeAt(wx, wz);
           if (originBiome === 'ocean' || originBiome === 'beach') continue;
           // v1.6.5 草原生态：列于 STRUCTURE_BIOMES 的结构只在指定群系出现
@@ -1613,7 +1720,7 @@ export class DefaultGenerator implements IWorldGenerator {
     // 经典世界 wrapGrid 是恒等映射，行为与主线一致。
     const canonicalGx = this.planet.wrapGrid(gx, VILLAGE.cell);
     const canonicalGz = this.planet.wrapGrid(gz, VILLAGE.cell);
-    const key = `${canonicalGx},${canonicalGz}`;
+    const key = columnKey(canonicalGx, canonicalGz);
     let layout: VillageLayout | null | undefined = this.villageCache.get(key);
     if (layout === undefined) {
       layout = this.resolveVillage(canonicalGx, canonicalGz);
@@ -1784,6 +1891,60 @@ export class DefaultGenerator implements IWorldGenerator {
       for (let y = baseY + 3; y < SEA_LEVEL; y++) {
         if (data[idx(clx, y, clz)] === this.ids.water) data[idx(clx, y, clz)] = colId;
       }
+    }
+  }
+
+  /**
+   * 动态海洋：灯塔 / 栈桥的独立放置路径。
+   * 灯塔立在岛的最高地面（supportY = 该列地面高度），栈桥架在海平面上方一格且必须临海；
+   * 两者都不整平地基——模板形状固定、跨区块对同一 (gx,gz) 写同一份方块，接缝自然一致。
+   * 只在 v3 群岛版本（islandsEnabled）经 stageStructures 调到，旧档零影响。
+   */
+  private placeIslandStructure(
+    kind: (typeof ISLAND_STRUCTURE_KINDS)[number],
+    wx: number,
+    wz: number,
+    ctx: GenContext,
+    data: Uint16Array,
+  ): void {
+    const { x0, z0, idx } = ctx;
+    const palette = kind === 'lighthouse' ? LIGHTHOUSE_PALETTE : PIER_PALETTE;
+    const shape = buildStructure(kind, palette);
+    const supportY = this.height(wx, wz);
+    // 灯塔要立于露出水面的岛地；栈桥要临海（至少一侧是海平面附近的水）。
+    if (kind === 'lighthouse') {
+      if (supportY <= SEA_LEVEL || this.slopeAt(wx, wz) > 0.5) return;
+      const biome = this.biomeAt(wx, wz);
+      const allowed = STRUCTURE_BIOMES.lighthouse;
+      if (allowed && !allowed.includes(biome)) return;
+    } else {
+      const biome = this.biomeAt(wx, wz);
+      const allowed = STRUCTURE_BIOMES.pier;
+      if (allowed && !allowed.includes(biome)) return;
+      // 栈桥原点四周需有水体，避免架在内陆
+      let hasWater = false;
+      for (const [ox, oz] of [
+        [3, 3],
+        [3, -3],
+        [-3, 3],
+        [-3, -3],
+      ] as const) {
+        if (this.base(wx + ox, wz + oz).height < SEA_LEVEL) {
+          hasWater = true;
+          break;
+        }
+      }
+      if (!hasWater) return;
+    }
+    const baseY = islandStructureBaseY(kind, supportY, SEA_LEVEL);
+    for (const blk of shape.blocks) {
+      const lx = wx + blk.dx - x0;
+      const lz = wz + blk.dz - z0;
+      const y = baseY + blk.dy;
+      if (lx < 0 || lx >= CS || lz < 0 || lz >= CS || y < 1 || y >= H) continue;
+      const blockId = this.ids[blk.block];
+      if (!blockId) continue;
+      data[idx(lx, y, lz)] = blockId;
     }
   }
 }

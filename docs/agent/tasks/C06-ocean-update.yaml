@@ -1,0 +1,29 @@
+id: C06
+title: 动态海洋与更真实的岛屿 · 工程门禁与文档同步
+description: 同步方块/群系/id 数字（340/376/377/39，新方块段 365~376），新增 test:tide / test:current / test:islands 并三处登记（package.json 的 verify 与 verify:node、scripts/test-suites.mjs、CI 阶段 6），扩充 test:ocean 与 test:ids，更新 check-docs 正则、README/AGENTS/TESTING/ARCHITECTURE/CHANGELOG 与任务卡校验器，保持 check:docs / check:tasks --strict / test:ci-suites 全绿。
+touch:
+  {
+    allow:
+      [
+        scripts/check-docs.mjs,
+        scripts/test-suites.mjs,
+        package.json,
+        .github/workflows/verify.yml,
+        test/tide.test.ts,
+        test/current.test.ts,
+        test/islands.test.ts,
+        test/ocean.test.ts,
+        test/block-id-budget.test.ts,
+        docs/agent/validate.py,
+        README.md,
+        AGENTS.md,
+        CHANGELOG.md,
+        docs/TESTING.md,
+        docs/ARCHITECTURE.md,
+      ],
+    deny: [src/**],
+  }
+outputs:
+  - test:tide: 潮汐纯逻辑回归已挂入 verify/verify:node、清单与 CI 阶段 6，测试文件存在
+  - test:current: 洋流纯逻辑回归已挂入 verify/verify:node、清单与 CI 阶段 6，测试文件存在
+  - test:islands: 岛屿纯逻辑回归已挂入 verify/verify:node、清单与 CI 阶段 6，测试文件存在

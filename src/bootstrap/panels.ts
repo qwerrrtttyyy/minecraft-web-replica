@@ -20,12 +20,14 @@ import type { Sky } from '../gfx/sky';
 import type { Input } from '../input/input';
 import type { TouchControls } from '../input/touch';
 import { PhotoMode } from '../photo/PhotoMode';
+import { CHEST_SLOTS, type ChestSlot, type ChestStore } from '../player/chest';
 import { type CookingPots, type KitchenHost, useCookingPot, useCuttingBoard } from '../player/cooking';
 import type { Player } from '../player/player';
 import type { Smelting } from '../player/smelting';
 import { itemDef, type Stack, type SurvivalState } from '../player/survival';
 import type { EventService } from '../services/events';
 import { PanelHost } from '../services/ui/PanelHost';
+import { ChestPanel } from '../ui/chest';
 import type { CraftingHost } from '../ui/crafting';
 import { FurnacePanel } from '../ui/furnace';
 import type { HUD } from '../ui/hud';
@@ -66,6 +68,8 @@ export interface PanelDeps {
   smelting: Smelting;
   /** 农夫乐事：汤锅方块实体 */
   cooking: CookingPots;
+  /** 基础体验还原工程 第二轮：箱子方块实体 */
+  chests: ChestStore;
   drops: DropManager;
   entities: EntityManager;
   paintings: PaintingStore;
@@ -92,9 +96,12 @@ export interface PanelParts {
   panelHost: PanelHost;
   highlight: BlockHighlight;
   crack: CrackOverlay;
-  /** 熔炉 / 交易 / 营火的开合（由 session 与 edges 调用） */
+  /** 熔炉 / 交易 / 营火 / 箱子的开合（由 session 与 edges 调用） */
   openFurnace: (p: { x: number; y: number; z: number }) => void;
   closeFurnace: () => void;
+  openChest: (p: { x: number; y: number; z: number }) => void;
+  closeChest: () => void;
+  isChestOpen: () => boolean;
   openTrade: (p: { entityId: number; kind: 'villager' | 'trader' }) => void;
   closeTrade: () => void;
   openCampfire: (x: number, y: number, z: number) => void;
@@ -123,6 +130,7 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     survival,
     smelting,
     cooking,
+    chests,
     drops,
     entities,
     paintings,
@@ -231,6 +239,76 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     if (target) hooks.markDirty(); // 关界面时槽位变动落盘
     if (furnaceReturn === 'menu') hud.showMenu(true);
     else hooks.resume();
+  }
+
+  // ---- 箱子储物界面：右键箱子打开，暂停态与熔炉同款 ----
+  let chestTarget: { x: number; y: number; z: number } | null = null;
+  const emptyChest = (): (ChestSlot | null)[] => Array.from({ length: CHEST_SLOTS }, () => null);
+  const chestPanel = new ChestPanel(
+    {
+      cell: () =>
+        chestTarget ? (chests.peek(chestTarget.x, chestTarget.y, chestTarget.z) ?? emptyChest()) : emptyChest(),
+      getMaterials: () => {
+        const out: { material: string; count: number }[] = [];
+        for (const [key, count] of survival.inventory) {
+          if (count <= 0) continue;
+          if (key.startsWith('i:')) out.push({ material: key.slice(2), count });
+          else {
+            const def = registry.get(Number(key.slice(2)));
+            if (def && def.name) out.push({ material: def.name, count });
+          }
+        }
+        return out;
+      },
+      put: (material) => {
+        if (!chestTarget) return false;
+        const { x, y, z } = chestTarget;
+        const item = itemDef(material);
+        const stack: Stack | null = item
+          ? { kind: 'item', id: material }
+          : (() => {
+              const def = registry.byNameGet(material);
+              return def ? { kind: 'block' as const, id: def.id } : null;
+            })();
+        if (!stack) return false;
+        const have = survival.countStack(stack);
+        if (have <= 0) return false;
+        const moved = chests.put(x, y, z, material, have);
+        if (moved <= 0) return false;
+        survival.consume(stack, moved);
+        return true;
+      },
+      take: (index) => {
+        if (!chestTarget) return;
+        const slot = chests.takeSlot(chestTarget.x, chestTarget.y, chestTarget.z, index);
+        if (!slot) return;
+        survival.addDrop(itemDef(slot.material) ? `item:${slot.material}` : slot.material, slot.count);
+      },
+      onClose: () => closeChest(),
+    },
+    atlas,
+    registry,
+  );
+  uiRoot.appendChild(chestPanel.root);
+
+  function openChest(p: { x: number; y: number; z: number }) {
+    if (!survival.isSurvival) return;
+    chestTarget = p;
+    hooks.pauseForPanel();
+    hud.showMenu(false);
+    chestPanel.show('箱子');
+    hooks.markDirty();
+  }
+
+  function closeChest() {
+    chestPanel.hide();
+    const target = chestTarget;
+    chestTarget = null;
+    if (target) {
+      events.emit('chest:close', target);
+      hooks.markDirty();
+    }
+    hooks.resume();
   }
 
   // ---- 交易面板：右键村民 / 流浪商人打开，暂停态与熔炉同款 ----
@@ -429,6 +507,16 @@ export function buildPanels(deps: PanelDeps): PanelParts {
 
   // ---- 事件 → 面板开合（方块 / 实体交互由世界层发事件，核心不直接弹 UI）----
   events.on('furnace:open', (p) => openFurnace(p as { x: number; y: number; z: number }));
+  events.on('chest:open', (p) => openChest(p as { x: number; y: number; z: number }));
+  // 钓鱼提示：咬钩 / 上钩 / 跑掉都由面板层的 toast 呈现（玩家层只发事件）
+  events.on('fishing:bite', () => {
+    hooks.toast('有鱼咬钩了！再点一次收竿');
+    sound.click(1320);
+  });
+  events.on('fishing:catch', ({ item, count }) => {
+    const label = itemDef(item)?.label ?? item;
+    hooks.toast(`钓到了：${label} ×${count}`);
+  });
   events.on('trade:open', (p) => openTrade(p as { entityId: number; kind: 'villager' | 'trader' }));
   events.on('campfire:open', ({ x, y, z }) => openCampfire(x, y, z));
   events.on('painting:open', () => openPaintingTable());
@@ -464,6 +552,16 @@ export function buildPanels(deps: PanelDeps): PanelParts {
       for (const s of [...contents.ingredients, contents.output]) {
         if (!s) continue;
         drops.spawn(`item:${s.material}`, s.count, x + 0.5, y + 0.5, z + 0.5, 'cooking_pot');
+      }
+      return;
+    }
+    if (name === 'chest') {
+      // 箱子：27 格内容全部掉出（玩家挖掉箱子不能凭空吞掉里面的东西）
+      const slots = chests.takeAll(x, y, z);
+      for (const slot of slots) {
+        if (!slot) continue;
+        const dropName = itemDef(slot.material) ? `item:${slot.material}` : slot.material;
+        drops.spawn(dropName, slot.count, x + 0.5, y + 0.5, z + 0.5, 'chest');
       }
       return;
     }
@@ -534,6 +632,9 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     crack,
     openFurnace,
     closeFurnace,
+    openChest,
+    closeChest,
+    isChestOpen: () => chestPanel.isOpen,
     openTrade,
     closeTrade,
     openCampfire,

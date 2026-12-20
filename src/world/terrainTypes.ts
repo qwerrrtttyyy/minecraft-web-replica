@@ -6,6 +6,7 @@
  * 所有既有 import 路径（src / test / mesh.worker）保持不变。
  */
 import type { BlockId } from '../core/types';
+import type { GeneratorVersionId } from './generatorVersion';
 import type { WorldDescriptor } from './planet';
 import type { VillageLayout } from './structures';
 import type { TreeSpecies } from './trees';
@@ -88,7 +89,9 @@ export type BiomeId =
   // 1.7.0 大陆：3 个大陆高地群系（末尾追加，既有 35 项顺序不动）
   | 'continental_plateau'
   | 'cloud_peaks'
-  | 'continental_forest';
+  | 'continental_forest'
+  // 岛屿更新：环礁群系（末尾追加，既有 38 项顺序不动）
+  | 'atoll';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -134,6 +137,8 @@ export interface TerrainOptions {
   continentHeight?: number;
   /** 1.7.0 行星：有限双轴环绕的世界描述；旧档缺省 infinite */
   planet?: WorldDescriptor;
+  /** 岛屿更新：显式生成器版本；仅 classic-v3-islands 叠加岛屿剖面，旧档缺省回推旧版本 */
+  generatorVersion?: GeneratorVersionId;
 }
 
 export const DEFAULT_TERRAIN: TerrainOptions = {
@@ -188,6 +193,8 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     // 遥远的地平线：远山脊稀疏云杉、礁屿无乔木
     distant_ridge: 0.15,
     skerry: 0,
+    // 岛屿更新：环礁为低平珊瑚岛，无乔木
+    atoll: 0,
   },
   oreRichness: 1,
   densityTerrain: false,
@@ -1087,6 +1094,30 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
       { species: 'oak', weight: 0.3 },
       { species: 'birch', weight: 0.15 },
     ],
+  },
+  // ---- 岛屿更新：环礁（末尾追加，既有 profile 不变；字段齐全以过 biome-guard） ----
+  atoll: {
+    surface: 'sand',
+    filler: 'sand',
+    plants: [],
+    clayChance: 0.25,
+    cactusChance: 0,
+    caneChance: 0,
+    waterPlants: [
+      { name: 'tube_coral_fan', weight: 1 },
+      { name: 'brain_coral_fan', weight: 0.8 },
+      { name: 'bubble_coral_fan', weight: 0.6 },
+      { name: 'seagrass', weight: 0.5 },
+      { name: 'starfish', weight: 0.3 },
+    ],
+    waterPlantChance: 0.22,
+    floaters: [{ name: 'lily_pad', weight: 1 }],
+    lilyChance: 0.04,
+    coralPatch: {
+      chance: 0.12,
+      blocks: ['tube_coral', 'brain_coral', 'bubble_coral', 'fire_coral', 'horn_coral'],
+    },
+    shallowPatch: { chance: 0.15, name: 'shell_sand' },
   },
 };
 

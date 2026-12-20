@@ -344,9 +344,9 @@ describe('painting 与玩法衔接', () => {
     expect(def!.sound).toBe('wood');
     expect(def!.tiles.top).toBe('painting_table_top');
     expect(def!.tiles.side).toBe('painting_table_side');
-    expect(registry.all().length).toBe(328);
-    expect(MOD_BLOCK_ID_START).toBe(365);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65171);
+    expect(registry.all().length).toBe(341);
+    expect(MOD_BLOCK_ID_START).toBe(378);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65158);
   });
 
   it('存档校验：带画的存档合法，坏条目被拦下', () => {

@@ -84,6 +84,7 @@ export interface DiagnosticsBundle {
   runner: DiagnosticsRunner;
   api: { run: () => DiagnosticReport; last: () => DiagnosticReport | null };
   debugText: () => string;
+  snapshot: () => DiagnosticSnapshot | null;
 }
 
 export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
@@ -324,5 +325,6 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
     runner,
     api: { run: () => runner.run(), last: () => runner.last },
     debugText,
+    snapshot: () => runner.lastSnapshot,
   };
 }

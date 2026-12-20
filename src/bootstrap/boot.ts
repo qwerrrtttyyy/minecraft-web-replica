@@ -20,6 +20,7 @@ import { inventoryKeyToMaterial, type MaterialId, materialToStack } from '../pla
 import type { CraftingHost, CraftingMaterial } from '../ui/crafting';
 import { buildBase, buildWasm } from './base';
 import type { BootstrapCtx } from './ctx';
+import { buildDevtools } from './devtools';
 import { buildEntities } from './entities';
 import { registerFrameSystems } from './frame';
 import { buildHud, createLandscapeController, type HudCommands, type UiMutableState } from './hud';
@@ -168,6 +169,7 @@ export async function boot(): Promise<void> {
     survival: survivalParts.survival,
     smelting: survivalParts.smelting,
     cooking: survivalParts.cooking,
+    chests: survivalParts.chests,
     drops: entityParts.drops,
     entities: entityParts.entities,
     paintings: entityParts.paintings,
@@ -198,6 +200,35 @@ export async function boot(): Promise<void> {
     paintings: entityParts.paintings,
   });
   session.applyLandscape = landscape.apply;
+
+  // 经验反馈（基础体验还原工程 第二轮）：绿色粒子 + 升级提示
+  base.services.events.on('experience:change', (p) => {
+    if (!p || p.gained <= 0) return;
+    const pp = entityParts.player.pos;
+    base.particles.burst(pp.x, pp.y + 1.0, pp.z, [0.55, 0.95, 0.35], Math.min(12, 3 + Math.floor(p.gained)), 0.25, 1.4);
+    if (p.leveledUp) {
+      base.sound.ding();
+      hudBundle.hud.toast(`等级提升！Lv.${p.level}`);
+    }
+  });
+
+  // 开发者工具面板：只读观测，不暂停游戏，由 settings.devTools / F3 控制显隐
+  const devtools = buildDevtools({
+    settings,
+    services: {
+      log: base.services.log,
+      perf: base.services.perf,
+      plugins: base.services.plugins,
+      events: base.services.events,
+      scheduler: base.services.scheduler,
+    },
+    diagnostics: {
+      runner: session.diagnostics.runner,
+      snapshot: session.diagnostics.snapshot,
+    },
+  });
+  base.uiRoot.appendChild(devtools.root);
+  session.devTools = devtools;
 
   // 宿主能力必须先 provide：内置插件的 setup 通过 TOKENS.BuiltinDeps 取 HUD / 存档钩子
   session.provideServices();

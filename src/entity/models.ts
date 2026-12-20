@@ -1248,6 +1248,66 @@ export function buildVulture(): MobModel {
   };
 }
 
+/**
+ * 海鸥：白色身体 + 灰翼 + 橙喙的海岸鸟。
+ * 站立时轻收双翼、偶尔抖羽；受惊飞离（animate 收到 moving=true）时快速扑翼盘旋。
+ */
+export function buildSeagull(): MobModel {
+  const group = new THREE.Group();
+  const white = lambert(0xf4f4ee);
+  const gray = lambert(0x8d98a4);
+  const beakM = lambert(0xe8862a);
+  const eyeM = lambert(0x141414);
+  const wingMat = sharedBasic(
+    'seagull:wing',
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: 0x9aa6b2,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+  );
+  // 身体与头：紧凑的白色盒装，头略前伸
+  const body = box(0.34, 0.28, 0.52, white);
+  body.position.y = 0.42;
+  const head = box(0.24, 0.24, 0.22, white);
+  head.position.set(0, 0.62, 0.3);
+  const beak = box(0.09, 0.07, 0.17, beakM);
+  beak.position.set(0, 0.6, 0.48);
+  beak.rotation.x = 0.12;
+  const eyeL = box(0.05, 0.05, 0.02, eyeM);
+  eyeL.position.set(-0.09, 0.66, 0.41);
+  const eyeR = box(0.05, 0.05, 0.02, eyeM);
+  eyeR.position.set(0.09, 0.66, 0.41);
+  // 尾羽
+  const tail = box(0.2, 0.03, 0.2, gray);
+  tail.position.set(0, 0.44, -0.34);
+  tail.rotation.x = 0.2;
+  // 双翼：落地时半收，起飞时展开扑动
+  const wingL = box(0.42, 0.025, 0.22, wingMat);
+  wingL.position.set(-0.3, 0.54, 0);
+  const wingR = box(0.42, 0.025, 0.22, wingMat);
+  wingR.position.set(0.3, 0.54, 0);
+  // 细长的橙色脚
+  const legL = box(0.035, 0.16, 0.035, beakM);
+  legL.position.set(-0.09, 0.12, 0.02);
+  const legR = box(0.035, 0.16, 0.035, beakM);
+  legR.position.set(0.09, 0.12, 0.02);
+  group.add(body, head, beak, eyeL, eyeR, tail, wingL, wingR, legL, legR);
+  return {
+    group,
+    animate(phase, moving) {
+      // 飞行时大幅扑翼；地面漫步时小幅抖翼与摆尾
+      const flap = moving ? Math.sin(phase * 8) * 0.65 : Math.sin(phase * 2.2) * 0.08;
+      wingL.rotation.z = 0.18 + flap;
+      wingR.rotation.z = -0.18 - flap;
+      tail.rotation.x = 0.2 + (moving ? Math.sin(phase * 3) * 0.12 : 0);
+    },
+  };
+}
+
 /** 蝎子（荒芜的大陆）：扁平暗甲身 + 双钳 + 上翘带毒囊的尾节，夜行敌对 */
 export function buildScorpion(): MobModel {
   const group = new THREE.Group();

@@ -48,7 +48,7 @@ export const ATLAS_CAPACITY = 4096;
 /** 图集最低剩余格数（镜像 `ATLAS_MIN_FREE_TILES`） */
 export const ATLAS_MIN_FREE_TILES = 1024;
 /**
- * 内置 + 内置插件已占用的图集格数基线（1.6.9-alpha.3 实测：内置 487 + 插件植物 36）。
+ * 内置 + 内置插件已占用的图集格数基线（1.6.10-beta.2 实测：内置 502 + 插件植物 36）。
  *
  * 只能写死：真实值要实例化 `TextureAtlas`（需要 canvas），静态脚本拿不到。
  * 取**偏大**的保守口径——低估会让门禁放行超限的 mod，高估只会让门禁更严。
@@ -57,9 +57,10 @@ export const ATLAS_MIN_FREE_TILES = 1024;
  * 原版体验还原工程追加 20 张（床 3 + 农作物 / 瓜 / 收获物 17）涨到 464；
  * 1.6.9-alpha.2「绘画台」追加 4 张（绘画台顶面 / 侧面 + 画布 + 画物品图标）涨到 468；
  * 1.6.9-alpha.3「村民职业与工作站」追加 19 张（6 工作站顶面 + 6 侧面 + 1 共用底面 + 6 职业徽标）涨到 487；
- * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 523）。
+ * 动态海洋追加 12 张涨到 499；基础体验还原工程 第二轮追加 3 张（箱子顶面 / 侧面 + 钓鱼竿）涨到 502；
+ * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 538）。
  */
-export const ATLAS_USED_TILES_BASELINE = 523;
+export const ATLAS_USED_TILES_BASELINE = 538;
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;

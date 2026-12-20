@@ -6,6 +6,7 @@ import { altitudeExhaustionScale } from '../world/altitude';
 import type { BlockRegistry } from '../world/blocks';
 import { paintingIdOf } from '../world/paintings';
 import { EQUIPMENT } from './equipment';
+import { levelProgressOf, MAX_LEVEL, totalXpForLevel, xpToNextLevel } from './experience';
 
 /**
  * 生存模式状态机：生命 / 饥饿 / 氧气 / 背包 / 进食 / 死亡与重生。
@@ -77,6 +78,8 @@ export const ITEMS: Record<string, ItemDefinition> = {
   ink_sac: { name: 'ink_sac', label: '墨囊', tile: 'ink_sac', food: NEW_ITEMS.ink_sac.food },
   flint: { name: 'flint', label: '燧石', tile: 'flint', food: NEW_ITEMS.flint.food },
   bow: { name: 'bow', label: '弓', tile: 'bow', food: NEW_ITEMS.bow.food },
+  /** 基础体验还原工程 第二轮：钓鱼竿（右键对水面抛竿，咬钩窗口收竿得鱼） */
+  fishing_rod: { name: 'fishing_rod', label: '钓鱼竿', tile: 'fishing_rod' },
   arrow: { name: 'arrow', label: '箭', tile: 'arrow', food: NEW_ITEMS.arrow.food },
   /** 雪球：0 伤害但击退拉满的投掷物（PR-2；复用雪块贴图，不新增图集） */
   snowball: { name: 'snowball', label: '雪球', tile: 'snow' },
@@ -233,6 +236,8 @@ export interface SurvivalSave {
   breath: number;
   inventory: [string, number][];
   spawn: Vec3Like;
+  /** 总经验点（基础体验还原工程 第二轮；旧档缺省按 0 恢复） */
+  xp?: number;
 }
 
 export interface SurvivalContext {
@@ -256,6 +261,8 @@ export class SurvivalState {
   warmth = 0;
   dead = false;
   deathCause = '';
+  /** 总经验点（等级 / 经验条由它推导；旧档缺省 0） */
+  xp = 0;
   spawn: Vec3Like = { x: 0.5, y: 40, z: 0.5 };
   /**
    * 实验性玩法「死亡保留物品」（对应 /gamerule keepInventory）。
@@ -289,6 +296,41 @@ export class SurvivalState {
 
   get isSurvival() {
     return this.mode === 'survival';
+  }
+
+  /** 当前等级（由总经验推导） */
+  get level(): number {
+    return levelProgressOf(this.xp).level;
+  }
+
+  /** 当前等级内进度 0~1（HUD 经验条） */
+  get levelProgress(): number {
+    return levelProgressOf(this.xp).progress;
+  }
+
+  /** 升到下一级所需经验（满级为 0） */
+  get xpToNext(): number {
+    return xpToNextLevel(this.level);
+  }
+
+  /**
+   * 增加经验（仅生存模式）。返回本次是否升级，供反馈层播放音效 / 提示。
+   * 经验只入账到总经验，等级与进度条实时派生，不存在两份状态。
+   */
+  addXp(amount: number): boolean {
+    if (!this.isSurvival || this.dead || !Number.isFinite(amount) || amount <= 0) return false;
+    const before = this.level;
+    const cap = totalXpForLevel(MAX_LEVEL);
+    this.xp = Math.min(cap, Math.floor(this.xp + amount));
+    const after = this.level;
+    this.events.emit('experience:change', {
+      xp: this.xp,
+      level: after,
+      progress: this.levelProgress,
+      gained: Math.floor(amount),
+      leveledUp: after > before,
+    });
+    return after > before;
   }
 
   // ---------- 背包 ----------
@@ -572,6 +614,7 @@ export class SurvivalState {
       breath: this.breath,
       inventory: [...this.inventory.entries()],
       spawn: { ...this.spawn },
+      xp: this.xp,
     };
   }
 
@@ -591,6 +634,11 @@ export class SurvivalState {
       }
     }
     if (data.spawn) this.spawn = { ...data.spawn };
+    // 旧档无 xp 字段按 0 恢复；越界 / 非整数按合法区间收敛
+    this.xp =
+      typeof data.xp === 'number' && Number.isFinite(data.xp)
+        ? clamp(Math.floor(data.xp), 0, totalXpForLevel(MAX_LEVEL))
+        : 0;
     this.dead = this.health <= 0;
   }
 

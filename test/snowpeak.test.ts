@@ -3,7 +3,7 @@
  *
  * 纯逻辑、零 three/DOM，覆盖：
  *   1. 雪峰方块段 id 295~302 完整性与关键属性（山岩建材 / 半透明冰晶块 / 15 级冰晶灯 / 十字植物）
- *   2. 内置方块总数 328、最大 id 364、mod 分配器起点后移到 365
+ *   2. 内置方块总数 341、最大 id 377、mod 分配器起点后移到 378
  *   3. 雪峰群系 snowpeak：地表雪 / 填充霜岩 / 无乔木、配置表驱动植物
  *   4. 生成实证：seed 777 ±12 区块出现 snowpeak 且与 alpine 并存，格点满足高度 / 温度约束
  *   5. 雪峰区块地表为雪、雪下为霜岩
@@ -76,9 +76,13 @@ describe('snowpeak', () => {
     );
 
     // == 2) 预算账本 ==
-    ok('新内置方块后 mod 分配器起点后移到 365', MOD_BLOCK_ID_START === 365, `${MOD_BLOCK_ID_START}`);
-    ok('内置最大 id 为 364（制图台收尾，村民职业与工作站段）', Math.max(...reg.all().map((d) => d.id)) === 364);
-    ok('内置方块总数为 328', reg.all().length === 328, `${reg.all().length}`);
+    ok(
+      '新内置方块后 mod 分配器起点后移到 378（含动态海洋段与箱子）',
+      MOD_BLOCK_ID_START === 378,
+      `${MOD_BLOCK_ID_START}`,
+    );
+    ok('内置最大 id 为 377（箱子收尾）', Math.max(...reg.all().map((d) => d.id)) === 377);
+    ok('内置方块总数为 341', reg.all().length === 341, `${reg.all().length}`);
 
     // == 3) 群系配置 ==
     const p = BIOME_PROFILES.snowpeak;

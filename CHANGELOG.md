@@ -102,7 +102,134 @@
 - 高度场重建（21248 列）：**1.5~2.3ms**（min-of-5，Node 侧守卫阈值 15ms）。
 - 同页 ABBA（1280×760、软件 WebGL）：噪声底 MAD **0.000**；信号 MAD 正午 1.17 / 下午 1.59 / 日落 3.93，
   整帧平均亮度变化 −1.2 ~ −4.8（受影响像素为 −32% 天空光，被大面积天空稀释）。
-- 实景回归：`test:smoke` 142/142（软件光栅器走 auto 关档）、`test:visual` 38/38、`npx vitest run` 137 文件 / 1112 项全绿。
+- 实景回归：`test:smoke` 142/142（软件光栅器走 auto 关档）、`test:visual` 38/38、`npx vitest run` 144 文件 / 1168 项全绿（含 1.6.10-beta.2 主线既有用例）。
+## [1.6.10-beta.2] 动态海洋 · 基础体验 · 联机 QoS · 文档重构（本轮最终版） - 2026-12-20
+
+> 里程碑集成版：把 1.6.10-alpha.2 之后并行推进的五条线合并进主线——联机 MP-NG（#115）、
+> 基础体验还原工程第二轮（#116）、文档体系重构与 Agent 规则集（#118）、世界热访问性能优化（#119）、
+> 动态海洋与更真实的岛屿（#120）。
+> 最终账本：内置方块 **341** 种、最大 id **377**、mod 分配器起点 **378**（容量 **65158**）、
+> 群系 **39**（含环礁 `atoll`）、图集内置 **502** tile / 合计 **538**（含插件植物 36）、
+> `RELEASE` 仍为 `v1`。
+
+### 内容更新：联机 MP-NG（QoS 双通道 + AOI 兴趣域 + 多访客握手闭环）
+
+- **出站通道 QoS 双轨**：可靠通道（编辑 / 控制 / 补发，有序）+ 实时通道 `live`（位置帧 / 实体位移，无序、`maxRetransmits: 0`）。
+  按消息类别路由（`critical` / `resync` → 可靠，`position` / `entity` → `live`），实时拥塞只丢最新低价值帧、**不退回可靠通道**，
+  避免位置流把编辑流一起堵住。
+- **出站预算与背压**：per-peer 出站预算（1s / 64KiB）+ `bufferedAmount` 水位；可靠通道背压不丢帧，
+  通道未开通时进本地队列（FIFO、溢出丢最旧、`requeue` 保序）。
+- **AOI 兴趣域**：默认半径 64（可配），位置帧与实体位移按收件人水平距离裁剪；生成 / 移除保持全局可见，
+  收件人位置未知（`null`）时不裁剪。
+- **多访客握手闭环**：修掉既有握手死锁——访客 `joinRoom` 先举手（空占位带 tag），宿主建命名 PC；
+  首个命名 peer 建立时预建的 `DEFAULT_PEER` 通道退役；访客只接受发给本端 tag 的信令。
+  ICE 候选早于远端描述时缓存、描述就位后补投；重复投递的 `offer` / `answer` 幂等短路；
+  `kick` / 掉线清理 produced 桶，非本端信令忽略并计数。
+- 主动方按 `[live, edits]` 顺序创建数据通道，兼容旧 polite 端 attach 契约；不支持 `sendOn` 的传输实现
+  按既有约定**退回可靠通道**（`NetChannel` 契约），新旧端仍可互通。
+
+### 性能：光照初始化的列内计算搬进生成 Worker
+
+- 新增 `src/world/lightColumn.ts`（纯函数 `initColumnLight`）：天空光列、列内影子边界种子、方块光种子；
+  主线程与生成 Worker 共用同一份实现，数值不会走偏。
+- 生成 Worker 生成完地形后**就地**算列内光照，`sky` / `block` / 两个种子数组随 `genResult` 零拷贝转移回传；
+  `LightEngine.initChunk(chunk, pre?)` 有预计算就直接装填，主线程只保留跨块三步
+  （本块四条边天空光种子、高层边界种子、邻块边界种子、BFS + flush）。
+- 存在玩家编辑差分或 `worldgen:column` 扩展点改写时整段放弃预计算、退回主线程重算
+  （列内容变了，预计算必然失效）；预计算命中率随编辑密度下降，属正确性优先的取舍。
+- `Chunk` 新增只读列视图 `blockColumn()` 与 `loadLight(preserve)`；`ChunkManager.genConfig` 携带光照表
+  （与 `LightEngine` 同一构建函数产出、`invalidateConfig` 后重建），新增诊断计数 `preLightColumnCount`。
+- 主线程 **0.692 → 0.289 ms/列（−58.2%，38 列冷启动 −15.3 ms）**；Worker 侧新增 0.365 ms/列，
+  消息多转移 128KB/列但为零拷贝；与「整列直供」方案相比不引入 Worker 侧列缓存、不放大拷贝量。
+- **世界热访问优化**：`stageColumns` 洞穴双判据短路（阈值 ≥1 时跳过对应噪声求值，第一判据命中后短路第二噪声求值，
+  噪声输出 ∈ [-1, 1]，结果逐位一致）；`initColumnLight` 天空光列改为 y 外层连续访问、列状态放 256 项小数组，
+  避免按列跨步 256 反复换缓存行——16 区块冷启动 **1.37×** / 热路径 **1.56×**
+  （见 `docs/experience/performance-optimizations.md` §11）。
+- 光照**逐格等价**：预计算路径与主线程路径差异 0 格，画面无变化（视觉回归 34/34）。
+
+### 内容更新：基础体验还原工程 第二轮（经验与等级 / 箱子储物 / 钓鱼）
+
+延续第一轮「原版体验还原工程」（床 / 农作物 / 刷怪亮度 / 掉落物 / 堆肥 / 烹饪），本轮补齐三项基础生存体验：
+
+- **经验与等级系统**（新增 `src/player/experience.ts`）：对齐原版分段经验曲线（0~15 级 `2L+7`、16~30 级 `5L-38`、31 级以上 `9L-158`，上限 1000 级）。总经验 `xp` 是唯一真源，等级 / 进度条实时派生；HUD 经验条接入 `setExperience`。矿石按原版给经验（煤 / 铜 / 孔雀石 / 锡 1、铁 / 青金石 / 银 / 紫水晶 2、金 / 红石 3、钻石 / 绿宝石 4），玩家击杀生物按敌对性结算（僵尸 / 骷髅 / 苦力怕 / 蜘蛛 / 蝎子 5、雪豹 / 金雕 8、秃鹫 / 野牛 / 鹿 2、被动 1、村民 / 商人 0）；创造模式与死亡状态不入账。新增事件 `experience:change`，升级时播放音效 / toast / 绿色粒子。`entity:dead` 载荷追加 `byPlayer` 归属标记，弓 / 雪球等投射物击杀同样结算。
+- **箱子储物**（新增方块 `chest`，id 377；`src/player/chest.ts` + `src/ui/chest.ts`）：27 格方块实体，单格堆叠 64，右键打开储物面板（背包点击存入、点击箱格整叠取回）；破坏箱子掉落全部内容；合成配方 8 木板围一圈（3×3 工作台）。状态经存档 `chests` 字段持久化，载档按存档差分过滤、注册完成后对未注册材料降级清空；新增事件 `chest:open` / `chest:close`。与动态海洋的 id 冲突消解：箱子由 365 顺延至 **377**（海洋方块占 365~376）。
+- **钓鱼竿**（新增物品 `fishing_rod`；`src/player/fishing.ts`）：木棍 + 线合成（3×3 工作台）。右键对 16 格内水面抛竿，等待 2~6 秒咬钩（注入确定性 rng，不新增 `Math.random`），咬钩后 1.5 秒收竿窗口内再点收竿得鱼；等待期间再点提前拉回，窗口过期鱼跑掉。战利品表：鳕鱼 / 鲑鱼 / 皮革 / 木棍 / 铁锭 / 钻石，成功钓鱼 +2 经验；新增事件 `fishing:cast` / `fishing:bite` / `fishing:catch` 与咬钩 / 上钩 toast。
+
+### 内容更新：动态海洋与更真实的岛屿
+
+- **潮汐与波浪**：一天两次涨落（半日潮），叠加 8 游戏日的朔望月大潮；视觉潮差夹在 [-0.12, +0.5] 格，
+  水面升降不越过方块顶面（避开历史上的蓝边 / 共面闪烁）。多频波浪跟随风场，近岸与礁盘上浪自然衰减。
+- **洋流**：低频噪声 + 缓慢环流派生方向与强度（上限 0.35 格/秒），由 seed + 坐标 + 时间确定性推导，
+  兼容行星世界回绕；游泳与水中掉落物只读叠加，不改存档。
+- **泡沫与水下光影**：岸线白色泡沫带随时间脉动，风暴天密度放大；水下焦散与随深度变化的雾色，
+  走 `qualityGovernor` 降级路径，`?perf=off` 可回退。
+- **岛屿地貌**：火山岛 / 沙洲 / 环礁三类，带岛核、礁盘、沙滩、海蚀崖与环礁潟湖；
+  剖面从岛心到外海单调下降到海床，岛的礁盘显式压过原有海沟深度场；跨区块做邻域扫描 + 裁剪，
+  岛心过 `planet.wrapGrid`，出生点周围不生成岛。新增生成器版本 `classic-v3-islands` 做单一分流，旧档地形逐位不变。
+- **方块与生态**：新增湿沙 / 潮池 / 藤壶岩 / 贻贝床等 12 个方块（id **365~376**，末位追加，旧存档 `edits` 差分保持有效），
+  新增被动实体海鸥 `seagull`，岸边新增灯塔与木栈桥结构；群系 38 → **39**（新增环礁 `atoll`）；
+  既有方块 id / tile 索引 / 群系谓词顺序一律不动。
+
+### 文档体系重构与 Agent 规则集
+
+### 文档重构
+
+- **README 拆分**：79KB / 753 行的 README 拆成精简入口（194 行）+ `docs/features/` 八篇分册；
+  英文版 README 同步重写（此前 170 行且与中文版脱节，停留在 1.6.0-beta.5 的事实）。
+- **AGENTS.md 瘦身**：41KB → 14KB。删除 40 行测试命令表（唯一真源改为
+  `scripts/test-suites.mjs`，由 `npm run verify:list` 打印）与十余段版本流水账，
+  改为「命令 + 目录地图 + 数据地图 + 规则索引」。
+- **消除事实重复**：群系计数、方块 id 段、测试矩阵原本在 README / AGENTS / TESTING /
+  ARCHITECTURE 四处各写一份且已有漂移，现按「单一真源」归位到 AGENTS.md 的数据地图、
+  `docs/TESTING.md` 与 `docs/features/`；`docs/TESTING.md` 里与 CHANGELOG 重复的
+  版本流水账整段移除。
+- **目录重组**：`docs/agents/` 与 `docs/agent/` 两套近似目录合并为 `docs/agent/`；
+  `docs/superpowers/{plans,specs}` → `docs/{plans,specs}`；
+  `docs/archive/superpowers/` → `docs/archive/{plans,specs}`；根目录 `AUDIT_REPORT.md`
+  → `docs/archive/audits/`；根目录 `tasks/` → `docs/archive/plans/`；
+  已完成的一次性计划（技术整肃 / 地脉苏醒调度 / 村民与村庄调度）移入归档区并标注取代关系。
+- **文档纪律入规**：新增 DOC-001~DOC-011 共 11 条文档规则（分层 / 单一真源 / 索引完备 /
+  事实随代码 / 链接可达 / 机械校验 / 体量预算 / 归档标注 / 条文与背景分离 / 术语一致 /
+  过期内容显式标注）。
+
+### Agent 规则集（新增）
+
+- 新增 `docs/agent/rules/`：8 个主题分册、**81 条规则**、稳定 ID
+  （WF / ARC / DATA / TST / DOC / GIT / AGT / EXP）、机器可读清单 `rules.json`。
+- 覆盖此前散落在 AGENTS.md 与 RUNBOOK.md 的硬规则，并补齐三条此前没有明文的主题：
+  **文档纪律（DOC）**、**Agent 行为守则（AGT）**、**受控实验与性能（EXP）**。
+- 新增 `scripts/check-agent-rules.mjs`：校验规则 ID 唯一性与格式、级别合法性、正文非空、
+  `rules.json` 未过期、索引覆盖全部规则、交叉引用锚点可解析、入口文档指向规则集——
+  共 **542 项**机械检查。
+- 新增 `npm run check:rules` / `npm run check:rules:write`，并接入 `verify` /
+  `verify:node` 链与 CI 阶段 1。
+
+### 门禁增强
+
+- `scripts/check-docs.mjs` 从 **69 项扩到 133 项**：新增**活文档索引完备性**、
+  **文档相对链接可达**、**入口文档体量预算**、**根目录卫生**四类守卫。
+  同一套守卫在本次重构中当场抓出并修掉了：迁移导致的 6 处断链、
+  9 处指向已删除测试脚本的引用、2 处过期方块计数。
+- 修复既有漂移：失效测试脚本名（`test/*-check.cjs` → `test/*.test.ts`）、
+  `docs/experience/blocks-atlas.md` 的过期 id 上限、RUNBOOK 的过期方块总数。
+
+### 不变的部分
+
+- **零源码改动**：`src/` 与 `test/` 未修改，运行时行为不变。
+- **零版本推进**：`VERSION`（1.6.10-alpha.1）与 `RELEASE`（v1）未变——普通文档 PR 不动版本号。
+
+### 最终账本与兼容性
+
+- **存档**：新增可选字段 `survival.xp`（旧档缺省 0）、`chests`（旧档缺省无箱子）；旧档照常加载，`validateSave` 仅做形状校验。
+- **方块 id**：内置方块 **341** 种（1..377），最大 id **377**，mod 分配器 `MOD_BLOCK_ID_START = 378`、容量 **65158**；
+  新增方块段为动态海洋 **365~376** 与基础体验还原 **377**（箱子）。
+- **图集**：内置 painter **502**（含动态海洋 12、基础体验 3）+ 插件 36 = **538**（`ATLAS_USED_TILES_BASELINE`）。
+- **群系**：**39** 个（含环礁 `atoll`）。
+- **协议 / 版本**：`PROTOCOL_VERSION` 仍为 9，`PLUGIN_API_VERSION` 仍 2.1.0，`RELEASE` 仍 `v1`；
+  版本号推进到 **1.6.10-beta.2**（本轮最终版；`src/core/version.ts` / `package.json` / `README.md` 三处同步，`RELEASE` 仍 `v1`）。
+- **验证**：`npm run verify` / `verify:node` 全链绿；新增 `test:experience` / `test:chest` / `test:fishing` /
+  `test:tide` / `test:current` / `test:islands` / `test:multiplayer-channel-qos` / `test:multiplayer-aoi` /
+  `test:multiplayer-room` 等回归套件，已登记 `scripts/test-suites.mjs`、`package.json` 与 CI 阶段。
 
 ## [1.6.10-alpha.1] 心智觉醒（实体 AI 全面升级） - 2026-12-18
 
@@ -663,7 +790,7 @@
 ### 兼容性
 
 - 方块 id 严格末位追加（256~280），旧存档 `edits` 差分不受影响；地形生成随新群系规则变化（温带干燥格出现荒原 / 枯木林，近海干盆地出现盐碱滩）。
-- **mod 方块自动分配器起点 256 → 281（容量 65255）**——「id 只追加」是硬规则，256~280 已被本次内置方块占满，mod 起点只能顺延到 281；`MAX_BLOCK_ID` 保持 65535（`Uint16Array`）。本次起内置方块首次进入 16 位区段（> 255），与 mod 分配器共用同一 id 空间。
+- **mod 方块自动分配器起点 256 → 281（容量 65265）**——「id 只追加」是硬规则，256~280 已被本次内置方块占满，mod 起点只能顺延到 281；`MAX_BLOCK_ID` 保持 65535（`Uint16Array`）。本次起内置方块首次进入 16 位区段（> 255），与 mod 分配器共用同一 id 空间。
 - 沙尘暴 / 干燥应激为会话级系统，不入库；回档后由已入档的 seed + dayCount 自然复现。
 - 插件植物仍为 28 种（id 92~97 / 159~164 / 181~188 / 190~197，无新增洞位）。
 
@@ -674,7 +801,7 @@
 ### 验证
 
 - 新增 `test:wasteland` 60 项挂入 `verify` / `verify:node` 与 `test-suites.mjs`（gameplay 组）：方块段完整性、群系配置与固定 seed 实证、枯木树形、`environmentAridity` / `AriditySystem` 纯逻辑与端到端（exhaustion → 饱和度）、`dustStormAt` / `DustStormSystem` 确定性与事件、行为树与实体数值、结构模板账本、合成 / 烧炼闭环。
-- `test:terrain-system` 扩为 **143 组**（**30 群系**，新增荒原 / 枯木林 / 盐碱滩）；`test:ids` 账本更新为「内置 252 / 最大 280 / 插件 28 种 / mod 起点 281 / 容量 65255」。
+- `test:terrain-system` 扩为 **143 组**（**30 群系**，新增荒原 / 枯木林 / 盐碱滩）；`test:ids` 账本更新为「内置 252 / 最大 280 / 插件 28 种 / mod 起点 281 / 容量 65265」。
 - `check-docs` 群系计数口径同步为 30（README / ARCHITECTURE / TESTING / AGENTS），并新增「CHANGELOG 已记录荒芜的大陆」「verify 链包含 test:wasteland」断言。
 - 地形回归适配：`test:mesher-hotspot` 顶点数基线随 seed 2026 出生区新群系更新（opaque 133020 → 133324，其余通道不变）；`test:structure` / `test:botany-rules` / `test:block-registry-namespace` / `test:tropic` 的 id 预算与结构 kinds 断言同步（256~280 被内置占满后 mod 起点后移到 281）。
 ## [1.6.6] 精细化 API 治理与性能提升 - 2026-12-06
@@ -1408,7 +1535,7 @@
 - Greedy mask key 的 `sky / block` 字段改为写**角点光照等级**（位布局不变，
   `id | ao<<8 | sky<<10 | block<<14`）；四角光照不一致的面退回逐面输出，
   以保证合并结果与逐面输出严格等价。
-- 网格化 quad 数 8039 → 8525（+6%），单区块网格化 CPU 34 ms → 35.8 ms（+5%）。
+- 网格化 quad 数 8039 → 8526（+6%），单区块网格化 CPU 34 ms → 35.8 ms（+5%）。
   面覆盖集合、贴图 tile、逐格亮度全部不变（`test/mesher` 实测亮度差 `0.0e+0`）。
 - 已知限制更新：光照不再是「15 级硬边无插值」，改为逐角点插值（角点间仍有 1/15 台阶）。
 

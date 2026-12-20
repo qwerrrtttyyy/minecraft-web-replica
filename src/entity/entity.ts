@@ -54,6 +54,7 @@ import {
   buildRabbit,
   buildSalmon,
   buildScorpion,
+  buildSeagull,
   buildSheep,
   buildSkeleton,
   buildSnowLeopard,
@@ -184,6 +185,11 @@ const TROPIC_BIOMES: readonly string[] = ['palm_beach', 'mangrove', 'volcano'];
 /** 荒芜的大陆：专属生物只在荒芜群系刷新（秃鹫 / 蝎子与热带侧同款 biomeAt 注入） */
 const WASTELAND_BIOMES: readonly string[] = ['wasteland', 'dead_forest', 'salt_flat'];
 
+/** 海鸥：海岸 / 岛屿群系地面刷新（atoll 为 S2 新增群系，按契约签名引用即可） */
+const SEAGULL_BIOMES: readonly string[] = ['beach', 'palm_beach', 'volcano', 'skerry', 'mangrove', 'atoll'];
+/** 海鸥数值：怕玩家半径、起飞后盘旋时长与同屏上限（tuning.ts 为共享只读文件，不放这里） */
+const SEAGULL = { fleeRadius: 6, flyDuration: 3.5, cap: 4 } as const;
+
 /** 草原生态：草原动物只在大草甸 / 热带草原刷新 */
 const PRAIRIE_BIOMES: readonly string[] = ['plains', 'savanna'];
 const GRASSLAND_IDS: readonly string[] = ['horse', 'bison', 'alpaca', 'fox'];
@@ -210,6 +216,8 @@ export class Entity implements PhysicsBody {
   yaw = Math.random() * Math.PI * 2;
   hp: number;
   readonly maxHp: number;
+  /** 最近一次致命伤害是否来自玩家（供击杀经验结算；不持久化） */
+  killedByPlayer = false;
   hurtCooldown = 0;
   attackCooldown = 0;
   /** 出生后秒数；成体初始化为 growTime，幼崽出生时为 0 */
@@ -263,6 +271,8 @@ export class Entity implements PhysicsBody {
   aiComponent?: import('../ai/AIComponent').AIComponent;
   /** 飞行目标高度（仅 flying 实体使用，由 AI 黑板每帧写入） */
   flyTargetY: number | null = null;
+  /** 海鸥受惊起飞后的盘旋剩余秒数：>0 时临时脱离重力、展翅飞离 */
+  private seagullFly = 0;
   readonly model: MobModel;
 
   constructor(
@@ -302,9 +312,13 @@ export class Entity implements PhysicsBody {
     return this.baby ? BREED.babyScale : 1;
   }
 
-  /** 受击：扣血 + 击退；knockback 为武器 / 附魔提供的倍率（默认 1 = 基准） */
-  hurt(amount: number, fromX?: number, fromZ?: number, knockback = 1) {
+  /**
+   * 受击：扣血 + 击退；knockback 为武器 / 附魔提供的倍率（默认 1 = 基准）。
+   * byPlayer=true 表示本次伤害来自玩家（近战 / 箭矢），死亡时据此结算经验奖励。
+   */
+  hurt(amount: number, fromX?: number, fromZ?: number, knockback = 1, byPlayer = false) {
     if (this.dead) return;
+    if (byPlayer) this.killedByPlayer = true;
     this.hp = Math.max(0, this.hp - amount);
     this.hurtCooldown = 0.35;
     this.events.emit('entity:hurt', {
@@ -371,6 +385,7 @@ export class Entity implements PhysicsBody {
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
     this.fleeTimer = Math.max(0, this.fleeTimer - dt);
+    this.seagullFly = Math.max(0, this.seagullFly - dt);
     this.angerTimer = Math.max(0, this.angerTimer - dt);
     // 繁殖计时只在游玩态推进（标题 / 暂停时 ctx.playing === false）
     if (ctx?.playing !== false) {
@@ -597,6 +612,25 @@ export class Entity implements PhysicsBody {
       speed = moving ? this.type.speed : 0;
     }
 
+    // 海鸥：怕玩家——玩家靠近时立即背向起飞，盘旋数秒后自然落地。
+    // 与村民受惊逃跑同口径放在行为树之外，保证同帧生效（行为树是分帧预算）。
+    if (this.type.id === 'seagull' && ctx && !ctx.playerDead) {
+      const ax = this.pos.x - ctx.playerPos.x;
+      const az = this.pos.z - ctx.playerPos.z;
+      if (Math.hypot(ax, az) < SEAGULL.fleeRadius) {
+        if (this.seagullFly <= 0) this.flyTargetY = this.pos.y + 4;
+        this.seagullFly = SEAGULL.flyDuration;
+        this.yaw = Math.atan2(-ax, -az);
+      }
+    }
+    const flyingNow = this.type.flying || (this.type.id === 'seagull' && this.seagullFly > 0);
+    if (flyingNow && this.type.id === 'seagull') {
+      // 盘旋：边飞边缓慢转向，计时结束后落回地面
+      this.yaw += dt * 0.45;
+      moving = true;
+      speed = Math.max(speed, this.type.speed * 1.6);
+    }
+
     // 引信点燃期间站定：苦力怕膨胀蓄力时不再贴脸追击（玩家有窗口后退）
     if (this.fusing) {
       moving = false;
@@ -613,7 +647,7 @@ export class Entity implements PhysicsBody {
     const fz = -Math.cos(moveYaw);
 
     // 前方障碍 / 悬崖 / 水域检测（追击时不绕路，直接贴住；飞行生物不受地面约束）
-    if (moving && !this.hostile && !this.type.aquatic && !this.type.flying) {
+    if (moving && !this.hostile && !this.type.aquatic && !flyingNow) {
       const ax = Math.floor(this.pos.x + fx * 0.8);
       const az = Math.floor(this.pos.z + fz * 0.8);
       const ay = Math.floor(this.pos.y);
@@ -635,9 +669,9 @@ export class Entity implements PhysicsBody {
     const inWater = world.registry.get(
       world.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y + 0.2), Math.floor(this.pos.z)),
     ).liquid;
-    if (this.type.flying) {
+    if (flyingNow) {
       // 飞行生物：无重力，垂直速度朝 AI 给出的目标高度做一阶趋近；
-      // 没有目标高度时在当前高度悬停（蜜蜂访花 / 漫游都由此驱动）。
+      // 没有目标高度时在当前高度悬停（蜜蜂 / 海鸥起飞盘旋都由此驱动）。
       const targetY = this.flyTargetY ?? this.pos.y;
       const dy = targetY - this.pos.y;
       const desired = Math.max(-1.6, Math.min(1.6, dy * 2.2));
@@ -678,10 +712,10 @@ export class Entity implements PhysicsBody {
     }
 
     // 动画相位：行走 / 飞行时推进；在岗但站定（打铁 / 翻土）时也要推进，否则工作动作会冻住
-    if (moving || this.type.flying || this.working) this.phase += dt * (this.type.flying ? 10 : 7);
+    if (moving || flyingNow || this.working) this.phase += dt * (flyingNow ? 10 : 7);
     this.model.group.position.copy(this.pos);
     this.model.group.rotation.y = this.yaw + Math.PI;
-    const animating = (moving && Math.abs(this.vel.x) + Math.abs(this.vel.z) > 0.2) || !!this.type.flying;
+    const animating = (moving && Math.abs(this.vel.x) + Math.abs(this.vel.z) > 0.2) || flyingNow;
     // 在岗判定（1.6.8-alpha.2）：节流复核与工作站的距离，只驱动动作与粒子，不改移动
     if (this.station) {
       this.workTimer -= dt;
@@ -699,7 +733,7 @@ export class Entity implements PhysicsBody {
     this.model.animate(this.phase, animating);
     // 上下浮动必须叠加在实体位置上，不能由 animate() 直接写绝对坐标
     if (animating) {
-      this.model.group.position.y += Math.abs(Math.sin(this.phase)) * (this.type.flying ? 0.06 : 0.02);
+      this.model.group.position.y += Math.abs(Math.sin(this.phase)) * (flyingNow ? 0.06 : 0.02);
     }
   }
 
@@ -1075,6 +1109,22 @@ export class EntityManager {
       dayOnly: true,
       drops: [{ name: 'item:feather', min: 1, max: 2 }],
     });
+    // ---- 动态海洋与更真实的岛屿：海鸥（海岸 / 岛屿白天地面刷新，怕玩家飞离） ----
+    // 掉落复用已有物品：羽毛与鸡蛋（鸡蛋已在 FOOD_VALUES 中，无需改共享的 tuning.ts）
+    this.registerType({
+      id: 'seagull',
+      label: '海鸥',
+      width: 0.55,
+      height: 0.7,
+      speed: 1.2,
+      build: buildSeagull,
+      health: 6,
+      dayOnly: true,
+      drops: [
+        { name: 'item:feather', min: 1, max: 2 },
+        { name: 'item:egg', chance: 0.5 },
+      ],
+    });
     // ---- 荒芜的大陆：秃鹫（荒芜上空盘旋的食腐者）与蝎子（夜行敌对） ----
     this.registerType({
       id: 'vulture',
@@ -1288,7 +1338,14 @@ export class EntityManager {
     }
     // 死亡表现：白烟消散（粒子）+ 带坐标的死亡事件（音效由组装根按距离订阅）
     this.particles?.burst(e.pos.x, e.pos.y + e.height * 0.5, e.pos.z, [0.86, 0.86, 0.86], 12, 0.3, 1.4, 0.7);
-    this.events.emit('entity:dead', { type: e.type.id, id: e.id, x: e.pos.x, y: e.pos.y, z: e.pos.z });
+    this.events.emit('entity:dead', {
+      type: e.type.id,
+      id: e.id,
+      x: e.pos.x,
+      y: e.pos.y,
+      z: e.pos.z,
+      byPlayer: e.killedByPlayer,
+    });
     this.despawn(e);
   }
 
@@ -1665,6 +1722,31 @@ export class EntityManager {
   }
 
   /**
+   * 动态海洋与更真实的岛屿：白天在海岸 / 岛屿群系地面刷新海鸥。
+   * 镜像沙滩蟹的落点判定，额外要求海平面以上的非水体地面与两格净空；
+   * 同屏上限 SEAGULL.cap，不挤占猪羊的被动配额。
+   */
+  private trySpawnSeagull(playerPos: THREE.Vector3, biomeAt: (x: number, z: number) => string): boolean {
+    if (!this.allowSpawn || this.entities.length >= POPULATION.cap) return false;
+    if (this.entities.filter((e) => e.type.id === 'seagull').length >= SEAGULL.cap) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 10 + Math.random() * 18;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      if (!SEAGULL_BIOMES.includes(biomeAt(x, z))) continue;
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= SEA_LEVEL || h >= WORLD_HEIGHT - 4) continue;
+      if (!this.world.isSolidAt(x, h, z)) continue;
+      if (this.world.registry.get(this.world.getBlock(x, h + 1, z)).liquid) continue;
+      if (this.world.isSolidAt(x, h + 1, z) || this.world.isSolidAt(x, h + 2, z)) continue;
+      this.spawn('seagull', x + 0.5, h + 1.05, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * 荒芜的大陆：在荒芜群系（wasteland / dead_forest / salt_flat）上空刷新秃鹫。
    * 镜像鹦鹉的白天飞行刷新框架，落点取地表上方 3~7 格（秃鹫盘旋高度更高）。
    */
@@ -1901,10 +1983,12 @@ export class EntityManager {
       this.trySpawnBee(playerPos, opts.flowerAt);
     }
     // 热带风光：白天在热带群系补蟹（地面）与鹦鹉（飞行），鹦鹉夜晚由 dayOnly 清退
+    // 动态海洋与更真实的岛屿：白天在海岸 / 岛屿群系地面补海鸥，夜晚由 dayOnly 清退
     if (opts.daylight > 0.6 && !opts.wet && opts.biomeAt) {
       this.trySpawnCrab(playerPos, opts.biomeAt);
       this.trySpawnParrot(playerPos, opts.biomeAt);
       this.trySpawnPrairie(playerPos, opts.biomeAt);
+      this.trySpawnSeagull(playerPos, opts.biomeAt);
     }
     // 荒芜的大陆：白天在荒芜群系上空补秃鹫；夜间在荒芜群系地表补蝎子（敌对）
     if (opts.biomeAt) {

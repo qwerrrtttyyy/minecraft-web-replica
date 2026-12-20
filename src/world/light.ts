@@ -189,15 +189,13 @@ export class LightEngine {
         const wz = n.cz * CS + lz;
         for (let y = 0; y < H; y++) {
           const sl = n.getSkyLight(lx, y, lz);
-          if (sl > 1) {
-            const cost = this.opacity(chunk.getBlockId(tx, y, tz));
-            if (cost < 16 && sl - cost > chunk.getSkyLight(tx, y, tz)) this.skyQ.push(wx, y, wz, sl);
-          }
           const bl = n.getBlockLight(lx, y, lz);
-          if (bl > 1) {
-            const cost = this.opacity(chunk.getBlockId(tx, y, tz));
-            if (cost < 16 && bl - cost > chunk.getBlockLight(tx, y, tz)) this.blockQ.push(wx, y, wz, bl);
-          }
+          // 绝大多数格两者都不高于 1：先合并判空，省去本格方块查询与遮光代价查询
+          if (sl <= 1 && bl <= 1) continue;
+          const cost = this.opacity(chunk.getBlockId(tx, y, tz));
+          if (cost >= 16) continue;
+          if (sl > 1 && sl - cost > chunk.getSkyLight(tx, y, tz)) this.skyQ.push(wx, y, wz, sl);
+          if (bl > 1 && bl - cost > chunk.getBlockLight(tx, y, tz)) this.blockQ.push(wx, y, wz, bl);
         }
       }
     }
@@ -289,17 +287,21 @@ export class LightEngine {
     return { cx: x >> 4, cz: z >> 4, lx: x & 15, lz: z & 15 };
   }
 
+  private chunkAtCanonical(cx: number, cz: number): Chunk | undefined {
+    if (cx === this.cacheCx && cz === this.cacheCz) return this.cacheChunk;
+    this.cacheCx = cx;
+    this.cacheCz = cz;
+    this.cacheChunk = this.world.getChunk(cx, cz);
+    return this.cacheChunk;
+  }
+
   private chunkAt(cx: number, cz: number): Chunk | undefined {
     const planet = this.world.planet;
     if (planet?.enabled) {
       cx = planet.wrapChunk(cx);
       cz = planet.wrapChunk(cz);
     }
-    if (cx === this.cacheCx && cz === this.cacheCz) return this.cacheChunk;
-    this.cacheCx = cx;
-    this.cacheCz = cz;
-    this.cacheChunk = this.world.getChunk(cx, cz);
-    return this.cacheChunk;
+    return this.chunkAtCanonical(cx, cz);
   }
 
   /** BFS 传播时的衰减；不透明方块返回 16（不可进入） */
@@ -357,6 +359,8 @@ export class LightEngine {
     let head = sky ? this.skyHead : this.blockHead;
     const start = performance.now();
     let processed = 0;
+    const planet = this.world.planet;
+    const planetEnabled = !!planet?.enabled;
     while (head < q.length) {
       const x = q[head++];
       const y = q[head++];
@@ -365,25 +369,31 @@ export class LightEngine {
       if (y < this.touchedY0) this.touchedY0 = y;
       if (y > this.touchedY1) this.touchedY1 = y;
       if (level <= 1) continue;
-      const source = this.cell(x, z);
-      const sc = this.chunkAt(source.cx, source.cz);
+      // 热路径内联坐标换算，避免每个 BFS 节点 / 邻居都分配一次 cell 对象
+      const wx = planetEnabled && planet ? planet.wrapBlock(x) : x;
+      const wz = planetEnabled && planet ? planet.wrapBlock(z) : z;
+      const scx = Math.floor(wx / CS);
+      const scz = Math.floor(wz / CS);
+      const slx = wx - scx * CS;
+      const slz = wz - scz * CS;
+      const sc = this.chunkAtCanonical(scx, scz);
       if (!sc || !sc.lit) continue;
-      const cur = sky ? sc.getSkyLight(source.lx, y, source.lz) : sc.getBlockLight(source.lx, y, source.lz);
+      const cur = sky ? sc.getSkyLight(slx, y, slz) : sc.getBlockLight(slx, y, slz);
       if (cur < level) continue;
       for (let d = 0; d < DIRS.length; d++) {
         const dir = DIRS[d];
-        const dx = dir[0];
-        const dy = dir[1];
-        const dz = dir[2];
-        const nx = x + dx;
-        const ny = y + dy;
-        const nz = z + dz;
+        const nx = x + dir[0];
+        const ny = y + dir[1];
+        const nz = z + dir[2];
         if (ny < 0 || ny >= H) continue;
-        const target = this.cell(nx, nz);
-        const nc = this.chunkAt(target.cx, target.cz);
+        const nwx = planetEnabled && planet ? planet.wrapBlock(nx) : nx;
+        const nwz = planetEnabled && planet ? planet.wrapBlock(nz) : nz;
+        const ncx = Math.floor(nwx / CS);
+        const ncz = Math.floor(nwz / CS);
+        const nc = this.chunkAtCanonical(ncx, ncz);
         if (!nc || !nc.lit) continue;
-        const nlx = target.lx;
-        const nlz = target.lz;
+        const nlx = nwx - ncx * CS;
+        const nlz = nwz - ncz * CS;
         const cost = this.opacity(nc.getBlockId(nlx, ny, nlz));
         if (cost >= 16) continue;
         const next = level - cost;
