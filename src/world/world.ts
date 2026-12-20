@@ -269,11 +269,14 @@ export class World {
 
   /** 连续 / 接缝外的世界坐标 → 规范区块坐标与区块内坐标。 */
   chunkCoords(x: number, z: number): { cx: number; cz: number; lx: number; lz: number } {
-    const wx = this.planet.wrapBlock(x);
-    const wz = this.planet.wrapBlock(z);
-    const cx = Math.floor(wx / CS);
-    const cz = Math.floor(wz / CS);
-    return { cx, cz, lx: wx - cx * CS, lz: wz - cz * CS };
+    // 无限世界跳过 wrapBlock 调用（绝大多数存档走这条路径）
+    if (this.planet.enabled) {
+      x = this.planet.wrapBlock(x);
+      z = this.planet.wrapBlock(z);
+    }
+    const cx = Math.floor(x / CS);
+    const cz = Math.floor(z / CS);
+    return { cx, cz, lx: x - cx * CS, lz: z - cz * CS };
   }
 
   /** 存档差分、生态状态与方块实体共用的规范方块键。 */
@@ -290,14 +293,22 @@ export class World {
   private cacheCz = Number.NaN;
   private cacheChunk: Chunk | null = null;
 
-  private chunkAt(x: number, z: number): Chunk | null {
-    const { cx, cz } = this.chunkCoords(x, z);
+  /** 规范区块坐标查缓存（调用方已完成 wrap + floor，热路径复用，避免重复换算） */
+  private chunkAtCanonical(cx: number, cz: number): Chunk | null {
     if (cx !== this.cacheCx || cz !== this.cacheCz) {
       this.cacheCx = cx;
       this.cacheCz = cz;
       this.cacheChunk = this.chunks.get(chunkKey(cx, cz)) ?? null;
     }
     return this.cacheChunk;
+  }
+
+  private chunkAt(x: number, z: number): Chunk | null {
+    if (this.planet.enabled) {
+      x = this.planet.wrapBlock(x);
+      z = this.planet.wrapBlock(z);
+    }
+    return this.chunkAtCanonical(Math.floor(x / CS), Math.floor(z / CS));
   }
 
   /** 网格源只读查询：保留公开语义，旧测试可通过可选方法提供轻量实现。 */
@@ -326,9 +337,13 @@ export class World {
     const [rawX, y, rawZ] = xyz;
     const x = this.planet.wrapBlock(rawX);
     const z = this.planet.wrapBlock(rawZ);
-    k = blockKey(x, y, z);
-    this.edits.set(k, id);
     const { cx, cz } = this.chunkCoords(x, z);
+    this.recordEditAt(blockKey(x, y, z), x, y, z, cx, cz, id);
+  }
+
+  /** 已解析坐标的编辑入库（热路径：免去 blockKey 反解析与二次坐标换算） */
+  private recordEditAt(k: string, x: number, y: number, z: number, cx: number, cz: number, id: BlockId): void {
+    this.edits.set(k, id);
     const ck = chunkKey(cx, cz);
     let bucket = this.editsByChunk.get(ck);
     if (!bucket) {
@@ -412,6 +427,11 @@ export class World {
   ensureChunk(cx: number, cz: number): Chunk {
     cx = this.planet.wrapChunk(cx);
     cz = this.planet.wrapChunk(cz);
+    return this.ensureChunkCanonical(cx, cz);
+  }
+
+  /** 规范区块坐标的 ensureChunk（内部热路径复用，调用方已完成 wrap） */
+  private ensureChunkCanonical(cx: number, cz: number): Chunk {
     const key = chunkKey(cx, cz);
     let chunk = this.chunks.get(key);
     if (!chunk) {
@@ -544,39 +564,60 @@ export class World {
   getBlock(x: number, y: number, z: number): BlockId {
     if (y < 0) return this.bedrockId;
     if (y >= H) return AIR;
-    const chunk = this.chunkAt(x, z);
+    // 热路径：坐标换算只做一次（旧实现 chunkAt + chunkCoords 各算一次并分配两个对象）
+    if (this.planet.enabled) {
+      x = this.planet.wrapBlock(x);
+      z = this.planet.wrapBlock(z);
+    }
+    const cx = Math.floor(x / CS);
+    const cz = Math.floor(z / CS);
+    const chunk = this.chunkAtCanonical(cx, cz);
     if (!chunk || !chunk.generated) return AIR;
-    const { lx, lz } = this.chunkCoords(x, z);
-    return chunk.getBlockId(lx, y, lz);
+    return chunk.getBlockId(x - cx * CS, y, z - cz * CS);
   }
 
   /** 渲染用天空光（未加载 / 未初始化区块按露天处理，避免边界发黑） */
   getSkyLight(x: number, y: number, z: number): number {
     if (y >= H) return 15;
     if (y < 0) return 0;
-    const chunk = this.chunkAt(x, z);
+    if (this.planet.enabled) {
+      x = this.planet.wrapBlock(x);
+      z = this.planet.wrapBlock(z);
+    }
+    const cx = Math.floor(x / CS);
+    const cz = Math.floor(z / CS);
+    const chunk = this.chunkAtCanonical(cx, cz);
     if (!chunk || !chunk.lit) return 15;
-    const { lx, lz } = this.chunkCoords(x, z);
-    return chunk.getSkyLight(lx, y, lz);
+    return chunk.getSkyLight(x - cx * CS, y, z - cz * CS);
   }
 
   /** 渲染用方块光（未加载区块为 0） */
   getBlockLight(x: number, y: number, z: number): number {
     if (y < 0 || y >= H) return 0;
-    const chunk = this.chunkAt(x, z);
+    if (this.planet.enabled) {
+      x = this.planet.wrapBlock(x);
+      z = this.planet.wrapBlock(z);
+    }
+    const cx = Math.floor(x / CS);
+    const cz = Math.floor(z / CS);
+    const chunk = this.chunkAtCanonical(cx, cz);
     if (!chunk || !chunk.lit) return 0;
-    const { lx, lz } = this.chunkCoords(x, z);
-    return chunk.getBlockLight(lx, y, lz);
+    return chunk.getBlockLight(x - cx * CS, y, z - cz * CS);
   }
 
   /** 物理碰撞用：未加载区块视为实心，防止掉出世界 */
   isSolidAt(x: number, y: number, z: number): boolean {
     if (y < 0) return true;
     if (y >= H) return false;
-    const chunk = this.chunkAt(x, z);
+    if (this.planet.enabled) {
+      x = this.planet.wrapBlock(x);
+      z = this.planet.wrapBlock(z);
+    }
+    const cx = Math.floor(x / CS);
+    const cz = Math.floor(z / CS);
+    const chunk = this.chunkAtCanonical(cx, cz);
     if (!chunk || !chunk.generated) return true;
-    const { lx, lz } = this.chunkCoords(x, z);
-    return this.registry.isSolid(chunk.getBlockId(lx, y, lz));
+    return this.registry.isSolid(chunk.getBlockId(x - cx * CS, y, z - cz * CS));
   }
 
   /**
@@ -634,12 +675,12 @@ export class World {
     const k = blockKey(x, y, z);
     // 玩家写入该坐标即视为覆盖：降级条目不能在下次保存时把旧 mod 方块复活
     this.unresolved.delete(k);
-    const chunk = this.ensureChunk(cx, cz);
-    this.touchChunk(cx, cz);
+    const chunk = this.ensureChunkCanonical(cx, cz);
+    chunk.lastTouch = this.time;
     const old = chunk.getBlockId(lx, y, lz);
     if (old === id) return false;
     chunk.setBlockId(lx, y, lz, id);
-    if (record) this.recordEdit(k, id);
+    if (record) this.recordEditAt(k, x, y, z, cx, cz, id);
     if (notify) this.editHook?.(k, id, record ? 'persist' : 'system');
     // 光照增量更新（会把受影响的区块标脏）
     this.light.updateBlock(x, y, z, old, id);
@@ -679,15 +720,15 @@ export class World {
       const { cx, cz, lx, lz } = this.chunkCoords(rawX, rawZ);
       const x = cx * CS + lx;
       const z = cz * CS + lz;
-      const chunk = this.ensureChunk(cx, cz);
-      this.touchChunk(cx, cz);
+      const chunk = this.ensureChunkCanonical(cx, cz);
+      chunk.lastTouch = this.time;
       const old = chunk.getBlockId(lx, y, lz);
       if (old === id) continue;
       chunk.setBlockId(lx, y, lz, id);
       const k = blockKey(x, y, z);
       // 同 writeBlock：批量写入（爆炸等）也覆盖了该坐标，降级条目随之失效
       this.unresolved.delete(k);
-      this.recordEdit(k, id);
+      this.recordEditAt(k, x, y, z, cx, cz, id);
       this.editHook?.(k, id, 'persist');
       this.markBlockChange(cx, cz, lx, lz, y);
       // 光照延迟到末尾统一刷新（M04 deferred flush，配合 M03 预算帧）

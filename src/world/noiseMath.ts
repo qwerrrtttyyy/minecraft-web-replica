@@ -8,6 +8,8 @@
  *
  * 运算顺序与 v1.4.3 的 Noise 类逐字一致，禁止「顺手优化」表达式：
  * 任何重排都可能造成 1 ULP 差异，进而改变固定 seed 的地形并击穿全部回归。
+ * 例外：整数置换表查表（hash2 / hash3 按轴复用中间结果）不涉及浮点运算顺序，
+ * 结果逐位相同，已由 `gen-hash` 与 WASM 等价自检守护。
  */
 import { mulberry32 } from '../core/types';
 
@@ -43,8 +45,6 @@ export function makePermutation(seed: number): Uint8Array {
 }
 
 export function makeNoiseFunctions(perm: Uint8Array): NoiseFunctions {
-  const hash2 = (x: number, y: number): number => perm[(perm[x & 255] + y) & 255] / 255;
-  const hash3 = (x: number, y: number, z: number): number => perm[(perm[(perm[x & 255] + y) & 255] + z) & 255] / 255;
   const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
   const noise2 = (x: number, y: number): number => {
@@ -54,10 +54,13 @@ export function makeNoiseFunctions(perm: Uint8Array): NoiseFunctions {
     const yf = y - yi;
     const u = xf * xf * (3 - 2 * xf);
     const v = yf * yf * (3 - 2 * yf);
-    const a = hash2(xi, yi);
-    const b = hash2(xi + 1, yi);
-    const c = hash2(xi, yi + 1);
-    const d = hash2(xi + 1, yi + 1);
+    // hash2 的 x 层查表在四个角点间共享（整数查表等价，浮点表达式顺序不变）
+    const px0 = perm[xi & 255];
+    const px1 = perm[(xi + 1) & 255];
+    const a = perm[(px0 + yi) & 255] / 255;
+    const b = perm[(px1 + yi) & 255] / 255;
+    const c = perm[(px0 + yi + 1) & 255] / 255;
+    const d = perm[(px1 + yi + 1) & 255] / 255;
     const val = a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
     return val * 2 - 1;
   };
@@ -72,10 +75,17 @@ export function makeNoiseFunctions(perm: Uint8Array): NoiseFunctions {
     const u = xf * xf * (3 - 2 * xf);
     const v = yf * yf * (3 - 2 * yf);
     const w = zf * zf * (3 - 2 * zf);
-    const c00 = lerp(hash3(xi, yi, zi), hash3(xi + 1, yi, zi), u);
-    const c10 = lerp(hash3(xi, yi + 1, zi), hash3(xi + 1, yi + 1, zi), u);
-    const c01 = lerp(hash3(xi, yi, zi + 1), hash3(xi + 1, yi, zi + 1), u);
-    const c11 = lerp(hash3(xi, yi + 1, zi + 1), hash3(xi + 1, yi + 1, zi + 1), u);
+    // hash3 的三层查表按轴复用（整数查表等价，浮点表达式顺序不变）
+    const px0 = perm[xi & 255];
+    const px1 = perm[(xi + 1) & 255];
+    const p0y0 = perm[(px0 + yi) & 255];
+    const p1y0 = perm[(px1 + yi) & 255];
+    const p0y1 = perm[(px0 + yi + 1) & 255];
+    const p1y1 = perm[(px1 + yi + 1) & 255];
+    const c00 = lerp(perm[(p0y0 + zi) & 255] / 255, perm[(p1y0 + zi) & 255] / 255, u);
+    const c10 = lerp(perm[(p0y1 + zi) & 255] / 255, perm[(p1y1 + zi) & 255] / 255, u);
+    const c01 = lerp(perm[(p0y0 + zi + 1) & 255] / 255, perm[(p1y0 + zi + 1) & 255] / 255, u);
+    const c11 = lerp(perm[(p0y1 + zi + 1) & 255] / 255, perm[(p1y1 + zi + 1) & 255] / 255, u);
     return lerp(lerp(c00, c10, v), lerp(c01, c11, v), w) * 2 - 1;
   };
 
@@ -151,16 +161,6 @@ export interface PeriodicNoiseFunctions {
 
 export function makePeriodicNoiseFunctions(perm: Uint8Array): PeriodicNoiseFunctions {
   const wrap = (n: number, period: number): number => ((n % period) + period) % period;
-  const hash2 = (x: number, z: number, px: number, pz: number): number => {
-    const xi = wrap(x, px) & 255;
-    const zi = wrap(z, pz);
-    return perm[(perm[xi] + zi) & 255] / 255;
-  };
-  const hash3 = (x: number, y: number, z: number, px: number, pz: number): number => {
-    const xi = wrap(x, px) & 255;
-    const zi = wrap(z, pz);
-    return perm[(perm[(perm[xi] + y) & 255] + zi) & 255] / 255;
-  };
   const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
   const noise2 = (x: number, z: number, px: number, pz: number): number => {
@@ -170,10 +170,14 @@ export function makePeriodicNoiseFunctions(perm: Uint8Array): PeriodicNoiseFunct
     const zf = z - zi;
     const u = xf * xf * (3 - 2 * xf);
     const v = zf * zf * (3 - 2 * zf);
-    const a = hash2(xi, zi, px, pz);
-    const b = hash2(xi + 1, zi, px, pz);
-    const c = hash2(xi, zi + 1, px, pz);
-    const d = hash2(xi + 1, zi + 1, px, pz);
+    const hx0 = perm[wrap(xi, px) & 255];
+    const hx1 = perm[wrap(xi + 1, px) & 255];
+    const z0 = wrap(zi, pz);
+    const z1 = wrap(zi + 1, pz);
+    const a = perm[(hx0 + z0) & 255] / 255;
+    const b = perm[(hx1 + z0) & 255] / 255;
+    const c = perm[(hx0 + z1) & 255] / 255;
+    const d = perm[(hx1 + z1) & 255] / 255;
     const val = a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
     return val * 2 - 1;
   };
@@ -188,10 +192,18 @@ export function makePeriodicNoiseFunctions(perm: Uint8Array): PeriodicNoiseFunct
     const u = xf * xf * (3 - 2 * xf);
     const v = yf * yf * (3 - 2 * yf);
     const w = zf * zf * (3 - 2 * zf);
-    const c00 = lerp(hash3(xi, yi, zi, px, pz), hash3(xi + 1, yi, zi, px, pz), u);
-    const c10 = lerp(hash3(xi, yi + 1, zi, px, pz), hash3(xi + 1, yi + 1, zi, px, pz), u);
-    const c01 = lerp(hash3(xi, yi, zi + 1, px, pz), hash3(xi + 1, yi, zi + 1, px, pz), u);
-    const c11 = lerp(hash3(xi, yi + 1, zi + 1, px, pz), hash3(xi + 1, yi + 1, zi + 1, px, pz), u);
+    const hx0 = perm[wrap(xi, px) & 255];
+    const hx1 = perm[wrap(xi + 1, px) & 255];
+    const p0y0 = perm[(hx0 + yi) & 255];
+    const p1y0 = perm[(hx1 + yi) & 255];
+    const p0y1 = perm[(hx0 + yi + 1) & 255];
+    const p1y1 = perm[(hx1 + yi + 1) & 255];
+    const z0 = wrap(zi, pz);
+    const z1 = wrap(zi + 1, pz);
+    const c00 = lerp(perm[(p0y0 + z0) & 255] / 255, perm[(p1y0 + z0) & 255] / 255, u);
+    const c10 = lerp(perm[(p0y1 + z0) & 255] / 255, perm[(p1y1 + z0) & 255] / 255, u);
+    const c01 = lerp(perm[(p0y0 + z1) & 255] / 255, perm[(p1y0 + z1) & 255] / 255, u);
+    const c11 = lerp(perm[(p0y1 + z1) & 255] / 255, perm[(p1y1 + z1) & 255] / 255, u);
     return lerp(lerp(c00, c10, v), lerp(c01, c11, v), w) * 2 - 1;
   };
 
