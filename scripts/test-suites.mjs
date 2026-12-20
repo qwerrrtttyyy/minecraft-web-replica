@@ -308,6 +308,24 @@ export const SUITES = [
     cmd: 'npm run test:painting',
     label: '绘画台与画：像素算子 / RLE 存档 / 画仓库 / 射线拾取 / 配方 / 存档校验',
   },
+  {
+    id: 'experience',
+    group: 'gameplay',
+    cmd: 'npm run test:experience',
+    label: '基础体验还原 第二轮：经验曲线 / 等级进度 / 矿石与击杀经验 / 生存状态机 xp / 存档校验',
+  },
+  {
+    id: 'chest',
+    group: 'gameplay',
+    cmd: 'npm run test:chest',
+    label: '基础体验还原 第二轮：箱子方块 365 / 27 格堆叠合并 / 存档往返与过滤 / 配方 / 存档校验',
+  },
+  {
+    id: 'fishing',
+    group: 'gameplay',
+    cmd: 'npm run test:fishing',
+    label: '基础体验还原 第二轮：钓鱼竿物品与配方 / 战利品表 / 状态机 / 经验常量',
+  },
 
   // ---- 7. 浏览器实景（整组必须在同一个 xvfb-run 会话内）----
   { id: 'smoke', group: 'browser', cmd: 'npm run test:smoke', label: '桌面 + 移动端冒烟 125 项' },

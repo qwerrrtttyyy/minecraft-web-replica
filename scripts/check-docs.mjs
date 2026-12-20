@@ -113,8 +113,8 @@ const checks = [
     missingTestRefs.length === 0,
     `文档指向不存在的测试脚本：${missingTestRefs.map(([d, p]) => `${d} → ${p}`).join('；')}`,
   ],
-  ['README 写明内置方块 328 种', /\*\*328\*\*|328 种|共 328/.test(readme), 'README 应写明内置方块 328 种'],
-  ['README 写明最大方块 id 364', /最大 id 364/.test(readme), 'README 应写明最大 id 364'],
+  ['README 写明内置方块 329 种', /\*\*329\*\*|329 种|共 329/.test(readme), 'README 应写明内置方块 329 种'],
+  ['README 写明最大方块 id 365', /最大 id 365/.test(readme), 'README 应写明最大 id 365'],
   ['README 已登记 test:wind', readme.includes('test:wind'), 'README 测试表应包含 test:wind'],
   ['README 已登记 test:bee', readme.includes('test:bee'), 'README 测试表应包含 test:bee'],
   ['README 已登记 test:ocean', readme.includes('test:ocean'), 'README 测试表应包含 test:ocean'],
@@ -124,7 +124,7 @@ const checks = [
   ['AGENTS 写明 28 种植物', /28 种/.test(agents), 'AGENTS 应写明 28 种植物'],
   ['AGENTS 写明新花卉 id 190~197', /190~197/.test(agents), 'AGENTS 应写明新花卉 id 190~197'],
   ['AGENTS 写明深邃之海段 id 201~229', /201~229/.test(agents), 'AGENTS 应写明深邃之海 id 段'],
-  ['AGENTS 写明下一个内置 id 从 365 起', /从 365 起|从 \*\*365\*\* 起/.test(agents), 'AGENTS 应写明新内置从 365 起'],
+  ['AGENTS 写明下一个内置 id 从 366 起', /从 366 起|从 \*\*366\*\* 起/.test(agents), 'AGENTS 应写明新内置从 366 起'],
   ['AGENTS 写明内置插件段 id 307~314', /307~314/.test(agents), 'AGENTS 应写明飘摇的植物 id 段 307~314'],
   ['AGENTS 写明荒芜的大陆段 id 256~280', /256~280/.test(agents), 'AGENTS 应写明荒芜的大陆 id 段'],
   ['AGENTS 写明沙漠与绿洲段 id 281~290', /281~290/.test(agents), 'AGENTS 应写明沙漠与绿洲 id 段'],
@@ -132,7 +132,7 @@ const checks = [
   ['AGENTS 写明山地之王 / 遥远的地平线段 id 295~306', /295~306/.test(agents), 'AGENTS 应写明 295~306 id 段'],
   ['AGENTS 写明铜矿工艺与青铜时代段 id 315~332', /315~332/.test(agents), 'AGENTS 应写明 315~332 id 段'],
   ['AGENTS 写明村民职业与工作站段 id 359~364', /359~364/.test(agents), 'AGENTS 应写明村民职业与工作站 id 段 359~364'],
-  ['AGENTS 写明 mod 起点顺延到 365', /365/.test(agents), 'AGENTS 应写明 mod 起点顺延到 365'],
+  ['AGENTS 写明 mod 起点顺延到 366', /366/.test(agents), 'AGENTS 应写明 mod 起点顺延到 366'],
   ['AGENTS 写明农夫乐事段 id 333~348', /333~348/.test(agents), 'AGENTS 应写明农夫乐事 id 段 333~348'],
   [
     'README 已登记 test:farmers-delight',
@@ -161,6 +161,31 @@ const checks = [
   ],
   ['测试清单包含 profession', /id:\s*'profession'/.test(suites), 'scripts/test-suites.mjs 应登记 profession'],
   ['TESTING 已登记 test:painting', testing.includes('test:painting'), 'docs/TESTING.md 应包含 test:painting'],
+  ['README 已登记 test:experience', readme.includes('test:experience'), 'README 测试表应包含 test:experience'],
+  ['README 已登记 test:chest', readme.includes('test:chest'), 'README 测试表应包含 test:chest'],
+  ['README 已登记 test:fishing', readme.includes('test:fishing'), 'README 测试表应包含 test:fishing'],
+  ['TESTING 已登记 test:experience', testing.includes('test:experience'), 'docs/TESTING.md 应包含 test:experience'],
+  ['TESTING 已登记 test:chest', testing.includes('test:chest'), 'docs/TESTING.md 应包含 test:chest'],
+  ['TESTING 已登记 test:fishing', testing.includes('test:fishing'), 'docs/TESTING.md 应包含 test:fishing'],
+  ['CHANGELOG 已记录基础体验还原', changelog.includes('基础体验还原'), 'CHANGELOG 应记录「基础体验还原」'],
+  ['CHANGELOG 已记录经验与等级', changelog.includes('经验与等级'), 'CHANGELOG 应记录「经验与等级」'],
+  ['CHANGELOG 已记录钓鱼', changelog.includes('钓鱼'), 'CHANGELOG 应记录「钓鱼」'],
+  [
+    'verify 与 verify:node 均包含 experience / chest / fishing',
+    pkg.scripts.verify.includes('test:experience') &&
+      pkg.scripts.verify.includes('test:chest') &&
+      pkg.scripts.verify.includes('test:fishing') &&
+      pkg.scripts['verify:node'].includes('test:experience') &&
+      pkg.scripts['verify:node'].includes('test:chest') &&
+      pkg.scripts['verify:node'].includes('test:fishing'),
+    '两条 verify 链均应包含 test:experience / test:chest / test:fishing',
+  ],
+  [
+    '测试清单包含 experience / chest / fishing',
+    /id:\s*'experience'/.test(suites) && /id:\s*'chest'/.test(suites) && /id:\s*'fishing'/.test(suites),
+    'scripts/test-suites.mjs 应登记 experience / chest / fishing',
+  ],
+
   ['CHANGELOG 已记录绘画台与画', changelog.includes('绘画台与画'), 'CHANGELOG 应记录「绘画台与画」'],
   ['AGENTS 写明绘画台段 id 358', /358/.test(agents), 'AGENTS 应写明绘画台 id 358'],
   [

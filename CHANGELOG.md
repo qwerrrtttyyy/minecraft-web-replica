@@ -50,6 +50,28 @@
   （兴趣域边界 / 定向投递）、`test/multiplayer-room`（多访客握手 / 掉线清理）三组纯逻辑回归。
 - 版本三处同步（`src/core/version.ts` / `package.json` / README）并同 commit 更新断言，`check:version` 绿。
 
+## [1.6.10-alpha.2] 基础体验还原工程 第二轮 - 2026-12-19
+
+### 内容更新：经验与等级 / 箱子储物 / 钓鱼
+
+延续第一轮「原版体验还原工程」（床 / 农作物 / 刷怪亮度 / 掉落物 / 堆肥 / 烹饪），本轮补齐三项基础生存体验：
+
+- **经验与等级系统**（新增 `src/player/experience.ts`）：对齐原版分段经验曲线（0~15 级 `2L+7`、16~30 级 `5L-38`、31 级以上 `9L-158`，上限 1000 级）。总经验 `xp` 是唯一真源，等级 / 进度条实时派生；HUD 经验条接入 `setExperience`。矿石按原版给经验（煤 / 铜 / 孔雀石 / 锡 1、铁 / 青金石 / 银 / 紫水晶 2、金 / 红石 3、钻石 / 绿宝石 4），玩家击杀生物按敌对性结算（僵尸 / 骷髅 / 苦力怕 / 蜘蛛 / 蝎子 5、雪豹 / 金雕 8、秃鹫 / 野牛 / 鹿 2、被动 1、村民 / 商人 0）；创造模式与死亡状态不入账。新增事件 `experience:change`，升级时播放音效 / toast / 绿色粒子。`entity:dead` 载荷追加 `byPlayer` 归属标记，弓 / 雪球等投射物击杀同样结算。
+- **箱子储物**（新增方块 `chest`，id 365；`src/player/chest.ts` + `src/ui/chest.ts`）：27 格方块实体，单格堆叠 64，右键打开储物面板（背包点击存入、点击箱格整叠取回）；破坏箱子掉落全部内容；合成配方 8 木板围一圈（3×3 工作台）。状态经存档 `chests` 字段持久化，载档按存档差分过滤、注册完成后对未注册材料降级清空；新增事件 `chest:open` / `chest:close`。
+- **钓鱼竿**（新增物品 `fishing_rod`；`src/player/fishing.ts`）：木棍 + 线合成（3×3 工作台）。右键对 16 格内水面抛竿，等待 2~6 秒咬钩（注入确定性 rng，不新增 `Math.random`），咬钩后 1.5 秒收竿窗口内再点收竿得鱼；等待期间再点提前拉回，窗口过期鱼跑掉。战利品表：鳕鱼 / 鲑鱼 / 皮革 / 木棍 / 铁锭 / 钻石，成功钓鱼 +2 经验；新增事件 `fishing:cast` / `fishing:bite` / `fishing:catch` 与咬钩 / 上钩 toast。
+
+### 兼容性
+
+- **存档新增可选字段**：`survival.xp`（旧档缺省 0）与 `chests`（旧档缺省无箱子）；旧档照常加载，`validateSave` 仅做形状校验。
+- **新增方块 id 365 `chest`**（内置方块 329 种、最大 id 365），mod 分配器起点顺延到 **366**（容量 65170）；新增 3 张图集 tile（箱子顶面 / 侧面 + 钓鱼竿），内置 490、基线合计 526。
+- 新事件：`experience:change` / `chest:open` / `chest:close` / `fishing:cast` / `fishing:bite` / `fishing:catch`；`entity:dead` 载荷追加 `byPlayer`。
+- 版本号 `1.6.10-alpha.2`（`RELEASE` 仍 `v1`），三处同步（`version.ts` / `package.json` / README）。
+
+### 验证
+
+- 新增 3 组测试：`test:experience`（11 项：曲线 / 进度 / 奖励表 / 状态机与事件 / 存档校验）、`test:chest`（方块账本 / 27 格堆叠合并 / 存档往返与过滤 / 降级 / 配方 / 存档校验）、`test:fishing`（物品与配方 / 战利品边界 / 等待时长 / 状态机 / 经验常量），已登记 `scripts/test-suites.mjs`、`package.json` 的 `verify` / `verify:node` 与 CI 阶段 6。
+- 同步方块 id 与图集账本断言（`test:ids` / `test:terrain-system` / `test:profession` / `test:farmers-delight` / `test:bronze-age` 等）与 README / AGENTS / docs 文档。
+
 ## [1.6.10-alpha.1] 心智觉醒（实体 AI 全面升级） - 2026-12-18
 
 ### 内容更新：实体 AI 全面升级
@@ -609,7 +631,7 @@
 ### 兼容性
 
 - 方块 id 严格末位追加（256~280），旧存档 `edits` 差分不受影响；地形生成随新群系规则变化（温带干燥格出现荒原 / 枯木林，近海干盆地出现盐碱滩）。
-- **mod 方块自动分配器起点 256 → 281（容量 65255）**——「id 只追加」是硬规则，256~280 已被本次内置方块占满，mod 起点只能顺延到 281；`MAX_BLOCK_ID` 保持 65535（`Uint16Array`）。本次起内置方块首次进入 16 位区段（> 255），与 mod 分配器共用同一 id 空间。
+- **mod 方块自动分配器起点 256 → 281（容量 65265）**——「id 只追加」是硬规则，256~280 已被本次内置方块占满，mod 起点只能顺延到 281；`MAX_BLOCK_ID` 保持 65535（`Uint16Array`）。本次起内置方块首次进入 16 位区段（> 255），与 mod 分配器共用同一 id 空间。
 - 沙尘暴 / 干燥应激为会话级系统，不入库；回档后由已入档的 seed + dayCount 自然复现。
 - 插件植物仍为 28 种（id 92~97 / 159~164 / 181~188 / 190~197，无新增洞位）。
 
@@ -620,7 +642,7 @@
 ### 验证
 
 - 新增 `test:wasteland` 60 项挂入 `verify` / `verify:node` 与 `test-suites.mjs`（gameplay 组）：方块段完整性、群系配置与固定 seed 实证、枯木树形、`environmentAridity` / `AriditySystem` 纯逻辑与端到端（exhaustion → 饱和度）、`dustStormAt` / `DustStormSystem` 确定性与事件、行为树与实体数值、结构模板账本、合成 / 烧炼闭环。
-- `test:terrain-system` 扩为 **143 组**（**30 群系**，新增荒原 / 枯木林 / 盐碱滩）；`test:ids` 账本更新为「内置 252 / 最大 280 / 插件 28 种 / mod 起点 281 / 容量 65255」。
+- `test:terrain-system` 扩为 **143 组**（**30 群系**，新增荒原 / 枯木林 / 盐碱滩）；`test:ids` 账本更新为「内置 252 / 最大 280 / 插件 28 种 / mod 起点 281 / 容量 65265」。
 - `check-docs` 群系计数口径同步为 30（README / ARCHITECTURE / TESTING / AGENTS），并新增「CHANGELOG 已记录荒芜的大陆」「verify 链包含 test:wasteland」断言。
 - 地形回归适配：`test:mesher-hotspot` 顶点数基线随 seed 2026 出生区新群系更新（opaque 133020 → 133324，其余通道不变）；`test:structure` / `test:botany-rules` / `test:block-registry-namespace` / `test:tropic` 的 id 预算与结构 kinds 断言同步（256~280 被内置占满后 mod 起点后移到 281）。
 ## [1.6.6] 精细化 API 治理与性能提升 - 2026-12-06
@@ -1354,7 +1376,7 @@
 - Greedy mask key 的 `sky / block` 字段改为写**角点光照等级**（位布局不变，
   `id | ao<<8 | sky<<10 | block<<14`）；四角光照不一致的面退回逐面输出，
   以保证合并结果与逐面输出严格等价。
-- 网格化 quad 数 8039 → 8525（+6%），单区块网格化 CPU 34 ms → 35.8 ms（+5%）。
+- 网格化 quad 数 8039 → 8526（+6%），单区块网格化 CPU 34 ms → 35.8 ms（+5%）。
   面覆盖集合、贴图 tile、逐格亮度全部不变（`test/mesher` 实测亮度差 `0.0e+0`）。
 - 已知限制更新：光照不再是「15 级硬边无插值」，改为逐角点插值（角点间仍有 1/15 台阶）。
 

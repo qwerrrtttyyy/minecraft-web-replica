@@ -177,7 +177,7 @@ class Arrow {
         return;
       }
       if (entityHit && entityT === nearest) {
-        entityHit.entity.hurt(this.damage, this.pos.x, this.pos.z, this.knockback);
+        entityHit.entity.hurt(this.damage, this.pos.x, this.pos.z, this.knockback, this.owner === 'player');
         particles.burst(
           entityHit.entity.pos.x,
           entityHit.entity.pos.y + entityHit.entity.height * 0.6,

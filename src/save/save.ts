@@ -68,6 +68,11 @@ export interface SaveData {
     v: 1;
     cells: PotSaveData[];
   };
+  /** 箱子方块实体快照（基础体验还原工程 第二轮；旧档缺省即无箱子） */
+  chests?: {
+    v: 1;
+    cells: ChestSaveData[];
+  };
   /** 画仓库快照（1.6.9：像素 RLE + 可选挂墙位置；旧档缺省即无画） */
   paintings?: PaintingsSave;
   /** 插件数据袋：键为插件 id，内容由插件自理（旧档缺省即无插件数据） */
@@ -92,6 +97,12 @@ export interface PotSaveData {
   ingredients: [string, number][];
   output: [string, number] | null;
   progress: number;
+}
+
+/** 单只箱子的存档形态：27 格槽位（[材料名, 数量] 元组或 null） */
+export interface ChestSaveData {
+  pos: [number, number, number];
+  slots: ([string, number] | null)[];
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -232,6 +243,31 @@ const isCookingPotSave = (v: unknown): boolean => {
   return true;
 };
 
+/**
+ * 箱子存档校验：结构严格但字段可选，旧档缺省即跳过。
+ * 口径与熔炉 / 汤锅一致——材料名只校验形状，是否已注册由注册完成后的
+ * ChestStore.degradeUnknown 降级。
+ */
+const isChestSave = (v: unknown): boolean => {
+  if (!v || typeof v !== 'object') return false;
+  const j = v as Record<string, unknown>;
+  if (j.v !== 1 || !Array.isArray(j.cells)) return false;
+  const slotOk = (s: unknown): boolean => {
+    if (s === null) return true;
+    if (!Array.isArray(s) || s.length !== 2) return false;
+    return typeof s[0] === 'string' && s[0].length > 0 && s[0].length <= 64 && intIn(s[1], 1, 999);
+  };
+  for (const c of j.cells) {
+    if (!c || typeof c !== 'object') return false;
+    const cell = c as Record<string, unknown>;
+    if (!Array.isArray(cell.pos) || cell.pos.length !== 3 || !cell.pos.every((n) => Number.isInteger(n))) return false;
+    const y = (cell.pos as number[])[1];
+    if (y < 0 || y >= WORLD_HEIGHT) return false;
+    if (!Array.isArray(cell.slots) || cell.slots.length > 27 || !cell.slots.every(slotOk)) return false;
+  }
+  return true;
+};
+
 /** 世界描述符：旧档可缺省；存在时只接受约定的 infinite / planet 两种精确形状。 */
 const isWorldDescriptorSave = (v: unknown): v is WorldDescriptor => {
   if (!isPlainRecord(v)) return false;
@@ -360,6 +396,8 @@ export function validateSave(data: unknown): data is SaveData {
   if (s.saturation !== undefined && !inRange(s.saturation, 0, MAX_HUNGER)) return false;
   // PR5 温暖值为可选字段：旧档缺省放行，存在时必须落在 0~100
   if (s.warmth !== undefined && !inRange(s.warmth, 0, 100)) return false;
+  // 经验总点数为可选字段（基础体验还原工程 第二轮）：旧档缺省按 0，存在时必须是非负整数
+  if (s.xp !== undefined && !intIn(s.xp, 0, 100_000_000)) return false;
   for (const e of s.inventory) {
     if (!Array.isArray(e) || e.length !== 2 || typeof e[0] !== 'string') return false;
     if (!ITEM_KEY_RE.test(e[0]) && !BLOCK_KEY_RE.test(e[0])) return false;
@@ -393,6 +431,8 @@ export function validateSave(data: unknown): data is SaveData {
   if (d.furnaces !== undefined && !isFurnaceSave(d.furnaces)) return false;
   // 汤锅字段为可选（农夫乐事），旧档缺省仍通过
   if (d.cookingPots !== undefined && !isCookingPotSave(d.cookingPots)) return false;
+  // 箱子字段为可选（基础体验还原工程 第二轮），旧档缺省仍通过
+  if (d.chests !== undefined && !isChestSave(d.chests)) return false;
   // 画仓库字段为可选（绘画台与画，1.6.9），旧档缺省仍通过；条目非法即整份存档判坏
   if (d.paintings !== undefined && !isPaintingsSave(d.paintings)) return false;
   if (d.plugins !== undefined && !isPlainRecord(d.plugins)) return false;

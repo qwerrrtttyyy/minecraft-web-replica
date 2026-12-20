@@ -96,17 +96,18 @@ export const AIR: BlockId = 0;
  * （`rich_soil` 333 … `cutting_board` 348），349~357 为「原版体验还原工程」
  * （床 349、胡萝卜 / 土豆 / 甜菜两阶段 350~355、西瓜藤与西瓜 356~357），
  * 358 为「绘画台与画」的 `painting_table`，359~364 为「村民职业与工作站」
- * （`farmer_station` 359 … `cartographer_station` 364）——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 365（容量 65171）。
+ * （`farmer_station` 359 … `cartographer_station` 364），365 为「基础体验还原工程」的箱子
+ * `chest` ——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 366（容量 65170）。
  */
-export const MOD_BLOCK_ID_START = 365;
+export const MOD_BLOCK_ID_START = 366;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（365~65535，共 65171 个） */
+/** mod 方块槽位总数（366~65535，共 65170 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -1651,5 +1652,14 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     '制图台',
     { top: 'cartographer_station_top', bottom: 'station_base', side: 'cartographer_station_side' },
     { id: 364, hardness: 2.5, sound: 'wood' },
+  );
+  // ---- 基础体验还原工程 第二轮（1.6.10-alpha.2，id 365 末位追加）----
+  // 箱子：27 格储物方块实体（状态见 player/chest.ts，经存档 `chests` 字段持久化），
+  // 右键打开储物面板；不参与朝向元数据，四面共用侧面纹理。
+  cube(
+    'chest',
+    '箱子',
+    { top: 'chest_top', bottom: 'chest_top', side: 'chest_side' },
+    { id: 365, hardness: 2, sound: 'wood' },
   );
 }

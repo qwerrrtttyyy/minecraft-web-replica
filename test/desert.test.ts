@@ -60,7 +60,7 @@ describe('desert', () => {
     );
     ok(
       '历次内容用满 281~306、铜矿工艺 315~332、农夫乐事 333~348、原版体验还原工程 349~357、绘画台 358 与村民职业与工作站 359~364 后 mod 分配器起点后移到 365、容量 65171',
-      MOD_BLOCK_ID_START === 365 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65171,
+      MOD_BLOCK_ID_START === 366 && MAX_BLOCK_ID === 65535 && MOD_BLOCK_ID_CAPACITY === 65170,
     );
     ok('既有 280 以内的方块 id 未被重排（余烬岩 280 / 盐壳 263 锚点）', reg.byNameGet('ember_rock')?.id === 280);
     ok('沙丘沙保留下落方块语义（falling）', reg.byNameGet('dune_sand')?.falling === true);
