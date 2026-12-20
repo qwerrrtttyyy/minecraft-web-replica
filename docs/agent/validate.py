@@ -679,16 +679,16 @@ CHECKS = [
     (
         "ai overhaul spec",
         "AI00：设计规格存在且含「决策记录」与「验收标准」",
-        lambda: (ROOT / "docs/superpowers/specs/2026-12-06-entity-ai-overhaul-design.md").exists()
-        and "决策记录" in read("docs/superpowers/specs/2026-12-06-entity-ai-overhaul-design.md")
-        and "验收标准" in read("docs/superpowers/specs/2026-12-06-entity-ai-overhaul-design.md"),
+        lambda: (ROOT / "docs/specs/2026-12-06-entity-ai-overhaul-design.md").exists()
+        and "决策记录" in read("docs/specs/2026-12-06-entity-ai-overhaul-design.md")
+        and "验收标准" in read("docs/specs/2026-12-06-entity-ai-overhaul-design.md"),
     ),
     (
         "ai overhaul plan",
         "AI00：实施计划存在且含「Review Focus」与任务分解",
-        lambda: (ROOT / "docs/superpowers/plans/2026-12-06-entity-ai-overhaul.md").exists()
-        and "## Review Focus" in read("docs/superpowers/plans/2026-12-06-entity-ai-overhaul.md")
-        and "### Task 1" in read("docs/superpowers/plans/2026-12-06-entity-ai-overhaul.md"),
+        lambda: (ROOT / "docs/plans/2026-12-06-entity-ai-overhaul.md").exists()
+        and "## Review Focus" in read("docs/plans/2026-12-06-entity-ai-overhaul.md")
+        and "### Task 1" in read("docs/plans/2026-12-06-entity-ai-overhaul.md"),
     ),
     (
         "ai perception v2",
@@ -756,6 +756,65 @@ CHECKS = [
         and '"version": "1.6.10-alpha.1"' in read("package.json")
         and "[1.6.10-alpha.1]" in read("CHANGELOG.md")
         and "1.6.10-alpha.1" in read("README.md"),
+    ),
+    # ---- D01 文档体系重构与 Agent 规则集 ----
+    (
+        "规则集",
+        "D01：Agent 规则集含索引页、清单与 8 个主题分册",
+        lambda: (ROOT / "docs/agent/rules/README.md").exists()
+        and (ROOT / "docs/agent/rules/rules.json").exists()
+        and all((ROOT / f"docs/agent/rules/{n}.md").exists() for n in (
+            "workflow", "architecture", "data-integrity", "testing",
+            "documentation", "git-and-release", "agent-conduct",
+            "experiment-and-performance",
+        )),
+    ),
+    (
+        "规则清单",
+        "D01：rules.json 可解析、规则数不少于 80 且 ID 唯一",
+        lambda: len(json.loads(read("docs/agent/rules/rules.json"))["rules"]) >= 80
+        and len({r["id"] for r in json.loads(read("docs/agent/rules/rules.json"))["rules"]})
+        == len(json.loads(read("docs/agent/rules/rules.json"))["rules"]),
+    ),
+    (
+        "规则门禁",
+        "D01：package.json 声明 check:rules 且 verify 链包含它",
+        lambda: "check:rules" in pkg_scripts() and "check:rules" in verify_chain(),
+    ),
+    (
+        "文档门禁",
+        "D01：check-docs 覆盖索引完备性、链接可达与体量预算",
+        lambda: "活文档已登记索引" in read("scripts/check-docs.mjs")
+        and "文档相对链接全部可达" in read("scripts/check-docs.mjs")
+        and "体量在预算内" in read("scripts/check-docs.mjs"),
+    ),
+    (
+        "特性分册",
+        "D01：docs/features/ 含总览与 8 篇特性分册",
+        lambda: (ROOT / "docs/features/README.md").exists()
+        and all((ROOT / f"docs/features/{n}.md").exists() for n in (
+            "blocks-and-art", "terrain-and-biomes", "survival-and-crafting",
+            "lighting-and-sky", "multiplayer", "ecosystem-and-content",
+            "extension-api", "experimental-and-mobile",
+        )),
+    ),
+    (
+        "入口精简",
+        "D01：README.md 与 AGENTS.md 行数在体量预算内",
+        lambda: len(read("README.md").splitlines()) <= 260
+        and len(read("AGENTS.md").splitlines()) <= 280,
+    ),
+    (
+        "目录归位",
+        "D01：docs/agents 与根目录 tasks 已合并归档，审计报告入 docs/archive",
+        lambda: not (ROOT / "docs/agents").exists()
+        and not (ROOT / "tasks").exists()
+        and (ROOT / "docs/archive/audits").exists(),
+    ),
+    (
+        "CI 接入",
+        "D01：CI 阶段 1 执行 check:rules",
+        lambda: "check:rules" in read(".github/workflows/verify.yml"),
     ),
 ]
 

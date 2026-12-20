@@ -1,0 +1,30 @@
+id: D01
+title: 文档体系重构与 Agent 规则集
+description: 重构全部文档（README 拆分、AGENTS.md 瘦身、事实单一真源）、重组文档目录（合并 docs/agent 与 docs/agents、统一 plans/specs、归档过期件与根目录散落文件）、新增分主题的 Agent 规则集（稳定规则 ID + 机器可读清单 + CI 门禁）。
+touch:
+  {
+    allow:
+      [
+        README.md,
+        README_EN.md,
+        AGENTS.md,
+        CHANGELOG.md,
+        CONTRIBUTING.md,
+        docs/**,
+        scripts/check-docs.mjs,
+        scripts/check-agent-rules.mjs,
+        scripts/test-suites.mjs,
+        package.json,
+        .github/**,
+      ],
+    deny: [src/**, test/**, native/**, mods/**],
+  }
+outputs:
+  - 规则集: docs/agent/rules/ 含索引页、rules.json 与 8 个主题分册
+  - 规则清单: docs/agent/rules/rules.json 可解析且规则数不少于 80
+  - 规则门禁: package.json 声明 check:rules 且 verify 链包含它
+  - 文档门禁: check-docs 覆盖索引完备性与链接可达
+  - 特性分册: docs/features/ 含总览与 8 篇特性分册
+  - 入口精简: README.md 与 AGENTS.md 行数在预算内
+  - 目录归位: docs/agents 与根目录 tasks 已合并归档
+  - CI 接入: verify.yml 阶段 1 执行 check:rules

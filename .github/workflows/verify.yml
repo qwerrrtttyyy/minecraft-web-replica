@@ -47,7 +47,7 @@ jobs:
       - name: 阶段 1/7 · 版本与静态门禁
         # 任务卡契约（validate.py --strict）与本地 verify 的 gate/tasks 同一条命令：
         # 早先它是独立步骤、清单漏登记，于是本地全绿而 CI 在这条上失败。
-        run: xvfb-run -a -s "-screen 0 1280x760x24" npm run check:tasks && npm run check:version && npm run check:docs && npm run check:mods && npm run test:ci-suites && npm run test:options-preload && npm run test:biome-guard && npm run test:snapshot-retired && npm run test:permtable && npm run wasm:check
+        run: xvfb-run -a -s "-screen 0 1280x760x24" npm run check:tasks && npm run check:version && npm run check:docs && npm run check:rules && npm run check:mods && npm run test:ci-suites && npm run test:options-preload && npm run test:biome-guard && npm run test:snapshot-retired && npm run test:permtable && npm run wasm:check
       - name: 阶段 2/7 · Lint 与类型检查
         run: npm run lint && npm run check && npm run typecheck
       - name: 阶段 3/7 · 构建单文件产物

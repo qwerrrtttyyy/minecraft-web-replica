@@ -4,6 +4,57 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [未发布] 文档体系重构与 Agent 规则集
+
+> 本节记录**尚未发布**到迭代版的改动。规则：普通 PR 不改版本号（见规则 `GIT-007`），
+> 维护者在里程碑提交时把本节并入对应版本条目。
+
+### 文档重构
+
+- **README 拆分**：79KB / 753 行的 README 拆成精简入口（194 行）+ `docs/features/` 八篇分册；
+  英文版 README 同步重写（此前 170 行且与中文版脱节，停留在 1.6.0-beta.5 的事实）。
+- **AGENTS.md 瘦身**：41KB → 14KB。删除 40 行测试命令表（唯一真源改为
+  `scripts/test-suites.mjs`，由 `npm run verify:list` 打印）与十余段版本流水账，
+  改为「命令 + 目录地图 + 数据地图 + 规则索引」。
+- **消除事实重复**：群系计数、方块 id 段、测试矩阵原本在 README / AGENTS / TESTING /
+  ARCHITECTURE 四处各写一份且已有漂移，现按「单一真源」归位到 AGENTS.md 的数据地图、
+  `docs/TESTING.md` 与 `docs/features/`；`docs/TESTING.md` 里与 CHANGELOG 重复的
+  版本流水账整段移除。
+- **目录重组**：`docs/agents/` 与 `docs/agent/` 两套近似目录合并为 `docs/agent/`；
+  `docs/superpowers/{plans,specs}` → `docs/{plans,specs}`；
+  `docs/archive/superpowers/` → `docs/archive/{plans,specs}`；根目录 `AUDIT_REPORT.md`
+  → `docs/archive/audits/`；根目录 `tasks/` → `docs/archive/plans/`；
+  已完成的一次性计划（技术整肃 / 地脉苏醒调度 / 村民与村庄调度）移入归档区并标注取代关系。
+- **文档纪律入规**：新增 DOC-001~DOC-011 共 11 条文档规则（分层 / 单一真源 / 索引完备 /
+  事实随代码 / 链接可达 / 机械校验 / 体量预算 / 归档标注 / 条文与背景分离 / 术语一致 /
+  过期内容显式标注）。
+
+### Agent 规则集（新增）
+
+- 新增 `docs/agent/rules/`：8 个主题分册、**81 条规则**、稳定 ID
+  （WF / ARC / DATA / TST / DOC / GIT / AGT / EXP）、机器可读清单 `rules.json`。
+- 覆盖此前散落在 AGENTS.md 与 RUNBOOK.md 的硬规则，并补齐三条此前没有明文的主题：
+  **文档纪律（DOC）**、**Agent 行为守则（AGT）**、**受控实验与性能（EXP）**。
+- 新增 `scripts/check-agent-rules.mjs`：校验规则 ID 唯一性与格式、级别合法性、正文非空、
+  `rules.json` 未过期、索引覆盖全部规则、交叉引用锚点可解析、入口文档指向规则集——
+  共 **542 项**机械检查。
+- 新增 `npm run check:rules` / `npm run check:rules:write`，并接入 `verify` /
+  `verify:node` 链与 CI 阶段 1。
+
+### 门禁增强
+
+- `scripts/check-docs.mjs` 从 **69 项扩到 133 项**：新增**活文档索引完备性**、
+  **文档相对链接可达**、**入口文档体量预算**、**根目录卫生**四类守卫。
+  同一套守卫在本次重构中当场抓出并修掉了：迁移导致的 6 处断链、
+  9 处指向已删除测试脚本的引用、2 处过期方块计数。
+- 修复既有漂移：失效测试脚本名（`test/*-check.cjs` → `test/*.test.ts`）、
+  `docs/experience/blocks-atlas.md` 的过期 id 上限、RUNBOOK 的过期方块总数。
+
+### 不变的部分
+
+- **零源码改动**：`src/` 与 `test/` 未修改，运行时行为不变。
+- **零版本推进**：`VERSION`（1.6.10-alpha.1）与 `RELEASE`（v1）未变——普通文档 PR 不动版本号。
+
 ## [1.6.10-alpha.1] 心智觉醒（实体 AI 全面升级） - 2026-12-18
 
 ### 内容更新：实体 AI 全面升级

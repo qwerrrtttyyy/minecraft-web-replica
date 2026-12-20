@@ -1,19 +1,34 @@
 # Minecraft TS — A TypeScript Voxel Engine Replica
 
+<p align="center">
+  <img src="docs/assets/showcase.webp" width="720" alt="Gameplay: morning forest → mining → dusk TNT → starry sky">
+</p>
+
+<p align="center">
+  <b><a href="https://qwerrrtttyyy.github.io/minecraft-web-replica/">▶ Play online</a></b>
+  &nbsp;·&nbsp; <a href="#quick-start">Run locally</a>
+  &nbsp;·&nbsp; <a href="docs/features/">Feature overview</a>
+  &nbsp;·&nbsp; <a href="docs/ARCHITECTURE.md">Architecture</a>
+  &nbsp;·&nbsp; <a href="docs/TESTING.md">Testing</a>
+  &nbsp;·&nbsp; <a href="docs/README.md">Docs index</a>
+  &nbsp;·&nbsp; <a href="README.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/qwerrrtttyyy/minecraft-web-replica/actions/workflows/verify.yml"><img alt="verify CI" src="https://github.com/qwerrrtttyyy/minecraft-web-replica/actions/workflows/verify.yml/badge.svg"></a>
+  <a href="https://github.com/qwerrrtttyyy/minecraft-web-replica/tags"><img alt="version" src="https://img.shields.io/github/v/tag/qwerrrtttyyy/minecraft-web-replica?label=version"></a>
+  <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white">
+  <img alt="three.js 0.170" src="https://img.shields.io/badge/three.js-0.170-049ef4?logo=threedotjs&logoColor=white">
+  <img alt="runtime deps: three.js only" src="https://img.shields.io/badge/runtime%20deps-three.js%20only-2ea44f">
+  <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+</p>
+
 > 🤖 **Entirely AI-generated** — all source code, tests and docs were produced by AI coding
 > agents; humans only set the direction.
 > ⚠️ **WARNING: aggressive development in progress** — APIs, save formats and gameplay may
 > change at any time. Not production-ready.
-> 📖 Honest disclosure (generation method & quality boundaries) in the Chinese README § 关于本项目.
-
-**[▶ Play online (GitHub Pages)](https://qwerrrtttyyy.github.io/minecraft-web-replica/)** — no install, open and play
-
-[![verify CI](https://github.com/qwerrrtttyyy/minecraft-web-replica/actions/workflows/verify.yml/badge.svg)](https://github.com/qwerrrtttyyy/minecraft-web-replica/actions/workflows/verify.yml)
-[![latest tag](https://img.shields.io/github/v/tag/qwerrrtttyyy/minecraft-web-replica?label=version)](https://github.com/qwerrrtttyyy/minecraft-web-replica/tags)
-[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![three.js 0.170](https://img.shields.io/badge/three.js-0.170-049ef4?logo=threedotjs&logoColor=white)](https://threejs.org/)
-[![Play Demo](https://img.shields.io/badge/%E2%96%B6%20play-demo%20online-2ea44f)](https://qwerrrtttyyy.github.io/minecraft-web-replica/)
+> 📖 Honest disclosure (generation method & quality boundaries) in the Chinese README
+> § 关于本项目（诚实说明）.
 
 [简体中文](README.md) | **English**
 
@@ -22,63 +37,41 @@ dependency is **three.js** (rendering) — everything else is hand-written: voxe
 streaming, mesh generation with ambient occlusion, procedural pixel textures, day/night sky,
 physics & collision, entity AI, touch support, save system and an extension API.
 
+> Current release: **v1** ｜ Current pre-release: **1.6.10-alpha.1**
+> (dual-track versioning — see § Versioning).
+
 > Unofficial learning project, not affiliated with Mojang / Microsoft. Every texture is drawn
 > pixel-by-pixel in code — **no original game assets are included**.
 
-**▶ Play online (GitHub Pages)**: <https://qwerrrtttyyy.github.io/minecraft-web-replica/>
+## Current capabilities
 
-**v1.6.0-beta.5 “May the Spring Breeze Last” content update** — wind is now a deterministic
-environment axis (season/day direction + strength + gust) driving every cross-plane plant;
-8 new flowers (primrose / iris / pansy / campanula / cosmos / rapeseed / aster / bee balm,
-plugin ids 190–197) with unique pixel textures, traits and ecology rules; a new bee entity
-(flying, diurnal, forages and pollinates flowers, drops honeycomb → honey); pollen and petal
-particles; per-plant hue variation in the flower shader; bee attraction scores (rare nectar flowers win over nearer ones), flower-field cluster planting in flower forests, a bee–flower feedback loop (pollinated blooms spread to neighbours), wind-slanted rain and snow, and a wind line in the F3 debug panel. Engineering debt from the evaluation
-report: atlas expanded to 32×32, incremental tile repaint, docs-consistency and block-id
-budget gates, pinned native-preview compiler, removed the second TypeScript 5.6.3 compiler.
-See the `1.6.0-beta.5` entry in [CHANGELOG.md](CHANGELOG.md).
+| Area                | Status                                                                                                     | Details                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| World & terrain     | 38 biomes, default / flat world types, classic heightfield / 3D density-field generation, 5-stage pipeline | [terrain](docs/features/terrain-and-biomes.md)                    |
+| Blocks & art        | 328 built-in blocks (max id 364), every texture procedurally drawn                                         | [blocks](docs/features/blocks-and-art.md)                         |
+| Survival & crafting | health / hunger / breath / mining / drops / inventory, 3×3 crafting grid + smelting                        | [survival](docs/features/survival-and-crafting.md)                |
+| Lighting            | dual-channel sky + block light (0–15), baked into vertex colour, no extra draw calls                       | [lighting](docs/features/lighting-and-sky.md)                     |
+| Ecology             | 28 built-in plants (ids 92~119) + 28 flowers (ids 120~147); 22 plugin plants and 16 rules                  | [ecology](docs/features/ecosystem-and-content.md)                 |
+| Entity AI           | perception v2 / memory / A* pathfinding / goal utility / combat, four difficulty tiers                     | [extension API](docs/features/extension-api.md)                   |
+| Multiplayer         | multi-guest rooms, host-authoritative sync of edits, positions, entities, player state                     | [multiplayer](docs/features/multiplayer.md)                       |
+| Extension           | CraftAPI facade, plugin & event services, WASM carriers                                                    | [extension API](docs/features/extension-api.md)                   |
+| Mobile              | dynamic resolution, frame-budget scheduling, touch controls, on-device benchmark                           | [experimental & mobile](docs/features/experimental-and-mobile.md) |
 
-**v1.5.1 rendering cleanup (round 2 of the 3D optimisation pass)** — three changes, each run as a
-**controlled experiment** (hypothesis / control / flip / verdict, raw data and reproduction steps in
-[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)):
+> The linked feature chapters are written in Chinese; the README pair is kept in sync.
+> Version history lives in [CHANGELOG.md](CHANGELOG.md).
 
-- **Packed vertex layout** — 60 B → **44 B** per vertex (`colors`(3) + `aTileRect`(4) → `aShade`(1) + `aTileOrigin`(2)). Less VRAM and bandwidth, pixel-identical output.
-- **Anti-aliasing tiers** — `?aa=off|msaa|ssaa`. MSAA is enabled when the GL context is created; SSAA renders at 1.5× pixel ratio. Off by default.
-- **Emissive blocks merged into the opaque channel** — glowstone / jack o'lantern / torches reuse the opaque material with `aTint=2`, and the shader skips lighting and foliage tint for them. Draw calls 64 → 47 and emissive meshes 49 → 0 with **byte-identical geometry buffers and zero pixel difference** across 15,552 samples. `?emerge=0` restores the pre-merge separate emissive channel as a control.
-
-**v1.5.1-alpha.1 integration** — this pre-release also lands the audit fixes and new terrain: four new biomes (badlands / swamp / savanna / cherry grove), 12 new blocks (id 98–109), jump input buffering and hit feedback, plus seven gamerule-style experimental gameplay switches in Settings (random tick speed / daylight cycle / keep inventory / mob spawning / voxel clouds / block gravity / transparent sorting). See the `1.5.1-alpha.1` entry in [CHANGELOG.md](CHANGELOG.md).
-
-## Highlights
-
-- **Voxel engine** — chunk streaming with back-pressure & self-healing, three-channel mesh
-  (data / sky light / block light) with Greedy Meshing on a Web Worker pool (~40% fewer quads)
-- **Lighting** — sky light + block light, dual-channel BFS propagation (0–15 levels),
-  incremental updates, baked into vertex attributes (no extra draw calls).
-  Since v1.5.1 light is **per-vertex**: each corner averages the 4 air-side neighbours
-  (same model as vanilla), so walls and floors shade continuously instead of staying flat
-- **Terrain** — explicit 4-stage pipeline (`columns → ores → trees → decorate`) with
-  biome config tables, domain warping, ridge mountains, fading caves, layered ore veins,
-  cross-chunk trees
-- **Survival & creative modes** — health / hunger / breath / mining hardness / drops /
-  inventory / hostile mobs / death & respawn; TNT with fuse & explosion
-- **Botany ecosystem** — random-tick plant engine with an intrinsic energy system
-  (solar / hydro / fungal metabolism, root sharing, flowering & harvesting)
-- **91+ blocks** — all textures procedurally drawn in code (8×8 pixel-art atlas, 256 slots)
-- **Mobile friendly** — virtual joystick, dynamic resolution scaling, haptic feedback,
-  safe-area adaptation
-- **Plugin & event architecture** — service container, hot-pluggable plugins, event error
-  isolation, `window.CraftAPI` extension facade
-- **Single-file build** — `npm run build` produces one self-contained `dist/index.html`
-  (three.js inlined) that runs offline, even from `file://`
-
-## Quick Start
+## Quick start
 
 ```bash
 npm install
 npm run dev      # dev server with hot reload
 npm run build    # typecheck + build single-file dist/index.html
+npm run lint     # Biome quality gate (precedes build / CI)
 ```
 
-Requires Node.js 20+. The build output is fully self-contained — no network needed at runtime.
+Requires Node.js 22+ (`engines.node >= 22`). The build output is fully self-contained —
+three.js is inlined, no network or external asset is needed at runtime, and the single
+`dist/index.html` runs straight from `file://`.
 
 ## Controls
 
@@ -96,27 +89,31 @@ Requires Node.js 20+. The build output is fully self-contained — no network ne
 | E                 | Block library                                   |
 | F5                | Toggle camera view                              |
 | F3                | Debug panel (version, diagnostics)              |
+| F1                | Hide HUD                                        |
 | Esc               | Pause menu                                      |
 | Mobile            | Virtual joystick + buttons                      |
 
-## Testing & Quality
+Settings (sound, FOV, render distance, sensitivity, quality tiers, particle and post-FX
+options, auto-save interval, import/export) live in the pause menu.
+
+## Testing & quality gates
 
 ```bash
 npm run verify          # full gate, driven by scripts/test-suites.mjs (single source of truth)
-npm run verify:list     # print the current 7 groups and their commands
+npm run verify:node     # skip the browser group (no-GPU environments)
+npm run verify:list     # print the current manifest
 npm run verify:check    # validate the manifest against package.json and test files
-npm run verify:node     # skip the browser group
+npm run check:docs      # documentation consistency gate
+npm run check:rules     # agent rule-set gate
 ```
 
 CI's 7 stages call `node scripts/run-verify.mjs --group <id>` against the same manifest, so
-local and CI always run the identical chain. Results and timings are written to
-`test/artifacts/verify-results.json`.
+local and CI always run the identical chain and require 100% PASS. Test suites cover logic,
+terrain, lighting, mesher, services, runtime diagnostics, worker pool, world edits, terrain
+system, botany, plant energy, survival smoke, **pixel-level visual regression** (headless
+Chromium under Xvfb) and 100+ more groups. Full matrix: [docs/TESTING.md](docs/TESTING.md).
 
-Test suites cover: logic, terrain, lighting, mesher, services, runtime diagnostics,
-worker pool, world edits, terrain system, botany, plant energy, survival smoke and
-**pixel-level visual regression** (headless Chromium under Xvfb in CI). Runtime
-invariants are enforced by a diagnostics group (`CraftAPI.diagnostics.run()`), surfaced on the F3
-panel. Rendering changes that are hard to judge by eye are additionally measured as controlled
+Rendering changes that are hard to judge by eye are additionally measured as controlled
 experiments — see [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
 
 ## Architecture
@@ -124,38 +121,43 @@ experiments — see [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
 ```
 main.ts → services (ServiceContainer / EventService / PluginService)
         → api (CraftAPI thin facade)
-        → world / gfx / player / entity / input / ui / audio / save / diagnostics
+        → world / gfx / player / entity / ai / input / ui / audio / save / diagnostics
 ```
 
 Strict one-way dependencies; plugins only touch the service container and their plugin
 context. Worker side is limited to pure data (`MeshSource` / `MeshSnapshot`) — no `three`
-imports across the thread boundary. See `docs/ARCHITECTURE.md` for details.
+imports across the thread boundary. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details
+and [AGENTS.md](AGENTS.md) for the agent-facing rule set (81 rules with stable IDs).
 
 ## Versioning
 
 Dual-track versioning, single source of truth in `src/core/version.ts`:
 
 - **Release** `vN` — milestone releases (git tag `vN`, F3 panel)
-- **Version** `X.Y.Z` — rolling iteration (`package.json`, CraftAPI)
+- **Version** `X.Y.Z` — rolling iteration and pre-releases (`package.json`, `CraftAPI`)
 
-Details in the Chinese README § 版本规范. Full history in [CHANGELOG.md](CHANGELOG.md).
+`npm run check:version` mechanically verifies that both tracks and the README agree.
+Full history in [CHANGELOG.md](CHANGELOG.md).
 
-## Known Limitations
+## Known limitations
 
-- Transparent blocks are not distance-sorted yet (fix in review)
+- Block ids are 16-bit (`Uint16Array`, max 65535); the real ceiling is the texture atlas
+  (64×64 = 4096 tiles, roughly 1365 block types at 3 faces each).
+- JS plugins are capability-gated but not sandboxed — true isolation only exists in the WASM
+  carriers.
 - Lighting is quantised per corner (1/15 steps remain between corners); true per-pixel
-  interpolation would need a lighting texture instead of vertex attributes
-- AABB unstuck has pure-logic regression coverage, but not all edge cases are covered
-- ~10 FPS under software rendering (llvmpipe); real GPUs run much faster
+  interpolation would need a lighting texture instead of vertex attributes.
+- Frame rate under software rendering (llvmpipe) is limited; real GPUs are not profiled.
+- Part of the subsystems are covered only by AI-written tests.
 
 ## Contributing
 
-Contributions welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) first — it lists the
-hard rules (block ids are append-only, never bump version numbers in PRs, worker-side data
-purity, …) derived from `docs/PROJECT-EXPERIENCE.md`. This project is a pure-AI experiment
-(everything is AI-generated, humans only set direction); fully AI-written contributions are
-welcome as long as they follow the hard rules and are clearly labeled (e.g. `Co-authored-by`)
-in the commit message or PR description.
+Contributions welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) first — it points at the
+agent rule set ([docs/agent/rules/](docs/agent/rules/README.md)): block ids are append-only,
+PRs never bump version numbers, worker-side data purity, and so on. This project is a pure-AI
+experiment (everything is AI-generated, humans only set direction); fully AI-written
+contributions are welcome as long as they follow the rules and are clearly labeled
+(e.g. `Co-authored-by`) in the commit message or PR description.
 
 - 🐛 [Bug report](../../issues/new?template=bug_report.yml) · [Feature request](../../issues/new?template=feature_request.yml)
 - 🔒 Security issues: see [SECURITY.md](SECURITY.md) — do **not** file public issues

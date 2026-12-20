@@ -131,22 +131,14 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 装备配方     | 41（新增 copper 档 5 件，攻击 5 / 挖掘 5 / 耐久 190，介于石与铁之间）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `test:crafting`                                                |
 | 熔炼配方     | 16（含 `cobblestone → stone`、矿产扩充 `raw_silver → silver_ingot` / `raw_tin → tin_ingot`；`clay → brick` / 熟鸡肉因物品 id 不存在未实现）                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `test:smelting`                                                |
 
-花之森林（第 19 群系）落地后，`test:terrain-system` 扩为 128 组（19 群系 + 花丘）；新增簇花 `bloom_cluster` 末位 id **189**（181~188 为插件植物）。1.6.1-alpha.1 极寒更新追加冰川（第 20 群系）与极寒冰 `frost_ice` / `packed_ice` / `blue_ice`（id **198~200**），内置方块总数 172、最大 id 200。
+### 内容批次的计数沿革
 
-「深邃之海」（1.6.2-alpha.1）落地后：`test:terrain-system` 扩为 **139 组**（**24 群系**，新增深海海沟 / 珊瑚礁 / 海带森林 / 冰冻海洋）；末位追加深海段 id **201~229**（海沟石 / 深海泥 / 珊瑚 10 / 海晶系 6 / 海绵·骨块·海带块·气泡柱·发光藻·高海草·薄冰·贝砂·海星·海胆），内置方块总数 **201**、最大 id **229**；新增 `test:ocean`（30 项）挂入 `verify` 与 `verify:node`；`test:structure` 扩为 24 项（沉船 / 海底遗迹模板与水下放置守卫）。
+各内容批次落地时的群系 / 方块 / 测试组计数变化，统一记录在
+[CHANGELOG.md](../CHANGELOG.md) 的对应版本条目里；本文件只保留**当前值**（见上方「当前值」表）。
 
-「愿春风永续」落地后：插件植物扩为 22 种（新增 8 种花卉 id **190~197**），生态规则扩为 16 条（+ 凋落物循环 1 条）；新增 `test:wind` / `test:bee` / `test:ids`，均挂入 `verify` 与 `verify:node`；图集从 16×16 扩到 32×32（1024 槽）。
-
-16 位方块 id 迁移后：`Chunk.data` 由 `Uint8Array` 换成 `Uint16Array`（光照仍 8 位），`MAX_BLOCK_ID` 255 → **65535**，mod 槽位 26 → **65306**（热带风光合入后起点移到 256、容量 65280，见上）；图集 GRID 32 → **64**（4096 槽，`SIZE` 512 → 1024，内缩像素恒定 0.64px）；Worker 协议 `PROTOCOL_VERSION` 2 → 3，联机 `idFlags` 的 system 标志位从 bit8 上移到 **bit16**；greedy mask key 改为 `id | ao<<16 | sky<<18 | blk<<22`。新增 `test:atlas-equivalence` / `test:mesher-16bit` / `test:id-range`，均挂入 `verify` / `verify:node` / CI 阶段 5。id 上限校验统一取 `MAX_BLOCK_ID`（`editLog` / `session` / `botany` / `save` 四处不再写死 255），`test:id-range` 用 id=300 覆盖「edit log 回放 → 联机编解码 → 存档往返」全链路。
-「热带风光」（1.6.4）落地后：`test:terrain-system` 扩为 **140 组**（**27 群系**，新增棕榈岛滩 / 红树林 / 火山岛）；末位追加热带段 id **230~255**（棕榈木套件 6 / 椰子系 3 / 红树林系 4 / 火山系 5 / 贝壳装饰 4 / 照明底座 4），内置方块总数 **227**、最大 id **255**；因 230~255 已被内置占满，**mod 分配器起点后移到 256、容量 65280**（`MAX_BLOCK_ID` 仍为 65535）；新增 `test:tropic`（45 项）挂入 `verify` 与 `verify:node`。
-
-「荒芜的大陆」（1.6.5）落地后：`test:terrain-system` 扩为 **143 组**（**30 群系**，新增荒原 / 枯木林 / 盐碱滩）；末位追加荒芜段 id **256~280**（荒芜土 8 / 盐与骨 2 / 枯木 5 / 遗迹 3 / 植物 4 / 照明 3，内置方块首次进入 16 位区段），内置方块总数 **252**、最大 id **280**；因 256~280 已被内置占满，**mod 分配器起点后移到 281、容量 65255**（`MAX_BLOCK_ID` 仍为 65535）；新增 `test:wasteland`（60 项）挂入 `verify` 与 `verify:node`；新增 `aridity.ts`（干燥应激）与 `dustStorm.ts`（沙尘暴）两套纯逻辑系统及其回归。
-
-「沙漠与绿洲」（1.6.6）落地后：`test:terrain-system` 扩为 **143 组**（**32 群系**，新增沙丘 / 绿洲）；末位追加沙漠与绿洲段 id **281~290**（10 方块，`dune_sand` 起、夜开仙人掌 `night_blooming_cactus` 收尾），内置方块总数 **262**、最大 id **290**；**mod 分配器起点后移到 291、容量 65245**；新增 `test:desert`（60+ 项）与 `test:desert-perf`（每拍成本守卫，min-of-5、阈值 50ms）挂入 `verify` 与 `verify:node`；芦苇 / 绿洲花 spreadable 蔓延 + 沙漠仙人掌丛化 + 夜开仙人掌夜间绽放（plantRules 扩展通道）、`desertHeat.ts`（沙漠热应激）与 `sandStorm.ts`（沙暴）纯逻辑系统。
-
-「地脉苏醒」（#90，集成版 1.6.7）落地后：**零新增方块 id / 零新增群系 / 零新增存档字段**，`test:ids` 与 `test:terrain-system` 账本不变；新增 `test:geology`（纯 Vitest 直吃 `src/world/geology.ts` 与 `src/world/geoHazards.ts`）挂入 `verify` / `verify:node` / `scripts/test-suites.mjs`（gameplay 组）/ CI 阶段 6。用例内含「版本不快进」守卫：动态读 `version.ts` / `package.json` / `CHANGELOG.md`，断言 `RELEASE` 保持 `v1`、`VERSION` 仍在本轮 1.6.x 迭代轨道。
-
-1.6.1-alpha.1 机制深化：`PlantTrait.beeAttract` 蜜蜂引力、花田条带聚类（`planFlowerCluster`，flower_forest 显式装饰）、蜜蜂-花正循环（授粉蓄满 → 邻格扩散）、雨雪随风斜飘。
+新增内容批次时：改代码 → 同步本文件的当前值表与 `test:terrain-system` 断言 → 版本沿革写进
+CHANGELOG。不要在本文档里堆历史流水账——那会让「当前口径」和「历史口径」混在一起，
+读者无法判断哪一行是现状。
 
 ## 测试机制（Vitest 直吃 src TS）
 
