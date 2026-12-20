@@ -1,0 +1,8 @@
+{
+  "id": "demo_code",
+  "name": "Demo Code",
+  "version": "1.0.0",
+  "apiVersion": "^2.1.0",
+  "entry": "index.ts",
+  "permissions": []
+}

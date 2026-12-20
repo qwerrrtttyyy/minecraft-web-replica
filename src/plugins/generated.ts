@@ -10,6 +10,8 @@
 import type { ModManifest } from '../core/modManifest';
 import type { PluginDefinition } from '../services/plugins';
 import { compileDataMod } from './dataMod';
+import { compileCodeMod } from './codeMod';
+import modEntry0 from '../../mods/demo_code/index';
 
 /** 构建期扫描到的 mod 声明 */
 export const modManifests: ModManifest[] = [
@@ -91,10 +93,25 @@ export const modManifests: ModManifest[] = [
       }
     ]
   },
+  {
+    "id": "demo_code",
+    "name": "Demo Code",
+    "version": "1.0.0",
+    "apiVersion": "^2.1.0",
+    "entry": "index.ts",
+    "permissions": []
+  },
 ];
 
 /**
  * 供组装根注册的插件定义：代码 mod 由 compileCodeMod 合并声明数据与入口 setup，
  * 其余由 compileDataMod 按 tile → block → 配方 → 熔炼 → 燃料 → 食物 → 可燃表 的固定顺序合成。
  */
-export const modPlugins: PluginDefinition[] = modManifests.map((m) => compileDataMod(m));
+export const modPlugins: PluginDefinition[] = modManifests.map((m, index) => {
+  switch (index) {
+    case 1:
+      return compileCodeMod(m, modEntry0);
+    default:
+      return compileDataMod(m);
+  }
+});

@@ -124,3 +124,43 @@ CraftAPI.events.scope('demo:ns'); // 返回 EventChannel，dispose() 一键清�
   已落地手工信令联机，见上文「多人联机」）。
 - 纹理包：`registerTile` 可运行时重绘图集，注册后自动刷新 Worker 配置。
 - **Worker 网格化已落地**（Worker 池 + Greedy）；后续可做跨区块网格缓存或 GPU 侧合并。
+
+
+## 10. 代码 mod
+
+代码 mod 允许在构建期执行任意 JS 逻辑，注册口见 `scripts/generate-mods.mjs` 与 `src/plugins/generated.ts`。
+
+```js
+// mods/demo_code/index.ts
+import type { ModCode } from '../../src/plugins/modApi';
+
+export default {
+  setup(ctx) {
+    ctx.events.on('block:break', (e) => {
+      const current = ctx.storage.read('breakCount') ?? 0;
+      ctx.storage.write('breakCount', current + 1);
+      ctx.log(`block:break #${current + 1}`);
+    });
+
+    return () => {
+      ctx.off('block:break');
+    };
+  },
+} satisfies ModCode;
+```
+
+模块清单 `mods/demo_code/mod.json`：
+```json
+{
+  "id": "demo_code",
+  "name": "Demo Code",
+  "version": "1.0.0",
+  "apiVersion": "^2.1.0",
+  "entry": "index.ts",
+  "permissions": []
+}
+```
+
+代码 mod 通过 `npm run generate:mods` 在构建期扫描并生成 `src/plugins/generated.ts`，验证入口见 `test:code-mod` 契约。
+``
+

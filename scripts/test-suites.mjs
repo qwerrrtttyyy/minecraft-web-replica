@@ -151,6 +151,12 @@ export const SUITES = [
     label: 'mod 分发层：schema / 生成器幂等 / 端到端注册 / 存档往返 / 图集预检',
   },
   {
+    id: 'code-mod',
+    group: 'engine',
+    cmd: 'npm run test:code-mod',
+    label: '代码 mod 契约 / 入口边界',
+  },
+  {
     id: 'planet',
     group: 'engine',
     cmd: 'npm run test:planet',
