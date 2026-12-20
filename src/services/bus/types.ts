@@ -82,16 +82,14 @@ export interface BusStats {
 export interface PluginBusView {
   publish: (topic: string, payload: unknown, opts?: PublishOptions) => void;
   subscribe: (topic: string, handler: (payload: unknown, meta: BusMeta) => void, opts?: SubscribeOptions) => () => void;
-  defineChannel: (
-    name: string,
-    options?: BinaryChannelOptions,
-  ) => { provide: (value: Uint8Array) => void; consume: () => Uint8Array | null };
-  send: (target: string, channel: string, payload: Uint8Array, opts?: { timeoutMs?: number }) => void;
-  onChannel: (channel: string, handler: (payload: Uint8Array, meta: BinaryMeta) => void) => () => void;
+  defineChannel: (name: string, options?: BinaryChannelOptions) => () => void;
+  send: (owner: string, name: string, value: unknown) => void;
+  onChannel: (name: string, handler: (value: unknown, meta: BinaryMeta) => void) => () => void;
   provide: <T>(value: T) => ServiceToken<T>;
   request: <T>(target: string, channel: string, payload: unknown, opts?: RequestOptions) => Promise<T>;
   stats: (owner?: string) => BusStats;
   resetStats: () => void;
+  flush: () => void;
 }
 
 export interface BusScope {
