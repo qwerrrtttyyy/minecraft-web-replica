@@ -125,7 +125,6 @@ CraftAPI.events.scope('demo:ns'); // 返回 EventChannel，dispose() 一键清�
 - 纹理包：`registerTile` 可运行时重绘图集，注册后自动刷新 Worker 配置。
 - **Worker 网格化已落地**（Worker 池 + Greedy）；后续可做跨区块网格缓存或 GPU 侧合并。
 
-
 ## 10. 代码 mod
 
 代码 mod 允许在构建期执行任意 JS 逻辑，注册口见 `scripts/generate-mods.mjs` 与 `src/plugins/generated.ts`。
@@ -150,6 +149,7 @@ export default {
 ```
 
 模块清单 `mods/demo_code/mod.json`：
+
 ```json
 {
   "id": "demo_code",
@@ -163,4 +163,3 @@ export default {
 
 代码 mod 通过 `npm run generate:mods` 在构建期扫描并生成 `src/plugins/generated.ts`，验证入口见 `test:code-mod` 契约。
 ``
-

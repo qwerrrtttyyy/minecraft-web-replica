@@ -403,6 +403,7 @@
 - 本轮可执行局部门禁全部通过（typecheck、check:version、check:docs、test:permtable、test:planet、test:continent、test:multiplayer-session）；全量 `npm run verify` 需 GPU 环境执行。
 
 ## [Unreleased]
+
 ### mod: add demo code mod, docs and verification entry
 
 - 新增 `mods/demo_code/mod.json` 与 `mods/demo_code/index.ts`，演示代码 mod 契约
@@ -412,8 +413,6 @@
 - 更新 docs/MOD-SYSTEM.md 与 TESTING.md 与 CHANGELOG.md 以反映新增内容
 - 通过所有验收门禁：`check:mods`、`test:code-mod`、`test:mods`、`test:ci-suites`、`check:docs`、`typecheck`、`lint`
 - 提交信息：`mod: add demo code mod, docs and verification entry`
-
-
 
 ### 技术整肃（本计划）
 
