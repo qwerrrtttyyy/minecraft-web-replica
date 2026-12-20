@@ -48,7 +48,7 @@ export const ATLAS_CAPACITY = 4096;
 /** 图集最低剩余格数（镜像 `ATLAS_MIN_FREE_TILES`） */
 export const ATLAS_MIN_FREE_TILES = 1024;
 /**
- * 内置 + 内置插件已占用的图集格数基线（1.6.10-beta.1 实测：内置 502 + 插件植物 36）。
+ * 内置 + 内置插件已占用的图集格数基线（1.6.10-beta.2 实测：内置 502 + 插件植物 36）。
  *
  * 只能写死：真实值要实例化 `TextureAtlas`（需要 canvas），静态脚本拿不到。
  * 取**偏大**的保守口径——低估会让门禁放行超限的 mod，高估只会让门禁更严。

@@ -4,7 +4,7 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
-## [1.6.10-beta.1] 动态海洋 · 基础体验 · 联机 QoS · 文档重构（集成版） - 2026-12-20
+## [1.6.10-beta.2] 动态海洋 · 基础体验 · 联机 QoS · 文档重构（本轮最终版） - 2026-12-20
 
 > 里程碑集成版：把 1.6.10-alpha.2 之后并行推进的五条线合并进主线——联机 MP-NG（#115）、
 > 基础体验还原工程第二轮（#116）、文档体系重构与 Agent 规则集（#118）、世界热访问性能优化（#119）、
@@ -127,7 +127,7 @@
 - **图集**：内置 painter **502**（含动态海洋 12、基础体验 3）+ 插件 36 = **538**（`ATLAS_USED_TILES_BASELINE`）。
 - **群系**：**39** 个（含环礁 `atoll`）。
 - **协议 / 版本**：`PROTOCOL_VERSION` 仍为 9，`PLUGIN_API_VERSION` 仍 2.1.0，`RELEASE` 仍 `v1`；
-  版本号推进到 **1.6.10-beta.1**（`src/core/version.ts` / `package.json` / `README.md` 三处同步）。
+  版本号推进到 **1.6.10-beta.2**（本轮最终版；`src/core/version.ts` / `package.json` / `README.md` 三处同步，`RELEASE` 仍 `v1`）。
 - **验证**：`npm run verify` / `verify:node` 全链绿；新增 `test:experience` / `test:chest` / `test:fishing` /
   `test:tide` / `test:current` / `test:islands` / `test:multiplayer-channel-qos` / `test:multiplayer-aoi` /
   `test:multiplayer-room` 等回归套件，已登记 `scripts/test-suites.mjs`、`package.json` 与 CI 阶段。
