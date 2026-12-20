@@ -425,7 +425,7 @@ biome 过滤生效；`min/max` 控制 count ∈ [min,max]。
 ## 9. mesher 热点：标量化 Greedy 内层循环（E14，2026-11-22）
 
 本机浏览器不可用（见 §7），本实验是 **Node 快照基准 + 逐字节输出护栏**（不挂 `verify`，
-脚本 `test/mesher-hotspot-check.cjs`，命令 `npm run test:mesher-hotspot`）。基线数据先于任何
+脚本 `test/mesher-hotspot.test.ts`，命令 `npm run test:mesher-hotspot`）。基线数据先于任何
 优化记录并提交在 `test/mesher-hotspot-baseline.json`。
 
 **假设**：`meshChunk` 占 CPU 采样 90.6%，是玩家移动 / 传送时的主要开销；其 Greedy 内层循环里
@@ -434,7 +434,7 @@ biome 过滤生效；`min/max` 控制 count ∈ [min,max]。
 
 **对照**：优化前的生产路径（seed 2026，`cx=0..5, cz=0..3` 共 24 区块，`SnapshotMeshSource`
 
-- 与 `test/mesher-check.cjs::makeConfig` 相同的确定性 UV 替身，`greedy=true`，`mergeEmissive=true`，
+- 与 `test/mesher.test.ts::makeConfig` 相同的确定性 UV 替身，`greedy=true`，`mergeEmissive=true`，
   8 轮预热 + 8 轮计时），完整输出缓冲按固定通道 / 属性顺序拼成 Buffer 后取 SHA-256。
 
 **翻转方式**：三个独立子项，逐项跑护栏（hash 变化即回滚该子项）：
@@ -465,7 +465,7 @@ biome 过滤生效；`min/max` 控制 count ∈ [min,max]。
 
 - `python3 docs/agent/validate.py --strict`：exit 0，26 张卡 FAIL 0 / WARN 0。
 - `npm run verify:node`：exit 0，全绿（含 18 群系可达性 / botany spawn 权重 / mesher 61 项 / mobile 四项）。
-- `npm run verify`：exit 1——但失败点是 `test:logic` 里 `test/terrain-check.cjs:301` 的机器性能断言
+- `npm run verify`：exit 1——但失败点是 `test:logic` 里 `test/terrain.test.ts:301` 的机器性能断言
   （`单区块平均生成耗时 < 40ms` 实测 133.8ms），非功能回归；该断言在 base commit 即以同样方式失败
   （两条线均复现），属本机负载 / 性能限制。
 - `npm run test:smoke` 单独执行：exit 1，`Command '/usr/bin/chromium-browser' requires the chromium snap to be installed.`

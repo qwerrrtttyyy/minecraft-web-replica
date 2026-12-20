@@ -95,7 +95,7 @@ xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop npm run t
 - F3 面板：查看「运行时诊断」行
 - 自动采样每 10 秒一次，仅当异常集合变化时输出 `console.groupCollapsed`
 
-新增检查项时，同时更新 `test/diagnostics-check.cjs`，并在注入异常的快照上断言对应
+新增检查项时，同时更新 `test/diagnostics.test.ts`，并在注入异常的快照上断言对应
 `issue.id`，确保检查项本身不会静默失效。
 
 ## 真机基准（移动端稳定性）
@@ -115,13 +115,13 @@ xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop npm run t
 - **确定性范围**：硬规则只约束掉落判定——散开 / 加权抽取走 `dropHash(seed, source, index)`，
   掉落路径禁止新增 `Math.random()`。既有实体 AI 的游荡 / 生成坐标 `Math.random()` 属技术债，
   本轮不动、不承诺跨会话复现；不要为了「消灭 `Math.random`」去重构它们。新增高风险不变量仍按
-  硬规则 13 在 `RuntimeDiagnostics.ts` 加检查并在 `test/diagnostics-check.cjs` 做注入式回归。
+  硬规则 13 在 `RuntimeDiagnostics.ts` 加检查并在 `test/diagnostics.test.ts` 做注入式回归。
 
 ## 地形与方块
 
-- 方块 id 只能末尾追加；新增内置方块后同步更新 `test/terrain-system-check.cjs`
+- 方块 id 只能末尾追加；新增内置方块后同步更新 `test/terrain-system.test.ts`
   的 id 断言与 `docs/TESTING.md`。本轮不新增方块（煤炭 / 动物 / 掉落物分别是物品 / 实体），
-  内容体系本轮不新增方块；合并 v1.7.0 内容植物扩充后总数为 152（原 141 基线 + 11 种新方块，内置 id 到 158）。
+  当前内置方块总数 328、最大 id 364（口径见 [AGENTS.md 的「数据地图」](../../AGENTS.md#3-数据地图速查)）。
 - **图集 tile 只追加**：新 painter 注册在全部既有 painter 之后，既有 tile 索引保持不变，
   否则旧存档 `edits` 指向的方块几何错位；新物品纹理同样末位追加，图集既有 0..63 等索引不动。
 - 地表 / 装饰规则统一写进 `src/world/generator.ts` 的 `BIOME_PROFILES`，

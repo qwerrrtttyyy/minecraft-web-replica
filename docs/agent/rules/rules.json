@@ -1,0 +1,696 @@
+{
+  "version": 1,
+  "generated_by": "scripts/check-agent-rules.mjs",
+  "groups": [
+    {
+      "prefix": "WF",
+      "title": "工作流",
+      "file": "workflow.md"
+    },
+    {
+      "prefix": "ARC",
+      "title": "架构",
+      "file": "architecture.md"
+    },
+    {
+      "prefix": "DATA",
+      "title": "数据完整性",
+      "file": "data-integrity.md"
+    },
+    {
+      "prefix": "TST",
+      "title": "测试与门禁",
+      "file": "testing.md"
+    },
+    {
+      "prefix": "DOC",
+      "title": "文档纪律",
+      "file": "documentation.md"
+    },
+    {
+      "prefix": "GIT",
+      "title": "分支与发布",
+      "file": "git-and-release.md"
+    },
+    {
+      "prefix": "AGT",
+      "title": "Agent 守则",
+      "file": "agent-conduct.md"
+    },
+    {
+      "prefix": "EXP",
+      "title": "实验与性能",
+      "file": "experiment-and-performance.md"
+    }
+  ],
+  "rules": [
+    {
+      "id": "WF-001",
+      "title": "先读规则，再动代码",
+      "severity": "MUST",
+      "group": "WF",
+      "file": "workflow.md",
+      "anchor": "wf-001--先读规则再动代码"
+    },
+    {
+      "id": "WF-002",
+      "title": "改前确认基线干净",
+      "severity": "MUST",
+      "group": "WF",
+      "file": "workflow.md",
+      "anchor": "wf-002--改前确认基线干净"
+    },
+    {
+      "id": "WF-003",
+      "title": "改后按序回归，不跳组",
+      "severity": "MUST",
+      "group": "WF",
+      "file": "workflow.md",
+      "anchor": "wf-003--改后按序回归不跳组"
+    },
+    {
+      "id": "WF-004",
+      "title": "提交信息写清「修了什么 / 为什么」",
+      "severity": "MUST",
+      "group": "WF",
+      "file": "workflow.md",
+      "anchor": "wf-004--提交信息写清修了什么--为什么"
+    },
+    {
+      "id": "WF-005",
+      "title": "新增测试入口必须登记清单",
+      "severity": "MUST",
+      "group": "WF",
+      "file": "workflow.md",
+      "anchor": "wf-005--新增测试入口必须登记清单"
+    },
+    {
+      "id": "WF-006",
+      "title": "变更范围最小化",
+      "severity": "MUST",
+      "group": "WF",
+      "file": "workflow.md",
+      "anchor": "wf-006--变更范围最小化"
+    },
+    {
+      "id": "WF-007",
+      "title": "任务卡契约：越界即停",
+      "severity": "MUST",
+      "group": "WF",
+      "file": "workflow.md",
+      "anchor": "wf-007--任务卡契约越界即停"
+    },
+    {
+      "id": "WF-008",
+      "title": "长任务拆成可验证的阶段",
+      "severity": "SHOULD",
+      "group": "WF",
+      "file": "workflow.md",
+      "anchor": "wf-008--长任务拆成可验证的阶段"
+    },
+    {
+      "id": "WF-009",
+      "title": "遇到阻塞如实报告，不硬凑绿灯",
+      "severity": "MUST",
+      "group": "WF",
+      "file": "workflow.md",
+      "anchor": "wf-009--遇到阻塞如实报告不硬凑绿灯"
+    },
+    {
+      "id": "ARC-001",
+      "title": "依赖方向单向",
+      "severity": "MUST",
+      "group": "ARC",
+      "file": "architecture.md",
+      "anchor": "arc-001--依赖方向单向"
+    },
+    {
+      "id": "ARC-002",
+      "title": "api/ 只做薄适配",
+      "severity": "MUST",
+      "group": "ARC",
+      "file": "architecture.md",
+      "anchor": "arc-002--api-只做薄适配"
+    },
+    {
+      "id": "ARC-003",
+      "title": "插件只依赖 PluginContext",
+      "severity": "MUST",
+      "group": "ARC",
+      "file": "architecture.md",
+      "anchor": "arc-003--插件只依赖-plugincontext"
+    },
+    {
+      "id": "ARC-004",
+      "title": "Worker 侧只依赖纯数据",
+      "severity": "MUST",
+      "group": "ARC",
+      "file": "architecture.md",
+      "anchor": "arc-004--worker-侧只依赖纯数据"
+    },
+    {
+      "id": "ARC-005",
+      "title": "装配根只做装配",
+      "severity": "MUST",
+      "group": "ARC",
+      "file": "architecture.md",
+      "anchor": "arc-005--装配根只做装配"
+    },
+    {
+      "id": "ARC-006",
+      "title": "配置表优先于分支散落",
+      "severity": "MUST",
+      "group": "ARC",
+      "file": "architecture.md",
+      "anchor": "arc-006--配置表优先于分支散落"
+    },
+    {
+      "id": "ARC-007",
+      "title": "纯逻辑模块不碰 three 与 DOM",
+      "severity": "MUST",
+      "group": "ARC",
+      "file": "architecture.md",
+      "anchor": "arc-007--纯逻辑模块不碰-three-与-dom"
+    },
+    {
+      "id": "ARC-008",
+      "title": "生成阶段顺序是契约",
+      "severity": "MUST",
+      "group": "ARC",
+      "file": "architecture.md",
+      "anchor": "arc-008--生成阶段顺序是契约"
+    },
+    {
+      "id": "ARC-009",
+      "title": "数值集中，不散落魔法数",
+      "severity": "SHOULD",
+      "group": "ARC",
+      "file": "architecture.md",
+      "anchor": "arc-009--数值集中不散落魔法数"
+    },
+    {
+      "id": "ARC-010",
+      "title": "新增高风险不变量加运行时检查",
+      "severity": "MUST",
+      "group": "ARC",
+      "file": "architecture.md",
+      "anchor": "arc-010--新增高风险不变量加运行时检查"
+    },
+    {
+      "id": "ARC-011",
+      "title": "渲染通道与顶点布局是公开契约",
+      "severity": "MUST",
+      "group": "ARC",
+      "file": "architecture.md",
+      "anchor": "arc-011--渲染通道与顶点布局是公开契约"
+    },
+    {
+      "id": "DATA-001",
+      "title": "方块 id 只追加",
+      "severity": "MUST",
+      "group": "DATA",
+      "file": "data-integrity.md",
+      "anchor": "data-001--方块-id-只追加"
+    },
+    {
+      "id": "DATA-002",
+      "title": "mod id 分配器起点随内置顺延",
+      "severity": "MUST",
+      "group": "DATA",
+      "file": "data-integrity.md",
+      "anchor": "data-002--mod-id-分配器起点随内置顺延"
+    },
+    {
+      "id": "DATA-003",
+      "title": "图集 tile 只追加",
+      "severity": "MUST",
+      "group": "DATA",
+      "file": "data-integrity.md",
+      "anchor": "data-003--图集-tile-只追加"
+    },
+    {
+      "id": "DATA-004",
+      "title": "版本双轨单一来源",
+      "severity": "MUST",
+      "group": "DATA",
+      "file": "data-integrity.md",
+      "anchor": "data-004--版本双轨单一来源"
+    },
+    {
+      "id": "DATA-005",
+      "title": "版本 bump 与断言同 commit",
+      "severity": "MUST",
+      "group": "DATA",
+      "file": "data-integrity.md",
+      "anchor": "data-005--版本-bump-与断言同-commit"
+    },
+    {
+      "id": "DATA-006",
+      "title": "源码不硬编码版本字面量",
+      "severity": "MUST",
+      "group": "DATA",
+      "file": "data-integrity.md",
+      "anchor": "data-006--源码不硬编码版本字面量"
+    },
+    {
+      "id": "DATA-007",
+      "title": "存档格式向后兼容",
+      "severity": "MUST",
+      "group": "DATA",
+      "file": "data-integrity.md",
+      "anchor": "data-007--存档格式向后兼容"
+    },
+    {
+      "id": "DATA-008",
+      "title": "存档写入是异步的",
+      "severity": "MUST",
+      "group": "DATA",
+      "file": "data-integrity.md",
+      "anchor": "data-008--存档写入是异步的"
+    },
+    {
+      "id": "DATA-009",
+      "title": "编辑差分按 chunkKey 分桶",
+      "severity": "MUST",
+      "group": "DATA",
+      "file": "data-integrity.md",
+      "anchor": "data-009--编辑差分按-chunkkey-分桶"
+    },
+    {
+      "id": "DATA-010",
+      "title": "纯数据模块可进快照",
+      "severity": "MUST",
+      "group": "DATA",
+      "file": "data-integrity.md",
+      "anchor": "data-010--纯数据模块可进快照"
+    },
+    {
+      "id": "TST-001",
+      "title": "产品高于测试（最高原则）",
+      "severity": "MUST",
+      "group": "TST",
+      "file": "testing.md",
+      "anchor": "tst-001--产品高于测试最高原则"
+    },
+    {
+      "id": "TST-002",
+      "title": "纯逻辑优先",
+      "severity": "SHOULD",
+      "group": "TST",
+      "file": "testing.md",
+      "anchor": "tst-002--纯逻辑优先"
+    },
+    {
+      "id": "TST-003",
+      "title": "新增内容必须同步对应测试组",
+      "severity": "MUST",
+      "group": "TST",
+      "file": "testing.md",
+      "anchor": "tst-003--新增内容必须同步对应测试组"
+    },
+    {
+      "id": "TST-004",
+      "title": "修缺陷必须带复现回归",
+      "severity": "MUST",
+      "group": "TST",
+      "file": "testing.md",
+      "anchor": "tst-004--修缺陷必须带复现回归"
+    },
+    {
+      "id": "TST-005",
+      "title": "断言输出带可诊断信息",
+      "severity": "SHOULD",
+      "group": "TST",
+      "file": "testing.md",
+      "anchor": "tst-005--断言输出带可诊断信息"
+    },
+    {
+      "id": "TST-006",
+      "title": "门禁内禁绝对墙钟断言",
+      "severity": "MUST",
+      "group": "TST",
+      "file": "testing.md",
+      "anchor": "tst-006--门禁内禁绝对墙钟断言"
+    },
+    {
+      "id": "TST-007",
+      "title": "性能守卫用 min-of-N + 宽松阈值",
+      "severity": "MUST",
+      "group": "TST",
+      "file": "testing.md",
+      "anchor": "tst-007--性能守卫用-min-of-n--宽松阈值"
+    },
+    {
+      "id": "TST-008",
+      "title": "确定性只约束掉落判定",
+      "severity": "MUST",
+      "group": "TST",
+      "file": "testing.md",
+      "anchor": "tst-008--确定性只约束掉落判定"
+    },
+    {
+      "id": "TST-009",
+      "title": "不提交生成目录与产物",
+      "severity": "MUST",
+      "group": "TST",
+      "file": "testing.md",
+      "anchor": "tst-009--不提交生成目录与产物"
+    },
+    {
+      "id": "TST-010",
+      "title": "新增不变量加注入式回归",
+      "severity": "MUST",
+      "group": "TST",
+      "file": "testing.md",
+      "anchor": "tst-010--新增不变量加注入式回归"
+    },
+    {
+      "id": "TST-011",
+      "title": "verify 全绿是合并前提",
+      "severity": "MUST",
+      "group": "TST",
+      "file": "testing.md",
+      "anchor": "tst-011--verify-全绿是合并前提"
+    },
+    {
+      "id": "DOC-001",
+      "title": "文档分层",
+      "severity": "MUST",
+      "group": "DOC",
+      "file": "documentation.md",
+      "anchor": "doc-001--文档分层"
+    },
+    {
+      "id": "DOC-002",
+      "title": "单一真源",
+      "severity": "MUST",
+      "group": "DOC",
+      "file": "documentation.md",
+      "anchor": "doc-002--单一真源"
+    },
+    {
+      "id": "DOC-003",
+      "title": "索引完备性受机器守卫",
+      "severity": "MUST",
+      "group": "DOC",
+      "file": "documentation.md",
+      "anchor": "doc-003--索引完备性受机器守卫"
+    },
+    {
+      "id": "DOC-004",
+      "title": "事实随代码同 commit 更新",
+      "severity": "MUST",
+      "group": "DOC",
+      "file": "documentation.md",
+      "anchor": "doc-004--事实随代码同-commit-更新"
+    },
+    {
+      "id": "DOC-005",
+      "title": "链接可达",
+      "severity": "MUST",
+      "group": "DOC",
+      "file": "documentation.md",
+      "anchor": "doc-005--链接可达"
+    },
+    {
+      "id": "DOC-006",
+      "title": "数量类事实必须可被机械校验",
+      "severity": "MUST",
+      "group": "DOC",
+      "file": "documentation.md",
+      "anchor": "doc-006--数量类事实必须可被机械校验"
+    },
+    {
+      "id": "DOC-007",
+      "title": "入口文档有体量预算",
+      "severity": "SHOULD",
+      "group": "DOC",
+      "file": "documentation.md",
+      "anchor": "doc-007--入口文档有体量预算"
+    },
+    {
+      "id": "DOC-008",
+      "title": "归档件标注状态与取代关系",
+      "severity": "MUST",
+      "group": "DOC",
+      "file": "documentation.md",
+      "anchor": "doc-008--归档件标注状态与取代关系"
+    },
+    {
+      "id": "DOC-009",
+      "title": "规则条文与背景材料分离",
+      "severity": "SHOULD",
+      "group": "DOC",
+      "file": "documentation.md",
+      "anchor": "doc-009--规则条文与背景材料分离"
+    },
+    {
+      "id": "DOC-010",
+      "title": "语言与术语一致",
+      "severity": "SHOULD",
+      "group": "DOC",
+      "file": "documentation.md",
+      "anchor": "doc-010--语言与术语一致"
+    },
+    {
+      "id": "DOC-011",
+      "title": "过期内容显式标注，不静默删除",
+      "severity": "SHOULD",
+      "group": "DOC",
+      "file": "documentation.md",
+      "anchor": "doc-011--过期内容显式标注不静默删除"
+    },
+    {
+      "id": "GIT-001",
+      "title": "一次只合一个 PR",
+      "severity": "MUST",
+      "group": "GIT",
+      "file": "git-and-release.md",
+      "anchor": "git-001--一次只合一个-pr"
+    },
+    {
+      "id": "GIT-002",
+      "title": "合并后立即全量回归",
+      "severity": "MUST",
+      "group": "GIT",
+      "file": "git-and-release.md",
+      "anchor": "git-002--合并后立即全量回归"
+    },
+    {
+      "id": "GIT-003",
+      "title": "合并前先 rebase",
+      "severity": "MUST",
+      "group": "GIT",
+      "file": "git-and-release.md",
+      "anchor": "git-003--合并前先-rebase"
+    },
+    {
+      "id": "GIT-004",
+      "title": "WIP 永不上 main",
+      "severity": "MUST",
+      "group": "GIT",
+      "file": "git-and-release.md",
+      "anchor": "git-004--wip-永不上-main"
+    },
+    {
+      "id": "GIT-005",
+      "title": "tag 与 Release 成对",
+      "severity": "MUST",
+      "group": "GIT",
+      "file": "git-and-release.md",
+      "anchor": "git-005--tag-与-release-成对"
+    },
+    {
+      "id": "GIT-006",
+      "title": "Pages 只在 verify 绿后部署",
+      "severity": "MUST",
+      "group": "GIT",
+      "file": "git-and-release.md",
+      "anchor": "git-006--pages-只在-verify-绿后部署"
+    },
+    {
+      "id": "GIT-007",
+      "title": "普通 PR 不动版本号",
+      "severity": "MUST",
+      "group": "GIT",
+      "file": "git-and-release.md",
+      "anchor": "git-007--普通-pr-不动版本号"
+    },
+    {
+      "id": "GIT-008",
+      "title": "提交信息格式",
+      "severity": "MUST",
+      "group": "GIT",
+      "file": "git-and-release.md",
+      "anchor": "git-008--提交信息格式"
+    },
+    {
+      "id": "GIT-009",
+      "title": "不提交敏感与冗余文件",
+      "severity": "MUST",
+      "group": "GIT",
+      "file": "git-and-release.md",
+      "anchor": "git-009--不提交敏感与冗余文件"
+    },
+    {
+      "id": "AGT-001",
+      "title": "无任务卡不开工",
+      "severity": "MUST",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-001--无任务卡不开工"
+    },
+    {
+      "id": "AGT-002",
+      "title": "开工前声明触碰范围",
+      "severity": "MUST",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-002--开工前声明触碰范围"
+    },
+    {
+      "id": "AGT-003",
+      "title": "结论必须附证据",
+      "severity": "MUST",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-003--结论必须附证据"
+    },
+    {
+      "id": "AGT-004",
+      "title": "不确定就停下问",
+      "severity": "MUST",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-004--不确定就停下问"
+    },
+    {
+      "id": "AGT-005",
+      "title": "不为绿灯放水",
+      "severity": "MUST",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-005--不为绿灯放水"
+    },
+    {
+      "id": "AGT-006",
+      "title": "一次只推进一件事",
+      "severity": "MUST",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-006--一次只推进一件事"
+    },
+    {
+      "id": "AGT-007",
+      "title": "破坏性操作前先确认",
+      "severity": "MUST",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-007--破坏性操作前先确认"
+    },
+    {
+      "id": "AGT-008",
+      "title": "不提交不该进仓库的东西",
+      "severity": "MUST",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-008--不提交不该进仓库的东西"
+    },
+    {
+      "id": "AGT-009",
+      "title": "诚实报告失败与未验证项",
+      "severity": "MUST",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-009--诚实报告失败与未验证项"
+    },
+    {
+      "id": "AGT-010",
+      "title": "用规则 ID 沟通",
+      "severity": "SHOULD",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-010--用规则-id-沟通"
+    },
+    {
+      "id": "AGT-011",
+      "title": "尊重领域词表",
+      "severity": "SHOULD",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-011--尊重领域词表"
+    },
+    {
+      "id": "AGT-012",
+      "title": "归档任务卡与规格",
+      "severity": "SHOULD",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-012--归档任务卡与规格"
+    },
+    {
+      "id": "EXP-001",
+      "title": "画面类改动做成受控实验",
+      "severity": "MUST",
+      "group": "EXP",
+      "file": "experiment-and-performance.md",
+      "anchor": "exp-001--画面类改动做成受控实验"
+    },
+    {
+      "id": "EXP-002",
+      "title": "A/B 必须同页",
+      "severity": "MUST",
+      "group": "EXP",
+      "file": "experiment-and-performance.md",
+      "anchor": "exp-002--ab-必须同页"
+    },
+    {
+      "id": "EXP-003",
+      "title": "单独测噪声底",
+      "severity": "MUST",
+      "group": "EXP",
+      "file": "experiment-and-performance.md",
+      "anchor": "exp-003--单独测噪声底"
+    },
+    {
+      "id": "EXP-004",
+      "title": "大二进制不入库",
+      "severity": "MUST",
+      "group": "EXP",
+      "file": "experiment-and-performance.md",
+      "anchor": "exp-004--大二进制不入库"
+    },
+    {
+      "id": "EXP-005",
+      "title": "性能结论需真机复现",
+      "severity": "SHOULD",
+      "group": "EXP",
+      "file": "experiment-and-performance.md",
+      "anchor": "exp-005--性能结论需真机复现"
+    },
+    {
+      "id": "EXP-006",
+      "title": "实验工具不挂 verify",
+      "severity": "MUST",
+      "group": "EXP",
+      "file": "experiment-and-performance.md",
+      "anchor": "exp-006--实验工具不挂-verify"
+    },
+    {
+      "id": "EXP-007",
+      "title": "优化先测不变再改",
+      "severity": "MUST",
+      "group": "EXP",
+      "file": "experiment-and-performance.md",
+      "anchor": "exp-007--优化先测不变再改"
+    },
+    {
+      "id": "EXP-008",
+      "title": "回归守卫用结构量",
+      "severity": "MUST",
+      "group": "EXP",
+      "file": "experiment-and-performance.md",
+      "anchor": "exp-008--回归守卫用结构量"
+    }
+  ]
+}

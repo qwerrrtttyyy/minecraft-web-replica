@@ -5,7 +5,7 @@
 ## 诊断
 
 新增高风险不变量时，优先在 `src/diagnostics/RuntimeDiagnostics.ts` 增加检查，并在
-`test/diagnostics-check.cjs` 补一条注入式回归。
+`test/diagnostics.test.ts` 补一条注入式回归。
 
 ## 画面类改动必须做成受控实验
 

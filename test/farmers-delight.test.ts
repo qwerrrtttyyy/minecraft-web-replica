@@ -47,7 +47,7 @@ const makeSurvival = () => {
 const CROPS = ['tomato', 'cabbage', 'onion', 'corn'] as const;
 
 describe('农夫乐事 · 方块与 id 账本', () => {
-it('16 个方块末位追加在 333~348（后续原版还原 / 绘画台 / 村民职业与工作站 / 动态海洋 365~376 / 箱子 377），mod 分配器顺延到 378', () => {
+  it('16 个方块末位追加在 333~348（后续原版还原 / 绘画台 / 村民职业与工作站 / 动态海洋 365~376 / 箱子 377），mod 分配器顺延到 378', () => {
     const reg = registry();
     const ids = [
       'rich_soil',
@@ -574,12 +574,9 @@ describe('农夫乐事 · 作物链', () => {
 
 describe('农夫乐事 · 图集', () => {
   // 43 张农夫乐事 tile 全部真实注册且有像素；连同原版体验 / 绘画台 / 工作站 / 动态海洋 / 基础体验 tile，内置 tile 总数 502
-  it(
-    '43 张农夫乐事 tile + 20 张原版体验 tile + 4 张绘画台 tile + 19 张工作站 tile + 12 张动态海洋 tile + 3 张基础体验 tile，内置 tile 总数 502',
-    {
-      timeout: 20000,
-    },
-    () => {
+  it('43 张农夫乐事 tile + 20 张原版体验 tile + 4 张绘画台 tile + 19 张工作站 tile + 12 张动态海洋 tile + 3 张基础体验 tile，内置 tile 总数 502', {
+    timeout: 20000,
+  }, () => {
     class FakeImageData {
       readonly data: Uint8ClampedArray;
       readonly width: number;
