@@ -629,6 +629,14 @@
       "anchor": "agt-012--归档任务卡与规格"
     },
     {
+      "id": "AGT-013",
+      "title": "验证全绿才提 PR",
+      "severity": "MUST",
+      "group": "AGT",
+      "file": "agent-conduct.md",
+      "anchor": "agt-013--验证全绿才提-pr"
+    },
+    {
       "id": "EXP-001",
       "title": "画面类改动做成受控实验",
       "severity": "MUST",

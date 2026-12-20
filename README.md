@@ -19,7 +19,7 @@
   <a href="https://github.com/qwerrrtttyyy/minecraft-web-replica/tags"><img alt="version" src="https://img.shields.io/github/v/tag/qwerrrtttyyy/minecraft-web-replica?label=version"></a>
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white">
   <img alt="three.js 0.170" src="https://img.shields.io/badge/three.js-0.170-049ef4?logo=threedotjs&logoColor=white">
-  <img alt="runtime deps: three.js only" src="https://img.shields.io/badge/runtime%20deps-three.js%20only-2ea44f">
+  <img alt="runtime deps: three.js + qr-creator" src="https://img.shields.io/badge/runtime%20deps-three.js%20%2B%20qr--creator-2ea44f">
   <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
@@ -29,12 +29,12 @@
 
 **简体中文** | [English](README_EN.md)
 
-一个架构清晰、依赖极轻的前端 Minecraft 基础复刻。运行时唯一依赖为 **three.js**（渲染），
-其余全部手写：体素世界、区块流式加载、带 AO 的网格生成、程序化像素纹理、昼夜天空、
+一个架构清晰、依赖极轻的前端 Minecraft 基础复刻。运行时依赖仅两项：**three.js**（渲染）
+与 **qr-creator**（联机房间二维码，按需动态加载，失败自动降级为文本房间码），其余全部手写：体素世界、区块流式加载、带 AO 的网格生成、程序化像素纹理、昼夜天空、
 物理碰撞、实体 AI、触控适配、存档与扩展 API。构建产物是**单个自包含 HTML**，
 离线、无外部资源、`file://` 双击即可运行；所有纹理均为代码逐像素绘制，不含任何原版资源。
 
-> 当前正式版：v1 ｜ 当前非正式版：1.6.10-alpha.1（双轨版本号，规则见 [版本轨道](#版本轨道)）
+> 当前正式版：v1 ｜ 当前非正式版：1.6.10-beta.1（双轨版本号，规则见 [版本轨道](#版本轨道)）
 
 ## 当前能力速览
 
@@ -137,7 +137,7 @@ npm run verify:list   # 打印当前清单（唯一权威顺序）
 | [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)       | 受控实验：设置、原始数据、结论与复现               |
 | [docs/MOD-SYSTEM.md](docs/MOD-SYSTEM.md)         | mod 系统设计与 id / 图集天花板                     |
 | [docs/RUST_PLUGIN_V2.md](docs/RUST_PLUGIN_V2.md) | Rust 插件 V2（WASM 载体）                          |
-| [docs/agent/rules/](docs/agent/rules/README.md)  | Agent 规则集：81 条规则，8 个主题分册，稳定 ID     |
+| [docs/agent/rules/](docs/agent/rules/README.md)  | Agent 规则集：82 条规则，8 个主题分册，稳定 ID     |
 | [docs/agent/RUNBOOK.md](docs/agent/RUNBOOK.md)   | 运作手册：开发流程、运行时诊断、常见问题           |
 | [docs/README.md](docs/README.md)                 | 活文档总索引（完备性由 `check:docs` 守卫）         |
 | [CHANGELOG.md](CHANGELOG.md)                     | 版本沿革唯一记录                                   |
@@ -147,7 +147,7 @@ npm run verify:list   # 打印当前清单（唯一权威顺序）
 
 - Node.js 22+（`engines.node >= 22`，CI 与本地统一；`npm ci` 可复现）
 - TypeScript（`tsgo` native-preview 7.0；测试工具链保留 TS 5.6.3）
-- three.js 0.170（唯一运行时依赖）
+- three.js 0.170（渲染）+ qr-creator 1.0（联机房间二维码，按需动态加载）
 - Vite 6 + vite-plugin-singlefile（`npm run build` 产出单文件 HTML）
 
 ## 关于本项目（诚实说明）

@@ -4,10 +4,28 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
-## [未发布] 文档体系重构与 Agent 规则集
+## [1.6.10-beta.1] 治理门禁与 Agent 规则集 - 2026-12-20
 
-> 本节记录**尚未发布**到迭代版的改动。规则：普通 PR 不改版本号（见规则 `GIT-007`），
-> 维护者在里程碑提交时把本节并入对应版本条目。
+> 本次迭代把此前只写在散文里的架构 / 流程硬规则落成**可回归的机检门禁**，
+> 并收尾 2026-12 的文档体系重构。规则：普通 PR 不改版本号（见规则 `GIT-007`）。
+
+### 门禁增强（新增机检）
+
+- 新增 `scripts/check-imports.mjs` 与 `npm run check:imports`，把三条 ARC 硬规则变成机械校验：
+  - **依赖方向**：非装配根文件禁止反向 import `bootstrap` / `main.ts`；`src/services/` 禁止值依赖 `api/`；
+  - **插件边界**：外部插件（非 `builtin/`）禁止值依赖业务模块；内置插件的既有依赖面冻结为基线，
+    新增依赖面或基线落空都报错；
+  - **装配根体量预算**：`main.ts` ≤ 30 行、单个 `bootstrap/*.ts` ≤ 2000 行、`bootstrap/` 合计 ≤ 6000 行。
+  自带 5 条自检用例（外部插件违规 / 纯类型免报 / 内置新增依赖面 / services 值依赖 api / main.ts 超预算），
+  接入 `verify` / `verify:node` 链与 CI 阶段 1；当前扫描 239 个 TS 文件全绿。
+
+### 灾害系统去重
+
+- 寒潮 / 热浪 / 沙尘暴 / 沙暴此前四份同构实现（各约 130 行），现抽出唯一骨架
+  `src/world/periodicDisaster.ts`：稳定哈希、四阶段快照 `disasterAt`、带事件边沿的系统类
+  只此一份，各灾害仅注入自己的数值表、哈希常数与事件名。
+  对外 API（`coldWaveAt` / `ColdWaveSystem` / 各 `*Phase` 类型等）与行为逐值不变，
+  四组既有回归断言全绿，`src/world/` 净减约 400 行。
 
 ### 文档重构
 
@@ -31,17 +49,20 @@
 
 ### Agent 规则集（新增）
 
-- 新增 `docs/agent/rules/`：8 个主题分册、**81 条规则**、稳定 ID
+- 新增 `docs/agent/rules/`：8 个主题分册、**82 条规则**、稳定 ID
   （WF / ARC / DATA / TST / DOC / GIT / AGT / EXP）、机器可读清单 `rules.json`。
 - 覆盖此前散落在 AGENTS.md 与 RUNBOOK.md 的硬规则，并补齐三条此前没有明文的主题：
   **文档纪律（DOC）**、**Agent 行为守则（AGT）**、**受控实验与性能（EXP）**。
+- 新增 **AGT-013「验证全绿才提 PR」**（MUST）：开 PR 前必须先在本地跑通
+  `verify` / `verify:node`；否则 GitHub Actions 只会把一串红的失败通知推给人。
+  先跑绿门禁，再开 PR。
 - 新增 `scripts/check-agent-rules.mjs`：校验规则 ID 唯一性与格式、级别合法性、正文非空、
   `rules.json` 未过期、索引覆盖全部规则、交叉引用锚点可解析、入口文档指向规则集——
-  共 **542 项**机械检查。
+  共 **550 项**机械检查。
 - 新增 `npm run check:rules` / `npm run check:rules:write`，并接入 `verify` /
   `verify:node` 链与 CI 阶段 1。
 
-### 门禁增强
+### 文档门禁与漂移修复
 
 - `scripts/check-docs.mjs` 从 **69 项扩到 133 项**：新增**活文档索引完备性**、
   **文档相对链接可达**、**入口文档体量预算**、**根目录卫生**四类守卫。
@@ -49,11 +70,6 @@
   9 处指向已删除测试脚本的引用、2 处过期方块计数。
 - 修复既有漂移：失效测试脚本名（`test/*-check.cjs` → `test/*.test.ts`）、
   `docs/experience/blocks-atlas.md` 的过期 id 上限、RUNBOOK 的过期方块总数。
-
-### 不变的部分
-
-- **零源码改动**：`src/` 与 `test/` 未修改，运行时行为不变。
-- **零版本推进**：`VERSION`（1.6.10-alpha.1）与 `RELEASE`（v1）未变——普通文档 PR 不动版本号。
 
 ## [1.6.10-alpha.1] 心智觉醒（实体 AI 全面升级） - 2026-12-18
 

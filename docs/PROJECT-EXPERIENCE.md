@@ -1,10 +1,10 @@
 # Minecraft TS · 项目级经验与硬规则
 
-> **规则正文已迁入 [agent/rules/](agent/rules/README.md)**（81 条，带稳定 ID，可直接在 PR 里引用）。
+> **规则正文已迁入 [agent/rules/](agent/rules/README.md)**（82 条，带稳定 ID，可直接在 PR 里引用）。
 > 本页保留旧路径的兼容入口：规则分两层——**条文**在规则集，**背景与原理**在
 > [experience/](experience/)。
 
-TypeScript + three.js 的体素 Minecraft 复刻。运行时唯一依赖 three.js，构建产物是单文件
+TypeScript + three.js 的体素 Minecraft 复刻。运行时依赖仅 three.js 与 qr-creator，构建产物是单文件
 `dist/index.html`。
 
 ## 硬规则：去规则集读

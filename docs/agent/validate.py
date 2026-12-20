@@ -11,6 +11,7 @@
 退出码 0 表示「所有可检查项通过」，不再表示「契约全部通过」。
 """
 import json
+import re
 import sys
 from pathlib import Path
 

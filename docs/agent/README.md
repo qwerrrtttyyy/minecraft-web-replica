@@ -5,7 +5,7 @@
 
 | 内容                                 | 说明                                                                                                       |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| [rules/README.md](rules/README.md)   | **规则集**：81 条规则，8 个主题分册，稳定 ID，机器可读清单 + CI 门禁                                       |
+| [rules/README.md](rules/README.md)   | **规则集**：82 条规则，8 个主题分册，稳定 ID，机器可读清单 + CI 门禁                                       |
 | [rules/rules.json](rules/rules.json) | 机器可读清单（由 `npm run check:rules -- --write` 生成）                                                   |
 | [RUNBOOK.md](RUNBOOK.md)             | 运作手册：开发流程、基线命令、运行时诊断、常见问题                                                         |
 | [tasks/](tasks/)                     | 任务卡（`touch.allow` / `touch.deny` / `outputs` 契约），用 `python3 docs/agent/validate.py --strict` 校验 |

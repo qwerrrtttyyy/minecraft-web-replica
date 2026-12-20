@@ -1,6 +1,7 @@
 # AGENTS.md · Minecraft TS
 
-TypeScript + three.js 的体素 Minecraft 复刻。**运行时唯一依赖是 three.js**，其余全部手写：
+TypeScript + three.js 的体素 Minecraft 复刻。**运行时依赖仅 three.js 与 qr-creator**
+（后者用于联机房间二维码，按需动态加载），其余全部手写：
 体素世界、区块流式加载、带 AO 的网格生成、程序化像素纹理、昼夜天空、物理碰撞、实体 AI、
 触控适配、存档与扩展 API。构建产物是**单文件 `dist/index.html`**，可 `file://` 直接打开。
 
@@ -190,7 +191,7 @@ mod 自动分配器 `MOD_BLOCK_ID_START = 365`、容量 **65171**（365~65535）
 | [README_EN.md](README_EN.md)                             | 英文版入口（与中文版同步维护）                              |
 | [CHANGELOG.md](CHANGELOG.md)                             | **版本沿革唯一记录**：各版本变更、修复与验证情况            |
 | [docs/README.md](docs/README.md)                         | 活文档总索引（完备性由 `check:docs` 守卫）                  |
-| [docs/agent/rules/README.md](docs/agent/rules/README.md) | **Agent 规则集**：81 条规则，8 个主题分册，稳定 ID          |
+| [docs/agent/rules/README.md](docs/agent/rules/README.md) | **Agent 规则集**：82 条规则，8 个主题分册，稳定 ID          |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)             | 分层设计、三大服务契约、插件生命周期、网格化 / 地形管线     |
 | [docs/features/](docs/features/)                         | 特性分册：玩法、方块、地形、生态、联机、扩展 API            |
 | [docs/MOD-SYSTEM.md](docs/MOD-SYSTEM.md)                 | mod 系统：已定决策、启动时序契约、失败降级、id / 图集天花板 |

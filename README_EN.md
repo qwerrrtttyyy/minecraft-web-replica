@@ -19,7 +19,7 @@
   <a href="https://github.com/qwerrrtttyyy/minecraft-web-replica/tags"><img alt="version" src="https://img.shields.io/github/v/tag/qwerrrtttyyy/minecraft-web-replica?label=version"></a>
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white">
   <img alt="three.js 0.170" src="https://img.shields.io/badge/three.js-0.170-049ef4?logo=threedotjs&logoColor=white">
-  <img alt="runtime deps: three.js only" src="https://img.shields.io/badge/runtime%20deps-three.js%20only-2ea44f">
+  <img alt="runtime deps: three.js + qr-creator" src="https://img.shields.io/badge/runtime%20deps-three.js%20%2B%20qr--creator-2ea44f">
   <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
@@ -32,12 +32,13 @@
 
 [简体中文](README.md) | **English**
 
-A lightweight, cleanly-architected Minecraft foundation replica for the web. The only runtime
-dependency is **three.js** (rendering) — everything else is hand-written: voxel world, chunk
+A lightweight, cleanly-architected Minecraft foundation replica for the web. Runtime dependencies
+are just **three.js** (rendering) and **qr-creator** (room QR codes, lazily loaded) — everything
+else is hand-written: voxel world, chunk
 streaming, mesh generation with ambient occlusion, procedural pixel textures, day/night sky,
 physics & collision, entity AI, touch support, save system and an extension API.
 
-> Current release: **v1** ｜ Current pre-release: **1.6.10-alpha.1**
+> Current release: **v1** ｜ Current pre-release: **1.6.10-beta.1**
 > (dual-track versioning — see § Versioning).
 
 > Unofficial learning project, not affiliated with Mojang / Microsoft. Every texture is drawn

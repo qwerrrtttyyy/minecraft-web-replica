@@ -46,7 +46,7 @@
 | TST | [测试与门禁](testing.md) | 11 | 9 | TST-001 / TST-002 / TST-003 / TST-004 / TST-005 / TST-006 / TST-007 / TST-008 / TST-009 / TST-010 / TST-011 |
 | DOC | [文档纪律](documentation.md) | 11 | 7 | DOC-001 / DOC-002 / DOC-003 / DOC-004 / DOC-005 / DOC-006 / DOC-007 / DOC-008 / DOC-009 / DOC-010 / DOC-011 |
 | GIT | [分支与发布](git-and-release.md) | 9 | 9 | GIT-001 / GIT-002 / GIT-003 / GIT-004 / GIT-005 / GIT-006 / GIT-007 / GIT-008 / GIT-009 |
-| AGT | [Agent 守则](agent-conduct.md) | 12 | 9 | AGT-001 / AGT-002 / AGT-003 / AGT-004 / AGT-005 / AGT-006 / AGT-007 / AGT-008 / AGT-009 / AGT-010 / AGT-011 / AGT-012 |
+| AGT | [Agent 守则](agent-conduct.md) | 13 | 10 | AGT-001 / AGT-002 / AGT-003 / AGT-004 / AGT-005 / AGT-006 / AGT-007 / AGT-008 / AGT-009 / AGT-010 / AGT-011 / AGT-012 / AGT-013 |
 | EXP | [实验与性能](experiment-and-performance.md) | 8 | 7 | EXP-001 / EXP-002 / EXP-003 / EXP-004 / EXP-005 / EXP-006 / EXP-007 / EXP-008 |
 
 <!-- RULES:END -->

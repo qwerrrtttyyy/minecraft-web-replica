@@ -1,6 +1,6 @@
 # docs/ 统一索引
 
-本页是 `docs/` 的导航。**规则正文**在 [agent/rules/](agent/rules/README.md)（81 条，带稳定 ID）；
+本页是 `docs/` 的导航。**规则正文**在 [agent/rules/](agent/rules/README.md)（82 条，带稳定 ID）；
 命令与数据速查见根目录 [AGENTS.md](../AGENTS.md)；版本沿革见 [CHANGELOG.md](../CHANGELOG.md)。
 
 > 本索引由 `npm run check:docs` 守卫：`docs/` 下（归档区除外）的每一篇文档，都必须在本页
