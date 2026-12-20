@@ -23,6 +23,7 @@ import { filterFurnaceSaves } from '../player/smelting';
 import { itemDef, MAX_HEALTH, parseKey, type Stack } from '../player/survival';
 import { builtinPlugins, modPlugins } from '../plugins/builtin';
 import type { BuiltinDeps } from '../plugins/builtin/deps';
+import { enableMods } from '../plugins/codeMod';
 import { createRustV2Services, rustV2Plugins } from '../plugins/rustV2';
 import { normalizeSave, type SaveData, sanitizeFurnaceSlots, sanitizePotSlots } from '../save/save';
 import { consoleSink, type NetCapabilities, TOKENS, type UiCapabilities } from '../services';
@@ -1441,10 +1442,11 @@ export class GameSession {
     // Rust 插件 V2（实验性）：与内置插件同批、在首个区块生成前完成注册/启用
     await this.syncRustV2(this.launch.settings.experimental);
 
-    // 构建期合入的数据 mod：走公开 register()，不打 trusted，权限按 manifest 裁剪。
-    // 注册位置必须在 commitStagedEdits 与熔炉 degradeUnknownSlots 之前。
-    for (const def of modPlugins) plugins.register(def);
-    await Promise.all(modPlugins.map((p) => plugins.enable(p.manifest.id)));
+    // 构建期合入的 mod（数据 mod + 代码 mod）：走公开 register()，不打 trusted，
+    // 权限按 manifest 裁剪。按 priority 降序、同优先级 id 升序逐个启用，
+    // 依赖由 PluginService 递归先启用；必须在 commitStagedEdits 之前完成，
+    // 这样插件方块 id 分配顺序与方块注册顺序一致。
+    await enableMods(plugins, modPlugins);
 
     // 插件方块此时已注册：热键栏按完整注册表复解析一次
     if (this.survivalParts.loadedHotbar) {

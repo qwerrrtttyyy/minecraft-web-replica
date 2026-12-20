@@ -9,7 +9,7 @@
  */
 
 import type { ModManifest } from '../core/modManifest';
-import type { PluginDefinition, PluginManifest } from '../services/plugins';
+import type { PluginDefinition, PluginManifest, PluginService } from '../services/plugins';
 import { compileDataMod } from './dataMod';
 import type { ModCode } from './modApi';
 
@@ -59,4 +59,19 @@ export function orderMods(defs: readonly PluginDefinition[]): PluginDefinition[]
     (a, b) =>
       (b.manifest.priority ?? 0) - (a.manifest.priority ?? 0) || a.manifest.id.localeCompare(b.manifest.id, 'en'),
   );
+}
+
+/** 先全部注册（让依赖记录可见，避免 '依赖未注册'），再按 `orderMods` 顺序逐个启用。
+ *
+ * 方块 id 分配顺序 = 实际启用顺序（priority 降序、同优先级 id 升序）；依赖由
+ * `PluginService.enable` 内部递归先启用，不改变现有依赖语义。必须在
+ * `world.commitStagedEdits()` 之前完成，否则插件方块未注册时暂存差分无法解析。
+ * 绝不走 `registerBuiltin()`：权限仍按 manifest 裁剪。
+ */
+export async function enableMods(
+  plugins: Pick<PluginService, 'register' | 'enable'>,
+  defs: readonly PluginDefinition[],
+): Promise<void> {
+  for (const def of defs) plugins.register(def);
+  for (const def of orderMods(defs)) await plugins.enable(def.manifest.id);
 }

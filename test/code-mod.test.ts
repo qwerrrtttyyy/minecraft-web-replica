@@ -15,7 +15,7 @@ import { PERMISSIONS as PERMISSIONS_JS, validateModManifest as validateModManife
 import type { CraftAPI } from '../src/api/CraftAPI';
 import { type ModManifest, validateModManifest } from '../src/core/modManifest';
 import { VERSION } from '../src/core/version';
-import { compileCodeMod, composeTeardowns, orderMods } from '../src/plugins/codeMod';
+import { compileCodeMod, composeTeardowns, enableMods, orderMods } from '../src/plugins/codeMod';
 import type { ModCode } from '../src/plugins/modApi';
 import { EventService } from '../src/services/events/EventService';
 import type { PluginContext, PluginDefinition } from '../src/services/plugins';
@@ -581,5 +581,104 @@ export default {} as ModCode;
     const dir = makeProject();
     const errors = validateModEntryImports(path.join(dir, 'mods/probe/src/missing.ts'), dir);
     expect(errors.length).toBeGreaterThan(0);
+  });
+});
+
+describe('f. 组装根按确定性顺序启用 mod', () => {
+  it('enableMods 按 priority 降序、同优先级 id 升序启用', async () => {
+    const { ps } = makePluginService();
+    const order: string[] = [];
+    const defs = [
+      { manifest: { id: 'zplug', name: 'Z', priority: 5 }, setup: () => order.push('zplug') },
+      { manifest: { id: 'aplug', name: 'A', priority: 0 }, setup: () => order.push('aplug') },
+      { manifest: { id: 'bplug', name: 'B', priority: 0 }, setup: () => order.push('bplug') },
+    ];
+    await enableMods(ps, defs);
+    expect(order).toEqual(['zplug', 'aplug', 'bplug']);
+    expect([ps.get('zplug')!.state, ps.get('aplug')!.state, ps.get('bplug')!.state]).toEqual([
+      'enabled',
+      'enabled',
+      'enabled',
+    ]);
+  });
+
+  it('方块注册顺序随优先级降序', async () => {
+    const { ps, calls } = makePluginService();
+    const defs = [
+      {
+        manifest: { id: 'low', name: 'Low', priority: 0, permissions: ['blocks:register'] },
+        setup(c: PluginContext) {
+          c.api.registerBlock({ name: 'low' });
+        },
+      },
+      {
+        manifest: { id: 'high', name: 'High', priority: 5, permissions: ['blocks:register'] },
+        setup(c: PluginContext) {
+          c.api.registerBlock({ name: 'high' });
+        },
+      },
+    ];
+    await enableMods(ps, defs);
+    expect(calls.blocks).toEqual(['high', 'low']);
+    expect(ps.get('high')!.state).toBe('enabled');
+    expect(ps.get('low')!.state).toBe('enabled');
+  });
+
+  it('先全部 register、再逐个顺序 enable，下一个等上一个完成', async () => {
+    const started: string[] = [];
+    const finished: string[] = [];
+    let releaseB: (() => void) | undefined;
+    let releaseA: (() => void) | undefined;
+    const plugins = {
+      register: (def: { manifest: { id: string } }) => {
+        started.push(`reg:${def.manifest.id}`);
+      },
+      enable: async (id: string) => {
+        started.push(`en:${id}`);
+        await new Promise<void>((resolve) => {
+          if (id === 'b') releaseB = resolve;
+          else releaseA = resolve;
+        });
+        finished.push(id);
+      },
+    } as unknown as Pick<PluginService, 'register' | 'enable'>;
+
+    const defs = [
+      { manifest: { id: 'a', name: 'A', priority: 0 }, setup() {} },
+      { manifest: { id: 'b', name: 'B', priority: 5 }, setup() {} },
+    ];
+    const p = enableMods(plugins, defs);
+    // 同步注册全部，再按 priority 启用：b 优先级高先启动并阻塞
+    await Promise.resolve();
+    expect(started.filter((s) => s.startsWith('reg:'))).toEqual(['reg:a', 'reg:b']);
+    expect(started.filter((s) => s.startsWith('en:'))).toEqual(['en:b']);
+    expect(finished).toEqual([]);
+
+    releaseB!();
+    // 宏任务刷新全部微任务：b 续体完成、enableMods 续体启动 a 并阻塞
+    await new Promise((r) => setTimeout(r, 0));
+    // b 完成后才启动 a
+    expect(started.filter((s) => s.startsWith('en:'))).toEqual(['en:b', 'en:a']);
+    expect(finished).toEqual(['b']);
+
+    releaseA!();
+    await p;
+    expect(finished).toEqual(['b', 'a']);
+  });
+
+  it('依赖更高优先级的 mod 时先递归启用依赖', async () => {
+    const { ps } = makePluginService();
+    const order: string[] = [];
+    // user 优先级更高会被先 enable，但其依赖 dep 优先级更低、会被 PluginService 先递归启用
+    await enableMods(ps, [
+      { manifest: { id: 'dep', name: 'Dep', priority: 0, dependencies: [] }, setup: () => order.push('dep') },
+      {
+        manifest: { id: 'user', name: 'User', priority: 5, dependencies: ['dep'] },
+        setup: () => order.push('user'),
+      },
+    ]);
+    expect(order).toEqual(['dep', 'user']);
+    expect(ps.get('dep')!.state).toBe('enabled');
+    expect(ps.get('user')!.state).toBe('enabled');
   });
 });
