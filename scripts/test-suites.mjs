@@ -206,6 +206,24 @@ export const SUITES = [
   { id: 'bee', group: 'gameplay', cmd: 'npm run test:bee', label: '蜜蜂模型 / 飞行 / 访花 / 种群' },
   { id: 'ocean', group: 'gameplay', cmd: 'npm run test:ocean', label: '深邃之海：群系 / 方块段 / 鱼群 / 食物链' },
   {
+    id: 'tide',
+    group: 'gameplay',
+    cmd: 'npm run test:tide',
+    label: '潮汐：确定性 / 半日周期 / 视觉位移包络 / phase 四态 / 不读系统时间',
+  },
+  {
+    id: 'current',
+    group: 'gameplay',
+    cmd: 'npm run test:current',
+    label: '洋流：确定性 / 强度范围 / 行星回绕连续',
+  },
+  {
+    id: 'islands',
+    group: 'gameplay',
+    cmd: 'npm run test:islands',
+    label: '岛屿：确定性 / 跨区块完整 / 剖面单调 / 出生点保护 / 行星回绕 / 旧档逐位不变',
+  },
+  {
     id: 'tropic',
     group: 'gameplay',
     cmd: 'npm run test:tropic',
@@ -318,7 +336,7 @@ export const SUITES = [
     id: 'chest',
     group: 'gameplay',
     cmd: 'npm run test:chest',
-    label: '基础体验还原 第二轮：箱子方块 365 / 27 格堆叠合并 / 存档往返与过滤 / 配方 / 存档校验',
+    label: '基础体验还原 第二轮：箱子方块 377 / 27 格堆叠合并 / 存档往返与过滤 / 配方 / 存档校验',
   },
   {
     id: 'fishing',

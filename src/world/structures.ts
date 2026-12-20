@@ -27,7 +27,13 @@ export type StructureKind =
   | 'abandoned_barn'
   | 'ranch_paddock'
   // 铜矿工艺与青铜时代
-  | 'bronze_ruin';
+  | 'bronze_ruin'
+  // 动态海洋与更真实的岛屿（独立放置路径，不走整平地基）
+  | 'lighthouse'
+  | 'pier';
+/** 岛屿结构种类：由 S2 在 generator.ts 的独立放置路径消费 */
+export const ISLAND_STRUCTURE_KINDS = ['lighthouse', 'pier'] as const;
+export type IslandStructureKind = (typeof ISLAND_STRUCTURE_KINDS)[number];
 /** 村庄设施部件：不走 STRUCTURE_KINDS 的网格判定，由村庄布局直接摆放 */
 export type StructurePartKind = StructureKind | 'village_well' | 'village_lamp' | 'village_station';
 
@@ -51,6 +57,9 @@ export const STRUCTURE_BIOMES: Partial<Record<StructureKind, readonly string[]>>
   haystack: ['plains', 'savanna'],
   abandoned_barn: ['plains', 'savanna'],
   ranch_paddock: ['plains', 'savanna'],
+  // 岛屿结构：灯塔立在岛最高点，栈桥架在海岸水面上（atoll 为 S2 新增群系）
+  lighthouse: ['beach', 'palm_beach', 'volcano', 'skerry', 'mangrove', 'atoll'],
+  pier: ['beach', 'palm_beach', 'skerry', 'mangrove', 'atoll', 'ocean'],
 };
 
 export interface StructureTemplate {
@@ -75,6 +84,9 @@ export const STRUCTURE_KINDS: readonly StructureKind[] = [
   'ranch_paddock',
   // 铜矿工艺与青铜时代
   'bronze_ruin',
+  // 动态海洋与更真实的岛屿（独立放置路径）
+  'lighthouse',
+  'pier',
 ];
 
 const OAK: StructurePalette = {
@@ -244,6 +256,31 @@ export const BRONZE_RUIN_PALETTE: StructurePalette = {
   light: 'copper_bulb',
 };
 
+/** 灯塔：白红条纹塔身 + 海晶玻璃灯室，塔顶 lighthouse_lamp 自发光 */
+export const LIGHTHOUSE_PALETTE: StructurePalette = {
+  wall: 'white_wool',
+  floor: 'stone_bricks',
+  roof: 'stone_bricks',
+  accent: 'red_wool',
+  light: 'lighthouse_lamp',
+};
+/** 栈桥：棕榈木板桥面 + 棕榈原木桩柱，尽头挂棕榈灯 */
+export const PIER_PALETTE: StructurePalette = {
+  wall: 'palm_log',
+  floor: 'palm_planks',
+  roof: 'palm_planks',
+  accent: 'palm_planks',
+  light: 'palm_lantern',
+};
+
+/**
+ * 岛屿结构独立放置锚点（供 S2 在 generator.ts 中调用，不套用整平地基路径）：
+ * 灯塔立在岛的最高地面，栈桥架在海平面上方一格。
+ */
+export function islandStructureBaseY(kind: IslandStructureKind, supportY: number, seaLevel: number): number {
+  return kind === 'lighthouse' ? supportY : Math.max(supportY, seaLevel) + 1;
+}
+
 export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   village_house: 64,
   mineshaft: 96,
@@ -256,6 +293,9 @@ export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   abandoned_barn: 96,
   ranch_paddock: 96,
   bronze_ruin: 112,
+  // 岛屿结构：灯塔稀疏地标，栈桥稍密（小网格更易在海岸遇到）
+  lighthouse: 128,
+  pier: 112,
 };
 export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   // 村庄簇上线后孤屋降频：多栋成村由 VILLAGE 网格负责，孤屋只做点缀
@@ -272,6 +312,8 @@ export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   ranch_paddock: 0.22,
   // 青铜遗迹：稀有探索目标，112 格网格里约 18% 的格子有一座
   bronze_ruin: 0.18,
+  lighthouse: 0.12,
+  pier: 0.18,
 };
 export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   village_house: 0x1d01,
@@ -285,6 +327,8 @@ export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   abandoned_barn: 0x1d09,
   ranch_paddock: 0x1d0a,
   bronze_ruin: 0x1d0b,
+  lighthouse: 0x1d0c,
+  pier: 0x1d0d,
 };
 export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   village_house: 0,
@@ -298,6 +342,11 @@ export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   abandoned_barn: 0,
   ranch_paddock: 0,
   bronze_ruin: 0,
+  // 岛屿结构走独立放置路径，深度字段仅用于补齐五张表（不参与整平地基）。
+  // 【交接 S2】generator.ts stageStructures 需像 shipwreck/ocean_ruins 一样提前 continue 到独立放置，
+  // 否则这两种 kind 会被通用路径「掏空包围盒」写进地形（见 stageStructures 的 carve 分支）。
+  lighthouse: 0,
+  pier: 0,
 };
 
 /** 无表群系（含插件新群系）回退橡木，不因缺色板跳过结构 */
@@ -659,6 +708,55 @@ export function buildStructure(kind: StructureKind, palette: StructurePalette): 
     put(2, 1, 2, 'hay_bale');
     return { kind, width: 9, height: 4, depth: 9, blocks };
   }
+
+  if (kind === 'lighthouse') {
+    // 7×16 灯塔：石砖基座 + 白红条纹塔身 + 玻璃灯室，塔顶 lighthouse_lamp 自发光
+    for (let dz = 0; dz < 7; dz++) {
+      for (let dx = 0; dx < 7; dx++) put(dx, 0, dz, 'stone_bricks');
+    }
+    for (let dy = 1; dy <= 12; dy++) {
+      const shell = dy % 4 < 2 ? 'white_wool' : 'red_wool';
+      for (let dx = 1; dx <= 5; dx++) {
+        for (const dz of [1, 5]) put(dx, dy, dz, dy === 7 && dx === 3 ? 'sand_glass' : shell);
+      }
+      for (let dz = 2; dz <= 4; dz++) {
+        for (const dx of [1, 5]) put(dx, dy, dz, dy === 7 && dz === 3 ? 'sand_glass' : shell);
+      }
+    }
+    // 灯室：一圈玻璃 + 中央光源，顶层石砖檐帽
+    for (let dz = 1; dz <= 5; dz++) {
+      for (let dx = 1; dx <= 5; dx++) {
+        if (dx === 1 || dx === 5 || dz === 1 || dz === 5) put(dx, 13, dz, 'sand_glass');
+      }
+    }
+    for (let dz = 2; dz <= 4; dz++) {
+      for (let dx = 2; dx <= 4; dx++) put(dx, 13, dz, 'stone_bricks');
+    }
+    put(3, 13, 3, 'lighthouse_lamp');
+    put(3, 14, 3, 'lighthouse_lamp');
+    for (let dz = 1; dz <= 5; dz++) {
+      for (let dx = 1; dx <= 5; dx++) put(dx, 15, dz, 'stone_bricks');
+    }
+    return { kind, width: 7, height: 16, depth: 7, blocks };
+  }
+
+  if (kind === 'pier') {
+    // 3×12 栈桥：桥面架在水面上方，棕榈原木桩柱入水，尽头一盏棕榈灯
+    for (const dz of [0, 3, 6, 9, 11]) {
+      put(0, 0, dz, 'palm_log');
+      put(2, 0, dz, 'palm_log');
+    }
+    for (let dz = 0; dz < 12; dz++) {
+      for (let dx = 0; dx < 3; dx++) put(dx, 1, dz, 'palm_planks');
+    }
+    for (let dz = 0; dz < 12; dz += 2) {
+      put(0, 2, dz, 'palm_planks');
+      put(2, 2, dz, 'palm_planks');
+    }
+    put(1, 2, 11, 'palm_lantern');
+    return { kind, width: 3, height: 3, depth: 12, blocks };
+  }
+
   for (let dz = 0; dz < 9; dz++) {
     for (let dx = 0; dx < 9; dx++) put(dx, 0, dz, palette.floor);
   }

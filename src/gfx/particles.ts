@@ -75,6 +75,24 @@ export class Particles implements System {
     }
   }
 
+  /**
+   * A4 岸线浪花：复用同一个 Points 池（单 draw call，不新增系统 / 材质）。
+   * 喷一簇白沫并沿洋流方向轻推；由岸线 / 海啸呼应方在已知坐标调用。
+   * 粒子 jitter 沿用本池既有的视觉随机（纯表现，不进存档、不影响任何确定性逻辑）。
+   */
+  shoreFoam(x: number, y: number, z: number, n: number, dirX: number, dirZ: number, strength = 1): void {
+    const start = this.count;
+    this.burst(x, y, z, [0.86, 0.94, 1.0], n, 0.35, 2.4 * strength, 0.35 + 0.25 * strength);
+    const len = Math.hypot(dirX, dirZ) || 1;
+    const pushX = (dirX / len) * 1.6 * strength;
+    const pushZ = (dirZ / len) * 1.6 * strength;
+    for (let i = start; i < this.count; i++) {
+      const i3 = i * 3;
+      this.vels[i3] += pushX;
+      this.vels[i3 + 2] += pushZ;
+    }
+  }
+
   update(dt: number) {
     if (!this.enabled) {
       if (this.count > 0) {

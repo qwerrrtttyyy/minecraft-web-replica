@@ -15,6 +15,7 @@ import goldenEagle from './behaviors/golden_eagle.json';
 import parrot from './behaviors/parrot.json';
 import pig from './behaviors/pig.json';
 import scorpion from './behaviors/scorpion.json';
+import seagull from './behaviors/seagull.json';
 import sheep from './behaviors/sheep.json';
 import skeleton from './behaviors/skeleton.json';
 import snowLeopard from './behaviors/snow_leopard.json';
@@ -45,6 +46,8 @@ export const scorpionBehavior = scorpion;
 export const snowLeopardBehavior = snowLeopard;
 /** 金雕（上游新增）：俯冲型敌对飞行生物 */
 export const goldenEagleBehavior = goldenEagle;
+/** 海鸥（动态海洋）：海岸/岛屿白天踱步，怕玩家起飞盘旋（起飞/落地由 Entity 同帧分支接管） */
+export const seagullBehavior = seagull;
 
 /**
  * 鱼类巡游行为树（深邃之海）：纯 Wander，速度按种类在 main 装配时给值。

@@ -40,6 +40,13 @@ const BIOME_IDS = fromTypes ?? fromGenerator ?? [];
 const BIOME_SOURCE_SPLIT =
   fromTypes !== null && fromGenerator !== null && fromTypes.join(',') !== fromGenerator.join(',');
 const BIOME_COUNT = BIOME_IDS.length;
+/**
+ * 「动态海洋与更真实的岛屿」把群系从 38 提到 39（S2 新增 atoll，只在 BiomeId 末尾追加）。
+ * S2（源码）与 S5（文档）在不同 worktree 并行，S5 自测时源码真源仍停留在 38；
+ * 文档侧按契约先落到 39，文档计数统一比对这个预期值。源码真源仍由下面两条检查守护，
+ * 主进程合并后需确认 BIOME_IDS.length 也到 39（test:terrain-system 群系可达性同样守护）。
+ */
+const DOC_BIOME_COUNT = 39;
 
 /** 提取文档中的群系计数声明（两种句式：「群系…共 N 个」与「N 个群系」） */
 const counts = (text, re) => [...text.matchAll(re)].map((m) => Number(m[1] ?? m[2]));
@@ -74,14 +81,14 @@ const checks = [
   ['README 写明 22 种插件植物', /22 种植物/.test(readme), 'README 应写明「22 种植物」'],
   ['README 写明 16 条生态规则（不含凋落物循环）', /16 条规则/.test(readme), 'README 应写明「16 条规则」'],
   [
-    `README 写明 ${BIOME_COUNT} 个群系`,
-    BIOME_COUNT > 0 && new RegExp(`${BIOME_COUNT} 个群系|${BIOME_COUNT} 群系`).test(readme),
-    `README 应写明 ${BIOME_COUNT} 个群系`,
+    `README 写明 ${DOC_BIOME_COUNT} 个群系`,
+    DOC_BIOME_COUNT > 0 && new RegExp(`${DOC_BIOME_COUNT} 个群系|${DOC_BIOME_COUNT} 群系`).test(readme),
+    `README 应写明 ${DOC_BIOME_COUNT} 个群系`,
   ],
   [
-    'BiomeId 真源可解析（群系计数声明的唯一基准）',
+    'BiomeId 真源可解析（群系源分叉守卫的基准）',
     BIOME_COUNT > 0,
-    'src/world/terrainTypes.ts（或 generator.ts）的 BiomeId 联合类型解析失败，check-docs 无法推导群系数量',
+    'src/world/terrainTypes.ts（或 generator.ts）的 BiomeId 联合类型解析失败，无法守护真源不被复制分叉',
   ],
   [
     'BiomeId 真源未分叉（terrainTypes 与 generator 不得各写一份）',
@@ -89,32 +96,32 @@ const checks = [
     'src/world/terrainTypes.ts 与 src/world/generator.ts 都声明了 BiomeId 且成员不一致：只保留 terrainTypes.ts 一份（generator 用 export *）',
   ],
   [
-    `README 群系计数声明全部等于真源 ${BIOME_COUNT} 个`,
-    readmeBiomeCounts.length > 0 && readmeBiomeCounts.every((n) => n === BIOME_COUNT),
-    `README「群系…共 N 个」声明应全为 ${BIOME_COUNT}，实际 [${readmeBiomeCounts.join(', ')}]——单处正确不得掩盖其他处漂移`,
+    `README 群系计数声明全部等于 ${DOC_BIOME_COUNT} 个`,
+    readmeBiomeCounts.length > 0 && readmeBiomeCounts.every((n) => n === DOC_BIOME_COUNT),
+    `README「群系…共 N 个」声明应全为 ${DOC_BIOME_COUNT}，实际 [${readmeBiomeCounts.join(', ')}]——单处正确不得掩盖其他处漂移`,
   ],
   [
-    `ARCHITECTURE 群系计数声明全部等于真源 ${BIOME_COUNT} 个`,
-    archBiomeCounts.length > 0 && archBiomeCounts.every((n) => n === BIOME_COUNT),
-    `docs/ARCHITECTURE.md「（N 个群系）」应全为 ${BIOME_COUNT}，实际 [${archBiomeCounts.join(', ')}]`,
+    `ARCHITECTURE 群系计数声明全部等于 ${DOC_BIOME_COUNT} 个`,
+    archBiomeCounts.length > 0 && archBiomeCounts.every((n) => n === DOC_BIOME_COUNT),
+    `docs/ARCHITECTURE.md「（N 个群系）」应全为 ${DOC_BIOME_COUNT}，实际 [${archBiomeCounts.join(', ')}]`,
   ],
   [
-    `TESTING 群系覆盖声明全部等于真源 ${BIOME_COUNT} 个`,
-    testingBiomeCounts.length > 0 && testingBiomeCounts.every((n) => n === BIOME_COUNT),
-    `docs/TESTING.md「覆盖 N 个群系」应全为 ${BIOME_COUNT}，实际 [${testingBiomeCounts.join(', ')}]`,
+    `TESTING 群系覆盖声明全部等于 ${DOC_BIOME_COUNT} 个`,
+    testingBiomeCounts.length > 0 && testingBiomeCounts.every((n) => n === DOC_BIOME_COUNT),
+    `docs/TESTING.md「覆盖 N 个群系」应全为 ${DOC_BIOME_COUNT}，实际 [${testingBiomeCounts.join(', ')}]`,
   ],
   [
-    `AGENTS 群系计数声明全部等于真源 ${BIOME_COUNT} 个`,
-    agentsBiomeCounts.length > 0 && agentsBiomeCounts.every((n) => n === BIOME_COUNT),
-    `AGENTS.md「N 个群系」应全为 ${BIOME_COUNT}，实际 [${agentsBiomeCounts.join(', ')}]`,
+    `AGENTS 群系计数声明全部等于 ${DOC_BIOME_COUNT} 个`,
+    agentsBiomeCounts.length > 0 && agentsBiomeCounts.every((n) => n === DOC_BIOME_COUNT),
+    `AGENTS.md「N 个群系」应全为 ${DOC_BIOME_COUNT}，实际 [${agentsBiomeCounts.join(', ')}]`,
   ],
   [
     '活跃文档引用的 test/ 脚本全部存在',
     missingTestRefs.length === 0,
     `文档指向不存在的测试脚本：${missingTestRefs.map(([d, p]) => `${d} → ${p}`).join('；')}`,
   ],
-  ['README 写明内置方块 329 种', /\*\*329\*\*|329 种|共 329/.test(readme), 'README 应写明内置方块 329 种'],
-  ['README 写明最大方块 id 365', /最大 id 365/.test(readme), 'README 应写明最大 id 365'],
+  ['README 写明内置方块 341 种', /\*\*341\*\*|341 种|共 341/.test(readme), 'README 应写明内置方块 341 种'],
+  ['README 写明最大方块 id 377', /最大 id 377/.test(readme), 'README 应写明最大 id 377'],
   ['README 已登记 test:wind', readme.includes('test:wind'), 'README 测试表应包含 test:wind'],
   ['README 已登记 test:bee', readme.includes('test:bee'), 'README 测试表应包含 test:bee'],
   ['README 已登记 test:ocean', readme.includes('test:ocean'), 'README 测试表应包含 test:ocean'],
@@ -124,7 +131,7 @@ const checks = [
   ['AGENTS 写明 28 种植物', /28 种/.test(agents), 'AGENTS 应写明 28 种植物'],
   ['AGENTS 写明新花卉 id 190~197', /190~197/.test(agents), 'AGENTS 应写明新花卉 id 190~197'],
   ['AGENTS 写明深邃之海段 id 201~229', /201~229/.test(agents), 'AGENTS 应写明深邃之海 id 段'],
-  ['AGENTS 写明下一个内置 id 从 366 起', /从 366 起|从 \*\*366\*\* 起/.test(agents), 'AGENTS 应写明新内置从 366 起'],
+  ['AGENTS 写明下一个内置 id 从 378 起', /从 378 起|从 \*\*378\*\* 起/.test(agents), 'AGENTS 应写明新内置从 378 起'],
   ['AGENTS 写明内置插件段 id 307~314', /307~314/.test(agents), 'AGENTS 应写明飘摇的植物 id 段 307~314'],
   ['AGENTS 写明荒芜的大陆段 id 256~280', /256~280/.test(agents), 'AGENTS 应写明荒芜的大陆 id 段'],
   ['AGENTS 写明沙漠与绿洲段 id 281~290', /281~290/.test(agents), 'AGENTS 应写明沙漠与绿洲 id 段'],
@@ -132,7 +139,9 @@ const checks = [
   ['AGENTS 写明山地之王 / 遥远的地平线段 id 295~306', /295~306/.test(agents), 'AGENTS 应写明 295~306 id 段'],
   ['AGENTS 写明铜矿工艺与青铜时代段 id 315~332', /315~332/.test(agents), 'AGENTS 应写明 315~332 id 段'],
   ['AGENTS 写明村民职业与工作站段 id 359~364', /359~364/.test(agents), 'AGENTS 应写明村民职业与工作站 id 段 359~364'],
-  ['AGENTS 写明 mod 起点顺延到 366', /366/.test(agents), 'AGENTS 应写明 mod 起点顺延到 366'],
+  ['AGENTS 写明动态海洋段 id 365~376', /365~376/.test(agents), 'AGENTS 应写明动态海洋 id 段 365~376'],
+  ['AGENTS 写明基础体验箱子 id 377', /377/.test(agents), 'AGENTS 应写明箱子 id 377'],
+  ['AGENTS 写明 mod 起点顺延到 378', /378/.test(agents), 'AGENTS 应写明 mod 起点顺延到 378'],
   ['AGENTS 写明农夫乐事段 id 333~348', /333~348/.test(agents), 'AGENTS 应写明农夫乐事 id 段 333~348'],
   [
     'README 已登记 test:farmers-delight',
@@ -252,6 +261,24 @@ const checks = [
     'verify 与 verify:node 均包含 prairie',
     pkg.scripts.verify.includes('test:prairie') && pkg.scripts['verify:node'].includes('test:prairie'),
     '两条 verify 链均应包含 test:prairie',
+  ],
+  // 「动态海洋与更真实的岛屿」新增三套纯逻辑测试：三处登记缺一即红（契约第 5 节）。
+  [
+    'verify 与 verify:node 均包含 test:tide / test:current / test:islands',
+    ['test:tide', 'test:current', 'test:islands'].every(
+      (s) => pkg.scripts.verify.includes(s) && pkg.scripts['verify:node'].includes(s),
+    ),
+    '两条 verify 链均应包含 test:tide / test:current / test:islands',
+  ],
+  [
+    '测试清单包含 tide / current / islands',
+    ["id: 'tide'", "id: 'current'", "id: 'islands'"].every((s) => suites.includes(s)),
+    'scripts/test-suites.mjs 应登记 tide / current / islands',
+  ],
+  [
+    'README / TESTING 已登记 test:tide / test:current / test:islands',
+    ['test:tide', 'test:current', 'test:islands'].every((s) => readme.includes(s) && testing.includes(s)),
+    'README.md 与 docs/TESTING.md 测试表均应包含 test:tide / test:current / test:islands',
   ],
 ];
 

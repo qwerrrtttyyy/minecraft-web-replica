@@ -17,6 +17,7 @@ import {
   parrotBehavior,
   pigBehavior,
   scorpionBehavior,
+  seagullBehavior,
   sheepBehavior,
   skeletonBehavior,
   snowLeopardBehavior,
@@ -130,6 +131,8 @@ export function buildEntities(
   // 荒芜的大陆：秃鹫盘旋 / 蝎子夜行追击行为树
   aiService.registerType('vulture', vultureBehavior);
   aiService.registerType('scorpion', scorpionBehavior);
+  // 动态海洋：海鸥海岸踱步（起飞 / 怕玩家飞离由 Entity.update 同帧接管）
+  aiService.registerType('seagull', seagullBehavior);
   // 大陆：雪豹伏击 / 金雕俯冲
   aiService.registerType('snow_leopard', snowLeopardBehavior);
   aiService.registerType('golden_eagle', goldenEagleBehavior);

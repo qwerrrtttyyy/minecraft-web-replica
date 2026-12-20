@@ -96,18 +96,19 @@ export const AIR: BlockId = 0;
  * （`rich_soil` 333 … `cutting_board` 348），349~357 为「原版体验还原工程」
  * （床 349、胡萝卜 / 土豆 / 甜菜两阶段 350~355、西瓜藤与西瓜 356~357），
  * 358 为「绘画台与画」的 `painting_table`，359~364 为「村民职业与工作站」
- * （`farmer_station` 359 … `cartographer_station` 364），365 为「基础体验还原工程」的箱子
- * `chest` ——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 366（容量 65170）。
+ * （`farmer_station` 359 … `cartographer_station` 364），365~376 为「动态海洋与更真实的岛屿」
+ * （`wet_sand` 365 … `seashell` 376；原清单 `driftwood` 已在热带风光段注册，跳过，由 `seashell` 补齐），
+ * 377 为「基础体验还原工程」的箱子 `chest` ——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 378（容量 65158）。
  */
-export const MOD_BLOCK_ID_START = 366;
+export const MOD_BLOCK_ID_START = 378;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（366~65535，共 65170 个） */
+/** mod 方块槽位总数（378~65535，共 65158 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -215,11 +216,11 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 358）起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 378）起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
-   * 16 位 id 把槽位扩到 65178 个（358~65535）；若每次都从 mod 起点重扫就是 O(n²)（批量注册
+   * 16 位 id 把槽位扩到 65158 个（378~65535）；若每次都从 mod 起点重扫就是 O(n²)（批量注册
    * 上万方块会卡住）。注册表没有反注册，id 只增不减，因此用游标记住扫描位置即可，
    * 结果与「每次从 mod 起点重扫第一个空位」完全一致。
    */
@@ -1653,13 +1654,78 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     { top: 'cartographer_station_top', bottom: 'station_base', side: 'cartographer_station_side' },
     { id: 364, hardness: 2.5, sound: 'wood' },
   );
-  // ---- 基础体验还原工程 第二轮（1.6.10-alpha.2，id 365 末位追加）----
+
+  // ---- 动态海洋与更真实的岛屿（id 365~376，末位追加；原清单 driftwood 已在热带风光段注册，跳过，改由 seashell 补齐第 12 个） ----
+  // 潮间带：退潮后露出的湿沙、潮池与附礁生物床
+  cube('wet_sand', '湿沙', {}, { id: 365, sound: 'sand', hardness: 0.6 });
+  cube(
+    'tide_pool',
+    '潮池',
+    {},
+    {
+      id: 366,
+      solid: false,
+      opaque: false,
+      transparentPass: true,
+      sound: 'liquid',
+      hardness: 0.5,
+      drops: [],
+    },
+  );
+  cube('barnacle_rock', '藤壶岩', {}, { id: 367, sound: 'stone', hardness: 1.6 });
+  cube('mussel_bed', '贻贝床', {}, { id: 368, sound: 'stone', hardness: 0.8 });
+  // 火山岛与礁盘：玄武岩 / 浮石 / 鸟粪岩 / 珊瑚碎屑
+  cube('basalt', '玄武岩', {}, { id: 369, sound: 'stone', hardness: 2.2 });
+  cube('pumice', '浮石', {}, { id: 370, sound: 'stone', hardness: 0.6 });
+  cube(
+    'guano_rock',
+    '鸟粪岩',
+    {},
+    { id: 371, sound: 'dirt', hardness: 0.9, drops: [{ name: 'self' }, { name: 'item:fertilizer', chance: 0.4 }] },
+  );
+  cube('coral_rubble', '珊瑚碎屑', {}, { id: 372, sound: 'stone', hardness: 1 });
+  // 结构用：灯塔灯（自发光），塔顶照明
+  cube('lighthouse_lamp', '灯塔灯', {}, { id: 373, lightEmission: 15, sound: 'glass', hardness: 0.5 });
+  // 棕榈叶（十字面装饰）与海玻璃
+  reg.register({
+    id: 374,
+    name: 'palm_frond',
+    label: '棕榈叶',
+    shape: 'cross',
+    solid: false,
+    opaque: false,
+    liquid: false,
+    transparentPass: false,
+    lightEmission: 0,
+    hardness: 0,
+    sound: 'plant',
+    tiles: { top: 'palm_frond', bottom: 'palm_frond', side: 'palm_frond' },
+    crossHeight: 0.9,
+  });
+  cube(
+    'sea_glass',
+    '海玻璃',
+    {},
+    {
+      id: 375,
+      opaque: false,
+      transparentPass: true,
+      cullSame: true,
+      sound: 'glass',
+      hardness: 0.4,
+      drops: [{ name: 'self' }],
+    },
+  );
+  // 贝壳堆：退潮后的潮间带可采集，呼应"退潮捡贝"
+  cube('seashell', '贝壳堆', {}, { id: 376, sound: 'sand', hardness: 0.4, drops: [{ name: 'self' }] });
+
+  // ---- 基础体验还原工程 第二轮（1.6.10-alpha.2，id 377 末位追加）----
   // 箱子：27 格储物方块实体（状态见 player/chest.ts，经存档 `chests` 字段持久化），
   // 右键打开储物面板；不参与朝向元数据，四面共用侧面纹理。
   cube(
     'chest',
     '箱子',
     { top: 'chest_top', bottom: 'chest_top', side: 'chest_side' },
-    { id: 365, hardness: 2, sound: 'wood' },
+    { id: 377, hardness: 2, sound: 'wood' },
   );
 }

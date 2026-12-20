@@ -1,7 +1,7 @@
 /**
  * 基础体验还原工程 第二轮：箱子储物纯逻辑回归。
  *
- * 覆盖：方块 id 365 末位追加与账本顺延、27 格堆叠 / 合并 / 取回、存档往返、
+ * 覆盖：方块 id 377 末位追加与账本顺延、27 格堆叠 / 合并 / 取回、存档往返、
  * 载档按差分过滤、未注册材料降级、合成配方与存档校验。
  */
 
@@ -25,17 +25,17 @@ const registry = () => {
 };
 
 describe('箱子方块与账本', () => {
-  it('箱子末位追加在 id 365，mod 分配器顺延到 366', () => {
+  it('箱子末位追加在 id 377，mod 分配器顺延到 378', () => {
     const reg = registry();
     const chest = reg.byNameGet('chest');
-    expect(chest?.id).toBe(365);
+    expect(chest?.id).toBe(377);
     expect(chest?.label).toBe('箱子');
     expect(chest?.shape).toBe('cube');
     expect(chest?.sound).toBe('wood');
-    expect(reg.all().length).toBe(329);
-    expect(Math.max(...reg.all().map((b) => b.id))).toBe(365);
-    expect(MOD_BLOCK_ID_START).toBe(366);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 366 + 1);
+    expect(reg.all().length).toBe(341);
+    expect(Math.max(...reg.all().map((b) => b.id))).toBe(377);
+    expect(MOD_BLOCK_ID_START).toBe(378);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 378 + 1);
     expect(MAX_BLOCK_ID).toBe(65535);
   });
 
@@ -150,7 +150,7 @@ describe('ChestStore 存取与堆叠', () => {
       { pos: [1, 2, 3] as [number, number, number], slots: [['apple', 1] as [string, number]] },
       { pos: [7, 8, 9] as [number, number, number], slots: [['dirt', 1] as [string, number]] },
     ];
-    const chestId = 365;
+    const chestId = 377;
     const stoneId = 1;
     const edits = new Map<string, number>([
       ['1,2,3', chestId],
