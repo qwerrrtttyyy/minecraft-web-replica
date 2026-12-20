@@ -34,6 +34,19 @@ def assembly():
     return "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "src/bootstrap").glob("*.ts")))
 
 
+def project_version():
+    """当前 VERSION（唯一版本源 `src/core/version.ts`）。
+
+    版本断言必须动态跟随版本源：把版本字面量写死在检查器里，每次推进预发布序号
+    （alpha.1 → alpha.2 …）都会让门禁假红（RUNBOOK 铁律 1：断言中禁止硬编码版本字面量）。
+    """
+    text = read("src/core/version.ts")
+    marker = "export const VERSION = '"
+    if marker not in text:
+        return ""
+    return text.split(marker, 1)[1].split("'", 1)[0]
+
+
 def pkg_scripts():
     try:
         return json.loads(read("package.json")).get("scripts", {})
@@ -751,11 +764,12 @@ CHECKS = [
     ),
     (
         "ai overhaul release",
-        "AI09：版本与文档收口（版本三处一致 + CHANGELOG 有 1.6.10-alpha.1 章节）",
-        lambda: "VERSION = '1.6.10-alpha.1'" in read("src/core/version.ts")
-        and '"version": "1.6.10-alpha.1"' in read("package.json")
-        and "[1.6.10-alpha.1]" in read("CHANGELOG.md")
-        and "1.6.10-alpha.1" in read("README.md"),
+        "AI09：版本与文档收口（版本三处一致 + CHANGELOG 有当前版本章节）",
+        lambda: bool(project_version())
+        and f"VERSION = '{project_version()}'" in read("src/core/version.ts")
+        and f'"version": "{project_version()}"' in read("package.json")
+        and f"[{project_version()}]" in read("CHANGELOG.md")
+        and project_version() in read("README.md"),
     ),
 ]
 
