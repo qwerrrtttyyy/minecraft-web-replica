@@ -76,7 +76,11 @@ describe('snowpeak', () => {
     );
 
     // == 2) 预算账本 ==
-    ok('新内置方块后 mod 分配器起点后移到 378（含动态海洋段与箱子）', MOD_BLOCK_ID_START === 378, `${MOD_BLOCK_ID_START}`);
+    ok(
+      '新内置方块后 mod 分配器起点后移到 378（含动态海洋段与箱子）',
+      MOD_BLOCK_ID_START === 378,
+      `${MOD_BLOCK_ID_START}`,
+    );
     ok('内置最大 id 为 377（箱子收尾）', Math.max(...reg.all().map((d) => d.id)) === 377);
     ok('内置方块总数为 341', reg.all().length === 341, `${reg.all().length}`);
 

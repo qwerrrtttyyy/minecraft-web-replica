@@ -7,7 +7,8 @@
  *
  * 运行：npm run check:docs（verify 的 gate 阶段）
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 
 const read = (p) => readFileSync(p, 'utf8');
 const pkg = JSON.parse(read('package.json'));
@@ -281,6 +282,98 @@ const checks = [
     'README.md 与 docs/TESTING.md 测试表均应包含 test:tide / test:current / test:islands',
   ],
 ];
+
+/* ===== 文档体系守卫（2026-12 文档重构新增） ===== */
+
+/** 递归列出目录下的 .md 文件（相对仓库根） */
+function listMd(dir, acc) {
+  const out = acc || [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = dir + '/' + entry.name;
+    if (entry.isDirectory()) listMd(full, out);
+    else if (entry.name.endsWith('.md')) out.push(full);
+  }
+  return out;
+}
+
+const repoRoot = process.cwd();
+const docsReadme = read('docs/README.md');
+
+/** 1) 活文档索引完备性：docs/ 下（归档区除外）每篇文档都必须被登记 */
+const liveDocs = listMd('docs').filter((f) => !f.startsWith('docs/archive/'));
+for (const f of liveDocs) {
+  if (f === 'docs/README.md') continue;
+  const rel = f.replace(/^docs\//, '');
+  const base = f.slice(f.lastIndexOf('/') + 1);
+  const dirIndex = f.slice(0, f.lastIndexOf('/')) + '/README.md';
+  const dirRel = f.slice(0, f.lastIndexOf('/') + 1).replace(/^docs\//, '');
+  const inRootIndex =
+    docsReadme.includes(rel) ||
+    docsReadme.includes('./' + rel) ||
+    (f.endsWith('/README.md') && docsReadme.includes(dirRel));
+  const inDirIndex = dirIndex !== 'docs/README.md' && existsSync(dirIndex) && read(dirIndex).includes(base);
+  checks.push([
+    '活文档已登记索引：' + rel,
+    inRootIndex || inDirIndex,
+    rel + ' 既不在 docs/README.md，也不在所属目录的索引页里登记——新增文档必须在同一 commit 登记索引',
+  ]);
+}
+
+/** 2) 入口文档体量预算：入口只做导航，细节进分册 */
+const BUDGET = [
+  ['README.md', 260, 26000],
+  ['AGENTS.md', 280, 30000],
+  ['README_EN.md', 240, 26000],
+];
+for (const [file, maxLines, maxBytes] of BUDGET) {
+  const text = read(file);
+  const lines = text.split('\n').length;
+  const bytes = Buffer.byteLength(text, 'utf8');
+  checks.push([
+    file + ' 体量在预算内（≤ ' + maxLines + ' 行 / ' + maxBytes + ' 字节）',
+    lines <= maxLines && bytes <= maxBytes,
+    file + ' 当前 ' + lines + ' 行 / ' + bytes + ' 字节，超出预算——细节请下沉到 docs/ 分册',
+  ]);
+}
+
+/** 3) 根目录卫生：根目录只留社区标准文件与入口文档 */
+const ROOT_ALLOWED = [
+  'AGENTS.md',
+  'CHANGELOG.md',
+  'CODE_OF_CONDUCT.md',
+  'CONTRIBUTING.md',
+  'README.md',
+  'README_EN.md',
+  'SECURITY.md',
+];
+const strayRoot = readdirSync('.').filter((f) => f.endsWith('.md') && !ROOT_ALLOWED.includes(f) && !f.startsWith('.'));
+checks.push([
+  '根目录无散落文档',
+  strayRoot.length === 0,
+  '根目录出现未登记的文档：' + strayRoot.join(', ') + '——请归位到 docs/ 并登记索引',
+]);
+
+/** 4) 文档链接可达：仓库内的相对链接必须指向存在的文件 */
+const LINK_SCOPE = listMd('docs').concat(['README.md', 'README_EN.md', 'AGENTS.md', 'CONTRIBUTING.md', 'CHANGELOG.md']);
+const brokenLinks = [];
+for (const f of LINK_SCOPE) {
+  const text = read(f);
+  for (const m of text.matchAll(/\]\(([^)]+)\)/g)) {
+    const href = m[1].split('#')[0].trim();
+    if (!href) continue;
+    if (/^(https?:|mailto:|data:)/.test(href)) continue;
+    const target = resolve(dirname(f), href);
+    if (!target.startsWith(repoRoot)) continue;
+    if (!existsSync(target)) brokenLinks.push(f + ' → ' + m[1]);
+  }
+}
+checks.push([
+  '文档相对链接全部可达',
+  brokenLinks.length === 0,
+  '以下链接指向不存在的文件：' +
+    brokenLinks.slice(0, 12).join('；') +
+    (brokenLinks.length > 12 ? ' 等 ' + brokenLinks.length + ' 处' : ''),
+]);
 
 let failed = 0;
 for (const [name, cond, hint] of checks) {

@@ -15,8 +15,8 @@ touch:
   allow:
     - docs/agent/validate.py
     - docs/agent/tasks/AI0*.yaml
-    - docs/superpowers/specs/2026-12-06-entity-ai-overhaul-design.md
-    - docs/superpowers/plans/2026-12-06-entity-ai-overhaul.md
+    - docs/specs/2026-12-06-entity-ai-overhaul-design.md
+    - docs/plans/2026-12-06-entity-ai-overhaul.md
   deny:
     - src/**
     - test/**
