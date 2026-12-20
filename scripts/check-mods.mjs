@@ -16,6 +16,9 @@
  *
  * 自检会喂 11 组合成样本，确认校验逻辑本身没有静默失效。
  *
+ * 注意：`validateModEntryImports` 是 lint 风格的源码扫描，不是安全边界
+ * （正则字面量 / 模板字符串插值未做完整分析）；隔离依赖构建期静态打包与运行时权限。
+ *
  * 运行：npm run check:mods（verify 与 CI 阶段 1 的 gate）
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

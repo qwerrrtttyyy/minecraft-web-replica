@@ -28,11 +28,36 @@ describe('a. 代码 mod manifest 字段校验', () => {
   it('entry 只接受 mod 目录内 .ts 相对路径', () => {
     const ok = { id: 'probe', name: 'Probe', entry: 'src/index.ts' };
     expect(validateModManifest(ok, { permissions: PLUGIN_PERMISSIONS, expectedId: 'probe' })).toEqual([]);
-    for (const entry of ['', '../a.ts', '/a.ts', 'a.js', 'a', 'a\\b.ts', './x/../a.ts', 'a b.ts', "a'b.ts", '.ts']) {
+    for (const entry of ['index.ts', 'src/index.ts']) {
       const errors = validateModManifest({ ...ok, entry }, { permissions: PLUGIN_PERMISSIONS, expectedId: 'probe' });
+      expect(errors, `entry=${entry}`).toEqual([]);
+    }
+    for (const entry of [
+      '',
+      '../a.ts',
+      '/a.ts',
+      'a.js',
+      'a',
+      'a\\b.ts',
+      './x/../a.ts',
+      'a b.ts',
+      "a'b.ts",
+      '.ts',
+      '..ts',
+      '...ts',
+      'a/..ts',
+      'a/...ts',
+    ]) {
+      const errors = validateModManifest({ ...ok, entry }, { permissions: PLUGIN_PERMISSIONS, expectedId: 'probe' });
+      const label = `TS entry=${entry} → ${errors.join('|')}`;
       expect(
         errors.some((e) => e.startsWith('entry:')),
-        `entry=${entry} → ${errors.join('|')}`,
+        label,
+      ).toBe(true);
+      const jsErrors = validateModManifestJs({ ...ok, entry }, { permissions: PERMISSIONS_JS, expectedId: 'probe' });
+      expect(
+        jsErrors.some((e) => e.startsWith('entry:')),
+        `JS entry=${entry} → ${jsErrors.join('|')}`,
       ).toBe(true);
     }
   });
@@ -430,6 +455,15 @@ describe('d. 生成器静态 import 与入口边界', () => {
     expect(source).toContain('compileCodeMod(m, modEntry1)');
     expect(source).toContain('compileDataMod(m)');
     expect(source).not.toContain('import modEntry2');
+    const codeCases = [...source.matchAll(/case (\d+):\s+return compileCodeMod\(m, (modEntry\d+)\);/g)].map((match) => [
+      match[1],
+      match[2],
+    ]);
+    expect(codeCases).toEqual([
+      ['1', 'modEntry0'],
+      ['2', 'modEntry1'],
+    ]);
+    expect(source).not.toMatch(/case 0:\s+return compileCodeMod/);
   });
 
   it('非法 / 缺失 / 目录 entry 扫描报错且不生成 modEntry import', () => {
@@ -444,6 +478,19 @@ describe('d. 生成器静态 import 与入口边界', () => {
         label: '指向目录',
         entry: 'dir.ts',
         setup: (dir) => mkdirSync(path.join(dir, 'mods', 'probe', 'dir.ts'), { recursive: true }),
+      },
+      {
+        label: '去掉 .ts 后为 .',
+        entry: '..ts',
+        setup: (dir) => writeFileSync(path.join(dir, 'mods', 'probe', '..ts'), 'export default {};\n', 'utf8'),
+      },
+      {
+        label: '去掉 .ts 后为 ..',
+        entry: 'a/...ts',
+        setup: (dir) => {
+          mkdirSync(path.join(dir, 'mods', 'probe', 'a'), { recursive: true });
+          writeFileSync(path.join(dir, 'mods', 'probe', 'a', '...ts'), 'export default {};\n', 'utf8');
+        },
       },
     ];
     for (const c of cases) {

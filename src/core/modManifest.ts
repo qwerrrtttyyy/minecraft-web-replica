@@ -202,8 +202,9 @@ export function validateModManifest(input: unknown, ctx: ModValidateContext): st
       }
       if (pathOk) {
         const fileName = segments[segments.length - 1];
-        if (!fileName.endsWith('.ts') || fileName === '.ts') {
-          errors.push(`entry: 必须是以 .ts 结尾的文件名，收到 "${entry}"`);
+        const stem = fileName.endsWith('.ts') ? fileName.slice(0, -'.ts'.length) : '';
+        if (!fileName.endsWith('.ts') || stem === '' || stem === '.' || stem === '..') {
+          errors.push(`entry: 必须是以 .ts 结尾的文件名（去掉 .ts 后不能是空 / . / ..），收到 "${entry}"`);
         }
       }
     }

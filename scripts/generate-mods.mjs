@@ -71,10 +71,20 @@ export function scanMods(modsDir, options = {}) {
         errors.push(`mods/${dir}/mod.json → entry: 路径逃逸出 mod 目录 "${rawEntry}"`);
       } else if (!existsSync(resolved)) {
         errors.push(`mods/${dir}/mod.json → entry: 入口文件不存在 "${rawEntry}"`);
-      } else if (!statSync(resolved).isFile()) {
-        errors.push(`mods/${dir}/mod.json → entry: 入口路径不是文件 "${rawEntry}"`);
       } else {
-        entryPath = rawEntry;
+        let stat = null;
+        try {
+          stat = statSync(resolved);
+        } catch (e) {
+          errors.push(`mods/${dir}/mod.json → entry: 无法读取入口路径 "${rawEntry}"（${e.message}）`);
+        }
+        if (stat) {
+          if (!stat.isFile()) {
+            errors.push(`mods/${dir}/mod.json → entry: 入口路径不是文件 "${rawEntry}"`);
+          } else {
+            entryPath = rawEntry;
+          }
+        }
       }
     }
     entries.push(entryPath === undefined ? { dir, manifest } : { dir, manifest, entryPath });
