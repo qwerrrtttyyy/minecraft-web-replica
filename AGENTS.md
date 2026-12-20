@@ -43,6 +43,7 @@ npm run verify:check     # 清单 / package.json / 测试文件一致性自检
 | `test:terrain-system`  | 方块扩充（矿产 178~180 + 簇花 189 + 极寒冰 198~200 + 深邃之海 201~229 + 热带风光 230~255 + 荒芜的大陆 256~280 + 沙漠与绿洲 281~290 + 草原生态 291~294 + 山地之王 / 遥远的地平线 295~306 + 铜矿工艺与青铜时代 315~332 + 农夫乐事 333~348 + 原版体验还原 349~357 + 绘画台 358 + 村民职业与工作站 359~364，总数 328）、`TERRAIN_STAGES` 顺序、`BIOME_PROFILES` 38 群系、新矿脉与紫水晶晶洞、143 组 |
 | `test:photo`           | 摄影模式纯逻辑 50 项：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 伪 pause 来源 / 移动端入口                                                                                                                                                                                                                                                                                                        |
 | `test:experiments3d`   | 3D 实验 23 项：密度地形 / 8 位光照打包 / 材质包首帧与 ZIP 过滤上限                                                                                                                                                                                                                                                                                                                              |
+| `test:atmosphere`      | 大气模型 24 项：天空关键帧（正午逐位对齐 / 黎明黄昏分色）/ 太阳染色 / 星空门控 / 雾区间 / 昼夜光比与月光；受控实验 `test:experiment-atmosphere` 不挂 verify                                                                                                                                                                                                                                     |
 | `test:jei:vitest`      | JEI 只读索引 10 项（倒排表 / 材料组展开 / 搜索），独立入口未挂 `verify`                                                                                                                                                                                                                                                                                                                         |
 | `test:botany`          | 植物随机刻：生长 / 蔓延 / 枯萎 / 树苗长树 / 攀爬 / 发光植物 34 组                                                                                                                                                                                                                                                                                                                               |
 | `test:wind`            | 风场 / 授粉 / 花卉标记：方向季节方位、强度与阵风范围、WindSystem、Botany 注入、规则上下文 28 项                                                                                                                                                                                                                                                                                                 |
@@ -116,7 +117,7 @@ src/
 ├── services/          服务层：ServiceContainer（类型化 DI）/ events/ / plugins/
 ├── api/               CraftAPI 门面（薄适配层，兼容旧 22 项 + plugins / events 命名空间）
 ├── world/             体素世界：world / chunkManager / generator / terrainTypes（生成器声明与群系表）/ mesher / light / botany / workerPool
-├── gfx/               渲染：atlas（程序化像素纹理）/ sky / particles / highlight
+├── gfx/               渲染：atlas（程序化像素纹理）/ atmosphere（天空·雾·光比纯模型）/ sky / particles / highlight
 ├── player/            玩家：player / physics / survival / crafting（合成规则，纯逻辑）
 ├── entity/            实体：entity / models / tnt
 ├── ai/                实体 AI 五层（1.6.10-alpha.1）：Perception v2 感知 / Memory 记忆 /

@@ -89,6 +89,8 @@ export function buildWorld(ctx: BootstrapCtx, base: BaseParts, launch: LaunchSta
   chunks.setGenThreads(settings.genThreads);
 
   const sky = new Sky(engine.scene, engine.camera, () => chunks.renderDistance, services.events, isMobile);
+  // 实验对照：?atmos=legacy 回到改造前的天穹 / 光照曲线（默认走关键帧大气模型）
+  sky.refined = qs.get('atmos') !== 'legacy';
   if (saved) sky.dayTime = saved.dayTime ?? 0.32;
 
   const idOf = (n: string) => registry.byNameGet(n)!.id;

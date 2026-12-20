@@ -284,7 +284,9 @@ function injectLight(
     float lit = max(skyPart, vLight.y);
     float blockLit = smoothstep(0.0, 0.08, vLight.y - skyPart);
     vec3 skyTint = mix(vec3(0.56, 0.65, 0.94), vec3(1.0), clamp(uDaylight * 1.35, 0.0, 1.0));
-    vec3 lightTint = mix(skyTint * uSunTint, vec3(1.0), blockLit);
+    // 方块光（火把 / 岩浆）夜里偏暖、白天回到中性，与冷色月光形成色相对比
+    vec3 blockTint = mix(vec3(1.10, 0.97, 0.82), vec3(1.0), clamp(uDaylight * 1.1, 0.0, 1.0));
+    vec3 lightTint = mix(skyTint * uSunTint, blockTint, blockLit);
     // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
     diffuseColor.rgb *= mix(vShade * (0.07 + 0.93 * lit) * lightTint, vec3(vShade), unlit);
     // 群系染色只对极少数据量的植被像素生效：石头 / 泥土 / 木头等像素整块跳过

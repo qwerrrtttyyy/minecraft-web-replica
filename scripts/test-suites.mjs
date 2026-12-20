@@ -192,6 +192,12 @@ export const SUITES = [
   // ---- 5. 内容 / 摄影 / 3D 实验 ----
   { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },
   { id: 'post-fx-logic', group: 'content', cmd: 'npm run test:post-fx-logic', label: '后处理三档纯逻辑' },
+  {
+    id: 'atmosphere',
+    group: 'content',
+    cmd: 'npm run test:atmosphere',
+    label: '大气模型：天空关键帧 / 雾区间 / 昼夜光比 / 月光',
+  },
   { id: 'structure', group: 'content', cmd: 'npm run test:structure', label: '静态结构 21 项' },
   { id: 'photo', group: 'content', cmd: 'npm run test:photo', label: '摄影模式 50 项' },
 
@@ -338,6 +344,7 @@ export const MANUAL = {
   'test:experiment-light': '手动光照实验（会重新构建），非回归断言',
   'test:experiments3d': 'Vitest 直吃 TS 源码；verify / CI / 清单同一入口',
   'test:experiment-perf': '同页 A/B/A′ 受控实验，非回归断言，不挂 verify',
+  'test:experiment-atmosphere': '手动光影受控实验（同页 legacy/refined 翻转 + 噪声底），非回归断言',
   'test:smoke:xvfb': 'Xvfb 变体；CI 由 browser 组外层 xvfb-run 提供',
 };
 
@@ -351,6 +358,7 @@ export const TOOLS = [
   'test/mesher-fixture.ts',
 
   'test/experiment-post.mjs',
+  'test/experiment-atmosphere.mjs',
 ];
 
 export const RESULTS_FILE = 'test/artifacts/verify-results.json';

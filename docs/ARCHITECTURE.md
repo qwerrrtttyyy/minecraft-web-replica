@@ -741,9 +741,14 @@ v1.6.7-alpha.2 曾以独立第四档 `cinematic`（焕然视效）交付整体�
 - **天空 / 水面联动**（`src/gfx/sky.ts`）：`Sky.cinematicBlend`（0~1，主循环按 vivid 档平滑写入）
   在天穹 shader 前提饱和 / 加艳暮光、放大 `uSunColor` 光晕、提亮双层星空；为 0 时逐位回到原版
   天空。水面复用 8.11 的 `uVivid` 升级，不另立第二套时钟。
+- **大气模型**（`src/gfx/atmosphere.ts`）：天空调色 / 雾区间 / 昼夜光比 / 月光 / 星空门控收敛为纯函数，
+  以**太阳高度角**为自变量做关键帧插值；`Sky.update()` 只负责读模型写 uniform 与灯光。
+  白天关键帧与旧常量逐位一致；夜间太阳方向光退到环境底噪，改由与太阳反向的冷色月光打光；
+  雾距随降水压短、随海拔拉长。`?atmos=legacy`（或 `Sky.refined = false`）回到改造前曲线，
+  供受控实验同页翻转，见 [EXPERIMENTS.md](EXPERIMENTS.md) 第 18 节。
 - **验证**：`test:post-fx-logic` 断言档位恰为三档、无独立 cinematic、`vivid` 辉光 / 对比强于
-  `vanilla`、太阳投影输入不污染 mood；画面类改动为受控实验，同页 AB 对照见
-  [EXPERIMENTS.md](EXPERIMENTS.md)（`test:experiment`）。
+  `vanilla`、太阳投影输入不污染 mood；`test:atmosphere` 断言关键帧 / 雾 / 光比的纯逻辑；
+  画面类改动为受控实验，同页 AB 对照见 [EXPERIMENTS.md](EXPERIMENTS.md)（`test:experiment`）。
 
 ### 8.13 3D 密度场优化与设置页现代化（v1.6.7-alpha.3）
 
