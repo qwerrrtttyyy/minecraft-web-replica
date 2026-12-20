@@ -48,6 +48,10 @@ export interface Options {
   touchSensitivity: number;
   /** 开发者：常显调试信息（等价于一直按着 F3） */
   debugOverlay: boolean;
+  /** 细腻着色：逐像素太阳方向调制（向阳暖 / 背光冷），关闭则只保留烘焙光 */
+  refinedShading: boolean;
+  /** 开发者：开发者工具面板（F3 / 设置页打开，只读观测） */
+  devTools: boolean;
   /** 开发者：Greedy 网格合并 */
   greedy: boolean;
   /** 开发者：网格化线程数 */
@@ -142,6 +146,8 @@ export const DEFAULT_OPTIONS: Options = {
   autoJump: false,
   touchSensitivity: 1,
   debugOverlay: false,
+  refinedShading: true,
+  devTools: false,
   greedy: true,
   mesherThreads: 'auto',
   autosaveInterval: 8,
@@ -240,6 +246,8 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
       autoJump: bool(o.autoJump, base.autoJump),
       touchSensitivity: num(o.touchSensitivity, base.touchSensitivity, 0.5, 2),
       debugOverlay: bool(o.debugOverlay, base.debugOverlay),
+      refinedShading: bool(o.refinedShading, base.refinedShading),
+      devTools: bool(o.devTools, base.devTools),
       greedy: bool(o.greedy, base.greedy),
       mesherThreads: pick(o.mesherThreads, MESHER_THREAD_OPTIONS, base.mesherThreads),
       autosaveInterval: Math.round(num(o.autosaveInterval, base.autosaveInterval, 0, 120)),
@@ -300,6 +308,8 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
     autoJump: bool(base.autoJump, DEFAULT_OPTIONS.autoJump),
     touchSensitivity: num(base.touchSensitivity, DEFAULT_OPTIONS.touchSensitivity, 0.5, 2),
     debugOverlay: bool(base.debugOverlay, DEFAULT_OPTIONS.debugOverlay),
+    refinedShading: bool(base.refinedShading, DEFAULT_OPTIONS.refinedShading),
+    devTools: bool(base.devTools, DEFAULT_OPTIONS.devTools),
     greedy: bool(base.greedy, DEFAULT_OPTIONS.greedy),
     mesherThreads: pick(base.mesherThreads, MESHER_THREAD_OPTIONS, DEFAULT_OPTIONS.mesherThreads),
     autosaveInterval: Math.round(num(base.autosaveInterval, DEFAULT_OPTIONS.autosaveInterval, 0, 120)),

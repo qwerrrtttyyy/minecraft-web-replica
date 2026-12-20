@@ -7,6 +7,7 @@
  */
 
 import { clamp } from '../core/types';
+import { ChestStore } from '../player/chest';
 import { CookingPots } from '../player/cooking';
 import type { HotbarState } from '../player/player';
 import { Smelting } from '../player/smelting';
@@ -21,6 +22,8 @@ export interface SurvivalParts {
   smelting: Smelting;
   /** 农夫乐事：汤锅方块实体 */
   cooking: CookingPots;
+  /** 基础体验还原工程 第二轮：箱子方块实体 */
+  chests: ChestStore;
   creativeSlots: Stack[];
   /** 存档里的原始快捷栏（插件启用后需复解析） */
   loadedHotbar: (unknown[] | null)[] | null;
@@ -92,12 +95,15 @@ export function buildSurvival(ctx: BootstrapCtx, worldParts: WorldParts, launch:
   const smelting = new Smelting((x, y, z) => world.canonicalBlockKey(x, y, z));
   // 汤锅方块实体：与熔炉同一口径（恢复推迟到插件注册 + 阶段二提交之后）
   const cooking = new CookingPots((x, y, z) => world.canonicalBlockKey(x, y, z));
+  // 箱子方块实体：与熔炉 / 汤锅同一口径（恢复推迟到插件注册 + 阶段二提交之后）
+  const chests = new ChestStore((x, y, z) => world.canonicalBlockKey(x, y, z));
 
   return {
     survival,
     hotbar,
     smelting,
     cooking,
+    chests,
     creativeSlots,
     loadedHotbar,
     loadedHotbarSlot,

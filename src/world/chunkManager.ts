@@ -247,9 +247,28 @@ function injectLight(
   daylight: { value: number },
   sunTint: { value: THREE.Color },
   packed: boolean,
+  refined?: { uRefined: { value: number }; uSunDir: { value: THREE.Vector3 } } | null,
 ) {
   shader.uniforms.uDaylight = daylight;
   shader.uniforms.uSunTint = sunTint;
+  // 细腻着色（水面 / 自发光对照路径除外）：逐像素太阳方向调制
+  if (refined) {
+    shader.uniforms.uRefined = refined.uRefined;
+    shader.uniforms.uSunDir = refined.uSunDir;
+  }
+  const refinedDecl = refined ? 'uniform float uRefined;\nuniform vec3 uSunDir;\n' : '';
+  // 水面路径不传 refined，此时必须整段省略，否则 GLSL 引用未声明的 uRefined 会编译失败
+  const refinedBlock = refined
+    ? `    // 细腻着色引擎：从屏幕空间导数还原逐像素面法线，太阳方向调制——
+    // 向阳面暖亮、背光面冷暗。幅度小，只做"细腻"层，不推翻烘焙光与 AO。
+    if (uRefined > 0.001) {
+      vec3 rN = normalize(cross(dFdx(vFolPos), dFdy(vFolPos)));
+      float rSun = smoothstep(-0.25, 0.45, dot(rN, uSunDir));
+      lightTint *= mix(vec3(0.955, 0.985, 1.06), vec3(1.065, 1.02, 0.94), rSun);
+      lightTint *= 0.97 + 0.09 * rSun;
+    }
+`
+    : '';
   const decl = packed ? 'attribute float aLight;' : 'attribute vec2 aLight;';
   const assign = packed
     ? 'float lp = floor(aLight + 0.5);\n\tvLight = vec2(floor(lp / 16.0), mod(lp, 16.0)) / 15.0;'
@@ -261,7 +280,8 @@ function injectLight(
       `#include <begin_vertex>\n\t${assign}\n\tvTint = aTint;\n\tvShade = aShade;\n\tvSway = 0.0;\n\tvFolPos = (modelMatrix * vec4(position, 1.0)).xyz;`,
     );
   shader.fragmentShader =
-    'varying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\n' +
+    `varying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\n` +
+    refinedDecl +
     FOLIAGE_GLSL +
     shader.fragmentShader.replace(
       '#include <color_fragment>',
@@ -285,7 +305,7 @@ function injectLight(
     float blockLit = smoothstep(0.0, 0.08, vLight.y - skyPart);
     vec3 skyTint = mix(vec3(0.56, 0.65, 0.94), vec3(1.0), clamp(uDaylight * 1.35, 0.0, 1.0));
     vec3 lightTint = mix(skyTint * uSunTint, vec3(1.0), blockLit);
-    // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
+${refinedBlock}    // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
     diffuseColor.rgb *= mix(vShade * (0.07 + 0.93 * lit) * lightTint, vec3(vShade), unlit);
     // 群系染色只对极少数据量的植被像素生效：石头 / 泥土 / 木头等像素整块跳过
     // 两层噪声（8 次 hash + 插值）。同批像素的 folMask 高度一致，分支命中率高。
@@ -447,6 +467,11 @@ export class ChunkManager implements System {
   readonly lightUniform = { value: 1 };
   /** 太阳颜色，日出/日落时给天空光染色 */
   readonly sunTint = { value: new THREE.Color(1, 1, 1) };
+  /** 细腻着色：uRefined 开关（0=关）与太阳方向（由 Sky 真源每帧写入） */
+  readonly refinedUniforms = {
+    uRefined: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+  };
   private waterTime = { value: 0 };
   /**
    * 灵动视效水面 uniforms：uVivid 由 main 按档位平滑写入（0 = 与旧水面逐像素一致），
@@ -594,7 +619,8 @@ export class ChunkManager implements System {
     };
     // 不透明 / 半透明通道：烘焙光照 + 昼夜天空光
     for (const mat of [this.materials.opaque, this.materials.transparent]) {
-      mat.onBeforeCompile = (shader) => injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption);
+      mat.onBeforeCompile = (shader) =>
+        injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption, this.refinedUniforms);
       mat.customProgramCacheKey = () => `light-${this.packedLightingOption ? 'packed8' : 'float2'}`;
     }
     // 水面：光照 + 世界坐标驱动的微波动画（跨区块连续）

@@ -452,6 +452,7 @@ export function logDiagnosticReport(report: DiagnosticReport): void {
  */
 export class DiagnosticsRunner {
   private report: DiagnosticReport | null = null;
+  private lastSnapshotStore: DiagnosticSnapshot | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private signature = '';
 
@@ -461,10 +462,17 @@ export class DiagnosticsRunner {
   ) {}
 
   run(): DiagnosticReport {
-    const report = runRuntimeDiagnostics(this.collect());
+    const snap = this.collect();
+    this.lastSnapshotStore = snap;
+    const report = runRuntimeDiagnostics(snap);
     this.report = report;
     this.onReport?.(report);
     return report;
+  }
+
+  /** 最近一次采集的原始快照（供 DevTools JSON 面板只读消费） */
+  get lastSnapshot(): DiagnosticSnapshot | null {
+    return this.lastSnapshotStore;
   }
 
   /** 定时运行；问题集合发生变化时才回调，持续故障不会每 10 秒刷一次日志 */

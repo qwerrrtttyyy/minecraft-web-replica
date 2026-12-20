@@ -6062,6 +6062,64 @@ export class TextureAtlas {
       p.set(10, 6, 0xf2d04b);
       p.set(11, 6, 0xf2d04b);
     });
+    // ---- 基础体验还原工程 第二轮（1.6.10-alpha.2）：箱子 2 张 + 钓鱼竿 1 张，末位追加 ----
+    this.painters.set('chest_top', (p, rng) => {
+      // 木板底纹 + 深色包边 + 金属角钉
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          const plank = y % 5 === 0;
+          let hex = edge ? 0x4a321c : plank ? 0x6b4a2b : 0xa37548;
+          if (!edge && (x + y * 3) % 7 === 0) hex = 0x8a5f38;
+          p.set(x, y, jitter(hex, rng, 6));
+        }
+      }
+      for (const [x, y] of [
+        [3, 3],
+        [12, 3],
+        [3, 12],
+        [12, 12],
+      ]) {
+        p.set(x, y, 0xc9b48a);
+        p.set(x + 1, y, 0x8a7a58);
+      }
+    });
+    this.painters.set('chest_side', (p, rng) => {
+      // 木板箱身 + 中部横向铁箍 + 正面锁扣
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          const band = y === 6 || y === 7;
+          const plank = y % 5 === 0;
+          let hex = edge ? 0x4a321c : plank ? 0x6b4a2b : 0xa37548;
+          if (band) hex = y === 6 ? 0x9aa0ac : 0x70767f;
+          if (!edge && (x + y * 3) % 7 === 0) hex = 0x8a5f38;
+          p.set(x, y, jitter(hex, rng, 6));
+        }
+      }
+      rect(p, 7, 6, 2, 4, 0xd8c890);
+      p.set(7, 9, 0x8a7a58);
+      p.set(8, 9, 0x8a7a58);
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('fishing_rod', (p, rng) => {
+      p.clear();
+      // 斜置竹木竿身 + 竿梢下垂的钓线
+      for (let k = 0; k < 11; k++) {
+        const x = 3 + k;
+        const y = 13 - k;
+        p.set(x, y, jitter(0x9a6b3a, rng, 8));
+        p.set(x, y + 1, jitter(0x6b4520, rng, 6));
+      }
+      p.set(14, 2, 0xd8d0bc);
+      // 钓线：从竿梢垂到水面
+      for (let y = 3; y <= 11; y++) p.set(14, y, jitter(0xe6dfc4, rng, 5));
+      // 浮漂：红白两节
+      p.set(14, 12, 0xd84a3a);
+      p.set(14, 13, 0xf0f0f0);
+      // 握把
+      rect(p, 2, 13, 3, 2, 0x4a321c);
+    });
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

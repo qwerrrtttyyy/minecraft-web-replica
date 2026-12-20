@@ -59,7 +59,7 @@ export interface GameEvents {
   'stream:backpressure': { dirty: number };
   'entity:spawn': { type: string; id: number };
   'entity:despawn': { type: string; id: number };
-  'entity:dead': { type: string; id: number; x: number; y: number; z: number };
+  'entity:dead': { type: string; id: number; x: number; y: number; z: number; byPlayer?: boolean };
   'entity:hurt': { type: string; id: number; hp: number; maxHp: number; x: number; y: number; z: number };
   /** 生物叫声（仅声明了 voice 的类型会发；播放与距离衰减在组装根订阅） */
   'entity:ambient': { type: string; id: number; x: number; y: number; z: number };
@@ -103,6 +103,24 @@ export interface GameEvents {
   'survival:respawn': { position: Vec3Like };
   /** 生存模式：进食 */
   'survival:eat': { item: string; hunger: number; saturation: number };
+  /** 经验变化（基础体验还原工程 第二轮）：经验直接入账，level 由总经验推导 */
+  'experience:change': {
+    xp: number;
+    level: number;
+    progress: number;
+    gained: number;
+    leveledUp: boolean;
+  };
+  /** 生存模式：右键箱子，请求打开储物界面 */
+  'chest:open': { x: number; y: number; z: number };
+  /** 箱子界面关闭 */
+  'chest:close': { x: number; y: number; z: number };
+  /** 鱼漂落水 */
+  'fishing:cast': { x: number; y: number; z: number };
+  /** 有鱼咬钩（进入收竿窗口） */
+  'fishing:bite': { x: number; y: number; z: number };
+  /** 成功钓起战利品 */
+  'fishing:catch': { item: string; count: number };
   /** 生存模式：背包变化（kind: block/item） */
   'inventory:change': { key: string; count: number };
   /** 装备穿戴 / 耐久变化（slot 为 null 表示背包装备） */

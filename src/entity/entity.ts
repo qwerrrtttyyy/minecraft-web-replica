@@ -210,6 +210,8 @@ export class Entity implements PhysicsBody {
   yaw = Math.random() * Math.PI * 2;
   hp: number;
   readonly maxHp: number;
+  /** 最近一次致命伤害是否来自玩家（供击杀经验结算；不持久化） */
+  killedByPlayer = false;
   hurtCooldown = 0;
   attackCooldown = 0;
   /** 出生后秒数；成体初始化为 growTime，幼崽出生时为 0 */
@@ -302,9 +304,13 @@ export class Entity implements PhysicsBody {
     return this.baby ? BREED.babyScale : 1;
   }
 
-  /** 受击：扣血 + 击退；knockback 为武器 / 附魔提供的倍率（默认 1 = 基准） */
-  hurt(amount: number, fromX?: number, fromZ?: number, knockback = 1) {
+  /**
+   * 受击：扣血 + 击退；knockback 为武器 / 附魔提供的倍率（默认 1 = 基准）。
+   * byPlayer=true 表示本次伤害来自玩家（近战 / 箭矢），死亡时据此结算经验奖励。
+   */
+  hurt(amount: number, fromX?: number, fromZ?: number, knockback = 1, byPlayer = false) {
     if (this.dead) return;
+    if (byPlayer) this.killedByPlayer = true;
     this.hp = Math.max(0, this.hp - amount);
     this.hurtCooldown = 0.35;
     this.events.emit('entity:hurt', {
@@ -1288,7 +1294,14 @@ export class EntityManager {
     }
     // 死亡表现：白烟消散（粒子）+ 带坐标的死亡事件（音效由组装根按距离订阅）
     this.particles?.burst(e.pos.x, e.pos.y + e.height * 0.5, e.pos.z, [0.86, 0.86, 0.86], 12, 0.3, 1.4, 0.7);
-    this.events.emit('entity:dead', { type: e.type.id, id: e.id, x: e.pos.x, y: e.pos.y, z: e.pos.z });
+    this.events.emit('entity:dead', {
+      type: e.type.id,
+      id: e.id,
+      x: e.pos.x,
+      y: e.pos.y,
+      z: e.pos.z,
+      byPlayer: e.killedByPlayer,
+    });
     this.despawn(e);
   }
 

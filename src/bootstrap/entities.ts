@@ -38,6 +38,7 @@ import { FallingSystem } from '../entity/falling';
 import { buildBasketball } from '../entity/models';
 import { ArrowManager } from '../entity/projectile';
 import type { PrimedTnt } from '../entity/tnt';
+import { mobXp } from '../player/experience';
 import { boxIntersectsBlock } from '../player/physics';
 import { Player } from '../player/player';
 import { MAX_HEALTH } from '../player/survival';
@@ -201,6 +202,13 @@ export function buildEntities(
     if (!survival.isSurvival) return;
     drops.spawn(name, count, x, y, z, source);
   };
+
+  // 击杀经验（基础体验还原工程 第二轮）：仅玩家造成的死亡给经验，自然死亡 / 环境致死不给
+  events.on('entity:dead', ({ type, byPlayer }) => {
+    if (!byPlayer || !survival.isSurvival) return;
+    const xp = mobXp(type, entities.getType(type)?.hostile === true);
+    if (xp > 0) survival.addXp(xp);
+  });
 
   const tntList: PrimedTnt[] = [];
 

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { SoundEngine } from '../audio/sound';
 import { COMBAT, RANGED } from '../core/tuning';
-import { type BlockId, clamp, lerp, SEA_LEVEL, type System, WORLD_HEIGHT } from '../core/types';
+import { type BlockId, clamp, lerp, mulberry32, SEA_LEVEL, type System, WORLD_HEIGHT } from '../core/types';
+import { hashText } from '../core/village';
 import { BALL } from '../entity/basketball';
 import { isBreedFood } from '../entity/breeding';
 import type { DropManager } from '../entity/droppedItem';
@@ -28,6 +29,8 @@ import type { RayHit, World } from '../world/world';
 import { BED_BLOCK } from './bedRules';
 import { attackTimeOf, isCritical, knockbackOf } from './combatRules';
 import { INTERACTIVE_BLOCK, PAINTING_TABLE_BLOCK } from './crafting';
+import { blockXp } from './experience';
+import { FISHING_ROD, FISHING_XP, Fishing } from './fishing';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
 import { heldToolId, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
 import { arrowDamageAt, arrowSpeedAt, drawScale } from './rangedRules';
@@ -168,6 +171,10 @@ export class Player implements System, PhysicsBody {
   kitchen: import('./cooking').KitchenHost | null = null;
   /** 当前日照强度（组装根每帧回填），供 nightOnly 掉落判定使用 */
   daylight = 1;
+  /** 基础体验还原工程 第二轮：钓鱼状态机（纯逻辑见 fishing.ts） */
+  readonly fishing = new Fishing();
+  private fishingSeq = 0;
+  private fishingPoint: { x: number; y: number; z: number } | null = null;
   /** 掉落管理器由组装根注入；未注入时 collectDrops 不生成可见掉落物 */
   dropManager: DropManager | null = null;
   /**
@@ -429,7 +436,11 @@ export class Player implements System, PhysicsBody {
   }
 
   update(dt: number) {
-    if (this.survival.dead) return;
+    if (this.survival.dead) {
+      this.fishing.reset();
+      this.fishingPoint = null;
+      return;
+    }
     // AABB 脱困优先于常规物理：被方块挤住时先平滑推出，避免 moveBody 反复钳制卡死
     if (this.stepUnstuck(dt)) {
       // 脱困缓动期间丢弃视角增量，否则 0.4s 内累积的鼠标 / 手柄位移会在结束帧一次性生效。
@@ -629,8 +640,29 @@ export class Player implements System, PhysicsBody {
       this.breakTimer = Math.min(this.breakTimer, 0);
     }
 
+    // 钓鱼：状态机每帧推进（咬钩 / 逃脱）；按下边沿处理抛竿与收竿
+    if (this.fishing.active) {
+      const held = this.selectedStack();
+      if (!held || held.kind !== 'item' || held.id !== FISHING_ROD) {
+        this.fishing.reset();
+        this.fishingPoint = null;
+      } else {
+        const res = this.fishing.tick(dt);
+        if (res.kind === 'bite') {
+          this.sound.click(1320);
+          const p = this.fishingPoint ?? { x: this.pos.x, y: this.pos.y, z: this.pos.z };
+          this.events.emit('fishing:bite', { x: p.x, y: p.y, z: p.z });
+        } else if (res.kind === 'escape') {
+          this.finishFishing(res);
+        }
+      }
+    }
+
     // 弓是「按住拉弦、松开发射」：用 placing 边沿驱动，不参与下方每 0.24s 的放置 / 使用节流
-    if (input.placing && !this.prevPlacing) this.beginDraw();
+    if (input.placing && !this.prevPlacing) {
+      this.beginDraw();
+      this.fishingPress();
+    }
     if (!input.placing && this.prevPlacing) this.releaseBow();
     this.prevPlacing = input.placing;
 
@@ -839,7 +871,12 @@ export class Player implements System, PhysicsBody {
     const color = this.atlas.avgColor(def.tiles.side);
     this.particles.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, color, 22, 0.4, 3.4);
     this.sound.dig(def.sound, def.hardness);
-    if (this.mineHarvest) this.collectDrops(def, hit.x, hit.y, hit.z);
+    if (this.mineHarvest) {
+      this.collectDrops(def, hit.x, hit.y, hit.z);
+      // 基础体验还原：部分矿石给经验（铁 / 金 / 铜原矿按原版不给）
+      const xp = blockXp(def.name);
+      if (xp > 0) this.survival.addXp(xp);
+    }
     if (bonus) {
       this.survival.addDrop(bonus.item, bonus.count);
       // 品系附加产出与右键采集一致：挖掘同样应获得花蜜 / 甜浆果
@@ -889,9 +926,13 @@ export class Player implements System, PhysicsBody {
     if (this.tryKitchen()) return;
     // 绘画台：右键即开（不要求空手，手持画布时也能直接上台）
     if (this.tryPaintingTable()) return;
+    // 箱子：右键打开储物面板（手持物品也可开，不要求空手）
+    if (this.tryChest()) return;
     // 手持画右键墙面：挂画
     if (this.tryHangPainting()) return;
     const stack = this.selectedStack();
+    // 钓鱼竿的抛竿 / 收竿由按下边沿驱动（见 fishingPress），这里不重复处理
+    if (stack && stack.kind === 'item' && stack.id === FISHING_ROD) return;
     // 插件（如护甲右键穿戴）可声明已处理，截断默认放置 / 进食流程
     if (stack && resolveUseItem(this.extensions, stack)) return;
     if (!stack) {
@@ -941,6 +982,86 @@ export class Player implements System, PhysicsBody {
       return;
     }
     this.doPlace();
+  }
+
+  /** 右键箱子 → 发出 chest:open，由组装根装配储物面板 */
+  private tryChest(): boolean {
+    const hit = this.target;
+    if (!hit || !this.survival.isSurvival) return false;
+    if (this.registry.get(hit.block).name !== 'chest') return false;
+    this.events.emit('chest:open', { x: hit.x, y: hit.y, z: hit.z });
+    this.swing();
+    return true;
+  }
+
+  /** 沿视线找 16 格内第一格水（被实心方块挡住则返回 null） */
+  private fishingWaterPoint(): { x: number; y: number; z: number } | null {
+    this.eyePosition(this.tmpEye);
+    this.viewDirection(this.tmpDir);
+    for (let d = 0.5; d <= 16; d += 0.25) {
+      const x = Math.floor(this.tmpEye.x + this.tmpDir.x * d);
+      const y = Math.floor(this.tmpEye.y + this.tmpDir.y * d);
+      const z = Math.floor(this.tmpEye.z + this.tmpDir.z * d);
+      const def = this.registry.get(this.world.getBlock(x, y, z));
+      if (def.liquid) return { x, y, z };
+      if (def.solid) return null;
+    }
+    return null;
+  }
+
+  /** 按下右键边沿：手持钓鱼竿时抛竿 / 收竿 */
+  private fishingPress(): void {
+    const stack = this.selectedStack();
+    if (!stack || stack.kind !== 'item' || stack.id !== FISHING_ROD) {
+      if (this.fishing.active) {
+        this.fishing.reset();
+        this.fishingPoint = null;
+      }
+      return;
+    }
+    if (!this.survival.isSurvival) return;
+    if (!this.fishing.active) {
+      const point = this.fishingWaterPoint();
+      if (!point) return; // 没有对着水面：不抛竿
+      this.fishingSeq = (this.fishingSeq + 1) >>> 0;
+      const rng = mulberry32(hashText(`${Math.floor(this.pos.x)},${Math.floor(this.pos.z)},${this.fishingSeq}`));
+      const res = this.fishing.press(rng);
+      if (res.kind === 'cast') {
+        this.fishingPoint = point;
+        this.sound.splash();
+        this.swing();
+        this.events.emit('fishing:cast', { x: point.x, y: point.y, z: point.z });
+      }
+      return;
+    }
+    this.fishingSeq = (this.fishingSeq + 1) >>> 0;
+    const rng = mulberry32(hashText(`reel:${Math.floor(this.pos.x)},${Math.floor(this.pos.z)},${this.fishingSeq}`));
+    const res = this.fishing.press(rng);
+    this.finishFishing(res);
+  }
+
+  /** 钓鱼收竿结算：提前拉回 / 咬钩窗口内成功 / 窗口过期跑掉 */
+  private finishFishing(res: { kind: string; item?: string; count?: number }): void {
+    const point = this.fishingPoint;
+    this.fishingPoint = null;
+    if (res.kind === 'reel') {
+      this.sound.click(660);
+      this.swing();
+      return;
+    }
+    if (res.kind === 'caught' && res.item) {
+      const count = res.count ?? 1;
+      this.survival.addDrop(`item:${res.item}`, count);
+      this.survival.addXp(FISHING_XP);
+      if (point) this.particles.burst(point.x + 0.5, point.y + 1, point.z + 0.5, [0.7, 0.9, 1], 10, 0.3, 1.5);
+      this.sound.ding();
+      this.swing();
+      this.events.emit('fishing:catch', { item: res.item, count });
+      return;
+    }
+    if (res.kind === 'escape') {
+      this.sound.click(440);
+    }
   }
 
   /** 按下右键：手持弓则开始拉弦；冷却中 / 无箭 / 未注入管理器时不进入 */
@@ -1328,7 +1449,13 @@ export class Player implements System, PhysicsBody {
     if (crit) dmg *= COMBAT.critMultiplier;
     this.attackCooldown = this.survival.isSurvival ? attackTimeOf(toolId) : COMBAT.baseAttackTime;
     this.attackTimer = 0;
-    target.entity.hurt(dmg, this.pos.x, this.pos.z, this.survival.isSurvival ? knockbackOf(toolId) : 1);
+    target.entity.hurt(
+      dmg,
+      this.pos.x,
+      this.pos.z,
+      this.survival.isSurvival ? knockbackOf(toolId) : 1,
+      this.survival.isSurvival,
+    );
     notifyUsedTool(this.extensions, toolId, 'attack');
     this.survival.exhaust(0.1);
     this.sound.hit();

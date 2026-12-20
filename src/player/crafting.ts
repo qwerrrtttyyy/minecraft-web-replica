@@ -365,6 +365,21 @@ export const CRAFTING_RECIPES: Recipe[] = [
     shapeless: ['item:flint', 'item:stick', 'item:feather'],
     result: { material: 'item:arrow', count: 4 },
   },
+  // 基础体验还原工程 第二轮：箱子（8 木板围一圈）与钓鱼竿（木棍 + 线）
+  {
+    id: 'chest',
+    label: '箱子',
+    pattern: ['PPP', 'P P', 'PPP'],
+    key: { P: '#planks' },
+    result: { material: 'chest', count: 1 },
+  },
+  {
+    id: 'fishing_rod',
+    label: '钓鱼竿',
+    pattern: ['  S', ' ST', 'T S'],
+    key: { S: 'item:string', T: 'item:stick' },
+    result: { material: 'item:fishing_rod', count: 1 },
+  },
   {
     // 雪球：1 个雪块出 4 个，2×2 个人格即可合成（PR-2 投掷物）
     id: 'snowball',

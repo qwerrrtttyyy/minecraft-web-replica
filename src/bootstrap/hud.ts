@@ -483,6 +483,17 @@ export function buildHud(deps: HudDeps): HudBundle {
       persistOptions(settings);
       cmd.markDirty();
     },
+    onDevTools: (v) => {
+      settings.devTools = v;
+      persistOptions(settings);
+      cmd.markDirty();
+    },
+    onRefinedShading: (v) => {
+      settings.refinedShading = v;
+      chunks.refinedUniforms.uRefined.value = v ? 1 : 0;
+      persistOptions(settings);
+      cmd.markDirty();
+    },
     onGreedy: (v) => {
       settings.greedy = v;
       chunks.greedy = v;
@@ -820,6 +831,7 @@ export function createApplyAllSettings(deps: {
     d.state.debugOn = settings.debugOverlay;
     if (!d.state.debugOn) d.hud().setDebug(null);
     d.chunks.greedy = settings.greedy;
+    d.chunks.refinedUniforms.uRefined.value = settings.refinedShading ? 1 : 0;
     d.applyMesherThreads(settings.mesherThreads);
     // 地形生成池同理：重置 / 导入后必须重新下发，否则要手动再改一次才生效
     d.chunks.setGenThreads(settings.genThreads);

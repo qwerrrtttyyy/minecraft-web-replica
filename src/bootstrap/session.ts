@@ -17,9 +17,10 @@ import { disposeModel } from '../entity/entity';
 import { PrimedTnt } from '../entity/tnt';
 import { quantizeCrackStage } from '../gfx/crackOverlay';
 import { isLockPauseEdge } from '../photo/photoFrames';
+import { filterChestSaves } from '../player/chest';
 import { filterPotSaves } from '../player/cooking';
 import { filterFurnaceSaves } from '../player/smelting';
-import { MAX_HEALTH, parseKey, type Stack } from '../player/survival';
+import { itemDef, MAX_HEALTH, parseKey, type Stack } from '../player/survival';
 import { builtinPlugins, modPlugins } from '../plugins/builtin';
 import type { BuiltinDeps } from '../plugins/builtin/deps';
 import { createRustV2Services, rustV2Plugins } from '../plugins/rustV2';
@@ -35,6 +36,7 @@ import { isPaintingsSave, type PaintingStore } from '../world/paintings';
 import { normalizeWorldDescriptor, type WorldDescriptor } from '../world/planet';
 import type { WeatherKind } from '../world/weather';
 import type { BaseParts } from './base';
+import type { DevToolsPanel } from './devtools';
 import { createDiagnostics, type DiagnosticsBundle } from './diagnostics';
 import type { EntityParts } from './entities';
 import { createApplyAllSettings, type HudBundle, type HudCommands, type UiMutableState } from './hud';
@@ -76,6 +78,8 @@ export class GameSession {
   readonly wasm: SessionDeps['wasm'];
   readonly paintings: PaintingStore;
   readonly diagnostics: DiagnosticsBundle;
+  /** 开发者工具面板（由 boot.ts 在会话创建后附加，可能为 null） */
+  devTools: DevToolsPanel | null = null;
 
   mode: Mode = 'title';
   saved: SaveData | null;
@@ -465,6 +469,7 @@ export class GameSession {
     if (!this.pauseForPanel()) return;
     // 营火 overlay 后挂载、层级高于暂停菜单：先关掉再开菜单
     if (this.panels.isCampfireOpen()) this.panels.closeCampfire();
+    if (this.panels.isChestOpen()) this.panels.closeChest();
     const { survival } = this.survivalParts;
     this.hud.setMenuMode(survival.mode, survival.health, survival.hunger);
     this.hud.showMenu(true);
@@ -738,6 +743,7 @@ export class GameSession {
       botany: botany.serializeEcology(),
       furnaces: { v: 1, cells: smelting.serialize() },
       cookingPots: { v: 1, cells: this.survivalParts.cooking.serialize() },
+      chests: { v: 1, cells: this.survivalParts.chests.serialize() },
       paintings: this.paintings.serialize(),
       // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
       plugins: this.mode === 'title' ? this.saved?.plugins : this.collectPluginData(),
@@ -929,6 +935,7 @@ export class GameSession {
           } else if (hud.optionsOpen) {
             this.closeOptions();
           } else if (this.panels.isCampfireOpen()) this.panels.closeCampfire();
+          else if (this.panels.isChestOpen()) this.panels.closeChest();
           else if (this.panels.tradePanel.isOpen) this.panels.closeTrade();
           else if (this.mode === 'playing') this.openMenu();
           else if (this.mode === 'paused') {
@@ -965,8 +972,11 @@ export class GameSession {
           if (this.mode === 'playing') player.pickBlock();
           break;
         case 'debug':
-          this.state.debugOn = !this.state.debugOn;
-          if (!this.state.debugOn) hud.setDebug(null);
+          if (this.devTools) this.devTools.toggle();
+          else {
+            this.state.debugOn = !this.state.debugOn;
+            if (!this.state.debugOn) hud.setDebug(null);
+          }
           break;
         case 'hud':
           if (this.mode === 'playing') hud.toggleHudHidden();
@@ -1233,6 +1243,7 @@ export class GameSession {
         this.panels.touch?.setVisible(false);
         // 死亡时若营火面板还开着，先关掉（不恢复输入，死亡流程已接管）
         if (this.panels.isCampfireOpen()) this.panels.closeCampfire();
+        if (this.panels.isChestOpen()) this.panels.closeChest();
         this.saveNow();
       },
     };
@@ -1490,6 +1501,28 @@ export class GameSession {
       const msg = `汤锅里有 ${degradedPots} 项材料未注册，已清空`;
       this.loadWarning = this.loadWarning ? `${this.loadWarning}；${msg}` : msg;
     }
+    // 箱子方块实体（基础体验还原工程 第二轮）：与熔炉 / 汤锅同口径
+    const { chests } = this.survivalParts;
+    if (saved?.chests) {
+      chests.restore(
+        filterChestSaves(
+          saved.chests.cells,
+          world.edits,
+          registry.byNameGet('chest')?.id,
+          (x: number, y: number, z: number) => world.canonicalBlockKey(x, y, z),
+        ),
+      );
+    }
+    const chestWarnings: string[] = [];
+    const degradedChests = chests.degradeUnknown(
+      (material) => itemDef(material) !== undefined || registry.byNameGet(material) !== undefined,
+      chestWarnings,
+    );
+    if (degradedChests > 0) {
+      console.warn('[save] 箱子降级：', chestWarnings);
+      const msg = `箱子里有 ${degradedChests} 格物品未注册，已清空`;
+      this.loadWarning = this.loadWarning ? `${this.loadWarning}；${msg}` : msg;
+    }
     // 画仓库（绘画台与画，1.6.9）：与熔炉 / 汤锅同口径，旧档缺省即无画
     if (saved?.paintings) {
       this.paintings.restore(saved.paintings);
@@ -1570,6 +1603,7 @@ export class GameSession {
     const { world, chunks, sky, registry, journey } = this.worldParts;
     const { player, entities, drops, arrows, falling, tntList } = this.entityParts;
     const { survival, smelting, cooking } = this.survivalParts;
+    const { chests } = this.survivalParts;
     const { weather, cold, coldWave, geology, geoQueue, botany, fire } = this.systemParts;
     const { engine, input, atlas, sound, particles, postFx, services, weatherParticles } = this.base;
     const { hud } = this;
@@ -1609,6 +1643,7 @@ export class GameSession {
       fire,
       smelting,
       cooking,
+      chests,
       weather,
       cold,
       coldWave,
@@ -1700,6 +1735,8 @@ export class GameSession {
     const daylight = (0.16 + 0.84 * sky.daylight) * weather.darknessFactor();
     chunks.lightUniform.value = daylight;
     chunks.sunTint.value.copy(sky.sunTint);
+    // 细腻着色：太阳方向复用水面 uSunDir 的真源写入（sky.sunDirection）
+    chunks.refinedUniforms.uSunDir.value.copy(chunks.waterUniforms.uSunDir.value);
     // 灵动视效水面：随档位平滑启停；方向 / 颜色复用 Sky 真源，不另立时钟
     const waterFx = postFx.preset === 'vivid';
     const waterTarget = !legacyWater && waterFx ? 1 : 0;
@@ -1742,6 +1779,11 @@ export class GameSession {
           weather: weather.current.kind,
           wave: { phase: coldWave.current.phase, intensity: this.systemParts.coldWaveIntensity() },
         } as never);
+        // 经验条：与生存条同一刷新节拍（等级 / 进度由总经验实时推导）
+        this.hud.setExperience(
+          survival.mode === 'survival' ? survival.level : 0,
+          survival.mode === 'survival' ? survival.levelProgress : 0,
+        );
       }
       const mining =
         this.mode === 'playing' && player.miningProgress !== null && player.miningBlock
