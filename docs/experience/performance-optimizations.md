@@ -291,13 +291,17 @@ const columnKey = (x, z) => {
    - `continentalCache` / `villageCache` 改用 `columnKey` 数值 key；
    - `continentalField` 的 `warped(x,z)` 改为缓存未命中时再算（`base()` 命中大陆场缓存时不再白算
      两次 warp 噪声）；
-   - `stageColumns` 把洞穴噪声的 XZ 域坐标提出 y 循环，并用线性下标步进替代逐格 `idx()` 调用。
+   - `stageColumns` 把洞穴噪声的 XZ 域坐标提出 y 循环，并用线性下标步进替代逐格 `idx()` 调用；
+   - `stageColumns` 洞穴双判据在阈值 `>= 1` 时直接跳过对应噪声求值（噪声输出 ∈ `[-1,1]`，
+     判据必不成立），第一判据命中后短路第二噪声求值（结果逐位一致）。
 3. **噪声**（`src/world/noiseMath.ts` / `src/world/noise.ts`）
    - `makeNoiseFunctions` / `makePeriodicNoiseFunctions` 的 `hash2 / hash3` 改为按轴复用整数置换表
      查表（纯整数查表等价；浮点表达式与 `lerp` 顺序逐字未动，结果逐位一致）；
    - `Noise.planet2 / planet3 / planetFbm2 / planetFbm3 / planetRidged2` 在无限世界
      （`periodX <= 0`）直接调用 JS 实现，跳过 `scalePlanet`。
-4. **光照**（`src/world/light.ts`）
+4. **光照**（`src/world/light.ts` / `src/world/lightColumn.ts`）
+   - `initColumnLight` 天空光列扫描改为 y 外层连续访问（列状态放 256 项小数组），
+     避免按列跨步 256 反复换缓存行；逐列语义与统计上界不变；
    - `initChunk` 邻块边界种子循环合并空值判断（`sl <= 1 && bl <= 1` 直接跳过方块 / 遮光查询）；
    - `runQueue` 内联坐标换算，去掉每个 BFS 节点与 6 个邻居的 `cell()` 对象分配，并新增
      `chunkAtCanonical` 避免重复 `wrapChunk`。
@@ -319,9 +323,9 @@ World 访问热路径（100 万 / 400 万次调用）：
 
 | 场景               | 基线      | 优化后   | 提速  |
 | ------------------ | --------- | -------- | ----- |
-| 16 区块冷启动      | 302.8 ms  | 229.8 ms | 1.32× |
-| 16 区块热路径      | 173.6 ms  | 120.6 ms | 1.44× |
-| 48 区块 World 落地 | 1056.3 ms | 919.4 ms | 1.15× |
+| 16 区块冷启动      | 297.1 ms  | 217.0 ms | 1.37× |
+| 16 区块热路径      | 162.1 ms  | 103.9 ms | 1.56× |
+| 48 区块 World 落地 | 1012.9 ms | 923.3 ms | 1.10× |
 
 绝对数值随机器浮动，以同进程交替的相对提速为判据。
 

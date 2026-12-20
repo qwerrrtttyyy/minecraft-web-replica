@@ -86,35 +86,47 @@ export function initColumnLight(
   const opacity = tables.opacity;
   const emit = tables.emit;
 
-  // 1) 天空光列
+  // 1) 天空光列：按 y 外层自上而下扫描，数据访问连续（按列内层跨步 256 会反复换缓存行）
   let minLitY = H;
   let maxRoof = -1;
   let maxAttenY = -1;
   const layer = CS * CS;
-  for (let lz = 0; lz < CS; lz++) {
-    for (let lx = 0; lx < CS; lx++) {
-      let level = 15;
-      let lowest = H;
-      let attenuated = false;
-      let i = (H - 1) * layer + lz * CS + lx;
-      for (let y = H - 1; y >= 0; y--, i -= layer) {
-        const id = data[i];
-        const cost = id === 0 ? 0 : opacity[id];
-        if (cost >= 16) {
-          if (y > maxRoof) maxRoof = y;
-          break;
-        }
-        level -= cost;
-        if (level <= 0) break;
-        if (!attenuated && level < 15) {
-          attenuated = true;
-          if (y > maxAttenY) maxAttenY = y;
-        }
-        sky[i] = level;
-        lowest = y;
+  const colCount = CS * CS;
+  const level = new Uint8Array(colCount).fill(15);
+  const active = new Uint8Array(colCount).fill(1);
+  const attenuated = new Uint8Array(colCount);
+  const lowest = new Int16Array(colCount).fill(H);
+  let activeCount = colCount;
+  for (let y = H - 1; y >= 0 && activeCount > 0; y--) {
+    const base = y * layer;
+    for (let k = 0; k < colCount; k++) {
+      if (!active[k]) continue;
+      const i = base + k;
+      const id = data[i];
+      const cost = id === 0 ? 0 : opacity[id];
+      if (cost >= 16) {
+        if (y > maxRoof) maxRoof = y;
+        active[k] = 0;
+        activeCount--;
+        continue;
       }
-      if (lowest < minLitY) minLitY = lowest;
+      const next = level[k] - cost;
+      if (next <= 0) {
+        active[k] = 0;
+        activeCount--;
+        continue;
+      }
+      level[k] = next;
+      if (!attenuated[k] && next < 15) {
+        attenuated[k] = 1;
+        if (y > maxAttenY) maxAttenY = y;
+      }
+      sky[i] = next;
+      lowest[k] = y;
     }
+  }
+  for (let k = 0; k < colCount; k++) {
+    if (lowest[k] < minLitY) minLitY = lowest[k];
   }
 
   // 2) 列内天空光种子：只把影子边界放进队列。

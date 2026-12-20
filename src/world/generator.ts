@@ -889,10 +889,20 @@ export class DefaultGenerator implements IWorldGenerator {
             // 否则会形成被海水压住的空气袋（玩家游过突然能呼吸、渲染出现水下空洞）
             const fade = h >= SEA_LEVEL ? smoothstep(minCover, minCover + 5, cover) : 0;
             if (fade > 0 && y > 3 && cover > 3) {
-              const n1 = this.cave.planet3(caveX, y / 11, caveZ, 26);
-              const n2 = this.cave2.planet3(cave2X, y / 13, cave2Z, 16);
-              const tunnel = 1 - Math.abs(n1);
-              if (tunnel > lerp(1.1, 0.905, fade) || n2 > lerp(1.1, 0.6, fade)) id = 0;
+              // 两个判据的阈值都 ≤ 1.1：噪声输出 ∈ [-1,1]，阈值 ≥ 1 时该判据必不成立，
+              // 直接跳过对应噪声求值（结果与原「先算两个再比较」逐位一致）。
+              const tunnelLimit = lerp(1.1, 0.905, fade);
+              const caveLimit = lerp(1.1, 0.6, fade);
+              let carved = false;
+              if (tunnelLimit < 1) {
+                const n1 = this.cave.planet3(caveX, y / 11, caveZ, 26);
+                if (1 - Math.abs(n1) > tunnelLimit) carved = true;
+              }
+              if (!carved && caveLimit < 1) {
+                const n2 = this.cave2.planet3(cave2X, y / 13, cave2Z, 16);
+                if (n2 > caveLimit) carved = true;
+              }
+              if (carved) id = 0;
             }
           } else {
             id = top;
