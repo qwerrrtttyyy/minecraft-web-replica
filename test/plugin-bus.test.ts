@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { PluginBus, type BusStats } from '../src/services/bus/PluginBus';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { type BusStats, PluginBus } from '../src/services/bus/PluginBus';
 
 describe('plugin-bus', () => {
   let bus: PluginBus;
@@ -92,20 +92,20 @@ describe('plugin-bus', () => {
   describe('permission / namespace ownership', () => {
     it('should allow publish in own namespace', () => {
       expect(() => {
-        bus.getView(TEST_OWNER).publish('a:mod', 'a:mod:topic', 1);
+        bus.getView(TEST_OWNER).publish('a:mod:topic', 1);
       }).not.toThrow();
     });
 
     it('should reject publish when topic is not in owner namespace', () => {
       expect(() => {
-        bus.getView(TEST_OWNER).publish('a:mod', 'other:topic', 1);
-      }).toThrow('[命名空间]');
+        bus.getView(TEST_OWNER).publish('other:topic', 1);
+      }).toThrow(/命名空间/);
     });
 
     it('should reject publish when topic ends with colon (a:mod:)', () => {
       expect(() => {
-        bus.getView(TEST_OWNER).publish('a:mod', 'a:mod:', 1);
-      }).toThrow('[命名空间]');
+        bus.getView(TEST_OWNER).publish('a:mod:', 1);
+      }).toThrow(/命名空间/);
     });
 
     it('should allow subscribe on any legal topic', () => {
