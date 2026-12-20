@@ -35,11 +35,13 @@
 ### Task 1: 总线类型与 sync 核心
 
 **Files:**
+
 - Create: `src/services/bus/types.ts`
 - Create: `src/services/bus/PluginBus.ts`
 - Test: `test/plugin-bus.test.ts`（新建）
 
 **Interfaces:**
+
 - Consumes: `ServiceContainer` 的 `Disposable`；无其他服务。
 - Produces（`types.ts`）：
   - `BusChannel = 'sync' | 'frame'`
@@ -86,10 +88,12 @@
 ### Task 2: frame 合并通道与 binary codec 通道
 
 **Files:**
+
 - Modify: `src/services/bus/PluginBus.ts`
 - Test: `test/plugin-bus.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1 的 `PluginBus` / `types.ts`。
 - Produces:
   - `PluginBus.publish` 支持 `{ channel: 'frame', key? }`（默认 key `''`），`flush(): void`。
@@ -119,10 +123,12 @@
 ### Task 3: RPC 请求/响应与取消/清理语义
 
 **Files:**
+
 - Modify: `src/services/bus/PluginBus.ts`
 - Test: `test/plugin-bus.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1/2 的 `PluginBus`、`types.ts`。
 - Produces:
   - `provide<I, O>(owner: string, name: string, handler: (input: I, meta: RpcMeta) => O | Promise<O>): () => void`
@@ -148,6 +154,7 @@
 ### Task 4: `bus:message` 权限与 `ctx.bus` 裁剪视图接入插件体系
 
 **Files:**
+
 - Modify: `src/services/plugins/PluginContext.ts`（新增权限 + `PluginContext.bus: PluginBusView`）
 - Create: `src/services/plugins/busCapabilities.ts`（`BusCapabilities` / token / `BUS_CAPABILITY_PERMISSIONS`）
 - Modify: `src/services/plugins/PluginService.ts`（`scopeServices` 放行与裁剪、ctx 创建 `bus`、teardown 清理）
@@ -155,6 +162,7 @@
 - Test: `test/plugin-bus.test.ts`（`services/index.ts` 的服务创建与导出在 Task 5 接线）
 
 **Interfaces:**
+
 - Consumes: Task 1~3 的 `PluginBus.createScope(owner, allowed)` 与 `PluginBusView`；`PLUGIN_BUS_TOKEN` 定义在 `src/services/bus/PluginBus.ts`（`TOKENS.PluginBus` 是它的别名，避免 `services/index` ↔ `PluginService` 循环依赖）。
 - Produces:
   - `PluginPermission` 联合类型与 `PLUGIN_PERMISSIONS` 增加 `'bus:message'`；`scripts/mod-schema.mjs` 的 `PERMISSIONS` 同步。
@@ -182,6 +190,7 @@
 ### Task 5: 组装根接线、帧驱动与文档/门禁登记
 
 **Files:**
+
 - Modify: `src/services/index.ts`（`TOKENS.PluginBus` / `TOKENS.BusCapabilities`、`createServices` 创建 `PluginBus`、`Services.bus`、导出）
 - Modify: `src/bootstrap/frame.ts`（每帧调度 `flush()`）
 - Modify: `docs/MOD-SYSTEM.md` / `docs/ARCHITECTURE.md` / `docs/features/extension-api.md` / `docs/TESTING.md` / `CHANGELOG.md`（权限计数、测试登记与总线用法）
@@ -191,6 +200,7 @@
 - Test: `test/plugin-bus.test.ts`（补接线相关断言）
 
 **Interfaces:**
+
 - Consumes: Task 4 的 `PluginBus` 服务与 token。
 - Produces: `TOKENS.PluginBus: ServiceToken<PluginBus> = PLUGIN_BUS_TOKEN`、`TOKENS.BusCapabilities = BUS_CAPABILITIES_TOKEN`；`Services` 新增 `bus: PluginBus`；`createServices()` 执行 `const bus = container.provide(TOKENS.PluginBus, new PluginBus());` 并在返回对象包含 `bus`；`registerFrameSystems` 在 `simulate` 阶段末尾（`villageAmbience` priority 10 之后）注册关键层调度槽，**不加 `session.mode` 守卫**，保证标题 / 暂停 / 死亡帧也 flush 且不新增 `setInterval`：
 
@@ -222,5 +232,5 @@ scheduler.add({
   - `npm run check:docs`
   - `npm run typecheck`
   - `npm run lint`
-  预期全部 PASS；`check:ci-suites` 必须确认 `plugin-bus` 已被 CI 阶段执行且不重复。
+    预期全部 PASS；`check:ci-suites` 必须确认 `plugin-bus` 已被 CI 阶段执行且不重复。
 - [ ] **Step 5: Commit** — `git add src/services/index.ts src/services/plugins/PluginService.ts src/bootstrap/frame.ts docs/MOD-SYSTEM.md docs/ARCHITECTURE.md docs/features/extension-api.md docs/TESTING.md CHANGELOG.md package.json scripts/test-suites.mjs test/plugin-bus.test.ts .github/workflows/verify.yml && git commit -m "bus: wire plugin bus into services, frame loop and docs"`（未改动文件不要强行加入）。
