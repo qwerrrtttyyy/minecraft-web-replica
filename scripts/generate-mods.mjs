@@ -7,12 +7,13 @@
  * 静态 import 数组还能让 tree-shaking 与类型检查覆盖到 mod 数据。
  *
  * 生成物**提交进仓库**：可 diff、可 review，CI 用 `check:mods` 校验它与源同步。
- * 幂等：同一输入跑两次输出逐字节相同（mod 按 id 升序，不依赖 `readdir` 顺序）。
+ * 幂等：同一输入跑两次输出逐字节相同（生成顺序按 mod id 升序，不依赖 `readdir` 顺序；
+ * 运行时启用 / 方块 id 分配按 priority 降序、同优先级 id 升序，见 `src/plugins/codeMod.ts`）。
  *
  * 用法：
  *   node scripts/generate-mods.mjs      # = npm run generate:mods（build 前自动执行）
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectBuiltinNames, validateModManifest } from './mod-schema.mjs';
@@ -28,7 +29,7 @@ export const GENERATED_FILE = path.join(root, 'src', 'plugins', 'generated.ts');
  *
  * @param {string} modsDir
  * @param {{ root?: string }} [options]
- * @returns {{ entries: { dir: string, manifest: any }[], errors: string[] }}
+ * @returns {{ entries: { dir: string, manifest: any, entryPath?: string }[], errors: string[] }}
  */
 export function scanMods(modsDir, options = {}) {
   const projectRoot = options.root ?? path.dirname(modsDir);
@@ -55,10 +56,28 @@ export function scanMods(modsDir, options = {}) {
       errors.push(`mods/${dir}/mod.json: JSON 解析失败（${e.message}）`);
       continue;
     }
-    for (const err of validateModManifest(manifest, { expectedId: dir, knownNames })) {
+    const manifestErrors = validateModManifest(manifest, { expectedId: dir, knownNames });
+    for (const err of manifestErrors) {
       errors.push(`mods/${dir}/mod.json → ${err}`);
     }
-    entries.push({ dir, manifest });
+
+    let entryPath;
+    const rawEntry = manifest?.entry;
+    // manifest 已校验过 entry 是合法相对路径时才做文件系统检查（非法路径已由上面报错拦截）
+    if (typeof rawEntry === 'string' && rawEntry.length > 0 && !manifestErrors.some((e) => e.startsWith('entry:'))) {
+      const modDirAbs = path.resolve(modsDir, dir);
+      const resolved = path.resolve(modDirAbs, rawEntry);
+      if (!resolved.startsWith(modDirAbs + path.sep)) {
+        errors.push(`mods/${dir}/mod.json → entry: 路径逃逸出 mod 目录 "${rawEntry}"`);
+      } else if (!existsSync(resolved)) {
+        errors.push(`mods/${dir}/mod.json → entry: 入口文件不存在 "${rawEntry}"`);
+      } else if (!statSync(resolved).isFile()) {
+        errors.push(`mods/${dir}/mod.json → entry: 入口路径不是文件 "${rawEntry}"`);
+      } else {
+        entryPath = rawEntry;
+      }
+    }
+    entries.push(entryPath === undefined ? { dir, manifest } : { dir, manifest, entryPath });
   }
 
   // id 唯一 + 排序稳定（生成的顺序决定 mod 方块 id 的分配顺序，必须与目录枚举顺序无关）
@@ -105,27 +124,62 @@ export function renderModsSource(entries) {
     entries.length === 0
       ? 'export const modManifests: ModManifest[] = [];'
       : `export const modManifests: ModManifest[] = [\n${entries.map((e) => indent(e.manifest)).join(',\n')},\n];`;
+
+  // 只有扫描阶段确认过入口文件合法的 mod 才生成静态 import；序号按 entries 中代码 mod 递增
+  const codeBindings = [];
+  for (const [index, entry] of entries.entries()) {
+    if (typeof entry.entryPath !== 'string' || entry.entryPath.length === 0) continue;
+    const entryWithoutExt = entry.entryPath.replace(/\.ts$/, '').split(/[\\/]/).join('/');
+    const modDir = String(entry.dir).split(/[\\/]/).join('/');
+    codeBindings.push({
+      index,
+      binding: `modEntry${codeBindings.length}`,
+      specifier: `../../mods/${modDir}/${entryWithoutExt}`,
+    });
+  }
+
+  const importLines = [
+    "import type { ModManifest } from '../core/modManifest';",
+    "import type { PluginDefinition } from '../services/plugins';",
+    "import { compileDataMod } from './dataMod';",
+  ];
+  if (codeBindings.length > 0) importLines.push("import { compileCodeMod } from './codeMod';");
+  for (const binding of codeBindings) {
+    importLines.push(`import ${binding.binding} from '${binding.specifier}';`);
+  }
+
+  const modPlugins =
+    codeBindings.length === 0
+      ? 'export const modPlugins: PluginDefinition[] = modManifests.map((m) => compileDataMod(m));'
+      : `export const modPlugins: PluginDefinition[] = modManifests.map((m, index) => {
+  switch (index) {
+${codeBindings
+  .map((binding) => `    case ${binding.index}:\n      return compileCodeMod(m, ${binding.binding});`)
+  .join('\n')}
+    default:
+      return compileDataMod(m);
+  }
+});`;
+
   return `/**
  * 此文件由 scripts/generate-mods.mjs 生成，请勿手工编辑。
  *
- * 源：mods/<modid>/mod.json（按 mod id 升序；顺序即 mod 方块 id 的分配顺序）
+ * 源：mods/<modid>/mod.json（生成顺序按 mod id 升序；运行时启用 / 方块 id 分配按 priority 降序、同优先级 id 升序）
  * 重新生成：npm run generate:mods（npm run build 前由 prebuild 自动执行）
  * 校验：npm run check:mods（生成物与源不同步即失败）
  *
  * 本文件不参与 biome 格式检查：内容是 JSON 序列化结果，格式化只会让 diff 变噪声。
  */
-import type { ModManifest } from '../core/modManifest';
-import type { PluginDefinition } from '../services/plugins';
-import { compileDataMod } from './dataMod';
+${importLines.join('\n')}
 
-/** 构建期扫描到的数据 mod 声明 */
+/** 构建期扫描到的 mod 声明 */
 ${body}
 
 /**
- * 供组装根注册的插件定义：setup 由 compileDataMod 按
- * tile → block → 配方 → 熔炼 → 燃料 → 食物 → 可燃表 的固定顺序合成。
+ * 供组装根注册的插件定义：代码 mod 由 compileCodeMod 合并声明数据与入口 setup，
+ * 其余由 compileDataMod 按 tile → block → 配方 → 熔炼 → 燃料 → 食物 → 可燃表 的固定顺序合成。
  */
-export const modPlugins: PluginDefinition[] = modManifests.map((m) => compileDataMod(m));
+${modPlugins}
 `;
 }
 

@@ -5,7 +5,12 @@
  * a. manifest 新字段（entry / dependencies / optionalDependencies / priority /
  *    timeoutMs / capabilities）的 TS 校验与 scripts/mod-schema.mjs 镜像一致
  */
-import { describe, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { validateModEntryImports, validateMods } from '../scripts/check-mods.mjs';
+import { generateModsSource } from '../scripts/generate-mods.mjs';
 import { PERMISSIONS as PERMISSIONS_JS, validateModManifest as validateModManifestJs } from '../scripts/mod-schema.mjs';
 import type { CraftAPI } from '../src/api/CraftAPI';
 import { type ModManifest, validateModManifest } from '../src/core/modManifest';
@@ -358,5 +363,176 @@ describe('c. 权限裁剪与失败隔离', () => {
     expect(ps.get('bad')!.state).toBe('failed');
     expect(disposed).toBe(true);
     expect(ps.get('good')!.state).toBe('enabled');
+  });
+});
+
+const tempDirs: string[] = [];
+
+function makeProject(files: Record<string, string> = {}): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'mc-code-mod-'));
+  tempDirs.push(dir);
+  for (const [rel, content] of Object.entries(files)) {
+    const target = path.join(dir, rel);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, content, 'utf8');
+  }
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true });
+});
+
+const PROBE_MANIFEST = { id: 'probe', name: 'Probe', entry: 'src/index.ts' };
+const VALID_ENTRY_SOURCE = `import type { ModCode } from '../../../src/plugins/modApi';
+export default { setup() {} } satisfies ModCode;
+`;
+
+describe('d. 生成器静态 import 与入口边界', () => {
+  it('合法 entry 生成静态 import、幂等，validateMods 检测同步', () => {
+    const dir = makeProject({
+      'mods/probe/mod.json': JSON.stringify(PROBE_MANIFEST, null, 2),
+      'mods/probe/src/index.ts': VALID_ENTRY_SOURCE,
+      'src/plugins/modApi.ts': 'export interface ModCode { setup(): void | (() => void) }\n',
+    });
+    const modsDir = path.join(dir, 'mods');
+    const first = generateModsSource(modsDir, { root: dir });
+    expect(first.errors).toEqual([]);
+    expect(first.source).toContain("import modEntry0 from '../../mods/probe/src/index';");
+    expect(first.source).toContain('compileCodeMod(m, modEntry0)');
+    expect(first.source).toContain('运行时启用 / 方块 id 分配按 priority 降序、同优先级 id 升序');
+    const second = generateModsSource(modsDir, { root: dir });
+    expect(second.source).toBe(first.source);
+
+    const generated = path.join(dir, 'src', 'plugins', 'generated.ts');
+    writeFileSync(generated, first.source, 'utf8');
+    expect(validateMods(modsDir, { root: dir })).toEqual([]);
+
+    writeFileSync(generated, `${first.source}\n// 手改\n`, 'utf8');
+    expect(validateMods(modsDir, { root: dir }).some((e: string) => e.includes('不同步'))).toBe(true);
+  });
+
+  it('多条代码 mod 按 entries 顺序递增编号，数据 mod 回退 compileDataMod', () => {
+    const dir = makeProject({
+      'mods/a_data/mod.json': JSON.stringify({ id: 'a_data', name: 'A' }),
+      'mods/b_code/mod.json': JSON.stringify({ id: 'b_code', name: 'B', entry: 'src/entry.ts' }),
+      'mods/b_code/src/entry.ts': "import type { ModCode } from '../../../src/plugins/modApi';\n",
+      'mods/c_code/mod.json': JSON.stringify({ id: 'c_code', name: 'C', entry: 'index.ts' }),
+      'mods/c_code/index.ts': "import type { ModCode } from '../../src/plugins/modApi';\n",
+      'src/plugins/modApi.ts': 'export interface ModCode {}\n',
+    });
+    const { source, errors } = generateModsSource(path.join(dir, 'mods'), { root: dir });
+    expect(errors).toEqual([]);
+    expect(source).toContain("import modEntry0 from '../../mods/b_code/src/entry';");
+    expect(source).toContain("import modEntry1 from '../../mods/c_code/index';");
+    expect(source.indexOf('modEntry0')).toBeLessThan(source.indexOf('modEntry1'));
+    expect(source).toContain('compileCodeMod(m, modEntry0)');
+    expect(source).toContain('compileCodeMod(m, modEntry1)');
+    expect(source).toContain('compileDataMod(m)');
+    expect(source).not.toContain('import modEntry2');
+  });
+
+  it('非法 / 缺失 / 目录 entry 扫描报错且不生成 modEntry import', () => {
+    const cases: { label: string; entry: string; setup?: (dir: string) => void }[] = [
+      { label: '路径逃逸', entry: '../escape.ts' },
+      { label: '非 .ts', entry: 'index.js' },
+      { label: '无扩展名', entry: 'index' },
+      { label: '绝对路径', entry: '/abs.ts' },
+      { label: '空白路径', entry: 'a b.ts' },
+      { label: '文件不存在', entry: 'src/missing.ts' },
+      {
+        label: '指向目录',
+        entry: 'dir.ts',
+        setup: (dir) => mkdirSync(path.join(dir, 'mods', 'probe', 'dir.ts'), { recursive: true }),
+      },
+    ];
+    for (const c of cases) {
+      const dir = makeProject({
+        'mods/probe/mod.json': JSON.stringify({ id: 'probe', name: 'Probe', entry: c.entry }),
+        'src/plugins/modApi.ts': 'export interface ModCode {}\n',
+      });
+      c.setup?.(dir);
+      const modsDir = path.join(dir, 'mods');
+      const { source, errors, entries } = generateModsSource(modsDir, { root: dir });
+      expect(errors.length, `${c.label} 应报错`).toBeGreaterThan(0);
+      expect(entries[0].entryPath, `${c.label} 不应记录 entryPath`).toBeUndefined();
+      expect(source, `${c.label} 不应生成 modEntry`).not.toContain('modEntry');
+      writeFileSync(path.join(dir, 'src', 'plugins', 'generated.ts'), source, 'utf8');
+      const validateErrors = validateMods(modsDir, { root: dir });
+      expect(validateErrors.length, `${c.label} validateMods 应报错`).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('e. validateModEntryImports 边界扫描', () => {
+  const entryRel = 'mods/probe/src/index.ts';
+  const writeEntry = (dir: string, source: string) => {
+    const file = path.join(dir, entryRel);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, source, 'utf8');
+    return file;
+  };
+
+  it('允许解析到 src/plugins/modApi 的 import type（无扩展名 / .ts / .tsx）', () => {
+    const dir = makeProject();
+    const file = writeEntry(dir, VALID_ENTRY_SOURCE);
+    expect(validateModEntryImports(file, dir)).toEqual([]);
+    writeFileSync(file, "import type { ModCode } from '../../../src/plugins/modApi.ts';\n", 'utf8');
+    expect(validateModEntryImports(file, dir)).toEqual([]);
+    writeFileSync(file, "import type { ModCode } from '../../../src/plugins/modApi.tsx';\n", 'utf8');
+    expect(validateModEntryImports(file, dir)).toEqual([]);
+  });
+
+  it('解析到其它路径 / 非相对路径都报错', () => {
+    const dir = makeProject();
+    const file = writeEntry(dir, "import type { ModCode } from '../../../../src/plugins/modApi';\n");
+    expect(validateModEntryImports(file, dir).length).toBeGreaterThan(0);
+    writeFileSync(file, "import type { ModCode } from '../../../src/plugins/modApiX';\n", 'utf8');
+    expect(validateModEntryImports(file, dir).length).toBeGreaterThan(0);
+  });
+
+  it('坏样本逐条报错', () => {
+    const dir = makeProject();
+    const file = writeEntry(dir, '');
+    const badSamples: [string, string, string][] = [
+      ['其它源码 import', "import { x } from '../../../src/world/blocks';", 'import'],
+      ['三方包 import type', "import type { X } from 'three';", 'modApi'],
+      ['副作用导入', "import '../../../src/plugins/modApi';", '副作用'],
+      ['花括号 type 说明符', "import { type ModCode } from '../../../src/plugins/modApi';", 'import type'],
+      ['export ... from', "export type { X } from '../../../src/plugins/modApi';", 'export'],
+      ['动态 import', "const x = import('../../../src/world/blocks');", '动态 import'],
+      ['require', "const y = require('fs');", 'require'],
+      ['默认导入', "import ModCode from '../../../src/plugins/modApi';", 'import type'],
+      ['错误深度', "import type { ModCode } from '../../../../src/plugins/modApi';", 'modApi'],
+    ];
+    for (const [label, source, needle] of badSamples) {
+      writeFileSync(file, source, 'utf8');
+      const errors = validateModEntryImports(file, dir);
+      expect(errors.length, `${label} 应报错`).toBeGreaterThan(0);
+      expect(errors.join('\n'), `${label} 错误信息`).toContain(needle);
+    }
+  });
+
+  it('注释、字符串、模板字符串中的 import( / require( 不误报，import.meta 不报', () => {
+    const dir = makeProject();
+    const file = writeEntry(
+      dir,
+      `// import('x')
+/* require('fs') */
+import type { ModCode } from '../../../src/plugins/modApi';
+const a = "require('fs')";
+const b = 'import("x")';
+const c = \`require('tpl') import('tpl')\`;
+const meta = import.meta.url;
+export default {} as ModCode;
+`,
+    );
+    expect(validateModEntryImports(file, dir)).toEqual([]);
+  });
+
+  it('读取失败返回错误串', () => {
+    const dir = makeProject();
+    const errors = validateModEntryImports(path.join(dir, 'mods/probe/src/missing.ts'), dir);
+    expect(errors.length).toBeGreaterThan(0);
   });
 });

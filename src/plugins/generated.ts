@@ -1,7 +1,7 @@
 /**
  * 此文件由 scripts/generate-mods.mjs 生成，请勿手工编辑。
  *
- * 源：mods/<modid>/mod.json（按 mod id 升序；顺序即 mod 方块 id 的分配顺序）
+ * 源：mods/<modid>/mod.json（生成顺序按 mod id 升序；运行时启用 / 方块 id 分配按 priority 降序、同优先级 id 升序）
  * 重新生成：npm run generate:mods（npm run build 前由 prebuild 自动执行）
  * 校验：npm run check:mods（生成物与源不同步即失败）
  *
@@ -11,7 +11,7 @@ import type { ModManifest } from '../core/modManifest';
 import type { PluginDefinition } from '../services/plugins';
 import { compileDataMod } from './dataMod';
 
-/** 构建期扫描到的数据 mod 声明 */
+/** 构建期扫描到的 mod 声明 */
 export const modManifests: ModManifest[] = [
   {
     "id": "demo",
@@ -94,7 +94,7 @@ export const modManifests: ModManifest[] = [
 ];
 
 /**
- * 供组装根注册的插件定义：setup 由 compileDataMod 按
- * tile → block → 配方 → 熔炼 → 燃料 → 食物 → 可燃表 的固定顺序合成。
+ * 供组装根注册的插件定义：代码 mod 由 compileCodeMod 合并声明数据与入口 setup，
+ * 其余由 compileDataMod 按 tile → block → 配方 → 熔炼 → 燃料 → 食物 → 可燃表 的固定顺序合成。
  */
 export const modPlugins: PluginDefinition[] = modManifests.map((m) => compileDataMod(m));
