@@ -4,6 +4,52 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [1.6.10-alpha.2] 联机 QoS 与光照 Worker 化 - 2026-12-19
+
+### 内容更新：联机 MP-NG（QoS 双通道 + AOI 兴趣域 + 多访客握手闭环）
+
+- **出站通道 QoS 双轨**：可靠通道（编辑 / 控制 / 补发，有序）+ 实时通道 `live`（位置帧 / 实体位移，无序、`maxRetransmits: 0`）。
+  按消息类别路由（`critical` / `resync` → 可靠，`position` / `entity` → `live`），实时拥塞只丢最新低价值帧、**不退回可靠通道**，
+  避免位置流把编辑流一起堵住。
+- **出站预算与背压**：per-peer 出站预算（1s / 64KiB）+ `bufferedAmount` 水位；可靠通道背压不丢帧，
+  通道未开通时进本地队列（FIFO、溢出丢最旧、`requeue` 保序）。
+- **AOI 兴趣域**：默认半径 64（可配），位置帧与实体位移按收件人水平距离裁剪；生成 / 移除保持全局可见，
+  收件人位置未知（`null`）时不裁剪。
+- **多访客握手闭环**：修掉既有握手死锁——访客 `joinRoom` 先举手（空占位带 tag），宿主建命名 PC；
+  首个命名 peer 建立时预建的 `DEFAULT_PEER` 通道退役；访客只接受发给本端 tag 的信令。
+  ICE 候选早于远端描述时缓存、描述就位后补投；重复投递的 `offer` / `answer` 幂等短路；
+  `kick` / 掉线清理 produced 桶，非本端信令忽略并计数。
+- 主动方按 `[live, edits]` 顺序创建数据通道，兼容旧 polite 端 attach 契约；不支持 `sendOn` 的传输实现
+  按既有约定**退回可靠通道**（`NetChannel` 契约），新旧端仍可互通。
+
+### 性能：光照初始化的列内计算搬进生成 Worker
+
+- 新增 `src/world/lightColumn.ts`（纯函数 `initColumnLight`）：天空光列、列内影子边界种子、方块光种子；
+  主线程与生成 Worker 共用同一份实现，数值不会走偏。
+- 生成 Worker 生成完地形后**就地**算列内光照，`sky` / `block` / 两个种子数组随 `genResult` 零拷贝转移回传；
+  `LightEngine.initChunk(chunk, pre?)` 有预计算就直接装填，主线程只保留跨块三步
+  （本块四条边天空光种子、高层边界种子、邻块边界种子、BFS + flush）。
+- 存在玩家编辑差分或 `worldgen:column` 扩展点改写时整段放弃预计算、退回主线程重算
+  （列内容变了，预计算必然失效）；预计算命中率随编辑密度下降，属正确性优先的取舍。
+- `Chunk` 新增只读列视图 `blockColumn()` 与 `loadLight(preserve)`；`ChunkManager.genConfig` 携带光照表
+  （与 `LightEngine` 同一构建函数产出、`invalidateConfig` 后重建），新增诊断计数 `preLightColumnCount`。
+- 主线程 **0.692 → 0.289 ms/列（−58.2%，38 列冷启动 −15.3 ms）**；Worker 侧新增 0.365 ms/列，
+  消息多转移 128KB/列但为零拷贝；与「整列直供」方案相比不引入 Worker 侧列缓存、不放大拷贝量。
+
+### 兼容性
+
+- **存档格式不变、0 新增方块 id / 纹理 tile / 运行时依赖**；内置方块仍 328 种（最大 id 364），mod 分配器起点仍 365。
+- **协议帧格式未变**（`PROTOCOL_VERSION` 仍为 9，`PLUGIN_API_VERSION` 仍 2.1.0，`RELEASE` 仍 `v1`）；
+  无 `sendOn` 的传输实现退回可靠通道，新旧端互通。
+- 光照**逐格等价**：预计算路径与主线程路径差异 0 格，画面无变化（视觉回归 34/34）。
+
+### 验证
+
+- `test:light` 新增断言：带天窗屋顶必产列内天空光种子、光源方块必产方块光种子、预计算路径与主线程路径逐格等价。
+- 新增 `test/multiplayer-channel-qos`（通道路由 / 背压 / 队列保序）、`test/multiplayer-aoi`
+  （兴趣域边界 / 定向投递）、`test/multiplayer-room`（多访客握手 / 掉线清理）三组纯逻辑回归。
+- 版本三处同步（`src/core/version.ts` / `package.json` / README）并同 commit 更新断言，`check:version` 绿。
+
 ## [1.6.10-alpha.1] 心智觉醒（实体 AI 全面升级） - 2026-12-18
 
 ### 内容更新：实体 AI 全面升级

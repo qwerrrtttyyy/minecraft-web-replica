@@ -1,7 +1,7 @@
 {
   "name": "minecraft-ts",
   "private": true,
-  "version": "1.6.10-alpha.1",
+  "version": "1.6.10-alpha.2",
   "type": "module",
   "description": "TypeScript + three.js \u7684 Minecraft \u57fa\u7840\u590d\u523b\uff08\u4f53\u7d20\u5f15\u64ce\uff09\u00b7 \u670d\u52a1\u5316\u67b6\u6784",
   "scripts": {
