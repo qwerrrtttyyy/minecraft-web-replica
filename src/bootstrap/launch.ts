@@ -40,6 +40,11 @@ export interface LaunchState {
   settings: Options;
   /** ?water=legacy 强制旧水面（对照用） */
   legacyWater: boolean;
+  /**
+   * 高度场光线追踪太阳阴影：`auto` = 桌面且非软件光栅器时开启、移动端关闭；
+   * `?rt=off` / `?rt=on` 双向强制（对照与截图用）。
+   */
+  sunShadows: 'auto' | 'on' | 'off';
   /** ?lighting=float2 关闭打包光照 */
   packedLighting: boolean;
   /** ?post=off|vanilla|vivid 覆盖画质预设（不写入 localStorage） */
@@ -197,6 +202,10 @@ export async function resolveLaunch(input: LaunchInput): Promise<LaunchState> {
   // 水面升级跟随灵动视效档；?water=legacy 强制旧水面（对照用）
   const legacyWater = qs.get('water') === 'legacy';
   const packedLighting = qs.get('lighting') !== 'float2';
+  // 光线追踪太阳阴影：每像素 6 次高度图取样，移动端 / 软件光栅器默认关（fill-rate 敏感），
+  // ?rt=on / ?rt=off 可双向强制，便于同页 A/B 对照。
+  const rtParam = qs.get('rt');
+  const sunShadows: 'auto' | 'on' | 'off' = rtParam === 'off' ? 'off' : rtParam === 'on' ? 'on' : 'auto';
 
   // v1.7 地形生成更新：世界类型 / 地形生成方式随世界创建页选择，并写入存档；
   // 旧档缺省「默认世界 + 经典高度场」，实验性密度开关只作为未指定时的默认值。
@@ -246,6 +255,7 @@ export async function resolveLaunch(input: LaunchInput): Promise<LaunchState> {
     settings,
     legacyWater,
     packedLighting,
+    sunShadows,
     urlPostFxOverride,
     rawHotbar,
     rawHotbarSlot: saved?.slot ?? 0,

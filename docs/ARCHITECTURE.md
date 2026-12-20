@@ -751,6 +751,14 @@ v1.6.7-alpha.2 曾以独立第四档 `cinematic`（焕然视效）交付整体�
 - **验证**：`test:post-fx-logic` 断言档位恰为三档、无独立 cinematic、`vivid` 辉光 / 对比强于
   `vanilla`、太阳投影输入不污染 mood；`test:atmosphere` 断言关键帧 / 雾 / 光比的纯逻辑；
   画面类改动为受控实验，同页 AB 对照见 [EXPERIMENTS.md](EXPERIMENTS.md)（`test:experiment`）。
+- **光线追踪太阳阴影**（`src/world/sunShadows.ts`）：体素地表是 2.5D（一列只有一个顶面高度决定
+  上方是否被遮挡），因此不做全路径追踪 / 屏幕空间阴影，而是把玩家周围 160×160 格的地表最高方块
+  烘成一张 8 位 `DataTexture`，在区块 shader（`ChunkManager.injectLight`）里沿太阳方向做 6 步
+  几何步进的 ray march（2 → 2×1.7⁵ ≈ 28 格），命中高度即判遮蔽。命中只压暗**天空光**分量并褪掉
+  太阳染色（日落时受光偏暖 / 背光偏冷），方块光不受影响；高度场由 `session.updateUiFrame` 按
+  1 秒 / 移动 8 格节流重建（只改 uniform，不重网格化），液体与十字面植物不投影。
+  `?rt=off` 让 shader 不注入阴影指令；`auto` 档在移动端与软件光栅器（SwiftShader / llvmpipe）上关闭，
+  `?rt=on` 可强制开启。
 
 ### 8.13 3D 密度场优化与设置页现代化（v1.6.7-alpha.3）
 

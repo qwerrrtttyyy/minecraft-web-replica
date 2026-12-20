@@ -198,6 +198,12 @@ export const SUITES = [
     cmd: 'npm run test:atmosphere',
     label: '大气模型：天空关键帧 / 雾区间 / 昼夜光比 / 月光',
   },
+  {
+    id: 'sun-shadows',
+    group: 'content',
+    cmd: 'npm run test:sun-shadows',
+    label: '高度场光线追踪太阳阴影：列顶面扫描 / 越过区块接缝 / 阴影几何 / 昼夜门控',
+  },
   { id: 'structure', group: 'content', cmd: 'npm run test:structure', label: '静态结构 21 项' },
   { id: 'photo', group: 'content', cmd: 'npm run test:photo', label: '摄影模式 50 项' },
 

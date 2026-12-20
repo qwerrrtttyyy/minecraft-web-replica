@@ -33,6 +33,7 @@ import { clearTransientWrites, eruptionWrites, type GeoWrite, quakeWrites, tsuna
 import type { GeoPhase } from '../world/geology';
 import { isPaintingsSave, type PaintingStore } from '../world/paintings';
 import { normalizeWorldDescriptor, type WorldDescriptor } from '../world/planet';
+import { sunShadowStrength } from '../world/sunShadows';
 import type { WeatherKind } from '../world/weather';
 import type { BaseParts } from './base';
 import { createDiagnostics, type DiagnosticsBundle } from './diagnostics';
@@ -95,6 +96,10 @@ export class GameSession {
   private wasUnderwater = false;
   private hudStatsAcc = 0;
   private hudMiningAcc = 0;
+  /** 太阳阴影高度场的重建节流：累计秒数与上次重建时的玩家位置 */
+  private shadowAcc = 0;
+  private shadowCenterX = Number.POSITIVE_INFINITY;
+  private shadowCenterZ = Number.POSITIVE_INFINITY;
   private lastMiningStage = -1;
   private lastCrackKey = '';
   private paletteReturn: 'game' | 'menu' = 'game';
@@ -1700,6 +1705,24 @@ export class GameSession {
     const daylight = sky.lightBase * weather.darknessFactor();
     chunks.lightUniform.value = daylight;
     chunks.sunTint.value.copy(sky.sunTint);
+    // 高度场光线追踪太阳阴影：方向与强度每帧跟随太阳，高度场本身按 1s / 移动 8 格重建。
+    // 太阳贴近地平线时高度场误差会被放大成长条纹，强度按高度角淡入（见 sunShadows.ts）。
+    const shadowUniforms = chunks.sunShadowUniforms;
+    if (shadowUniforms) {
+      sky.sunDirection(shadowUniforms.uShadowSunDir.value);
+      shadowUniforms.uShadowStrength.value = sunShadowStrength(shadowUniforms.uShadowSunDir.value.y, daylight);
+      const shadowX = player.pos.x;
+      const shadowZ = player.pos.z;
+      this.shadowAcc += dt;
+      const moved = Math.hypot(shadowX - this.shadowCenterX, shadowZ - this.shadowCenterZ);
+      const shadowActive = this.mode === 'playing' || this.mode === 'paused' || this.mode === 'dead';
+      if (shadowActive && (this.shadowAcc >= 1 || moved >= 8)) {
+        this.shadowAcc = 0;
+        this.shadowCenterX = shadowX;
+        this.shadowCenterZ = shadowZ;
+        chunks.updateSunShadows(shadowX, shadowZ);
+      }
+    }
     // 灵动视效水面：随档位平滑启停；方向 / 颜色复用 Sky 真源，不另立时钟
     const waterFx = postFx.preset === 'vivid';
     const waterTarget = !legacyWater && waterFx ? 1 : 0;

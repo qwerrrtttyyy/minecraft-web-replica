@@ -17,6 +17,24 @@ import type { BaseParts } from './base';
 import type { BootstrapCtx } from './ctx';
 import type { LaunchState } from './launch';
 
+/**
+ * 是否跑在软件光栅器上（SwiftShader / llvmpipe / softpipe）。
+ *
+ * 高度场光线追踪阴影是每像素 6 次纹理取样的填充率型效果：真实 GPU 可以忽略不计，
+ * 但软件光栅器在 1280×760 上会被拖慢到影响帧预算。auto 档据此自动关闭，
+ * `?rt=on` 仍可强制开启（对照 / 截图）。
+ */
+function isSoftwareRenderer(renderer: { getContext(): WebGLRenderingContext | WebGL2RenderingContext }): boolean {
+  try {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+  } catch {
+    return false;
+  }
+}
+
 export interface WorldParts {
   registry: BlockRegistry;
   generator: DefaultGenerator;
@@ -78,6 +96,13 @@ export function buildWorld(ctx: BootstrapCtx, base: BaseParts, launch: LaunchSta
     minResidencySec: perfProfile === 'off' ? 10 : undefined,
     applyBudgetMs: perfProfile === 'off' ? 0 : undefined,
     transparentSortIntervalSec: perfProfile === 'off' ? 0.1 : undefined,
+    // 高度场光线追踪太阳阴影：auto 时桌面开、移动端与软件光栅器关，?rt=on|off 强制覆盖
+    sunShadows:
+      launch.sunShadows === 'off'
+        ? false
+        : launch.sunShadows === 'on'
+          ? true
+          : !isMobile && !isSoftwareRenderer(engine.renderer),
     camera: engine.camera,
   });
   // 开发者设置：网格化线程（URL 调试参数优先，其次才看设置页）

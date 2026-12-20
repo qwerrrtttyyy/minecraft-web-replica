@@ -33,6 +33,15 @@ import {
   type SnapshotBuffers,
   type WorkerResponse,
 } from './meshTypes';
+import {
+  SHADOW_DARKEN,
+  SHADOW_MARCH_STEPS,
+  SHADOW_SOFTNESS,
+  SHADOW_START_DIST,
+  SHADOW_STEP_GROWTH,
+  SunShadowField,
+  type SunShadowUniforms,
+} from './sunShadows';
 import { installTiledAtlas } from './tiledAtlas';
 import { createWorkerPool } from './workerPool';
 import type { World } from './world';
@@ -146,6 +155,11 @@ export interface ChunkManagerOptions {
   applyBudgetMs?: number;
   /** 透明排序节流（秒），默认 0.25；?perf=off 用 0.1 恢复旧行为 */
   transparentSortIntervalSec?: number;
+  /**
+   * 高度场光线追踪太阳阴影（默认开）。关闭时为 null：shader 不注入任何阴影指令，
+   * 与 v1.6.10 的亮度逐像素一致（?rt=off 对照 / 移动端默认关闭）。
+   */
+  sunShadows?: boolean;
 }
 
 /**
@@ -242,18 +256,60 @@ function injectLegacyEmissive(shader: ChunkShader) {
     );
 }
 
+/**
+ * 高度场光线追踪太阳阴影（GLSL 侧）。
+ *
+ * 与 `src/world/sunShadows.ts` 的 `sunShadowOccupancy` 逐行对应：沿太阳方向
+ * 几何步进（近密远疏），用 8 位高度图（1 texel = 1 格的地表顶面）判断遮挡，
+ * 命中即返回 0~1 的遮蔽量。数值常量从 TS 侧注入，避免两处各写一份。
+ */
+const SUN_SHADOW_GLSL = /* glsl */ `
+uniform sampler2D uShadowTex;
+uniform vec2 uShadowOrigin;
+uniform float uShadowSpan;
+uniform vec3 uShadowSunDir;
+uniform float uShadowStrength;
+float sunShadowAt(vec3 wp) {
+  if (uShadowStrength < 0.002) return 0.0;
+  vec2 uv = (wp.xz - uShadowOrigin) / uShadowSpan;
+  // 场外无遮挡：边界 6% 内淡出，避免地图边缘出现方形硬边
+  float edge = smoothstep(0.0, 0.06, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+  float t = ${SHADOW_START_DIST.toFixed(1)};
+  float occ = 0.0;
+  for (int i = 0; i < ${SHADOW_MARCH_STEPS}; i++) {
+    vec3 sp = wp + uShadowSunDir * t;
+    float h = texture2D(uShadowTex, clamp((sp.xz - uShadowOrigin) / uShadowSpan, 0.0, 1.0)).r * 255.0;
+    occ = max(occ, smoothstep(0.0, ${SHADOW_SOFTNESS.toFixed(1)}, h - sp.y));
+    if (occ > 0.99) break;
+    t *= ${SHADOW_STEP_GROWTH.toFixed(1)};
+  }
+  return occ * edge * uShadowStrength;
+}
+`;
+
 function injectLight(
   shader: ChunkShader,
   daylight: { value: number },
   sunTint: { value: THREE.Color },
   packed: boolean,
+  shadows: SunShadowUniforms | null = null,
 ) {
   shader.uniforms.uDaylight = daylight;
   shader.uniforms.uSunTint = sunTint;
+  if (shadows) Object.assign(shader.uniforms, shadows);
   const decl = packed ? 'attribute float aLight;' : 'attribute vec2 aLight;';
   const assign = packed
     ? 'float lp = floor(aLight + 0.5);\n\tvLight = vec2(floor(lp / 16.0), mod(lp, 16.0)) / 15.0;'
     : 'vLight = aLight;';
+  // 阴影只在启用时进入 shader：关闭后不产生任何额外指令（?rt=off）
+  // 阴影里不只是变暗，还要褪掉太阳染色（日落时受光偏暖、背光偏冷），
+  // 只靠压暗会显得像「脏」，加上色相分离才有真正的受光 / 背光对比。
+  const shadowOcc = shadows ? 'float shadowOcc = sunShadowAt(vFolPos);\n    ' : '';
+  const skyLightExpr = shadows ? 'mix(skyTint * uSunTint, skyTint, shadowOcc)' : 'skyTint * uSunTint';
+  const shadowLit = shadows
+    ? `    // 光线追踪太阳阴影：只压暗天空光分量，方块光（火把）在阴影里照常发亮
+    lit = max(skyPart * (1.0 - ${SHADOW_DARKEN.toFixed(2)} * shadowOcc), vLight.y);`
+    : '';
   shader.vertexShader =
     `${decl}\nattribute float aTint;\nattribute float aShade;\nvarying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\n` +
     shader.vertexShader.replace(
@@ -263,6 +319,7 @@ function injectLight(
   shader.fragmentShader =
     'varying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\n' +
     FOLIAGE_GLSL +
+    (shadows ? SUN_SHADOW_GLSL : '') +
     shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
@@ -286,7 +343,8 @@ function injectLight(
     vec3 skyTint = mix(vec3(0.56, 0.65, 0.94), vec3(1.0), clamp(uDaylight * 1.35, 0.0, 1.0));
     // 方块光（火把 / 岩浆）夜里偏暖、白天回到中性，与冷色月光形成色相对比
     vec3 blockTint = mix(vec3(1.10, 0.97, 0.82), vec3(1.0), clamp(uDaylight * 1.1, 0.0, 1.0));
-    vec3 lightTint = mix(skyTint * uSunTint, blockTint, blockLit);
+    ${shadowOcc}vec3 lightTint = mix(${skyLightExpr}, blockTint, blockLit);
+${shadowLit}
     // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
     diffuseColor.rgb *= mix(vShade * (0.07 + 0.93 * lit) * lightTint, vec3(vShade), unlit);
     // 群系染色只对极少数据量的植被像素生效：石头 / 泥土 / 木头等像素整块跳过
@@ -449,6 +507,11 @@ export class ChunkManager implements System {
   readonly lightUniform = { value: 1 };
   /** 太阳颜色，日出/日落时给天空光染色 */
   readonly sunTint = { value: new THREE.Color(1, 1, 1) };
+  /** 高度场太阳阴影；null = 未启用（shader 不含阴影分支） */
+  readonly sunShadows: SunShadowField | null;
+  readonly sunShadowUniforms: SunShadowUniforms | null;
+  /** 阳光遮挡判定：液体与十字面植物不投影（见 sunShadows.ts） */
+  private readonly shadowOccluder: (id: number) => boolean;
   private waterTime = { value: 0 };
   /**
    * 灵动视效水面 uniforms：uVivid 由 main 按档位平滑写入（0 = 与旧水面逐像素一致），
@@ -572,6 +635,12 @@ export class ChunkManager implements System {
     this.applyBudgetMs = options.applyBudgetMs ?? (this.mobileMode ? APPLY_BUDGET_MOBILE_MS : APPLY_BUDGET_DESKTOP_MS);
     this.sortIntervalSec = options.transparentSortIntervalSec ?? 0.25;
     this.camera = options.camera ?? null;
+    this.sunShadows = options.sunShadows === false ? null : new SunShadowField();
+    this.sunShadowUniforms = this.sunShadows?.uniforms ?? null;
+    // 水 / 岩浆不投影（否则水下与熔岩上方会整体压暗），十字面植物同理
+    const noShadow = new Set<number>();
+    for (const b of world.registry.all()) if (b.liquid || b.shape === 'cross') noShadow.add(b.id);
+    this.shadowOccluder = (id) => id !== 0 && !noShadow.has(id);
     this.materials = {
       // 明暗走 aShade 单分量，不再需要 vertexColors
       opaque: new THREE.MeshBasicMaterial({ map: atlas.texture, alphaTest: 0.5 }),
@@ -594,17 +663,19 @@ export class ChunkManager implements System {
         side: THREE.DoubleSide,
       }),
     };
-    // 不透明 / 半透明通道：烘焙光照 + 昼夜天空光
+    // 不透明 / 半透明通道：烘焙光照 + 昼夜天空光（+ 高度场太阳阴影）
+    const shadowKey = this.sunShadowUniforms ? '-sunshadow' : '';
     for (const mat of [this.materials.opaque, this.materials.transparent]) {
-      mat.onBeforeCompile = (shader) => injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption);
-      mat.customProgramCacheKey = () => `light-${this.packedLightingOption ? 'packed8' : 'float2'}`;
+      mat.onBeforeCompile = (shader) =>
+        injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption, this.sunShadowUniforms);
+      mat.customProgramCacheKey = () => `light-${this.packedLightingOption ? 'packed8' : 'float2'}${shadowKey}`;
     }
     // 水面：光照 + 世界坐标驱动的微波动画（跨区块连续）
     this.materials.water.customProgramCacheKey = () =>
-      `light-${this.packedLightingOption ? 'packed8' : 'float2'}-vivid`;
+      `light-${this.packedLightingOption ? 'packed8' : 'float2'}-vivid${shadowKey}`;
     this.materials.water.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.waterTime;
-      injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption);
+      injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption, this.sunShadowUniforms);
       shader.vertexShader =
         'uniform float uTime;\n' +
         shader.vertexShader.replace(
@@ -1552,6 +1623,31 @@ export class ChunkManager implements System {
   /** 是否推进「游玩时间」：由主循环在 playing 帧置真，暂停 / 菜单不推进 */
   timeAdvances = true;
 
+  /**
+   * 重建太阳阴影高度场（以玩家为中心）。
+   *
+   * 只把驻留区块的「顶面高度」写进 8 位纹理，改的是 uniform 内容，
+   * 不产生任何重网格化 —— 因此可以按 1 秒 / 移动 8 格的低频重建。
+   * 场外（未驻留 / 超出 160 格）保持 0，shader 视为无遮挡。
+   */
+  updateSunShadows(px: number, pz: number): void {
+    const field = this.sunShadows;
+    if (!field) return;
+    field.begin(px, pz);
+    const ox = field.origin.x;
+    const oz = field.origin.z;
+    const span = field.texels;
+    for (const chunk of this.world.chunks.values()) {
+      if (!chunk.generated) continue;
+      // 渲染空间坐标（行星式世界里会有环绕副本偏移，必须用与网格一致的口径）
+      const rx = this.renderChunkX(chunk.cx);
+      const rz = this.renderChunkZ(chunk.cz);
+      if (rx + CHUNK_SIZE <= ox || rx >= ox + span || rz + CHUNK_SIZE <= oz || rz >= oz + span) continue;
+      field.fillChunk(chunk, rx, rz, this.shadowOccluder);
+    }
+    field.end();
+  }
+
   update(dt: number) {
     if (this.disposed) return;
     this.waterTime.value += dt;
@@ -1848,6 +1944,7 @@ export class ChunkManager implements System {
     // inFlight 已清空，teardownWorkers 不会触发主线程补算
     this.teardownWorkers();
     for (const mat of Object.values(this.materials)) mat.dispose();
+    this.sunShadows?.texture.dispose();
   }
 
   /**
