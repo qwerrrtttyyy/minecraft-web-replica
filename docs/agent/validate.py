@@ -773,6 +773,30 @@ CHECKS = [
         and f"[{current_version()}]" in read("CHANGELOG.md")
         and current_version() in read("README.md"),
     ),
+    # ---- 动态海洋与更真实的岛屿（S5 工程门禁 / 文档同步）----
+    # 只检查 S5 独占的文件（package.json / test/*.test.ts / 清单），
+    # 不依赖 S1~S4 尚未合并的源码，保证并行期 check:tasks --strict 仍为 0 FAIL / 0 WARN。
+    (
+        "test:tide",
+        "动态海洋：潮汐纯逻辑回归已挂入 verify/verify:node 且测试文件存在",
+        lambda: "test:tide" in pkg_scripts()
+        and (ROOT / "test/tide.test.ts").exists()
+        and "test:tide" in verify_chain(),
+    ),
+    (
+        "test:current",
+        "动态海洋：洋流纯逻辑回归已挂入 verify/verify:node 且测试文件存在",
+        lambda: "test:current" in pkg_scripts()
+        and (ROOT / "test/current.test.ts").exists()
+        and "test:current" in verify_chain(),
+    ),
+    (
+        "test:islands",
+        "动态海洋：岛屿纯逻辑回归已挂入 verify/verify:node 且测试文件存在",
+        lambda: "test:islands" in pkg_scripts()
+        and (ROOT / "test/islands.test.ts").exists()
+        and "test:islands" in verify_chain(),
+    ),
 ]
 
 

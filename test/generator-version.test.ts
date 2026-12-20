@@ -2,6 +2,7 @@
  * 地形生成器版本注册表回归（纯逻辑，无 three 运行时）。
  * 守护：注册表 id 唯一、组合回推、显式 id 校验、稳定版清单、存档读写与旧档兼容。
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { SaveData } from '../src/save/save';
 import { normalizeSave, validateSave } from '../src/save/save';
@@ -96,5 +97,17 @@ describe('存档中的 generatorVersion', () => {
       generatorVersion: 'classic-v2-continents',
     };
     expect(normalizeSave(save)?.generatorVersion).toBe('classic-v2-continents');
+  });
+});
+
+describe('生成器版本传递链', () => {
+  it('buildWorld 把 launch 解析出的 generatorVersion 传给 DefaultGenerator', () => {
+    // 界面显示版本号（HUD）只是展示层；真正决定旧档新区块用哪套算法的是
+    // DefaultGenerator 的选项。漏传会让 classic-v3-islands 旧档读档后退回稳定版。
+    const worldSrc = readFileSync(new URL('../src/bootstrap/world.ts', import.meta.url), 'utf8');
+    // 从 launch 解构出 generatorVersion
+    expect(worldSrc).toMatch(/const \{[^}]*\bgeneratorVersion\b[^}]*\} = launch/);
+    // 传给 DefaultGenerator 的选项里带 generatorVersion
+    expect(worldSrc).toMatch(/new DefaultGenerator\([\s\S]*?generatorVersion:\s*generatorVersion\.id/);
   });
 });

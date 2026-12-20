@@ -5,6 +5,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { PostFxPreset } from '../core/options';
+import { SEA_LEVEL } from '../core/types';
+import { oceanFxLevel } from './qualityGovernor';
 
 /**
  * 后处理链（v1.6.4「流光」）。
@@ -31,6 +33,10 @@ const GradeShader = {
     uVignette: { value: 0 },
     uUnderwater: { value: 0 },
     uTime: { value: 0 },
+    /** A5 水下焦散：世界坐标驱动，受 depth 与 qualityGovernor 档位门控 */
+    uCaustic: { value: 0 },
+    uCamXZ: { value: new THREE.Vector2() },
+    uWaterDepth: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -47,6 +53,9 @@ const GradeShader = {
     uniform float uVignette;
     uniform float uUnderwater;
     uniform float uTime;
+    uniform float uCaustic;
+    uniform vec2 uCamXZ;
+    uniform float uWaterDepth;
     varying vec2 vUv;
 
     void main() {
@@ -62,6 +71,18 @@ const GradeShader = {
       float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
       c.rgb = mix(vec3(luma), c.rgb, uSaturation);
       c.rgb *= uTint;
+      // A5 程序化焦散：世界坐标锚定 + 时间漂移；只增亮不压暗，深水衰减，
+      // 保护历史调过的水下可读性。uCaustic 由 qualityGovernor 档位门控，?perf=off 为 0 直通。
+      if (uUnderwater > 0.001 && uCaustic > 0.001) {
+        vec2 wp = uCamXZ + (vUv - 0.5) * 24.0;
+        float t = uTime;
+        vec2 a = wp * 1.15 + vec2(t * 0.21, -t * 0.16);
+        float c1 = sin(a.x + sin(a.y * 1.3 + t * 0.6));
+        float c2 = sin(a.y - sin(a.x * 0.9 - t * 0.5));
+        float caust = pow(max(c1 * c2, 0.0), 5.0);
+        float depthGain = 1.0 - smoothstep(0.0, 28.0, uWaterDepth) * 0.75;
+        c.rgb += vec3(0.42, 0.72, 0.95) * caust * 0.12 * uCaustic * depthGain * uUnderwater;
+      }
       // 暗角：只压边缘，画面中心保持原样（edge0 < edge1，避免反向 smoothstep 的未定义行为）
       float d = distance(vUv, vec2(0.5));
       float vig = 1.0 - smoothstep(0.32, 0.9, d);
@@ -409,6 +430,12 @@ export class PostFX {
       }
       u.uTime.value = this.time;
       u.uUnderwater.value = rich ? this.underwater : 0;
+      // A5：焦散只在 vivid 档 + governor 完整档启用；深度 / 世界坐标每帧从相机读取，
+      // 不新增 draw call，也不降低水下可读性（只增亮）。
+      u.uCaustic.value = rich ? oceanFxLevel() : 0;
+      const cam = this.camera.position;
+      (u.uCamXZ.value as THREE.Vector2).set(cam.x, cam.z);
+      u.uWaterDepth.value = Math.max(0, SEA_LEVEL - cam.y);
     }
     if (this.bloom && this.bloom.enabled) {
       // 昼夜自适应：夜里压低阈值、加强强度（灯光在暗背景上更明显）；

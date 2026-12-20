@@ -55,6 +55,23 @@ const FINE_UP_RATIO = 0.92;
 /** 粗调档位（从高到低）；实际使用时会按 [minScale, maxScale] 过滤 */
 const COARSE_SCALES = [1, 0.85, 0.7, 0.55, 0.4] as const;
 
+/**
+ * 动态海洋表现档位（0=关闭/旧表现，0.5=精简，1=完整）。
+ * 由 QualityGovernor 的 update/configure/reset 同步，水面 shader / 水下焦散雾对此读数：
+ * - stepMode='fine'（?perf=off 的 A/B 对照）或分辨率倍率 ≤ 0.55 → 0，回退旧水面与旧雾；
+ * - 倍率 ≥ 0.85 → 1；其余 0.5。
+ * 模块级单例：主循环每帧都会 update，消费者只需读函数，不需要改 bootstrap 接线。
+ */
+let oceanQuality = 1;
+export function oceanFxLevel(): number {
+  return oceanQuality;
+}
+function syncOceanQuality(g: QualityGovernor): void {
+  const s = g.scale;
+  const fallback = g.stats().stepMode === 'fine' || s <= 0.55;
+  oceanQuality = fallback ? 0 : s >= 0.85 ? 1 : 0.5;
+}
+
 export class QualityGovernor {
   private cfg: QualityGovernorConfig;
   /** 帧耗时环形缓冲：避免每帧 push/shift 搬运 96 个元素的数组 */
@@ -83,6 +100,7 @@ export class QualityGovernor {
     this.startScale = clamp(cfg.maxScale, cfg.minScale, 1);
     this.rebuildLadder();
     this.clearSamples();
+    syncOceanQuality(this);
   }
 
   private get stepMode(): 'coarse' | 'fine' {
@@ -94,6 +112,7 @@ export class QualityGovernor {
     Object.assign(this.cfg, cfg);
     this.startScale = clamp(this.startScale, this.cfg.minScale, Math.min(1, this.cfg.maxScale));
     this.rebuildLadder();
+    syncOceanQuality(this);
   }
 
   /** 回到上限并清空统计（切回 auto 档时调用，避免沿用上一档的残余倍率） */
@@ -103,6 +122,7 @@ export class QualityGovernor {
     this.clearSamples();
     this.overMs = 0;
     this.underMs = 0;
+    syncOceanQuality(this);
   }
 
   /**
@@ -115,7 +135,10 @@ export class QualityGovernor {
 
     // 样本不足时 p75 没有意义：不累计升降档计时，否则慢帧会在「预热期」
     // 偷偷攒满冷却，刚拿到第一个有效分位数就立刻降档。
-    if (this.sampleCount < 8) return this.startScale;
+    if (this.sampleCount < 8) {
+      syncOceanQuality(this);
+      return this.startScale;
+    }
 
     const coarse = this.stepMode === 'coarse';
     const budgetMs = 1000 / this.effectiveTargetFps();
@@ -155,6 +178,7 @@ export class QualityGovernor {
       this.overMs = Math.min(this.overMs + dtMs, downCooldown);
       this.underMs = Math.min(this.underMs + dtMs, upStable);
     }
+    syncOceanQuality(this);
     return this.startScale;
   }
 

@@ -1,4 +1,4 @@
-import { CHUNK_SIZE, WORLD_HEIGHT } from '../core/types';
+import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../core/types';
 import { AO_LEVELS, FACES, type FaceDef } from './faces';
 import {
   AIR_MESH_DEF,
@@ -68,6 +68,26 @@ interface FaceGeom {
 }
 
 const axisDim = (a: number) => (a === 1 ? H : CS);
+
+/**
+ * 水面「开阔度 / 海洋权重」(0~1)，写入水面顶点的 sways 通道（水面本就不用该通道）。
+ * 渲染层据此区分开阔海面（涨潮 / 多频浪 / 泡沫）与内陆水 / 礁盘浅水（保持静态，避免近共面闪烁）。
+ *
+ * 只依赖 MeshSource 的方块查询，主线程 / Worker 两条路径逐位一致；纯确定性、不进存档。
+ * 水深用「往下数连续液体格」近似（上限 12 格），顶面在海平面 ±1 格内才视为海面。
+ */
+function waterOpenness(src: MeshSource, bx: number, by: number, bz: number): number {
+  let depth = 0;
+  for (let k = by - 1; k >= 0 && k >= by - 12; k--) {
+    if (!src.def(src.getId(bx, k, bz)).liquid) break;
+    depth++;
+  }
+  if (depth < 2) return 0;
+  // 海平面附近才算自然海面；高处的玩家倒水权重为 0，不跟随潮汐。
+  if (Math.abs(by + 1 - SEA_LEVEL) > 1) return 0;
+  // 浅礁盘 / 近岸小，开阔深海接近 1。
+  return Math.min(1, 0.15 + (depth - 2) / 7);
+}
 
 /**
  * 从 FACES 的 corners 反推面内切线方向。
@@ -427,6 +447,8 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     const lvBlock = precomputedBlock ?? cornerBlock;
     if (!precomputedSky) computeCornerLightInto(src, bx, by, bz, face, cornerSky, cornerBlock);
     const lowerWaterTop = def.liquid && !src.def(src.getId(bx, by + 1, bz)).liquid;
+    // 每个水面顶面只算一次权重，4 个顶点共用；非液面恒为 0（不改变既有植物/地形行为）。
+    const openW = lowerWaterTop ? waterOpenness(src, bx, by, bz) : 0;
     const shade = face.shade;
     // bounds 缺省为整立方体；slab / candle 用同一组 corners 缩放到子盒
     const b = bounds ?? FULL_BOUNDS;
@@ -443,7 +465,8 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       // 角点光照等级（0~15）归一化到 0~1
       quadSky[i] = lvSky[i] / 15;
       quadBlock[i] = lvBlock[i] / 15;
-      qs[i] = 0;
+      // 液面上沿顶点带海洋开阔度权重（顶面波 / 侧面上沿随之起伏，底沿保持 0 不穿模）。
+      qs[i] = def.liquid && c[1] === 1 ? openW : 0;
     }
     const flip = ao[0] + ao[2] < ao[1] + ao[3];
     pushQuad(g, tile, flip, quadSky, quadBlock, flagsFor(def));
@@ -622,6 +645,9 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
 
   // B) 普通立方体：按 (face, layer) 建 mask 并贪心合并
   //    key = (id | ao<<16 | sky<<18 | blk<<22) + 1，0 表示该格无可见/可合并面。
+  //    注意：液体（水面）不是 plain cube（isPlainCube 要求 !liquid），只走 emitFace 逐面路径，
+  //    永不进入贪心合并 —— 因此水面 sways 里的海洋权重不会被合并抹平；若将来放开液体合并，
+  //    必须把权重写进下面的 mask key，否则相邻不同权重的水面会被合成一个大面导致权重丢失。
   //    id 占低 16 位（16 位方块 id）；ao 2 位、sky / blk 各 4 位，最高位到 bit25，
   //    远未触及 Int32 符号位。同一 face 下 tile 与 shade 完全由 (blockId, face) 决定，无需进 key。
   let mask = new Int32Array(1);

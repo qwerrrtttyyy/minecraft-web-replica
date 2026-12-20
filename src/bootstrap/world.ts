@@ -33,17 +33,21 @@ export interface WorldParts {
 export function buildWorld(ctx: BootstrapCtx, base: BaseParts, launch: LaunchState): WorldParts {
   const { engine, services, settings } = ctx;
   const { atlas, isMobile, perfProfile } = base;
-  const { seed, worldType, terrainMode, worldDescriptor, saved, packedLighting } = launch;
+  const { seed, worldType, terrainMode, worldDescriptor, saved, packedLighting, generatorVersion } = launch;
   const qs = new URLSearchParams(location.search);
 
   const registry = new BlockRegistry();
   registerBuiltinBlocks(registry);
 
+  // 必须把 launch 解析出的生成器版本传给地形层：HUD 显示版本号只是展示层，
+  // 真正决定旧档新区块走哪套算法的是 DefaultGenerator 的 generatorVersion 选项。
+  // 漏传会让 classic-v3-islands 旧档读档后退回稳定版本，新区块不再用岛屿剖面。
   const generator = new DefaultGenerator(seed, registry, {
     worldType,
     terrainMode,
     densityTerrain: terrainMode === 'density',
     planet: worldDescriptor,
+    generatorVersion: generatorVersion.id,
   });
   const world = new World(registry, generator, services.events, services.extensions, worldDescriptor);
   const journey = new PlanetJourney(world.planet, saved?.journey);

@@ -17,6 +17,11 @@ export interface PendingMeshApply {
   readonly stats: MeshStats;
   /** 派发时的配置版本：入队后到落地前仍可能发生 invalidateConfig() */
   readonly configRevision: number;
+  /**
+   * 派发代次：与 inFlight 的 generation 同源。
+   * 排队期间区块可能被卸载又在同坐标重建（新代次），落地时据此丢弃旧几何。
+   */
+  readonly generation: number;
 }
 
 /**
@@ -39,6 +44,24 @@ export class MeshApplyQueue {
 
   enqueue(item: PendingMeshApply): void {
     this.items.set(item.key, item);
+  }
+
+  /**
+   * 删除整列（cx, cz 的所有 section）的排队结果。
+   * 区块卸载时调用：否则排队期间卸载→同坐标重建后，旧的晚到网格会在落地时
+   * 通过「区块已生成」检查并被错误上屏（sectionKey 形如 `cx,sy,cz`）。
+   */
+  removeChunk(cx: number, cz: number): number {
+    const prefix = `${cx},`;
+    const suffix = `,${cz}`;
+    let removed = 0;
+    for (const key of this.items.keys()) {
+      if (key.startsWith(prefix) && key.endsWith(suffix)) {
+        this.items.delete(key);
+        removed++;
+      }
+    }
+    return removed;
   }
 
   /** 取距离 (x, z) 最近的 section；空队列返回 null。 */
