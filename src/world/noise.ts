@@ -104,30 +104,36 @@ export class Noise {
   }
 
   planet2(x: number, z: number, period = 1): number {
+    // 无限世界（periodX=0）绝大多数调用走这条快路径：跳过 scalePlanet 与周期分支
+    if (this.periodX <= 0 || period <= 0) return this.js.noise2(x, z);
     const p = this.scalePlanet(x, z, period);
     if (!p || !this.periodic) return this.js.noise2(x, z);
     return this.periodic.noise2(p[0], p[1], p[2], p[3]);
   }
 
   planetFbm2(x: number, z: number, octaves: number, lacunarity = 2, gain = 0.5, period = 1): number {
+    if (this.periodX <= 0 || period <= 0) return this.js.fbm2(x, z, octaves, lacunarity, gain);
     const p = this.scalePlanet(x, z, period);
     if (!p || !this.periodic) return this.js.fbm2(x, z, octaves, lacunarity, gain);
     return this.periodic.fbm2(p[0], p[1], octaves, lacunarity, gain, p[2], p[3]);
   }
 
   planetRidged2(x: number, z: number, octaves: number, lacunarity = 2, gain = 0.5, period = 1): number {
+    if (this.periodX <= 0 || period <= 0) return this.js.ridged2(x, z, octaves, lacunarity, gain);
     const p = this.scalePlanet(x, z, period);
     if (!p || !this.periodic) return this.js.ridged2(x, z, octaves, lacunarity, gain);
     return this.periodic.ridged2(p[0], p[1], octaves, lacunarity, gain, p[2], p[3]);
   }
 
   planet3(x: number, y: number, z: number, period = 1): number {
+    if (this.periodX <= 0 || period <= 0) return this.js.noise3(x, y, z);
     const p = this.scalePlanet(x, z, period);
     if (!p || !this.periodic) return this.js.noise3(x, y, z);
     return this.periodic.noise3(p[0], y, p[1], p[2], p[3]);
   }
 
   planetFbm3(x: number, y: number, z: number, octaves: number, lacunarity = 2, gain = 0.5, period = 1): number {
+    if (this.periodX <= 0 || period <= 0) return this.js.fbm3(x, y, z, octaves, lacunarity, gain);
     const p = this.scalePlanet(x, z, period);
     if (!p || !this.periodic) return this.js.fbm3(x, y, z, octaves, lacunarity, gain);
     return this.periodic.fbm3(p[0], y, p[1], octaves, lacunarity, gain, p[2], p[3]);

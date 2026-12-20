@@ -174,7 +174,7 @@ export class DefaultGenerator implements IWorldGenerator {
   private readonly ids: Record<string, number>;
   private readonly profiles: Record<BiomeId, ResolvedProfile>;
   /** 候选格成村判定缓存（每个候选格只做一次整村判定） */
-  private readonly villageCache = new Map<string, VillageLayout | null>();
+  private readonly villageCache = new Map<ColumnKey, VillageLayout | null>();
 
   /** 生成阶段顺序（测试 / 调试可读） */
   readonly stageNames: readonly TerrainStage[] = TERRAIN_STAGES;
@@ -205,7 +205,7 @@ export class DefaultGenerator implements IWorldGenerator {
   }
 
   /** 大陆板块构造场（缓存）：mask / ridge / plateau，三者只在大陆核心内有效 */
-  private readonly continentalCache = new Map<string, ContinentalField>();
+  private readonly continentalCache = new Map<ColumnKey, ContinentalField>();
 
   /** 构造期解析出的全部「源名→id」（含别名表未覆盖的 oak_log 等源名），供 workerConfig 往返 */
   private readonly resolvedNames: Record<string, BlockId> = {};
@@ -423,8 +423,8 @@ export class DefaultGenerator implements IWorldGenerator {
    * 空间尺度约 2,000~4,000 格；阈值较高，因此不是每个出生区旁边都有大陆。
    * 出生保底半径内强制为 0，过渡带使用 smoothstep，避免新场破坏旧种子的出生地形。
    */
-  private continentalField(x: number, z: number, wx: number, wz: number): ContinentalField {
-    const key = `${x},${z}`;
+  private continentalField(x: number, z: number, wx?: number, wz?: number): ContinentalField {
+    const key = columnKey(x, z);
     const cached = this.continentalCache.get(key);
     if (cached) return cached;
     const strength = this.opt.continents ?? 1;
@@ -433,6 +433,12 @@ export class DefaultGenerator implements IWorldGenerator {
       const distance = Math.hypot(x, z);
       const farFromSpawn = smoothstep(180, 650, distance);
       if (farFromSpawn > 0) {
+        // 扭曲坐标只在大陆场真正计算（缓存未命中）时才需要
+        if (wx === undefined || wz === undefined) {
+          const w = this.warped(x, z);
+          wx = w[0];
+          wz = w[1];
+        }
         // 扭曲坐标让海岸线与山系不沿噪声网格重复；第二组频率负责大陆内部的半岛 / 海湾。
         const plate = this.continentalPlate.fbm2(wx / 820 + 71, wz / 820 - 43, 4);
         const shelf = this.continentalPlate.noise2(wx / 260 - 19, wz / 260 + 31) * 0.16;
@@ -654,8 +660,7 @@ export class DefaultGenerator implements IWorldGenerator {
 
     // 1.7.0 大陆高地：只改写大陆核心内的陆地，海洋细化与旧 30 群系级联均保持原样。
     // 阈值同时看实际高度与构造场，避免普通孤山被误判为大陆，也避免高原被脊线噪声切碎。
-    const [wx, wz] = this.warped(x, z);
-    const continental = this.continentalField(x, z, wx, wz);
+    const continental = this.continentalField(x, z);
     if (continental.mask > 0.45 && seabed > SEA_LEVEL + 3) {
       if (seabed >= 112 || (continental.ridge > 0.16 && seabed > 90)) biome = 'cloud_peaks';
       else if (seabed >= 76 && (continental.plateau > 0.1 || seabed >= 96)) biome = 'continental_plateau';
@@ -800,13 +805,19 @@ export class DefaultGenerator implements IWorldGenerator {
 
   private stageColumns(ctx: GenContext, data: Uint16Array): void {
     const I = this.ids;
-    const { x0, z0, at, idx } = ctx;
+    const { x0, z0, at } = ctx;
+    const layer = CS * CS;
     for (let lz = 0; lz < CS; lz++) {
       for (let lx = 0; lx < CS; lx++) {
         const c = at(lx, lz);
         const h = c.height;
         const wx = x0 + lx;
         const wz = z0 + lz;
+        // 洞穴噪声的 XZ 域坐标只依赖列：提到 y 循环外，避免逐格重复除法
+        const caveX = wx / 26;
+        const caveZ = wz / 26;
+        const cave2X = wx / 16 + 50;
+        const cave2Z = wz / 16 - 30;
         const profile = this.profiles[c.biome];
         // sandy：沙质海床 / 沙漠地表，陡坡不露石头。deep_ocean 计入，
         // 让海沟沟壁保持海沟石 / 深海泥材质而不是普通石头。
@@ -860,7 +871,8 @@ export class DefaultGenerator implements IWorldGenerator {
         const strata = profile.strataIds;
         // wobble 只依赖列坐标，是列常量：提到 y 循环外，避免每格重复做整数哈希
         const strataWobble = strata.length > 0 ? this.hash2i(wx, wz, 0x7c19) * 1.5 : 0;
-        for (let y = 0; y <= h; y++) {
+        const colBase = lz * CS + lx;
+        for (let y = 0, di = colBase; y <= h; y++, di += layer) {
           let id: number;
           if (y === 0) {
             id = I.bedrock;
@@ -877,15 +889,15 @@ export class DefaultGenerator implements IWorldGenerator {
             // 否则会形成被海水压住的空气袋（玩家游过突然能呼吸、渲染出现水下空洞）
             const fade = h >= SEA_LEVEL ? smoothstep(minCover, minCover + 5, cover) : 0;
             if (fade > 0 && y > 3 && cover > 3) {
-              const n1 = this.cave.planet3(wx / 26, y / 11, wz / 26, 26);
-              const n2 = this.cave2.planet3(wx / 16 + 50, y / 13, wz / 16 - 30, 16);
+              const n1 = this.cave.planet3(caveX, y / 11, caveZ, 26);
+              const n2 = this.cave2.planet3(cave2X, y / 13, cave2Z, 16);
               const tunnel = 1 - Math.abs(n1);
               if (tunnel > lerp(1.1, 0.905, fade) || n2 > lerp(1.1, 0.6, fade)) id = 0;
             }
           } else {
             id = top;
           }
-          data[idx(lx, y, lz)] = id;
+          data[di] = id;
         }
 
         if (this.terrainMode === 'density' && h >= SEA_LEVEL) {
@@ -893,7 +905,9 @@ export class DefaultGenerator implements IWorldGenerator {
         }
 
         if (h < SEA_LEVEL) {
-          for (let y = h + 1; y <= SEA_LEVEL; y++) data[idx(lx, y, lz)] = I.water;
+          for (let y = h + 1, di = (h + 1) * layer + colBase; y <= SEA_LEVEL; y++, di += layer) {
+            data[di] = I.water;
+          }
         }
       }
     }
@@ -1613,7 +1627,7 @@ export class DefaultGenerator implements IWorldGenerator {
     // 经典世界 wrapGrid 是恒等映射，行为与主线一致。
     const canonicalGx = this.planet.wrapGrid(gx, VILLAGE.cell);
     const canonicalGz = this.planet.wrapGrid(gz, VILLAGE.cell);
-    const key = `${canonicalGx},${canonicalGz}`;
+    const key = columnKey(canonicalGx, canonicalGz);
     let layout: VillageLayout | null | undefined = this.villageCache.get(key);
     if (layout === undefined) {
       layout = this.resolveVillage(canonicalGx, canonicalGz);
