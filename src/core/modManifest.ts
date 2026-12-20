@@ -29,6 +29,15 @@ export const MOD_ID_RE = /^[a-z0-9][a-z0-9._:-]{1,63}$/;
 /** 合法方块形状（与 `BLOCK_SHAPES` 同源，这里显式列一份供静态校验用） */
 export const MOD_BLOCK_SHAPES: readonly BlockShape[] = ['cube', 'cross', 'slab', 'candle'];
 
+/** 依赖声明语法：`<id>` 或 `<id>@<range>`（镜像 `parseDependency` 的基本形态） */
+const MOD_DEPENDENCY_RE = /^[a-z0-9][a-z0-9._:-]{1,63}(@[^\s]+)?$/;
+
+/** capability 名（不区分大小写） */
+const MOD_CAPABILITY_RE = /^[a-z0-9][a-z0-9._:-]{0,63}$/i;
+
+/** `entry` 的单个路径段 */
+const MOD_ENTRY_SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
+
 /** 合法音效材质 */
 export const MOD_SOUND_MATERIALS: readonly SoundMaterial[] = [
   'stone',
@@ -89,6 +98,18 @@ export interface ModManifest {
   description?: string;
   /** 引擎插件 API 版本范围（semver），不满足则 enable 失败 */
   apiVersion?: string;
+  /** 代码入口：mod 目录内相对路径，仅支持 `.ts`（不含 `..` / `.` / 空段 / 反斜杠） */
+  entry?: string;
+  /** 强依赖的 mod 声明（`<id>` 或 `<id>@<range>`） */
+  dependencies?: string[];
+  /** 可选依赖的 mod 声明 */
+  optionalDependencies?: string[];
+  /** 启用顺序：降序、同优先级按 id 升序 */
+  priority?: number;
+  /** 代码 mod 单次 hook / setup 超时毫秒数（50~120000） */
+  timeoutMs?: number;
+  /** 声明的能力名 */
+  capabilities?: string[];
   permissions?: PluginPermission[];
   /** `<目标名>#<字段>`，如 `minecraft:stone#food_value` */
   overrides?: string[];
@@ -160,6 +181,78 @@ export function validateModManifest(input: unknown, ctx: ModValidateContext): st
   if (input.version !== undefined && !isNonEmptyString(input.version)) errors.push('version: 必须是非空字符串');
   if (input.apiVersion !== undefined && !isNonEmptyString(input.apiVersion)) {
     errors.push('apiVersion: 必须是非空字符串');
+  }
+
+  // ---- entry ----
+  if (input.entry !== undefined) {
+    const entry = input.entry;
+    if (!isNonEmptyString(entry)) {
+      errors.push('entry: 必须是非空字符串');
+    } else if (entry.startsWith('/') || entry.startsWith('\\') || entry.includes('\\')) {
+      errors.push(`entry: 必须是 mod 目录内的相对路径（不能绝对路径或含反斜杠），收到 "${entry}"`);
+    } else {
+      const segments = entry.split('/');
+      let pathOk = true;
+      for (const seg of segments) {
+        if (seg === '' || seg === '.' || seg === '..' || !MOD_ENTRY_SEGMENT_RE.test(seg)) {
+          errors.push(`entry: 路径段非法 "${seg}"（不允许 .. / . / 空段 / 空白或非法字符）`);
+          pathOk = false;
+          break;
+        }
+      }
+      if (pathOk) {
+        const fileName = segments[segments.length - 1];
+        if (!fileName.endsWith('.ts') || fileName === '.ts') {
+          errors.push(`entry: 必须是以 .ts 结尾的文件名，收到 "${entry}"`);
+        }
+      }
+    }
+  }
+
+  // ---- dependencies / optionalDependencies ----
+  for (const field of ['dependencies', 'optionalDependencies'] as const) {
+    const list = input[field];
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) {
+      errors.push(`${field}: 必须是数组`);
+      continue;
+    }
+    for (const [i, dep] of list.entries()) {
+      if (typeof dep !== 'string') {
+        errors.push(`${field}[${i}]: 必须是字符串`);
+        continue;
+      }
+      if (!MOD_DEPENDENCY_RE.test(dep)) {
+        errors.push(`${field}[${i}]: 依赖声明格式非法 "${dep}"（应为 <id> 或 <id>@<range>）`);
+      }
+    }
+  }
+
+  // ---- priority / timeoutMs ----
+  if (input.priority !== undefined && !(typeof input.priority === 'number' && Number.isFinite(input.priority))) {
+    errors.push('priority: 必须是有限数字');
+  }
+  if (
+    input.timeoutMs !== undefined &&
+    !(
+      typeof input.timeoutMs === 'number' &&
+      Number.isInteger(input.timeoutMs) &&
+      input.timeoutMs >= 50 &&
+      input.timeoutMs <= 120000
+    )
+  ) {
+    errors.push('timeoutMs: 必须是 50~120000 的整数');
+  }
+
+  // ---- capabilities ----
+  if (input.capabilities !== undefined) {
+    if (!Array.isArray(input.capabilities)) errors.push('capabilities: 必须是数组');
+    else {
+      for (const [i, cap] of input.capabilities.entries()) {
+        if (typeof cap !== 'string') errors.push(`capabilities[${i}]: 必须是字符串`);
+        else if (!MOD_CAPABILITY_RE.test(cap)) errors.push(`capabilities[${i}]: 能力名格式非法 "${cap}"`);
+      }
+    }
   }
 
   // ---- 权限 ----

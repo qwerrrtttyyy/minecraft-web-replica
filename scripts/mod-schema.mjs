@@ -65,6 +65,13 @@ export const ATLAS_USED_TILES_BASELINE = 538;
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;
 
+/** 依赖声明语法（镜像 `src/core/modManifest.ts` 与 `parseDependency`） */
+const DEPENDENCY_RE = /^[a-z0-9][a-z0-9._:-]{1,63}(@[^\s]+)?$/;
+/** capability 名（镜像 TS 侧） */
+const CAPABILITY_RE = /^[a-z0-9][a-z0-9._:-]{0,63}$/i;
+/** `entry` 的单个路径段 */
+const ENTRY_SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
+
 export function isModPrefixed(name, modId) {
   return typeof name === 'string' && name.startsWith(`${modId}:`) && name.length > modId.length + 1;
 }
@@ -128,6 +135,78 @@ export function validateModManifest(input, ctx = {}) {
   const id = isNonEmptyString(modId) ? modId : '';
 
   if (!isNonEmptyString(input.name)) errors.push('name: 缺少必填字段（展示名）');
+
+  // ---- entry ----
+  if (input.entry !== undefined) {
+    const entry = input.entry;
+    if (!isNonEmptyString(entry)) {
+      errors.push('entry: 必须是非空字符串');
+    } else if (entry.startsWith('/') || entry.startsWith('\\') || entry.includes('\\')) {
+      errors.push(`entry: 必须是 mod 目录内的相对路径（不能绝对路径或含反斜杠），收到 "${entry}"`);
+    } else {
+      const segments = entry.split('/');
+      let pathOk = true;
+      for (const seg of segments) {
+        if (seg === '' || seg === '.' || seg === '..' || !ENTRY_SEGMENT_RE.test(seg)) {
+          errors.push(`entry: 路径段非法 "${seg}"（不允许 .. / . / 空段 / 空白或非法字符）`);
+          pathOk = false;
+          break;
+        }
+      }
+      if (pathOk) {
+        const fileName = segments[segments.length - 1];
+        if (!fileName.endsWith('.ts') || fileName === '.ts') {
+          errors.push(`entry: 必须是以 .ts 结尾的文件名，收到 "${entry}"`);
+        }
+      }
+    }
+  }
+
+  // ---- dependencies / optionalDependencies ----
+  for (const field of ['dependencies', 'optionalDependencies']) {
+    const list = input[field];
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) {
+      errors.push(`${field}: 必须是数组`);
+      continue;
+    }
+    for (const [i, dep] of list.entries()) {
+      if (typeof dep !== 'string') {
+        errors.push(`${field}[${i}]: 必须是字符串`);
+        continue;
+      }
+      if (!DEPENDENCY_RE.test(dep)) {
+        errors.push(`${field}[${i}]: 依赖声明格式非法 "${dep}"（应为 <id> 或 <id>@<range>）`);
+      }
+    }
+  }
+
+  // ---- priority / timeoutMs ----
+  if (input.priority !== undefined && !(typeof input.priority === 'number' && Number.isFinite(input.priority))) {
+    errors.push('priority: 必须是有限数字');
+  }
+  if (
+    input.timeoutMs !== undefined &&
+    !(
+      typeof input.timeoutMs === 'number' &&
+      Number.isInteger(input.timeoutMs) &&
+      input.timeoutMs >= 50 &&
+      input.timeoutMs <= 120000
+    )
+  ) {
+    errors.push('timeoutMs: 必须是 50~120000 的整数');
+  }
+
+  // ---- capabilities ----
+  if (input.capabilities !== undefined) {
+    if (!Array.isArray(input.capabilities)) errors.push('capabilities: 必须是数组');
+    else {
+      for (const [i, cap] of input.capabilities.entries()) {
+        if (typeof cap !== 'string') errors.push(`capabilities[${i}]: 必须是字符串`);
+        else if (!CAPABILITY_RE.test(cap)) errors.push(`capabilities[${i}]: 能力名格式非法 "${cap}"`);
+      }
+    }
+  }
 
   // ---- permissions ----
   if (input.permissions !== undefined) {
