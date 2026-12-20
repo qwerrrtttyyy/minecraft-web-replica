@@ -799,14 +799,7 @@ export class ChunkManager implements System {
     this.materials.water.customProgramCacheKey = () =>
       `light-${this.packedLightingOption ? 'packed8' : 'float2'}-vivid${this.sunShadowUniforms ? '-sunshadow' : ''}`;
     this.materials.water.onBeforeCompile = (shader) => {
-      injectLight(
-        shader,
-        this.lightUniform,
-        this.sunTint,
-        this.packedLightingOption,
-        null,
-        this.sunShadowUniforms,
-      );
+      injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption, null, this.sunShadowUniforms);
     };
     // 对照路径的旧 emissive 通道：只乘面明暗，不参与光照
     if (!this.mergeEmissiveOption) {
