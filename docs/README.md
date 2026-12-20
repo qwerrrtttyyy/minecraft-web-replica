@@ -35,6 +35,8 @@
 | [specs/](specs/)                               | 现行设计规格（专题契约）                                               |
 | [plans/](plans/)                               | 现行执行计划                                                           |
 | [experience/](experience/)                     | 踩坑背景、原理推导与性能实践                                           |
+| [superpowers/specs/](superpowers/specs/2026-12-20-code-mod-and-plugin-bus-design.md) | 现行专题设计：P3 代码 mod 与插件通信总线 |
+| [superpowers/plans/](superpowers/plans/2026-12-20-code-mod.md) | 现行专题执行计划：[代码 mod](superpowers/plans/2026-12-20-code-mod.md) / [插件总线](superpowers/plans/2026-12-20-plugin-bus.md) |
 
 ## 归档
 

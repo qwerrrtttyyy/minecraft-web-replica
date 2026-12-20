@@ -1,10 +1,10 @@
 # P3 代码 mod 与高性能插件通信总线设计
 
 > 日期：2026-12-20
-> 状态：待评审
+> 状态：已批准（2026-12-20 评审通过，§6 记录评审定案）
 > 范围：`minecraft-web-replica` 的两个独立但配套的扩展能力
 > 相关文档：[MOD-SYSTEM.md](../../MOD-SYSTEM.md)、[ARCHITECTURE.md](../../ARCHITECTURE.md)、
-> [features/extension-api.md](../features/extension-api.md)
+> [features/extension-api.md](../../features/extension-api.md)
 
 ## 1. 意图与成功判据
 
@@ -85,9 +85,10 @@
 - **公开 API 面**：新增 `src/plugins/modApi.ts` 作为唯一稳定入口，re-export 代码 mod
   需要的公开类型（`PluginContext`、`PluginDefinition`、`PluginPermission`、`ModCode` 等）；
   `PLUGIN_API_VERSION` 仍是兼容性判据，`apiVersion` 不匹配在注册期拒绝。
-- **静态导入边界**：`check:mods` 扫描入口文件及其相对 import，只允许 `import type` 自
-  `src/plugins/modApi`（且不得引用 `src/` 其它内部模块、`node_modules` 或动态 `import()`/`require`）；
-  防止代码 mod 绕开权限直接摸引擎内部状态。
+- **静态导入边界**：`check:mods` 扫描入口文件的全部 import / export-from / 动态加载语句，
+  只允许 `import type ... from` 解析到公开 `src/plugins/modApi`（不得引用 `src/` 其它内部模块、
+  `node_modules`、本地相对模块，也不得出现动态 `import()` / `require`）；防止代码 mod 绕开权限
+  直接摸引擎内部状态。边界检查是静态源码扫描，不执行 / 编译 mod 代码。
 - **加载顺序**：构建期 `modPlugins` 仍按 mod id 升序生成（保证生成物确定性）；
   运行时 mod 按 `priority` 降序、同优先级 id 升序**顺序** `enable`（依赖由
   `PluginService` 递归先启用并检测环）；同步/异步混布不再用无序 `Promise.all` 导致
@@ -177,7 +178,8 @@
 }
 ```
 
-- `entry`：可选；相对路径，仅 `.ts` / `.js`，不允许绝对路径与 `..` 段。
+- `entry`：可选；相对路径，本轮仅支持 `.ts`（不支持 `.js`），不允许绝对路径、`.` / `..` 段、
+  空路径段或反斜杠。
 - `dependencies` / `optionalDependencies` / `priority` / `timeoutMs` / `capabilities`：
   可选，校验规则与 `PluginManifest` 一致，生成时透传。
 - 所有内容名前缀、override 等 P2 规则不变。
@@ -197,9 +199,9 @@ const mod: ModCode = {
 export default mod;
 ```
 
-- 入口只能 `export default` 一个 `ModCode`（含 `setup(ctx)`）；不导出 manifest。
+- 入口只能 `export default` 一个 `ModCode`（含 `setup(ctx)`）；不导出命名 `setup`，也不导出 manifest。
 - 生成器包装为 `PluginDefinition`：manifest 来自 `mod.json`，setup 先执行声明数据再执行
-  代码 setup，teardown 统一回收。
+  代码 setup，收集两者返回的 teardown 后逆序执行（单个 teardown 抛错隔离，不影响其余清理）。
 
 ### 4.3 `ctx.bus` 视图（草案）
 
@@ -254,11 +256,12 @@ interface PluginBusView {
 6. **stats 范围**：`ctx.bus.stats()` 只返回本插件命名空间统计；全局统计仅原始服务/可信内置可见。
 7. **binary 发送权**：只允许通道定义者 `send`；其它插件只能 `onChannel` 订阅。
 8. **顺序启用范围**：只改 mod 批次的启用顺序；`builtinPlugins`、Rust V2、`enableAll()` 语义保持不变。
+9. **混合 mod 清理与导出形状**：只接受默认导出 `ModCode`（不支持命名导出 `setup`）；setup 先执行
+   声明式数据注册、再执行代码 setup；两者返回的 teardown 收集后按逆序执行，单个 teardown 抛错
+   隔离，不影响其余清理。
 
 ## 7. 留给实施者的决定
 
-- 组合数据 + 代码 setup 时 teardown 的精确执行顺序（建议逆序或在同一清理链中按注册逆序）；
-- `ModCode` 是否额外允许命名导出 `setup`（默认只支持 default export，减少歧义）；
 - `PluginBus` 内部队列数据结构（数组 vs 环形缓冲）与 `stats()` 字段命名，只需满足上述语义；
 - 示例代码 mod 的具体玩法（保持最小权限、可离线断言即可）；
 - 帧调度中 `flush()` 挂接点选择（优先现有固定节拍/帧系统，避免新增独立计时器）。
