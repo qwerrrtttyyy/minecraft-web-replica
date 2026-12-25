@@ -279,10 +279,99 @@
   width: 8px;
 }
 
-/* ---------- 生存状态条：原版心 / 鸡腿 / 气泡间距 ---------- */
+/* ---------- 生存状态条：原版布局（P4-A）----------
+   hearts 在快捷栏左侧、hunger 在右侧、护甲图标在 hearts 上侧、氧气泡在 hearts 上方。
+   几何由槽位 / 状态图标尺寸推导，断点只改变量；现代主题不套用本节规则。 */
+.vanilla-ui {
+  --v-slot: 44px;
+  --v-pip: 18px;
+  --v-side-gap: 6px;
+  --v-hotbar-w: calc(9 * var(--v-slot) + 8 * 2px + 2 * 2px + 2 * 2px);
+  --v-hotbar-h: calc(var(--v-slot) + 2 * 2px + 2 * 2px);
+  --v-stat-w: calc(10 * var(--v-pip) + 9 * 1px);
+  /* 状态行与快捷栏水平中线对齐所需的底部偏移 */
+  --v-band: calc((var(--v-hotbar-h) - var(--v-pip)) / 2);
+}
 .vanilla-ui .stats-wrap {
-  width: 440px;
-  bottom: calc(94px + env(safe-area-inset-bottom));
+  /* 容器 = hearts + hunger + 快捷栏 + 两侧间隙，居中后 heart 行右缘恰好落在快捷栏左缘外 --v-side-gap */
+  width: calc(2 * var(--v-stat-w) + var(--v-hotbar-w) + 2 * var(--v-side-gap));
+  bottom: calc(8px + var(--v-band) + env(safe-area-inset-bottom));
+}
+/* 氧气泡：heart 行位于容器左端，气泡居中于 heart 行上方 */
+.vanilla-ui .stat-breath {
+  left: calc(var(--v-stat-w) / 2);
+}
+/* 温暖指示叠在气泡之上，避免同层重叠 */
+.vanilla-ui .warmth-meter {
+  bottom: calc(100% + 22px);
+}
+/* 护甲：原版主题改为 hearts 上方的胸甲图标行（现代主题仍是细条，见插件内联样式） */
+.vanilla-ui .armor-bar {
+  position: absolute;
+  left: calc(-1 * (var(--v-side-gap) + var(--v-stat-w)));
+  bottom: calc(var(--v-hotbar-h) + var(--v-band) + var(--v-pip) + 4px);
+  --armor-w: var(--v-stat-w);
+  --armor-h: auto;
+  --armor-m: 0;
+}
+.vanilla-ui .armor-track {
+  display: none;
+}
+.vanilla-ui .armor-icons {
+  display: flex;
+  gap: 1px;
+}
+.vanilla-ui .armor-icon {
+  position: relative;
+  width: 18px;
+  height: 18px;
+}
+.vanilla-ui .armor-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.vanilla-ui .armor-icon .armor-empty {
+  fill: rgba(0, 0, 0, 0.55);
+}
+.vanilla-ui .armor-icon .armor-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.vanilla-ui .armor-icon .armor-fill svg {
+  fill: #eef3f8;
+  stroke: #1c2026;
+  stroke-width: 1.2px;
+  filter: drop-shadow(1px 1px 0 rgba(0, 0, 0, 0.9));
+}
+/* 经验条与等级保持在快捷栏正上方，间距微调至原版观感 */
+.vanilla-ui .xp-wrap {
+  bottom: calc(62px + env(safe-area-inset-bottom));
+}
+/* 窄屏 / 触屏：中央空域不足以左右夹住快捷栏，回退为快捷栏上方居中横排，
+   保证摇杆与触屏按钮区域净空（N1/N2 触屏命中区不被遮挡）。 */
+@media (max-width: 755px), (pointer: coarse) {
+  .vanilla-ui .stats-wrap {
+    width: min(440px, 94vw);
+    bottom: calc(var(--v-hotbar-h) + 12px + env(safe-area-inset-bottom));
+  }
+  .vanilla-ui .stat-breath {
+    left: 50%;
+  }
+  .vanilla-ui .warmth-meter {
+    bottom: 100%;
+  }
+  .vanilla-ui .armor-bar {
+    left: calc(-1 * min(220px, 47vw));
+    bottom: calc(var(--v-hotbar-h) + 12px + var(--v-pip) + 4px);
+  }
+  /* 回退横排下状态行在经验条上方，经验条底缘必须让出状态行高度 */
+  .vanilla-ui .xp-wrap {
+    bottom: calc(var(--v-hotbar-h) + 12px + var(--v-pip) + 4px + env(safe-area-inset-bottom));
+  }
 }
 .vanilla-ui .stat-pip {
   width: 18px;
@@ -540,12 +629,12 @@
 
 /* ---------- 移动端：收紧但保持对齐，杜绝溢出 ---------- */
 @media (max-width: 760px) {
+  .vanilla-ui {
+    --v-slot: 38px;
+  }
   .vanilla-ui .hotbar-slot {
     width: 38px;
     height: 38px;
-  }
-  .vanilla-ui .stats-wrap {
-    width: min(440px, 94vw);
   }
   .vanilla-ui .slider-row {
     gap: 4px;
