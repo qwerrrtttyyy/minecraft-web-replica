@@ -47,7 +47,7 @@
   命名空间**的方法级双向分类（写集合必须入表、只读集合不得入表、未分类即失败）。
 - **`api.engine` 只保留只读诊断视图**（`isMobile / fps / elapsed / basePixelRatio /
   aaMode`，活值转发）：引擎句柄（`scene` / `renderer` / `camera` / `systems`）与写入口
-  （`dispose` / `start` / `setQualityScale` / `onRawFrame` / `paused` / `cameraOwner`…）
+  （`dispose` / `start` / `resize` / `onRawFrame` / `paused` / `cameraOwner`…）
   一律不可见。旧实现把整个 Engine 实例整段复制给插件，零权限即可销毁引擎、注入每帧钩子
   或篡改渲染状态。字段清单（`ENGINE_VIEW_KEYS`）与 `CraftAPI.EngineView` 由机械校验双向锁定。
 

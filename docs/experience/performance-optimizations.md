@@ -218,6 +218,10 @@ xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop \
 
 软件渲染（llvmpipe / SwiftShader）的绝对 FPS 不可作数；以 p95、>50 ms 帧数、驻留几何为准。`?perf=off` 与 `?bench=1` 在同一构建内可做 A/B，E1 资源共享不参与对照。
 
+> **现状加注（P3，2026-12-25）**：上表 D2 / D3 / D3b 已随 vanilla-max P2 整体移除，
+> `?perf=off` 现只保留 D1 / D4 的语义；水面只有唯一实现，`?water=legacy` 已删除，
+> 不再有画面质量对照分支。本节以上数据仍为 1.6.5 当时口径，留作沿革参考。
+
 ---
 
 ## 10. 地形列缓存数值 key（1.6.8）

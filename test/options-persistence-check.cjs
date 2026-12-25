@@ -51,8 +51,7 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 };
 
-const { DEFAULT_OPTIONS, OPTIONS_KEY, loadOptions, persistOptions, normalizeOptions, qualityScale } =
-  loadTs('src/core/options.ts');
+const { DEFAULT_OPTIONS, OPTIONS_KEY, loadOptions, persistOptions, normalizeOptions } = loadTs('src/core/options.ts');
 const { FireSystem } = loadTs('src/world/fire.ts');
 
 // ---- A. options 持久化闭环 ----
@@ -185,9 +184,9 @@ ok(
 
 // ---- C. 渲染类设置闭环（对应 main.ts 的应用方式） ----
 ok(
-  'C 重载 fov / quality 后按新值生效（fov 直接赋值，quality 走 qualityScale）',
+  'C 重载 fov 后按新值生效（fov 直接赋值）',
   (() => {
-    persistOptions({ ...loadOptions(), fov: 95, quality: 'power' });
+    persistOptions({ ...loadOptions(), fov: 95 });
     const o = loadOptions();
     const camera = {
       fov: 72,
@@ -198,7 +197,7 @@ ok(
     };
     camera.fov = o.fov; // main.ts: camera.fov = settings.fov
     camera.updateProjectionMatrix();
-    return camera.fov === 95 && camera.updated === true && qualityScale(o.quality) === 0.7;
+    return camera.fov === 95 && camera.updated === true;
   })(),
 );
 

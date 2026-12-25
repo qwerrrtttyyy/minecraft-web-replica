@@ -344,27 +344,6 @@ try {
   });
   ok('反转 Y 轴改变视角增量方向', inv1.invertY ? look < 0 : look > 0, `dy=${look}`);
 
-  // 画质档位（循环行）：自动 → 高 → 均衡，引擎分辨率倍率同步变化
-  const quality = await page.evaluate(() => {
-    const row = [...document.querySelectorAll('.options-panel .opt-row')].find(
-      (b) => b.querySelector('.opt-label')?.textContent === '画质',
-    );
-    const before = row.querySelector('.opt-val').textContent;
-    row.click();
-    const high = row.querySelector('.opt-val').textContent;
-    row.click();
-    const balanced = row.querySelector('.opt-val').textContent;
-    return { before, high, balanced, scale: window.__mc.engine.qualityScale };
-  });
-  ok(
-    '画质档位循环并生效',
-    quality.before === '自动' &&
-      quality.high === '高' &&
-      quality.balanced === '均衡' &&
-      Math.abs(quality.scale - 0.85) < 0.02,
-    JSON.stringify(quality),
-  );
-
   // 粒子 / 视角摇晃 / 自动跳跃
   const toggles = await page.evaluate(() => {
     const pick = (l) =>
@@ -626,7 +605,6 @@ try {
     rd: window.__mc.chunks.renderDistance,
     fov: Math.round(window.__mc.engine.camera.fov),
     invertY: window.__mc.input.invertY,
-    quality: window.__mc.engine.qualityScale,
     particles: window.__mc.particles.enabled,
     viewBob: window.__mc.player.viewBob,
     autoJump: window.__mc.player.autoJump,
@@ -644,8 +622,7 @@ try {
   );
   ok(
     '刷新后高级/开发者设置保留',
-    Math.abs(persisted.quality - 0.85) < 0.02 &&
-      persisted.particles === false &&
+    persisted.particles === false &&
       persisted.viewBob === false &&
       persisted.autoJump === true &&
       persisted.greedy === false &&
@@ -665,7 +642,6 @@ try {
     rd: window.__mc.chunks.renderDistance,
     fov: Math.round(window.__mc.engine.camera.fov),
     invertY: window.__mc.input.invertY,
-    quality: window.__mc.engine.qualityScale,
     particles: window.__mc.particles.enabled,
     viewBob: window.__mc.player.viewBob,
     autoJump: window.__mc.player.autoJump,
@@ -680,7 +656,6 @@ try {
       reset.rd === 5 &&
       reset.fov === 72 &&
       reset.invertY === false &&
-      Math.abs(reset.quality - 1) < 0.02 &&
       reset.particles === true &&
       reset.viewBob === true &&
       reset.autoJump === false &&
@@ -691,7 +666,6 @@ try {
     '重置后本地设置同步',
     reset.stored?.volume === 50 &&
       reset.stored?.invertY === false &&
-      reset.stored?.quality === 'auto' &&
       reset.stored?.mesherThreads === 'auto' &&
       reset.stored?.autosaveInterval === 8 &&
       reset.stored?.debugOverlay === false &&
@@ -734,7 +708,6 @@ try {
     '导出设置为合法 JSON 且字段齐全',
     !!exported &&
       exported.volume === 50 &&
-      exported.quality === 'auto' &&
       exported.mesherThreads === 'auto' &&
       exported.autosaveInterval === 8 &&
       exported.debugOverlay === false,

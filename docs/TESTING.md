@@ -51,7 +51,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 14    | `npm run test:review-fixes`       | 代码审查修复回归（M/L 项，纯逻辑）                                                                                                                                                                                                                                                                                                                                                | ✓      |
 | 15    | `npm run test:logic`              | 纯逻辑主干：生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                                                                                                                                                                                                                              | ✓      |
 | 16    | `npm run test:logic:vitest`       | 生存状态机 + 地形基础 Vitest                                                                                                                                                                                                                                                                                                                                                      | —      |
-| 17    | `npm run test:vitest`             | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / mesh-apply-queue / quality-governor / entity-model-share / bench-stats（498 项）                                                                                                                                                                                                  | —      |
+| 17    | `npm run test:vitest`             | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / mesh-apply-queue / entity-model-share / bench-stats（140 文件 / 1104 项；quality-governor 已于 1.6.11 P2 移除）                                                                                                                                                                   | —      |
 | 17a   | `npm run test:coverage`           | test:vitest 的覆盖率变体（vitest run --coverage）：CI 阶段 5 同集执行并上传 coverage/lcov.info，本地全量仍走 test:vitest；现阶段只上报不设阈，阈值门禁待基线稳定后分目录引入（先上报、后设阈）                                                                                                                                                                                    | —      |
 | 18    | `npm run test:light`              | 天空光 / 方块光 23 项                                                                                                                                                                                                                                                                                                                                                             | ✓      |
 | 19    | `npm run test:mesher`             | 网格快照保真、Greedy 等价与收益、slab / candle 盒几何、N4 未知来源液面                                                                                                                                                                                                                                                                                                            | ✓      |
@@ -151,7 +151,8 @@ CHANGELOG。不要在本文档里堆历史流水账——那会让「当前口�
 #54 已删除 `scripts/build-test-snapshot.mjs` 与 `test/logic/`、`test/terrain-logic/`。
 全部纯逻辑测试位于 `test/*.test.ts`，由 Vitest 直接消费 `src` TS（含原先依赖快照的
 light / mesher / section / services / diagnostics / terrain-system / botany 等 34 组，以及
-1.6.5 新增的 mesh-apply-queue / quality-governor / entity-model-share / bench-stats 四个主题）。
+1.6.5 新增的 mesh-apply-queue / quality-governor / entity-model-share / bench-stats 四个主题；
+其中 quality-governor 已于 1.6.11 P2 随画质档位系统一并移除）。
 `npm run test:vitest` 全量收集；`npm run test:snapshot-retired` 机械守卫快照机制不再回归。
 `vitest.config.ts` 关闭文件级并行，避免计时守卫在多文件并发下被宿主负载放大成假失败。
 覆盖率（R4 第一阶段）：`npm run test:coverage` 同集执行并采集 src 覆盖率（provider v8、
@@ -258,12 +259,9 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   指数逼近帧率无关性、环境惩罚（冬季夜间叠加、遮蔽缩放、「天气与季节」关闭后彻底停寒冷）、
   冻伤节拍与 `ColdSystem` 开关集成。
 - **survival-smoke**：真实浏览器里的完整玩法链路；固定 seed=2026，条件轮询等世界收敛。
-- **visual-check**：固定 seed=2026 / 时段，断言夜间变暗、火光提亮、方块墙颜色丰富；
-  画质钉死 `high` 且关闭动态分辨率（避免 governor 中途降采样让像素断言失真）。
-  后处理段在同一页面内切档：默认关闭直出、vivid 生效、整帧亮度网格定位「开 / 关 bloom」
-  差异最大单元验证泛光净贡献、切回关闭档回基线、切换不改天空模拟状态。
-  水面段同实例对照 `uVivid` 1/0（白天水池 patch 亮度提升、颜色数不腰斩）、门控语义
-  （vanilla/off 为 0）与 `?water=legacy` 独立页对照（vivid 档下仍保持 0）。
+- **visual-check**：固定 seed=2026 / 时段，断言白天非纯色、夜间明显变暗且仍有细节、
+  火把提亮与方块光数值、方块展示墙颜色丰富；画面为唯一全分辨率直出
+  （P2 起无画质档位 / 动态分辨率，P3 起无后处理 / 细腻着色 / 水面 legacy 对照路径）。
 - **experiment-3d**（`npm run test:experiment`，**不挂 `verify`**）：3D 优化的受控 A/B 测量。
   固定种子 / 相机 / 区块集合，换最小系统组并冻结水面与天空相位，同页翻转变量后比对
   帧率 / draw call / 逐通道 mesh 与顶点字节 / 归一化像素签名；自带 12 项有效性闸门
@@ -284,16 +282,16 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   门槛默认开（徒手 / 低档 ×3.3 且无掉落，达标镐加速掉落），`requireCorrectTool` 关闭后只保留加速；
   剑按档位加伤（徒手基础 3 不变）；挖掘 / 攻击完成扣手持耐久，坏损自动从背包移除；手持耐久随世界袋存档、
   keepInventory=false 死亡清空；停用后挖掘 / 攻击路径零残留。快捷栏耐久条经 PanelHost 装饰器绘制（仅浏览器）。
-- **experiment-post**（`node test/experiment-post.mjs`，**不挂 `verify`**）：后处理受控 ABBA。
-  同页 `off → vanilla → off → vivid` × 白昼 / 夜晚火光 / 湖泊（白天与黑夜），采集整帧签名
-  （MAD）、亮度、颜色数、2 秒帧率与渲染分辨率倍率；固定 `high` 画质 + 关闭动态分辨率
-  （四轮同分辨率才可比）。只产出数据与结论，不做硬失败；设置与数据见
-  [EXPERIMENTS.md](EXPERIMENTS.md) §11 / §12。
+- **experiment-post**（`node test/experiment-post.mjs`，**不挂 `verify`**）：直出画面稳定性受控实验
+  （v1.6.4「流光」后处理链已移除，脚本不再切档）。同状态两轮采样（off#1 / off#2）× 白昼 /
+  夜晚火光，采集整帧签名（MAD）、亮度、颜色数、2 秒帧率与当前像素比；画面唯一全分辨率直出，
+  各轮天然同分辨率，仅保留噪声底门禁。只产出数据与结论，
+  不做硬失败；历史后处理数据存档见 [EXPERIMENTS.md](EXPERIMENTS.md) §11 / §12。
 - **experiment-gameplay**（`npm run test:experiment-gameplay`，**不挂 `verify`**）：玩法/生存机制实验（node 实景）：
   生存状态机经济与死亡阈值 / 生态随机刻节奏 / 实体攻击+射线 / 确定性掉落 / 脱困解算。
   脚本 `test/experiment-gameplay.cjs`，设置与实测数据见 [EXPERIMENTS.md](EXPERIMENTS.md)。
 - **options-check**：桌面 + 移动端两标签页；覆盖设置入口与关闭回源、音效 / 音量 / 渲染距离 /
-  FOV / 灵敏度 / 反转 Y、画质档位（映射 `engine.qualityScale`）、粒子 / 视角摇晃 / 自动跳跃 /
+  FOV / 灵敏度 / 反转 Y、粒子 / 视角摇晃 / 自动跳跃 /
   Greedy / 网格化线程（主线程 ↔ Worker 池）/ 自动保存间隔 / 调试信息常显，以及设置导出
   （合法 JSON）与导入（未知字段过滤 + 即时生效），最后校验 localStorage 跨刷新保留与一键重置。
 

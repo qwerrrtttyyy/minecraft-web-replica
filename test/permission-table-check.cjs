@@ -184,7 +184,6 @@ const NAMESPACE_CLASSES = {
       'sound',
       'volume',
       'invertY',
-      'quality',
       'particles',
       'viewBob',
       'autoJump',

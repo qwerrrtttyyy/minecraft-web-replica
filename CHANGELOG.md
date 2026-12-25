@@ -4,6 +4,76 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [1.6.11] 渲染路径收敛：v1.6.4「流光」后处理链整体移除（vanilla-max P1） - 2026-12-25
+
+> 「本色工程 / vanilla-max」第一阶段，单 PR 范围：只拆后处理链，**不动画质档位系统**
+> （QualityMode / qualityGovernor / dynamicResolution 留待 P2），不动游戏机制 / 联机 /
+> 方块 id / 数值契约。默认渲染回到恒直出，逐像素等同 v1.6.4 之前的路径。
+
+- **模块与引擎**：删除 `src/gfx/postFx.ts`（EffectComposer / UnrealBloomPass / OutputPass /
+  GradePass / 电影级 pass，off / vanilla / vivid 三档与 mood 平滑）；`Engine` 摘除
+  `RenderPipeline` 分流与 `setPostFx` / `syncPostSize`，主循环恒为 `renderer.render(scene, camera)`。
+- **装配与选项**：`base.ts` / `ctx.ts` / `boot.ts` / `frame.ts` / `bootstrap/hud.ts` /
+  `session.ts` 的 postFx 接线全部摘除；`Options.postFx`、`POST_FX_PRESETS` / `isPostFxPreset`、
+  设置页「画面效果」循环行与 URL `?post=` 覆盖一并移除。CraftAPI 从未暴露 postFx；
+  `quality()` / `setQuality()` 服务画质档位，属 P2，原样保留。
+- **水面 / 天空联动归零**：`Sky.cinematicBlend` 及 vivid 混合路径移除；水面 `uVivid` 片元门控
+  （fresnel 反射 / 波光 / 泡沫 / 焦散）移除，chunkManager 只保留动态海洋顶点波形这套唯一实现；
+  `?water=legacy` 的 URL 解析暂留占位（P3 删除），不再产生分支。
+- **测试**：删除 `test/postFx-logic.test.ts` 与 `test:post-fx-logic` 脚本（verify / verify:node
+  同步摘除）；`test/visual-check.mjs` 移除后处理与 uVivid 断言段，其余断言逐条保留；
+  `test/experiment-post.mjs` 去掉切档轮次与 postFx 探针，保留 qScale / 噪声底门禁（供 P2 复用）。
+- **兼容与验证**：旧 localStorage 中的 `postFx` 键不再被白名单识别（忽略即可）；
+  画面指纹基准 `test/artifacts/quality-baseline.json` 不变（默认路径即原 off 直出）。
+
+### P2：画质档位 + 动态分辨率整体收编（唯一质量：设备原生 DPR 恒直出）
+
+> 同属「本色工程 / vanilla-max」，在 P1 基础上继续，仍不动游戏机制 / 联机 / 方块 id /
+> 数值契约 / PROTOCOL_VERSION / VERSION。画面只保留一种质量，默认即最高清晰度。
+
+- **撤销 SSAA 与运行时改倍率**：`AAMode` 收窄为 `off | msaa`（`AA_MODES` / URL 白名单同步），
+  删除 `SSAA_SCALE` / `MAX_PIXEL_RATIO` / `MIN_QUALITY_SCALE` / `MAX_QUALITY_SCALE`；
+  `Engine` 删除 `qualityScale` 字段、`setQualityScale()` 与 `applyPixelRatio()`，
+  `pixelRatio` 仅在构造时设为 `basePixelRatio`（设备原生 DPR，移动端上限 1.25 / 桌面 2），
+  运行期恒定；`EngineOptions.maxPixelRatio` 一并移除（`?perf=off` 的 DPR 覆盖随之撤销）。
+- **动态分辨率整链删除**：`src/gfx/qualityGovernor.ts` 全文件删除（含 `oceanFxLevel()`），
+  `frame.ts` 的每帧 governor 调度条目、`bootstrap/hud.ts` 的 `createApplyQuality`、
+  `session.ts` 启动推送与 CraftAPI 接线全部摘除；性能靠内部优化兜底（本期未做）。
+- **设置项移除**：`Options.quality` / `dynamicResolution`，以及仅服务 governor 预算的
+  `frameTarget`（含 `FrameTarget` / `isFrameTarget` / 设置页三行）；旧本地配置自然回退，
+  不做迁移映射。CraftAPI `settings.quality()` / `setQuality()` 与插件权限键 `settings:write`
+  的 `quality` 一并摘除。
+- **水面恒定最高表现**：chunkManager 删除 `uOceanQuality` 门控与 shader 内旧双正弦分支
+  （恒走完整多频浪形），Sky 的水下深度雾降档门控同时移除。
+- **测试与门禁**：删除 `test/quality-governor.test.ts`（随 test:vitest 全量收集自然消失，
+  verify 链无专项登记）；`visual-check` / `experiment-post` / `options-check` /
+  `options-persistence-check` / `survival-smoke` / `permission-table-check` 按新口径改写，
+  `services.test` 的引擎隐藏键断言移除已删写入口；bench 结果保留 `qualityScale` / `pixelRatio`
+  字段，前者恒为 1、后者取真实值（软件渲染下不再降档）。
+- **文档**：README / README_EN / ARCHITECTURE / TESTING / EXPERIMENTS / MOD-SYSTEM /
+  features 移动端篇同步为「唯一全分辨率直出」口径。
+
+### P3：细腻着色移除 + 水面参数归零（收敛收尾）
+
+> vanilla-max 第三阶段，仍不动游戏机制 / 联机 / 方块 id / 数值契约 /
+> PROTOCOL_VERSION / VERSION，不新增任何后处理 / 调色 / 超采样。
+
+- **细腻着色整体删除**：`Options.refinedShading`（原默认开启）、设置页开发者组该行、
+  `onRefinedShading` 回调与 `injectLight()` 的屏幕空间法线太阳调制 GLSL（`uRefined` /
+  太阳方向 uniform 写入）全部移除；不透明 / 半透明通道回到「烘焙面明暗 × AO、昼夜天空光、
+  方块光」的均匀光照。旧 localStorage 中的 `refinedShading` 键自然失效（不回迁移）。
+  注：旧接线仅在切换 / 重置 / 导入时写 `uRefined`，冷启动未把默认值下发（shader 初始 0），
+  故移除前默认截图本就几乎无该效果，A/B 未见可测差异（详见 ARCHITECTURE §8.14.1）。
+- **`?water=legacy` 彻底删除**：`LaunchState.legacyWater` 字段与 URL 解析删除，只留一套
+  水面实现；顺带清掉因此失去消费者的 `waterUniforms.uSunDir / uSunColor / uSkyColor`
+  与 session 每帧写入（含 `sky.sunDirection` 的共享向量调用），水面 uniform 只剩
+  `uTide / uWaveAmp / uCurrentDir`。
+- **天色 / 雾确认**：cinematicBlend（P1）与深度雾 A5 降档门控（P2）均已无残留路径，
+  基础表现即唯一实现；未做新的调色。`?perf=off` 经核查只控制内部优化开关
+  （D1 预算 / 驻留、D4 节流），从不引用水面 legacy 分支。
+- **文档**：ARCHITECTURE 新增 §8.14.1 并更新 §8.11；TESTING / RUNBOOK 改为当前口径；
+  EXPERIMENTS §12 与 plans/2026-12-05-post-fx.md 仅加归档加注，历史正文不改。
+
 ## [1.6.10-beta.2] 动态海洋 · 基础体验 · 联机 QoS · 文档重构（本轮最终版） - 2026-12-20
 
 > 里程碑集成版：把 1.6.10-alpha.2 之后并行推进的五条线合并进主线——联机 MP-NG（#115）、

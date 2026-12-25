@@ -1409,11 +1409,10 @@ try {
     await mpage.evaluate(() => window.__mc.chunks.renderDistance <= 4),
     `rd=${await mpage.evaluate(() => window.__mc.chunks.renderDistance)}`,
   );
-  ok('动态分辨率接口就绪', await mpage.evaluate(() => typeof window.__mc.engine.setQualityScale === 'function'));
   ok(
-    '移动端锁定像素比上限 1.5',
-    await mpage.evaluate(() => window.__mc.engine.basePixelRatio <= 1.5),
-    `dpr=${await mpage.evaluate(() => window.__mc.engine.basePixelRatio)}`,
+    '移动端锁定像素比上限 1.25',
+    await mpage.evaluate(() => window.__mc.engine.basePixelRatio <= 1.25),
+    `basePixelRatio=${await mpage.evaluate(() => window.__mc.engine.basePixelRatio)}`,
   );
 
   // BugFix：手机横竖屏轻点快捷栏槽位必须切换手持物（此前 pointer-events 穿透）
