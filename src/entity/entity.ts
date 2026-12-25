@@ -67,6 +67,7 @@ import {
   buildZombie,
   type MobModel,
 } from './models';
+import { POSTURE_SECONDS, PostureMachine } from './posture';
 
 /**
  * 近战击退强度（含上限）：倍率乘基础速度后封顶。
@@ -226,8 +227,12 @@ export class Entity implements PhysicsBody {
   loveTimer = 0;
   /** 繁殖冷却剩余秒数 */
   cooldown = 0;
-  /** 受击闪光剩余秒数：目标缩放 = 体型基准 × 1.14 */
+  /** 受击姿态剩余秒数：驱动姿态机的 hurt 状态（受击表现已改为程序化后仰 / 收缩） */
   private hurtFlash = 0;
+  /** 攻击姿态剩余秒数：strike / 射箭 / 冲撞时置位，只影响表现层，与攻击冷却分离 */
+  private attackPoseTimer = 0;
+  /** 姿态状态机：信号全部来自实体层既有计时，确定性迁移（无随机源） */
+  private readonly posture = new PostureMachine();
   /** 引信剩余秒数（仅自爆生物使用）：走完即爆炸 */
   private fuseTimer = CREEPER_FUSE.seconds;
   /** 引信是否已点燃：点燃后停止移动、膨胀冒白烟 */
@@ -339,9 +344,9 @@ export class Entity implements PhysicsBody {
       this.vel.z += (dz / d) * k;
       this.vel.y = Math.max(this.vel.y, 2.6);
     }
-    // 闪光目标按体型基准缩放：写死 1 会让幼崽挨一下就长成成体尺寸
+    // 受击表现改为姿态机的 hurt 状态（后仰 / 收缩），不再整体缩放：
+    // 缩放是无方向的，且对鱼 / 球等无 limb 模型无法表达；姿态由模型层按需叠加。
     this.hurtFlash = this.hurtCooldown;
-    this.model.group.scale.setScalar(this.scaleBase * 1.14);
     // 村民 / 商人与麋鹿受击后逃跑；野牛进入短时愤怒并追踪玩家。
     if (this.type.village || this.type.id === 'elk') this.fleeTimer = VILLAGER.fleeSeconds;
     if (this.type.id === 'bison' && fromX !== undefined && fromZ !== undefined) {
@@ -358,6 +363,7 @@ export class Entity implements PhysicsBody {
   private strike(ctx: EntityContext, damageScale = 1, crit = false, cooldownScale = 1): void {
     if (this.attackCooldown > 0) return;
     this.attackCooldown = 1.05 * cooldownScale;
+    this.attackPoseTimer = POSTURE_SECONDS.attack;
     // 自爆生物（苦力怕）不在这里结算伤害：引爆由引信分支负责
     if (this.type.explodeRadius) return;
     const damage = (this.type.damage ?? 3) * damageScale * (crit ? 1.5 : 1);
@@ -384,6 +390,7 @@ export class Entity implements PhysicsBody {
     this.hurtCooldown = Math.max(0, this.hurtCooldown - dt);
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    this.attackPoseTimer = Math.max(0, this.attackPoseTimer - dt);
     this.fleeTimer = Math.max(0, this.fleeTimer - dt);
     this.seagullFly = Math.max(0, this.seagullFly - dt);
     this.angerTimer = Math.max(0, this.angerTimer - dt);
@@ -417,6 +424,7 @@ export class Entity implements PhysicsBody {
       this.puff += ((near ? 1 : 0) - this.puff) * puffStep;
       if (near && this.puff > 0.5 && this.attackCooldown <= 0) {
         this.attackCooldown = 1.05;
+        this.attackPoseTimer = POSTURE_SECONDS.attack;
         ctx.hurtPlayer(this.type.damage ?? 2, '河豚的毒素', 'attack');
       }
     }
@@ -424,12 +432,9 @@ export class Entity implements PhysicsBody {
     // 受击闪光的目标必须按体型基准缩放：写死 1 会让幼崽挨一下就变大。
     // 先推进 age 再算目标，成长跨过 growTime 的这一帧缩放就会跟上去。
     // 河豚膨胀叠加在体型上：完全膨胀时放大到 1.6 倍；苦力怕引信点燃后按进度膨胀。
+    // 受击不再参与缩放（见 hurt()），scaleBase 只剩幼崽成长与上面两种膨胀来源。
     const fuseProgress = this.fusing ? 1 - Math.max(0, this.fuseTimer) / CREEPER_FUSE.seconds : 0;
-    const scaleTarget =
-      this.scaleBase *
-      (this.hurtFlash > 0 ? 1.14 : 1) *
-      (1 + 0.6 * this.puff) *
-      (1 + CREEPER_FUSE.swell * fuseProgress);
+    const scaleTarget = this.scaleBase * (1 + 0.6 * this.puff) * (1 + CREEPER_FUSE.swell * fuseProgress);
     const scaleNow = this.model.group.scale.x;
     if (Math.abs(scaleNow - scaleTarget) > 1e-4) {
       const diff = scaleTarget - scaleNow;
@@ -514,6 +519,8 @@ export class Entity implements PhysicsBody {
           dir.normalize();
           ctx.shoot(this.pos, dir, shoot.damage);
         }
+        // 远程射击同样有前摇姿态（拉弓）：只影响表现，不改箭矢伤害与冷却
+        this.attackPoseTimer = POSTURE_SECONDS.attack;
         ai.blackboard.set('shootRequest', undefined);
         ai.blackboard.set('wantShoot', false);
       }
@@ -589,6 +596,7 @@ export class Entity implements PhysicsBody {
         this.attackCooldown <= 0
       ) {
         this.attackCooldown = 1.05;
+        this.attackPoseTimer = POSTURE_SECONDS.attack;
         ctx.hurtPlayer(this.type.damage ?? 4, '野牛的冲撞', 'attack');
         this.vel.x += -Math.sin(this.yaw) * 2.8;
         this.vel.z += -Math.cos(this.yaw) * 2.8;
@@ -730,7 +738,14 @@ export class Entity implements PhysicsBody {
         }
       }
     }
-    this.model.animate(this.phase, animating);
+    // 姿态采样：优先级 受击 > 攻击 > 在岗 > 移动 > 待机；未接入姿态的模型忽略第四参
+    const pose = this.posture.update(dt, {
+      moving: animating,
+      attack: this.attackPoseTimer,
+      hurt: this.hurtFlash,
+      working: this.working,
+    });
+    this.model.animate(this.phase, animating, undefined, pose);
     // 上下浮动必须叠加在实体位置上，不能由 animate() 直接写绝对坐标
     if (animating) {
       this.model.group.position.y += Math.abs(Math.sin(this.phase)) * (flyingNow ? 0.06 : 0.02);

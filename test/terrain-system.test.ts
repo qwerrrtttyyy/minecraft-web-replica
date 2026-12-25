@@ -1574,7 +1574,12 @@ describe('terrain-system', () => {
           ok('幼崽初始缩放为 babyScale', Math.abs(baby.model.group.scale.x - BREED_TUNING.babyScale) < 0.02);
           baby.hurt(1);
           const hurtScale = baby.model.group.scale.x;
-          ok('幼崽受击不回到成体尺寸', hurtScale > BREED_TUNING.babyScale && hurtScale < 1, `${hurtScale}`);
+          // P4-B：受击表现改为姿态后仰 / 收缩，不再整体缩放；幼崽体型只由 age 决定
+          ok(
+            '受击不再整体缩放（姿态层表达，幼崽保持 babyScale）',
+            Math.abs(hurtScale - BREED_TUNING.babyScale) < 0.02,
+            `${hurtScale}`,
+          );
           for (let i = 0; i < 20; i++) baby.update(0.1, breedWorld, ectx(true));
           ok(
             '闪光消退后幼崽缩放仍为 babyScale',
