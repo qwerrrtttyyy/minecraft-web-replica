@@ -12,3 +12,4 @@
 | [2026-12-13-detail-update-design.md](2026-12-13-detail-update-design.md)                     | 细节更新（Detail Update）设计                                   |
 | [2026-12-13-modularization-design.md](2026-12-13-modularization-design.md)                   | 组装根模块化与解构拆分设计                                      |
 | [GEO-UPDATE.md](GEO-UPDATE.md)                                                               | 「地脉苏醒」设计契约：应力轴 / 三灾害联动 / 改写口径 / 版本纪律 |
+| [V2-DEFINITION.md](V2-DEFINITION.md)                                                         | 正式里程碑 v2 验收定义（书面 DoD + 机械判据）                   |
