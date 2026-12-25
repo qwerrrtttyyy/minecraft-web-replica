@@ -473,20 +473,35 @@ try {
   );
   await clickRow(page, '昼夜循环'); // 恢复开启
 
-  // 死亡保留物品：关闭后 survival.keepInventory=false
-  const keepInvOff = await page.evaluate(() => {
+  // 死亡保留物品：原版默认关闭（死亡掉物），开启后 survival.keepInventory=true
+  const keepInvDefault = await page.evaluate(() => ({
+    label: [...document.querySelectorAll('.options-panel .opt-row')]
+      .find((b) => b.querySelector('.opt-label')?.textContent === '死亡保留物品')
+      ?.querySelector('.opt-val')?.textContent,
+    keep: window.__mc.survival.keepInventory,
+  }));
+  ok(
+    '死亡保留物品默认关闭且 survival.keepInventory 同步',
+    keepInvDefault.label === '关' && keepInvDefault.keep === false,
+    JSON.stringify(keepInvDefault),
+  );
+  const keepInvOn = await page.evaluate(() => {
     const row = [...document.querySelectorAll('.options-panel .opt-row')].find(
       (b) => b.querySelector('.opt-label')?.textContent === '死亡保留物品',
     );
     row.click();
-    return { label: row.querySelector('.opt-val').textContent, keep: window.__mc.survival.keepInventory };
+    return {
+      label: row.querySelector('.opt-val').textContent,
+      keep: window.__mc.survival.keepInventory,
+      stored: JSON.parse(localStorage.getItem('minecraft-ts-options-v1') || 'null')?.keepInventory,
+    };
   });
   ok(
-    '死亡保留物品可关闭并即时生效',
-    keepInvOff.label === '关' && keepInvOff.keep === false,
-    JSON.stringify(keepInvOff),
+    '死亡保留物品可开启并即时生效',
+    keepInvOn.label === '开' && keepInvOn.keep === true && keepInvOn.stored === true,
+    JSON.stringify(keepInvOn),
   );
-  await clickRow(page, '死亡保留物品'); // 恢复开启
+  await clickRow(page, '死亡保留物品'); // 恢复关闭（原版默认）
 
   // 生物生成：关闭后 entities.allowSpawn=false
   const spawnOff = await page.evaluate(() => {

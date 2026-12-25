@@ -1019,32 +1019,93 @@ try {
     `${samePlace.before}→${samePlace.after} cell=${samePlace.cell} want=${samePlace.torch}`,
   );
 
-  // ---- 伤害 / 死亡 / 重生 ----
+  // ---- 伤害 / 死亡 / 重生（默认 keepInventory=false：死亡掉物；开启后保留） ----
   await page.evaluate(() => window.__mc.survival.damage(6, '测试伤害'));
   await sleep(300);
   ok('受到伤害扣血', await page.evaluate(() => window.__mc.survival.health === 14));
   ok('受伤红屏触发', await page.$eval('.hurt-flash', (el) => el.classList.contains('go')));
-  await page.evaluate(() => {
-    const iv = setInterval(() => {
-      if (window.__mc.mode === 'dead') {
-        clearInterval(iv);
-        return;
-      }
-      window.__mc.survival.damage(30, '测试致死');
-    }, 120);
-    setTimeout(() => clearInterval(iv), 6000);
+
+  // 默认口径：keepInventory=false，且背包非空（初始 2 苹果 + 8 火把，这里再补 2 苹果做基准）
+  const deathSetup = await page.evaluate(() => {
+    const mc = window.__mc;
+    mc.survival.addDrop('apple', 2);
+    return { keep: mc.survival.keepInventory, inv: mc.survival.inventory.size, drops: mc.drops.items.length };
   });
+  ok('死亡保留物品默认关闭', deathSetup.keep === false, JSON.stringify(deathSetup));
+
+  const killPlayer = () =>
+    page.evaluate(() => {
+      const iv = setInterval(() => {
+        if (window.__mc.mode === 'dead') {
+          clearInterval(iv);
+          return;
+        }
+        window.__mc.survival.damage(30, '测试致死');
+      }, 120);
+      setTimeout(() => clearInterval(iv), 6000);
+    });
+
+  await killPlayer();
   await page.waitForFunction('window.__mc.mode === "dead"', { timeout: 6000 }).catch(() => {});
   ok('生命归零进入死亡状态', (await page.evaluate(() => window.__mc.mode)) === 'dead');
   ok('死亡界面显示', await page.$eval('.death-overlay', (el) => el.style.display !== 'none'));
   ok('死亡原因展示', (await page.$eval('.death-cause', (el) => el.textContent)).includes('测试致死'));
+
+  // 默认死亡：背包清空，内容物变成可见掉落物（丢失栈全部实体化）
+  const deathState = await page.evaluate(() => ({
+    inv: window.__mc.survival.inventory.size,
+    drops: window.__mc.drops.items.length,
+    dropped: window.__mc.drops.items.reduce((n, it) => n + it.count, 0),
+  }));
+  ok(
+    '默认死亡清空背包并生成掉落物',
+    deathState.inv === 0 && deathState.drops > 0 && deathState.dropped >= deathSetup.inv,
+    `${JSON.stringify(deathSetup)} → ${JSON.stringify(deathState)}`,
+  );
   await page.screenshot({ path: path.join(OUT, 'desktop-death.png') });
 
   await page.click('.death-actions .mc-btn-big');
+  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 10000 }).catch(() => {});
   await sleep(900);
   ok('点击重生回到游戏', (await page.evaluate(() => window.__mc.mode)) === 'playing');
   ok('重生后满血', await page.evaluate(() => window.__mc.survival.health === 20));
-  ok('重生后保留背包', (await page.evaluate(() => window.__mc.survival.inventory.size)) > 0);
+  ok('重生后掉落物仍在场（由自身生命周期管理）', (await page.evaluate(() => window.__mc.drops.items.length)) > 0);
+  // 补回初始口粮，避免后续进食用例把「背包被死亡清空」误判成进食失败
+  await page.evaluate(() => window.__mc.survival.addDrop('apple', 2));
+
+  // keepInventory=true：死亡保留背包（含刚补的 2 苹果 + 额外 3 个标记苹果）
+  const keepSetup = await page.evaluate(() => {
+    const mc = window.__mc;
+    mc.survival.keepInventory = true;
+    mc.survival.addDrop('apple', 3);
+    return {
+      keep: mc.survival.keepInventory,
+      apples: mc.survival.countKey('i:apple'),
+      inv: mc.survival.inventory.size,
+    };
+  });
+  await killPlayer();
+  await page.waitForFunction('window.__mc.mode === "dead"', { timeout: 6000 }).catch(() => {});
+  const keepDead = await page.evaluate(() => ({
+    apples: window.__mc.survival.countKey('i:apple'),
+    inv: window.__mc.survival.inventory.size,
+  }));
+  ok(
+    'keepInventory=true 死亡保留背包',
+    keepSetup.keep === true && keepDead.apples === keepSetup.apples && keepDead.inv === keepSetup.inv,
+    `${JSON.stringify(keepSetup)} → ${JSON.stringify(keepDead)}`,
+  );
+  await page.click('.death-actions .mc-btn-big');
+  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 10000 }).catch(() => {});
+  await sleep(900);
+  ok(
+    'keepInventory=true 重生后背包仍在',
+    (await page.evaluate(() => window.__mc.survival.countKey('i:apple'))) === keepSetup.apples,
+  );
+  // 恢复原版默认，避免把实验开关残留带进后续冒烟段
+  await page.evaluate(() => {
+    window.__mc.survival.keepInventory = false;
+  });
   ok('重生后清空饥饿压力', await page.evaluate(() => window.__mc.survival.hunger > 0));
 
   // ---- 进食 ----

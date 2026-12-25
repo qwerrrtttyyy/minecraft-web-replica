@@ -74,6 +74,23 @@
 - **文档**：ARCHITECTURE 新增 §8.14.1 并更新 §8.11；TESTING / RUNBOOK 改为当前口径；
   EXPERIMENTS §12 与 plans/2026-12-05-post-fx.md 仅加归档加注，历史正文不改。
 
+### P5：keepInventory 默认值回归原版（死亡掉落口径）
+
+> vanilla-max 第五阶段（P5-1），仍不动联机协议 / 方块 id / 数值契约，不新增依赖。
+
+- **默认值 true→false**：`Options.keepInventory` 与 `SurvivalState.keepInventory` 默认均改为
+  false，对齐原版 `/gamerule keepInventory`——默认死亡清空背包并掉落内容物；
+  `loadOptions` / `normalizeOptions` 回退语义不变，已持久化的老配置（显式 true）仍被尊重。
+- **死亡掉落链路复核与补齐**：`survival:death` 的 `lost` 栈此前只有载荷、没有实体化消费者
+  （PR-3 设计在装配根重构时掉了线）。本次在组装根把丢失栈经 `DropManager.spawn` 变成可见
+  掉落物，位置散布复用既有确定性 `scatterOffset`（同 seed + source + index 恒同一组偏移，
+  无 `Math.random`）；重生不再无条件 `drops.clear()`，掉落物由自身生命周期管理。
+- **装备 / 经验现状**：甲槽与手持耐久在 `keepInventory=false` 时清空但不产生装备实体掉落；
+  经验不随死亡掉落或清零。两者为已知差距，列为后续候选，本期未新增机制。
+- **测试与文档**：`test/options-check.mjs` 改为验证「默认关闭 + 可开启」；`test/survival-smoke.mjs`
+  死亡段验证「默认死亡掉物、keepInventory=true 保留」两条路径；新增
+  `test/keep-inventory-default.test.ts` 直接锁定默认值与持久化回退语义；features 生存篇同步死亡口径。
+
 ## [1.6.10-beta.2] 动态海洋 · 基础体验 · 联机 QoS · 文档重构（本轮最终版） - 2026-12-20
 
 > 里程碑集成版：把 1.6.10-alpha.2 之后并行推进的五条线合并进主线——联机 MP-NG（#115）、

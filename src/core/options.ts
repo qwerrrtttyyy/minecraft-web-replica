@@ -53,7 +53,7 @@ export interface Options {
   randomTickSpeed: RandomTickSpeed;
   /** 实验性玩法：推进昼夜循环（关闭后时间/太阳定格） */
   doDaylightCycle: boolean;
-  /** 实验性玩法：死亡保留背包（关闭后死亡清空背包，原版默认行为） */
+  /** 实验性玩法：死亡保留背包（默认关闭，死亡清空背包并掉落，原版默认行为） */
   keepInventory: boolean;
   /** 实验性玩法：维持生物种群（关闭后不再自动刷新生物） */
   doMobSpawning: boolean;
@@ -134,7 +134,7 @@ export const DEFAULT_OPTIONS: Options = {
   landscapeMode: false,
   randomTickSpeed: 2,
   doDaylightCycle: true,
-  keepInventory: true,
+  keepInventory: false,
   doMobSpawning: true,
   showClouds: true,
   blockGravity: true,

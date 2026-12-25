@@ -568,10 +568,10 @@ export class GameSession {
     this.hud.hideDeath();
   }
 
-  /** 死亡 → 重生（物品保留） */
+  /** 死亡 → 重生（物品去留由 keepInventory 决定） */
   private respawn(): void {
     const { survival } = this.survivalParts;
-    const { player, drops } = this.entityParts;
+    const { player } = this.entityParts;
     const { world, chunks } = this.worldParts;
     const sp = {
       ...survival.spawn,
@@ -579,7 +579,7 @@ export class GameSession {
       z: world.planet.wrapCoord(survival.spawn.z),
     };
     survival.spawn = sp;
-    drops.clear();
+    // 不再清场：keepInventory=false 的死亡掉落是真实掉落物，由自身生命周期管理（与原版一致）
     survival.respawn(sp);
     player.teleport(sp.x, sp.y + 0.2, sp.z);
     player.vel.set(0, 0, 0);

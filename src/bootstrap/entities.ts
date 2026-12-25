@@ -32,6 +32,7 @@ import { SoundBus } from '../ai/sensors';
 import { type MobSoundKind, mobSoundVolume } from '../audio/mobVoice';
 import { hostileCapOf } from '../core/options';
 import { NEW_MOBS } from '../core/tuning';
+import type { BlockId } from '../core/types';
 import { registerBasketball } from '../entity/basketball';
 import { DropManager } from '../entity/droppedItem';
 import { EntityManager } from '../entity/entity';
@@ -42,7 +43,7 @@ import type { PrimedTnt } from '../entity/tnt';
 import { mobXp } from '../player/experience';
 import { boxIntersectsBlock } from '../player/physics';
 import { Player } from '../player/player';
-import { MAX_HEALTH } from '../player/survival';
+import { MAX_HEALTH, parseKey } from '../player/survival';
 import { PaintingStore } from '../world/paintings';
 import type { BaseParts } from './base';
 import type { BootstrapCtx } from './ctx';
@@ -181,6 +182,19 @@ export function buildEntities(
   const arrows = new ArrowManager(engine.scene, atlas, world, entities, events, particles);
   player.dropManager = drops;
   player.arrowManager = arrows;
+
+  // 死亡掉落（原版体验还原工程 PR-3）：keepInventory 关闭时把背包内容物变成可见掉落物，
+  // 而不是直接清空。位置散布复用 DropManager 的确定性 scatterOffset（同 seed+source+index
+  // 永远同一组偏移），不引入 Math.random。
+  events.on('survival:death', ({ keepInventory, lost }) => {
+    if (keepInventory || !lost || lost.length === 0) return;
+    const p = player.pos;
+    for (const { key, count } of lost) {
+      const stack = parseKey(key);
+      const name = stack.kind === 'item' ? `item:${stack.id}` : registry.get(stack.id as BlockId).name;
+      drops.spawn(name, count, p.x, p.y + 0.4, p.z, 'death');
+    }
+  });
   // 怪物箭矢命中玩家：玩家 AABB 与受击结算在这里接入（箭矢管理器不直接依赖生存模块）
   arrows.playerTarget = {
     pos: player.pos,

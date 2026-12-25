@@ -266,9 +266,9 @@ export class SurvivalState {
   spawn: Vec3Like = { x: 0.5, y: 40, z: 0.5 };
   /**
    * 实验性玩法「死亡保留物品」（对应 /gamerule keepInventory）。
-   * 默认 true 保持项目原有的友好行为；关闭后死亡会清空背包（原版默认行为）。
+   * 默认 false 对齐原版；开启后死亡保留背包，关闭时背包内容物掉落到死亡点。
    */
-  keepInventory = true;
+  keepInventory = false;
 
   /** 重生点写入唯一入口（世界出生点与床共用），避免外部直接改字段绕过存档标脏 */
   setSpawn(pos: Vec3Like) {
