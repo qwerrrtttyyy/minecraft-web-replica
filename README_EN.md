@@ -93,8 +93,10 @@ three.js is inlined, no network or external asset is needed at runtime, and the 
 | Esc               | Pause menu                                      |
 | Mobile            | Virtual joystick + buttons                      |
 
-Settings (sound, FOV, render distance, sensitivity, quality tiers, particle and post-FX
-options, auto-save interval, import/export) live in the pause menu.
+Settings (sound, FOV, render distance, sensitivity, particle and view-bob options,
+auto-save interval, import/export) live in the pause menu. Rendering is a single fixed
+quality: native device DPR (platform-capped) direct output, with no quality tiers,
+dynamic resolution or supersampling.
 
 ## Testing & quality gates
 
