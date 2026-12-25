@@ -3,8 +3,6 @@
  * 纯逻辑，无 DOM / three.js 依赖
  */
 
-import type { ServiceToken } from '../ServiceContainer';
-
 export type BusChannel = 'sync' | 'frame';
 
 export interface BusCodec<T> {
@@ -85,8 +83,8 @@ export interface PluginBusView {
   defineChannel: (name: string, options?: BinaryChannelOptions) => () => void;
   send: (owner: string, name: string, value: unknown) => void;
   onChannel: (name: string, handler: (value: unknown, meta: BinaryMeta) => void) => () => void;
-  provide: <T>(value: T) => ServiceToken<T>;
-  request: <T>(target: string, channel: string, payload: unknown, opts?: RequestOptions) => Promise<T>;
+  provide: <I, O>(name: string, handler: (input: I, meta: RpcMeta) => O | Promise<O>) => () => void;
+  request: <I, O>(name: string, input: I, opts?: RequestOptions) => Promise<O>;
   stats: (owner?: string) => BusStats;
   resetStats: () => void;
   flush: () => void;

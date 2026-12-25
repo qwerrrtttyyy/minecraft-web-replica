@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { type BusStats, PluginBus, rawCodec } from '../src/services/bus/PluginBus';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BusRpcError, type BusStats, PluginBus, rawCodec } from '../src/services/bus/PluginBus';
+import { type RpcMeta, BusRpcError as TypesBusRpcError } from '../src/services/bus/types';
 
 describe('plugin-bus', () => {
   let bus: PluginBus;
@@ -305,6 +306,282 @@ describe('plugin-bus', () => {
 
     it('flush should be idempotent on empty queue', () => {
       // After implementation
+    });
+
+    // ---- RPC ----
+
+    describe('rpc', () => {
+      let bus: PluginBus;
+      const CALLER_OWNER = 'b:caller';
+      const PROVIDER_OWNER = 'a:svc';
+
+      beforeEach(() => {
+        bus = new PluginBus();
+      });
+
+      afterEach(() => {
+        bus.dispose();
+      });
+
+      // Step 1: Normal round-trip
+      it('should resolve normal round-trip with correct meta', async () => {
+        let received: unknown;
+        let handlerMeta: RpcMeta | null = null;
+        bus.getView(PROVIDER_OWNER).provide(PROVIDER_OWNER + ':add', (input, meta) => {
+          received = input;
+          handlerMeta = meta;
+          return input.n + 1;
+        });
+
+        const result = await bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':add', { n: 41 });
+
+        expect(result).toBe(42);
+        expect(received?.n).toBe(41);
+        // meta.from should be the caller
+        expect(handlerMeta?.from).toBe(CALLER_OWNER);
+        // meta.requestId should be a number
+        expect(typeof handlerMeta?.requestId).toBe('number');
+        // meta.signal should be an AbortSignal
+        expect(handlerMeta?.signal).toBeInstanceOf(AbortSignal);
+      });
+
+      // Step 2: No provider
+      it('should immediately reject with no-provider when no provider registered', async () => {
+        await expect(bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':none', 1)).rejects.toBeInstanceOf(
+          BusRpcError,
+        );
+        await expect(bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':none', 1)).rejects.toBeInstanceOf(
+          TypesBusRpcError,
+        );
+      });
+
+      // Step 3: Default timeout
+      it('should reject with timeout after default 5000ms when provider never resolves', async () => {
+        vi.useFakeTimers();
+        try {
+          bus.getView(PROVIDER_OWNER).provide(PROVIDER_OWNER + ':slow', () => new Promise<never>(() => {}));
+
+          let settled = false;
+          const request = bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':slow', { msg: 'hello' });
+          void request.then(
+            () => {
+              settled = true;
+            },
+            () => {
+              settled = true;
+            },
+          );
+
+          // 4999ms should still be pending
+          await vi.advanceTimersByTimeAsync(4999);
+          expect(settled).toBe(false);
+
+          // 5000ms should reject with timeout
+          const rejected = expect(request).rejects.toMatchObject({ code: 'timeout' });
+          await vi.advanceTimersByTimeAsync(1);
+          await rejected;
+
+          const stats: BusStats = bus.stats(CALLER_OWNER);
+          expect(stats.rpcTimeouts).toBe(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      // Step 4: Custom timeout & cancel
+      it('should reject with custom timeout and support AbortSignal cancellation', async () => {
+        vi.useFakeTimers();
+        try {
+          bus.getView(PROVIDER_OWNER).provide(PROVIDER_OWNER + ':cancelable', () => new Promise<never>(() => {}));
+
+          // Test custom timeout of 50ms
+          const timedOut = expect(
+            bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':cancelable', { msg: 'hello' }, { timeoutMs: 50 }),
+          ).rejects.toMatchObject({ code: 'timeout' });
+          await vi.advanceTimersByTimeAsync(50);
+          await timedOut;
+
+          // Test AbortSignal cancellation
+          const controller = new AbortController();
+          const cancelled = expect(
+            bus
+              .getView(CALLER_OWNER)
+              .request(PROVIDER_OWNER + ':cancelable', { msg: 'hello' }, { signal: controller.signal }),
+          ).rejects.toMatchObject({ code: 'cancelled' });
+          controller.abort();
+          await cancelled;
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      // Step 5: Sync/async error
+      it('should reject sync/async handler errors with handler-error and count in stats', async () => {
+        // Sync throw
+        bus.getView(PROVIDER_OWNER).provide(PROVIDER_OWNER + ':sync-error', (_input, _meta) => {
+          throw new Error('sync handler error');
+        });
+
+        await expect(
+          bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':sync-error', { msg: 'hello' }),
+        ).rejects.toMatchObject({ code: 'handler-error' });
+
+        // Async reject
+        bus.getView(PROVIDER_OWNER).provide(PROVIDER_OWNER + ':async-error', (_input, _meta) => {
+          return Promise.reject(new Error('async handler error'));
+        });
+
+        await expect(
+          bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':async-error', { msg: 'hello' }),
+        ).rejects.toMatchObject({ code: 'handler-error' });
+
+        const stats: BusStats = bus.stats(CALLER_OWNER);
+        expect(stats.rpcFailures).toBe(2);
+      });
+
+      // Step 6: Provider disable
+      it('should reject with provider-disabled when provider dispose is called mid-request', async () => {
+        const providerView = bus.getView(PROVIDER_OWNER);
+        let handlerCalled = false;
+
+        const dispose = providerView.provide(PROVIDER_OWNER + ':disablable', (input, meta) => {
+          handlerCalled = true;
+          // Before provider is disabled, signal should not be aborted
+          expect(meta.signal.aborted).toBe(false);
+          return input.n + 1;
+        });
+
+        // Start a request while provider is active
+        const requestPromise = bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':disablable', { n: 1 });
+
+        // Now dispose the provider
+        dispose();
+
+        // Request should reject with provider-disabled
+        await expect(requestPromise).rejects.toMatchObject({ code: 'provider-disabled' });
+
+        // Handler should have been called before provider was disabled
+        expect(handlerCalled).toBe(true);
+      });
+
+      // Step 7: Caller dispose
+      it('should reject with disposed when requester disposes scope mid-request', async () => {
+        const scope = bus.createScope(CALLER_OWNER);
+
+        // Register a provider that's accessible through the scope
+        bus.getView(PROVIDER_OWNER).provide(PROVIDER_OWNER + ':disposeable', (input, meta) => {
+          return input.n + 1;
+        });
+
+        // Start a request through the scope's view
+        const requestPromise = scope.view.request(PROVIDER_OWNER + ':disposeable', { n: 42 });
+
+        // Now dispose the scope
+        scope.dispose();
+
+        // Request should reject with disposed
+        await expect(requestPromise).rejects.toMatchObject({ code: 'disposed' });
+      });
+
+      // Step 8: Registration validation
+      it('should throw namespace error when provide name lacks owner prefix', () => {
+        // provide('a:svc','b:other',...) should throw
+        expect(() => {
+          bus.getView('a:mod').provide('b:other:something', () => {});
+        }).toThrow(/命名空间/);
+      });
+
+      it('should throw on duplicate provide same name', () => {
+        bus.getView('a:mod').provide('a:mod:something', () => {});
+        expect(() => {
+          bus.getView('a:mod').provide('a:mod:something', () => {});
+        }).toThrow();
+      });
+
+      // Step 9: Cleanup on every settlement path
+      it('should clear pendingRpc, timer and signal on timeout, cancel and provider dispose', async () => {
+        vi.useFakeTimers();
+        try {
+          let handlerMeta: RpcMeta | null = null;
+          const disposeProvider = bus.getView(PROVIDER_OWNER).provide(PROVIDER_OWNER + ':never', (_input, meta) => {
+            handlerMeta = meta;
+            return new Promise<never>(() => {});
+          });
+
+          // Timeout path
+          const timedOut = expect(
+            bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':never', 1, { timeoutMs: 20 }),
+          ).rejects.toMatchObject({ code: 'timeout' });
+          await vi.advanceTimersByTimeAsync(20);
+          await timedOut;
+          expect(handlerMeta?.signal.aborted).toBe(true);
+          expect(bus.stats(CALLER_OWNER).pendingRpc).toBe(0);
+
+          // Cancel path
+          const controller = new AbortController();
+          const cancelled = expect(
+            bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':never', 1, { signal: controller.signal }),
+          ).rejects.toMatchObject({ code: 'cancelled' });
+          controller.abort();
+          await cancelled;
+          expect(handlerMeta?.signal.aborted).toBe(true);
+          expect(bus.stats(CALLER_OWNER).pendingRpc).toBe(0);
+
+          // Provider dispose path
+          const disabled = expect(
+            bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':never', 1),
+          ).rejects.toMatchObject({ code: 'provider-disabled' });
+          disposeProvider();
+          await disabled;
+          expect(handlerMeta?.signal.aborted).toBe(true);
+          expect(bus.stats(CALLER_OWNER).pendingRpc).toBe(0);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      // Step 10: Bus dispose rejects in-flight RPCs
+      it('should reject in-flight requests with disposed when bus is disposed', async () => {
+        bus.getView(PROVIDER_OWNER).provide(PROVIDER_OWNER + ':hang', () => new Promise<never>(() => {}));
+        const pending = expect(bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':hang', 1)).rejects.toMatchObject({
+          code: 'disposed',
+        });
+        bus.dispose();
+        await pending;
+        expect(() => bus.getView(CALLER_OWNER).provide(CALLER_OWNER + ':late', () => {})).toThrow(/已销毁/);
+      });
+
+      // Step 11: Scope view has the same timeout cleanup as getView
+      it('should clean up pendingRpc on scope request timeout', async () => {
+        vi.useFakeTimers();
+        try {
+          const scope = bus.createScope(CALLER_OWNER);
+          bus.getView(PROVIDER_OWNER).provide(PROVIDER_OWNER + ':scope-slow', () => new Promise<never>(() => {}));
+          const timedOut = expect(
+            scope.view.request(PROVIDER_OWNER + ':scope-slow', 1, { timeoutMs: 30 }),
+          ).rejects.toMatchObject({ code: 'timeout' });
+          await vi.advanceTimersByTimeAsync(30);
+          await timedOut;
+          expect(bus.stats(CALLER_OWNER).pendingRpc).toBe(0);
+          scope.dispose();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      // Step 12: Pre-aborted signal & invalid timeout
+      it('should reject pre-aborted signal and invalid timeout without leaking pendingRpc', async () => {
+        bus.getView(PROVIDER_OWNER).provide(PROVIDER_OWNER + ':guard', () => new Promise<never>(() => {}));
+        const controller = new AbortController();
+        controller.abort();
+        await expect(
+          bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':guard', 1, { signal: controller.signal }),
+        ).rejects.toMatchObject({ code: 'cancelled' });
+        await expect(
+          bus.getView(CALLER_OWNER).request(PROVIDER_OWNER + ':guard', 1, { timeoutMs: -1 }),
+        ).rejects.toThrow(/timeoutMs/);
+        expect(bus.stats(CALLER_OWNER).pendingRpc).toBe(0);
+      });
     });
   });
 });

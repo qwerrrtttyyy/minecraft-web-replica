@@ -1,18 +1,20 @@
 import { type Disposable, type ServiceToken, token } from '../ServiceContainer';
 import type {
+  BinaryChannelOptions,
+  BinaryMeta,
   BusCodec,
   BusMeta,
-  BusRpcErrorCode,
   BusScope,
   BusStats,
   PluginBusView,
   PublishOptions,
   RequestOptions,
+  RpcMeta,
   SubscribeOptions,
-  BinaryChannelOptions,
-  BinaryMeta,
 } from './types';
-import { owns, TOPIC_REGEX } from './types';
+import { BusRpcError, owns, TOPIC_REGEX } from './types';
+
+export { BusRpcError } from './types';
 
 export interface PluginBusConstructorOptions {
   maxDepth?: number;
@@ -28,15 +30,6 @@ export const rawCodec: BusCodec<Uint8Array> = {
     return bytes;
   },
 };
-
-export class BusRpcError extends Error {
-  readonly code: BusRpcErrorCode;
-  constructor(code: BusRpcErrorCode, message?: string) {
-    super(message ?? code);
-    this.name = 'BusRpcError';
-    this.code = code;
-  }
-}
 
 // Frame entry for coalescing：key `${topic}\u0000${key ?? ''}`，首次插入顺序天然保留
 interface FrameEntry {
@@ -85,18 +78,33 @@ function emptyStats(): BusStats {
 export class PluginBus implements Disposable {
   private readonly maxDepth: number;
   private readonly maxFrameKeys: number;
+  private readonly defaultRpcTimeoutMs: number;
   private readonly ownerSubs = new Map<string, Map<string, Subscriber[]>>();
   private readonly ownerStats = new Map<string, BusStats>();
   // Frame table: owner -> Map<`${topic}\u0000${key ?? ''}`, FrameEntry[]>
   private readonly frameTable = new Map<string, Map<string, FrameEntry[]>>();
   // Binary channels: owner -> Map<channelName, BinaryChannelInfo>
   private readonly binaryChannels = new Map<string, Map<string, BinaryChannelInfo>>();
+  // Registered providers: provider name -> { handler, disabled }
+  private readonly providers = new Map<string, { handler: unknown; disabled: boolean }>();
+  // Pending RPC requests: requestId -> { requestId, caller, providerName, settle }
+  private readonly pendingRpc = new Map<
+    number,
+    {
+      requestId: number;
+      caller: string;
+      providerName: string;
+      settle: (error: BusRpcError) => void;
+    }
+  >();
   private recursionDepth = 0;
+  private rpcIdCounter = 0;
   private disposed = false;
 
   constructor(opts: PluginBusConstructorOptions = {}) {
     this.maxDepth = opts.maxDepth ?? 16;
     this.maxFrameKeys = opts.maxFrameKeys ?? 64;
+    this.defaultRpcTimeoutMs = opts.rpcTimeoutMs ?? 5000;
   }
 
   private ensureOwner(owner: string): void {
@@ -104,6 +112,119 @@ export class PluginBus implements Disposable {
       this.ownerSubs.set(owner, new Map());
       this.ownerStats.set(owner, emptyStats());
     }
+  }
+
+  /** 注册 RPC 服务；返回注销函数，注销时拒绝所有在途请求 */
+  private registerProvider<I, O>(
+    owner: string,
+    name: string,
+    handler: (input: I, meta: RpcMeta) => O | Promise<O>,
+  ): () => void {
+    if (this.disposed) throw new Error('[bus] 已销毁');
+    if (!owns(owner, name)) {
+      throw new Error(`[bus] 命名空间不允许: owner="${owner}" name="${name}"`);
+    }
+    if (this.providers.has(name)) {
+      throw new Error(`[bus] 同名 provider 已注册: "${name}"`);
+    }
+
+    this.providers.set(name, { handler, disabled: false });
+
+    return () => {
+      const provider = this.providers.get(name);
+      if (provider) {
+        provider.disabled = true;
+        for (const pending of this.pendingRpc.values()) {
+          if (pending.providerName === name) {
+            pending.settle(new BusRpcError('provider-disabled', 'Provider disabled'));
+          }
+        }
+      }
+      this.providers.delete(name);
+    };
+  }
+
+  /** 调用 RPC 服务；所有结算路径共用 settle，保证清理与统计一致 */
+  private async invokeProvider<I, O>(
+    owner: string,
+    name: string,
+    input: I,
+    opts: RequestOptions | undefined,
+    stats: BusStats,
+  ): Promise<O> {
+    if (this.disposed) throw new Error('[bus] 已销毁');
+    if (!name || !name.includes(':')) {
+      throw new Error(`[bus] 非法服务名格式: "${name}"`);
+    }
+    const provider = this.providers.get(name);
+    if (!provider) throw new BusRpcError('no-provider');
+    if (provider.disabled) throw new BusRpcError('provider-disabled');
+    if (opts?.signal?.aborted) throw new BusRpcError('cancelled', 'RPC cancelled');
+
+    const timeoutMs = opts?.timeoutMs ?? this.defaultRpcTimeoutMs;
+    if (timeoutMs != null && (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
+      throw new Error(`[bus] 非法的 timeoutMs: ${timeoutMs}`);
+    }
+
+    const requestId = ++this.rpcIdCounter;
+    const abortController = new AbortController();
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let settled = false;
+    let rejectPromise: ((reason: BusRpcError) => void) | null = null;
+
+    const cleanup = () => {
+      if (timeoutId != null) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      if (opts?.signal) opts.signal.removeEventListener('abort', onAbort);
+      stats.pendingRpc--;
+      this.pendingRpc.delete(requestId);
+    };
+
+    const settle = (error: BusRpcError) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (error.code === 'timeout') stats.rpcTimeouts++;
+      if (error.code === 'handler-error') stats.rpcFailures++;
+      abortController.abort();
+      rejectPromise?.(error);
+    };
+
+    const onAbort = () => settle(new BusRpcError('cancelled', 'RPC cancelled'));
+
+    const promise = new Promise<O>((resolve, reject) => {
+      rejectPromise = reject;
+      stats.pendingRpc++;
+      this.pendingRpc.set(requestId, { requestId, caller: owner, providerName: name, settle });
+
+      if (opts?.signal) opts.signal.addEventListener('abort', onAbort, { once: true });
+      if (timeoutMs != null) {
+        timeoutId = setTimeout(() => settle(new BusRpcError('timeout', 'RPC timeout')), timeoutMs);
+      }
+
+      const meta: RpcMeta = { from: owner, requestId, signal: abortController.signal };
+      try {
+        const result = (provider.handler as (input: I, meta: RpcMeta) => O | Promise<O>)(input, meta);
+        const resultPromise = result instanceof Promise ? result : Promise.resolve(result);
+        resultPromise.then(
+          (value: O) => {
+            if (!settled) {
+              settled = true;
+              cleanup();
+              resolve(value);
+            }
+          },
+          (error: unknown) =>
+            settle(new BusRpcError('handler-error', error instanceof Error ? error.message : String(error))),
+        );
+      } catch (error) {
+        settle(new BusRpcError('handler-error', error instanceof Error ? error.message : String(error)));
+      }
+    });
+
+    return promise;
   }
 
   private checkNamespace(owner: string, topic: string): void {
@@ -167,19 +288,18 @@ export class PluginBus implements Disposable {
   }
 
   /** Publish with channel support: 'sync' dispatches immediately, 'frame' defers to flush */
-  publish(topic: string, payload: unknown, opts?: PublishOptions): void {
+  publish(owner: string, topic: string, payload: unknown, opts?: PublishOptions): void {
+    this.ensureOwner(owner);
     const channel = opts?.channel;
     const key = opts?.key ?? '';
     if (channel === 'frame') {
+      this.publishFrame(owner, topic, payload, key);
     } else {
-      // This publish method on the class is a fallback; the view's publish
-      // uses the captured owner
-      // For now, just track coalesced/dropped for frame
-      // Sync dispatch happens in view's publish which has owner context
+      // Sync channel - immediate dispatch
+      this.dispatch(this.ownerSubs.get(owner)!, this.ownerStats.get(owner)!, owner, topic, payload, key);
     }
   }
 
-  /** Frame publish：将 payload 合并到 (topic,key) 组中 */
   private publishFrame(owner: string, topic: string, payload: unknown, key: string): void {
     const keyMap = this.getFrameKeyMap(owner);
     const mapKey = `${topic}\u0000${key ?? ''}`;
@@ -189,7 +309,7 @@ export class PluginBus implements Disposable {
       // Check if we need to drop oldest key due to maxFrameKeys limit
       if (keyMap.size >= this.maxFrameKeys && !keyMap.has(mapKey)) {
         const oldestKey = keyMap.keys().next().value;
-        keyMap.delete(oldestKey);
+        keyMap.delete(oldestKey!);
         const firstStats = this.ownerStats.get(owner);
         if (firstStats) {
           firstStats.dropped++;
@@ -209,136 +329,14 @@ export class PluginBus implements Disposable {
     }
   }
 
-  /** Binary publish: encode and queue data */
-  private publishBinary(owner: string, name: string, value: unknown, codec: BusCodec<unknown>): void {
-    const channelMap = this.getBinaryChannelMap(owner);
-    let channel = channelMap.get(name);
-
-    if (!channel) {
-      channel = {
-        owner,
-        codec: rawCodec,
-        maxBytes: 64 * 1024,
-        overflow: 'drop-oldest',
-        queue: [],
-        bytes: 0,
-        errors: 0,
-        subscribers: [],
-      };
-      channelMap.set(name, channel);
-    }
-
-    try {
-      const encoded = codec.encode(value);
-      const byteLen = (encoded as Uint8Array).length;
-
-      if (channel.bytes + byteLen > channel.maxBytes) {
-        if (channel.overflow === 'drop-oldest') {
-          if (channel.queue.length > 0) {
-            const oldest = channel.queue.shift()!;
-            channel.bytes -= oldest.length;
-          }
-        } else if (channel.overflow === 'drop-newest') {
-          // Drop the new value
-          return;
-        } else if (channel.overflow === 'error') {
-          channel.errors++;
-          throw new Error('[bus] binary overflow error');
-        }
-      }
-
-      channel.queue.push(encoded as Uint8Array);
-      channel.bytes += byteLen;
-    } catch (e) {
-      const ch = channelMap.get(name);
-      if (ch) ch.errors++;
-      throw e;
-    }
-  }
-
-  /** Frame flush: dispatch all accumulated frame entries for this owner, in Map insertion order */
-  private flushFrameInternal(owner: string): void {
-    const keyMap = this.frameTable.get(owner);
-    if (!keyMap || keyMap.size === 0) return;
-
-    const stats = this.ownerStats.get(owner)!;
-
-    for (const [mapKey, entries] of keyMap) {
-      if (entries.length === 0) continue;
-
-      // Get the latest entry (last one has newest payload)
-      const latest = entries[entries.length - 1];
-      const { key, topic } = latest;
-
-      // Dispatch to subscribers for this topic
-      const topicSubs = this.ownerSubs.get(owner)!.get(topic);
-      if (topicSubs && topicSubs.length > 0) {
-        const snapshot = [...topicSubs];
-        let delivered = 0;
-        let errors = 0;
-        for (const sub of snapshot) {
-          try {
-            sub.handler(latest.payload, { topic, channel: 'frame', from: owner, key });
-            delivered++;
-          } catch {
-            errors++;
-          }
-        }
-        stats.delivered += delivered;
-        stats.errors += errors;
-      }
-
-      // Clear entries after dispatch - this (topic,key) group is now flushed
-      // Keep the map entry but clear the array to preserve order
-      entries.length = 0;
-    }
-  }
-
-  /** Binary flush: decode queue, dispatch to subscribers, clear queue */
-  private flushBinaryInternal(owner: string): void {
-    const channelMap = this.binaryChannels.get(owner);
-    if (!channelMap) return;
-
-    const stats = this.ownerStats.get(owner)!;
-
-    for (const [, channel] of channelMap) {
-      // Dispatch to all subscribers in priority/seq order
-      const snapshot = [...channel.subscribers];
-
-      // Process each queued item
-      for (const bytes of channel.queue) {
-        // Decode using codec
-        const decoded = channel.codec.decode(bytes);
-        if (decoded === null) {
-          // Bad package - count as dropped, don't dispatch
-          stats.dropped++;
-          continue;
-        }
-
-        // Dispatch to subscribers
-        let delivered = 0;
-        let errors = 0;
-        for (const sub of snapshot) {
-          try {
-            sub.handler(decoded as unknown, { channel: 'binary', from: owner, byteLength: bytes.length });
-            delivered++;
-          } catch {
-            errors++;
-          }
-        }
-        stats.delivered += delivered;
-        stats.errors += errors;
-      }
-
-      // Clear the queue and bytes after dispatch
-      channel.queue = [];
-      channel.bytes = 0;
-    }
-  }
-
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    for (const pending of this.pendingRpc.values()) {
+      pending.settle(new BusRpcError('disposed', 'Bus disposed'));
+    }
+    this.pendingRpc.clear();
+    this.providers.clear();
     this.ownerSubs.clear();
     this.ownerStats.clear();
     this.frameTable.clear();
@@ -367,7 +365,7 @@ export class PluginBus implements Disposable {
       /** Flush frame and binary channels for this owner */
       flush(): void {
         // Dispatch frame entries in Map insertion order
-        for (const [mapKey, entries] of frameEntries) {
+        for (const [, entries] of frameEntries) {
           if (entries.length === 0) continue;
           // Get the latest entry (last one has newest payload)
           const latest = entries[entries.length - 1];
@@ -471,7 +469,7 @@ export class PluginBus implements Disposable {
         };
       },
 
-      defineChannel: (name: string, opts?: BinaryChannelOptions): () => void => {
+      defineChannel: (name: string, opts?: BinaryChannelOptions): (() => void) => {
         if (this.disposed) throw new Error('[bus] 已销毁');
         const channelMap = this.getBinaryChannelMap(owner);
         let channel = channelMap.get(name);
@@ -494,9 +492,7 @@ export class PluginBus implements Disposable {
         return () => {
           const ch = channelMap.get(name);
           if (ch) {
-            ch.subscribers = ch.subscribers.filter(
-              (s) => s && s.handler
-            );
+            ch.subscribers = ch.subscribers.filter((s) => s && s.handler);
           }
         };
       },
@@ -540,7 +536,7 @@ export class PluginBus implements Disposable {
         }
       },
 
-      onChannel: (name: string, handler: (value: unknown, meta: BinaryMeta) => void): () => void => {
+      onChannel: (name: string, handler: (value: unknown, meta: BinaryMeta) => void): (() => void) => {
         if (this.disposed) throw new Error('[bus] 已销毁');
         const channelMap = this.binaryChannels.get(owner);
         if (!channelMap) throw new Error('[bus] 无二进制通道');
@@ -575,12 +571,11 @@ export class PluginBus implements Disposable {
         };
       },
 
-      provide: <T>(_value: T): ServiceToken<T> =>
-        token<T>('bus:' + Math.random().toString(36).slice(2, 13)) as unknown as ServiceToken<T>,
+      provide: <I, O>(name: string, handler: (input: I, meta: RpcMeta) => O | Promise<O>): (() => void) =>
+        this.registerProvider(owner, name, handler),
 
-      request: async <T>(_target: string, _channel: string, _payload: unknown, _opts?: RequestOptions): Promise<T> => {
-        throw new Error('[bus] RPC not implemented yet');
-      },
+      request: <I, O>(name: string, input: I, opts?: RequestOptions): Promise<O> =>
+        this.invokeProvider(owner, name, input, opts, stats),
 
       stats: (_owner?: string): BusStats => ({ ...stats }),
 
@@ -590,68 +585,6 @@ export class PluginBus implements Disposable {
         stats.coalesced = 0;
         stats.dropped = 0;
         stats.errors = 0;
-      },
-
-      /** Flush frame and binary channels for this owner */
-      flush(): void {
-        // Dispatch frame entries in Map insertion order
-        for (const [mapKey, entries] of frameEntries) {
-          if (entries.length === 0) continue;
-          // Get the latest entry (last one has newest payload)
-          const latest = entries[entries.length - 1];
-          const { key, topic } = latest;
-
-          // Dispatch to subscribers for this topic
-          const topicSubs = subs.get(topic);
-          if (topicSubs && topicSubs.length > 0) {
-            const snapshot = [...topicSubs];
-            let delivered = 0;
-            let errors = 0;
-            for (const sub of snapshot) {
-              try {
-                sub.handler(latest.payload, { topic, channel: 'frame', from: owner, key });
-                delivered++;
-              } catch {
-                errors++;
-              }
-            }
-            stats.delivered += delivered;
-            stats.errors += errors;
-          }
-          // Clear entries after dispatch
-          entries.length = 0;
-        }
-        // Dispatch binary channel entries
-        for (const [, channel] of channelMap) {
-          // Process each queued item
-          const snapshot = [...channel.subscribers];
-          for (const bytes of channel.queue) {
-            // Decode using codec
-            const decoded = channel.codec.decode(bytes);
-            if (decoded === null) {
-              // Bad package - count as dropped, don't dispatch
-              stats.dropped++;
-              continue;
-            }
-
-            // Dispatch to subscribers
-            let delivered = 0;
-            let errors = 0;
-            for (const sub of snapshot) {
-              try {
-                sub.handler(decoded as unknown, { channel: 'binary', from: owner, byteLength: bytes.length });
-                delivered++;
-              } catch {
-                errors++;
-              }
-            }
-            stats.delivered += delivered;
-            stats.errors += errors;
-          }
-          // Clear the queue and bytes after dispatch
-          channel.queue = [];
-          channel.bytes = 0;
-        }
       },
     };
   }
@@ -745,12 +678,12 @@ export class PluginBus implements Disposable {
         onChannel: () => {
           throw new Error('[缺少权限 bus:message]');
         },
-        provide: () => {
-          throw new Error('[缺少权限 bus:message]');
-        },
-        request: async () => {
-          throw new Error('[缺少权限 bus:message]');
-        },
+        provide: <I, O>(name: string, handler: (input: I, meta: RpcMeta) => O | Promise<O>): (() => void) =>
+          this.registerProvider(owner, name, handler),
+
+        request: <I, O>(name: string, input: I, opts?: RequestOptions): Promise<O> =>
+          this.invokeProvider(owner, name, input, opts, stats),
+
         stats: () => ({ ...stats }),
         resetStats: () => {
           throw new Error('[缺少权限 bus:message]');
@@ -764,6 +697,7 @@ export class PluginBus implements Disposable {
     return {
       view,
       dispose: (): void => {
+        // Clean up subscriptions registered through this scope
         for (const sub of scopeSubs) {
           for (const [, topicSubs] of subs) {
             const idx = topicSubs.indexOf(sub);
@@ -778,6 +712,12 @@ export class PluginBus implements Disposable {
         // Clean up empty topics for this owner.
         for (const [topic, topicSubs] of subs) {
           if (topicSubs.length === 0) subs.delete(topic);
+        }
+        // Reject all pending RPCs initiated by this scope's owner
+        for (const pending of this.pendingRpc.values()) {
+          if (pending.caller === owner) {
+            pending.settle(new BusRpcError('disposed', 'Scope disposed'));
+          }
         }
       },
     };

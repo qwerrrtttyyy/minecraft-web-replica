@@ -107,7 +107,7 @@ try {
     sessionStorage.setItem('mc-ts-new-mode', 'creative');
   });
   await page.goto(URL_UNDER_TEST, { waitUntil: 'load', timeout: 60000 });
-  await page.waitForFunction('window.__mc !== undefined', { timeout: 60000 });
+  await page.waitForFunction(() => window.__mc !== undefined, { timeout: 60000 });
   await page.click('.mode-btn[data-mode="creative"]');
   await page.click('.title-buttons .mc-btn');
   await page.waitForFunction(
@@ -121,7 +121,7 @@ try {
     el.value = '2026';
   });
   await page.click('.create-actions .mc-btn-big');
-  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 90000 });
+  await page.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 90000 });
 
   await page.evaluate(() => {
     const mc = window.__mc;
