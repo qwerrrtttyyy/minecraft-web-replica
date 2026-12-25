@@ -1,5 +1,5 @@
 /**
- * 基础层：Engine、服务容器、后处理、帧预算、粒子。
+ * 基础层：Engine、服务容器、软帧预算调度、粒子。
  *
  * 独立于设置与存档（settings 在 launch 阶段才确定），因此本模块不依赖 settings；
  * downstream 通过 BootstrapCtx.settings 获取。WASM 内核依赖 settings.experimental
@@ -11,8 +11,6 @@ import { Engine } from '../core/engine';
 import type { Options } from '../core/options';
 import { TextureAtlas } from '../gfx/atlas';
 import { Particles } from '../gfx/particles';
-import { PostFX } from '../gfx/postFx';
-import { QualityGovernor } from '../gfx/qualityGovernor';
 import { WeatherParticles } from '../gfx/weatherParticles';
 import { Input } from '../input/input';
 import { createServices, TOKENS } from '../services';
@@ -25,8 +23,6 @@ export interface BaseParts {
   atlas: TextureAtlas;
   input: Input;
   sound: SoundEngine;
-  postFx: PostFX;
-  qualityGovernor: QualityGovernor;
   particles: Particles;
   weatherParticles: WeatherParticles;
   uiRoot: HTMLDivElement;
@@ -34,7 +30,7 @@ export interface BaseParts {
   perfProfile: 'on' | 'off';
   benchMode: boolean;
   aaParam: string | null;
-  /** 引擎每帧原始耗时（ms），quality scheduler 读取 */
+  /** 引擎每帧原始耗时（ms），PerfService 读取 */
   rawFrame: { value: number };
 }
 
@@ -58,11 +54,7 @@ export function buildBase(app: HTMLElement): BaseParts | null {
 
   let engine: Engine;
   try {
-    engine = new Engine(app, {
-      aa: aaParam === 'msaa' || aaParam === 'ssaa' ? aaParam : 'off',
-      // ?perf=off 恢复移动端旧的 DPR 1.5 上限做真机 A/B
-      maxPixelRatio: perfProfile === 'off' ? 1.5 : undefined,
-    });
+    engine = new Engine(app, { aa: aaParam === 'msaa' ? 'msaa' : 'off' });
   } catch {
     uiRoot.innerHTML =
       '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e8e8e8;font-size:15px;background:#1a1a22;padding:24px;text-align:center">当前浏览器不支持 WebGL，无法运行本演示。请更换现代浏览器（Chrome / Edge / Safari / Firefox）。</div>';
@@ -73,10 +65,6 @@ export function buildBase(app: HTMLElement): BaseParts | null {
   const { perf, scheduler } = services;
   const atlas = new TextureAtlas();
   const sound = new SoundEngine();
-  // ---- 后处理链：默认 off，引擎直出；启用后接管渲染 ----
-  // 惰性初始化：preset=off 时不分配任何渲染目标，切档才构建 composer。
-  const postFx = new PostFX(engine.renderer, engine.scene, engine.camera, engine.aaMode === 'msaa' ? 4 : 0);
-  engine.setPostFx(postFx);
 
   // ---- 高性能服务体系：软帧预算调度（?sched=ms 覆盖，0 = 关闭裁剪，回到逐帧等价）----
   const schedParam = qs.get('sched');
@@ -84,16 +72,6 @@ export function buildBase(app: HTMLElement): BaseParts | null {
 
   const isMobile = engine.isMobile;
   const input = new Input(engine.renderer.domElement, isMobile);
-
-  // ---- 帧预算 governor：跨端动态分辨率的大脑（桌面 / 移动同一套，仅起点与下限不同）----
-  const qualityGovernor = new QualityGovernor({
-    // targetFps 为「设置档」；effective 取 min(它, 屏幕实测刷新率, maxTargetFps)
-    targetFps: 120,
-    maxTargetFps: isMobile ? 60 : 240,
-    minScale: isMobile ? 0.4 : 0.5,
-    maxScale: 1,
-    stepMode: perfProfile === 'off' ? 'fine' : 'coarse',
-  });
 
   const rawFrame = { value: 16.7 };
   engine.onRawFrame = (dtSeconds) => {
@@ -110,8 +88,6 @@ export function buildBase(app: HTMLElement): BaseParts | null {
     atlas,
     input,
     sound,
-    postFx,
-    qualityGovernor,
     particles,
     weatherParticles,
     uiRoot,

@@ -13,7 +13,6 @@ import {
   sectionKey,
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
-import { oceanFxLevel } from '../gfx/qualityGovernor';
 import type { EventService } from '../services/events';
 import { resolveResidencyPolicy, selectEvictions } from './chunkRetention';
 import { currentAt } from './current';
@@ -252,28 +251,9 @@ function injectLight(
   daylight: { value: number },
   sunTint: { value: THREE.Color },
   packed: boolean,
-  refined?: { uRefined: { value: number }; uSunDir: { value: THREE.Vector3 } } | null,
 ) {
   shader.uniforms.uDaylight = daylight;
   shader.uniforms.uSunTint = sunTint;
-  // 细腻着色（水面 / 自发光对照路径除外）：逐像素太阳方向调制
-  if (refined) {
-    shader.uniforms.uRefined = refined.uRefined;
-    shader.uniforms.uSunDir = refined.uSunDir;
-  }
-  const refinedDecl = refined ? 'uniform float uRefined;\nuniform vec3 uSunDir;\n' : '';
-  // 水面路径不传 refined，此时必须整段省略，否则 GLSL 引用未声明的 uRefined 会编译失败
-  const refinedBlock = refined
-    ? `    // 细腻着色引擎：从屏幕空间导数还原逐像素面法线，太阳方向调制——
-    // 向阳面暖亮、背光面冷暗。幅度小，只做"细腻"层，不推翻烘焙光与 AO。
-    if (uRefined > 0.001) {
-      vec3 rN = normalize(cross(dFdx(vFolPos), dFdy(vFolPos)));
-      float rSun = smoothstep(-0.25, 0.45, dot(rN, uSunDir));
-      lightTint *= mix(vec3(0.955, 0.985, 1.06), vec3(1.065, 1.02, 0.94), rSun);
-      lightTint *= 0.97 + 0.09 * rSun;
-    }
-`
-    : '';
   const decl = packed ? 'attribute float aLight;' : 'attribute vec2 aLight;';
   const assign = packed
     ? 'float lp = floor(aLight + 0.5);\n\tvLight = vec2(floor(lp / 16.0), mod(lp, 16.0)) / 15.0;'
@@ -286,7 +266,6 @@ function injectLight(
     );
   shader.fragmentShader =
     `varying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\n` +
-    refinedDecl +
     FOLIAGE_GLSL +
     shader.fragmentShader.replace(
       '#include <color_fragment>',
@@ -310,7 +289,7 @@ function injectLight(
     float blockLit = smoothstep(0.0, 0.08, vLight.y - skyPart);
     vec3 skyTint = mix(vec3(0.56, 0.65, 0.94), vec3(1.0), clamp(uDaylight * 1.35, 0.0, 1.0));
     vec3 lightTint = mix(skyTint * uSunTint, vec3(1.0), blockLit);
-${refinedBlock}    // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
+    // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
     diffuseColor.rgb *= mix(vShade * (0.07 + 0.93 * lit) * lightTint, vec3(vShade), unlit);
     // 群系染色只对极少数据量的植被像素生效：石头 / 泥土 / 木头等像素整块跳过
     // 两层噪声（8 次 hash + 插值）。同批像素的 folMask 高度一致，分支命中率高。
@@ -322,86 +301,29 @@ ${refinedBlock}    // 自发光不参与光照，但保留面定向 × AO 的明
 }
 
 /**
- * 灵动视效水面（v1.6.4「流光」+ 动态海洋 A1/A2/A4）：
+ * 水面波浪顶点注入（动态海洋 A1/A2）：
  * - 顶点：OCEAN.WAVE_BANDS（默认 5）频多向浪叠加（主方向跟随风场）+ 潮汐位移，硬夹 [-0.12,+0.5]；
  *   开阔度权重来自 mesher 写入的 aSway（近岸 / 内陆水保持静态，杜绝 N4 共面闪烁）。
- * - 片元：fresnel 天空伪反射 + 日月 glint + 离岸泡沫带（沿洋流滚动）+ 轻微焦散微光。
- * - uOceanQuality=0（?perf=off / governor 低档）：顶点退回旧双正弦 ±0.02，新增片元效果全关，
- *   输出与原实现逐像素一致；uVivid=0 时同样逐位一致。
+ * 画面只有唯一质量：恒定走完整多频浪形，无低档回退分支。
+ * 原「流光」后处理联动的片元升级（fresnel 反射 / 波光 / 泡沫 / 焦散）已随 P1 整体移除，
+ * 水面只保留这一套顶点波形。
  */
-const WATER_VIVID_FRAG = /* glsl */ `
-	if (uVivid > 0.001) {
-		vec3 V = normalize(cameraPosition - vWaterPos);
-		// 屏幕空间导数构造几何法线（对水平 / 竖直水面都正确，无需 attribute normal）
-		vec3 N = normalize(cross(dFdx(vWaterPos), dFdy(vWaterPos)));
-		float w1 = sin(vWaterPos.x * 1.7 + uTime * 1.9) + sin(vWaterPos.z * 2.3 - uTime * 1.4);
-		float w2 = sin((vWaterPos.x + vWaterPos.z) * 3.1 + uTime * 2.6);
-		N = normalize(N + vec3(w1, 0.0, w2) * 0.10);
-		vec3 R = reflect(-V, N);
-		float fres = 0.06 + 0.94 * pow(1.0 - max(dot(V, N), 0.0), 4.0);
-		vec3 skyRefl = uSkyColor * (0.55 + 0.45 * max(R.y, 0.0));
-		// 太阳低于地平线时改用其镜像方向当月光；颜色随高度从冷蓝过渡到太阳色
-		vec3 Ld = uSunDir.y >= 0.0 ? uSunDir : -uSunDir;
-		vec3 Lc = mix(vec3(0.62, 0.70, 0.88), uSunColor, smoothstep(-0.12, 0.25, uSunDir.y));
-		// 半角向量需带 epsilon，避免平坦水面 Ld+V 为零向量导致 normalize 产生 NaN
-		vec3 Hv = Ld + V;
-		float Hl = length(Hv);
-		vec3 H = Hl > 1e-4 ? Hv / Hl : vec3(0.0);
-		float glint = pow(max(dot(N, H), 0.0), 140.0) * (0.45 + 0.6 * fres);
-		// 俯视角度 fresnel 很弱，因此天空反射给足基础权重，避免水面毫无变化
-		vec3 waterCol = outgoingLight * 0.72 + skyRefl * (0.25 + 0.45 * fres) + Lc * glint;
-		// 透明度收敛更保守，避免水面趋近不透明而影响 N4 水下可读性
-		float waterA = clamp(diffuseColor.a + 0.06 + fres * 0.10, 0.0, 1.0);
-		outgoingLight = mix(outgoingLight, waterCol, uVivid);
-		diffuseColor.a = mix(diffuseColor.a, waterA, uVivid);
-
-		// A4 离岸泡沫带 / A5 水面焦散微光：仅开阔海面，且受画质档位门控
-		if (uOceanQuality > 0.001 && vWaterOpen > 0.02) {
-			float shore = 1.0 - smoothstep(0.14, 0.72, vWaterOpen);
-			vec2 flow = normalize(uCurrentDir + vec2(1e-5, 0.0));
-			vec2 perp = vec2(-flow.y, flow.x);
-			float along = dot(vWaterPos.xz, flow) * 1.55 - uTime * 1.35;
-			float across = dot(vWaterPos.xz, perp) / max(0.35, uFoamWidth);
-			float band = sin(along + sin(across * 1.6 + uTime * 0.55) * 0.85) * 0.5 + 0.5;
-			float foam = smoothstep(0.54, 0.93, band) * shore * (0.30 + 0.26 * min(uWaveAmp, 2.0));
-			outgoingLight = mix(outgoingLight, vec3(0.93, 0.97, 1.0), clamp(foam, 0.0, 0.55));
-			// 世界坐标驱动的细碎焦散微光，只增亮不压暗，保护水下可读性
-			float ca = sin(vWaterPos.x * 2.3 + uTime * 1.1) * sin(vWaterPos.z * 2.1 - uTime * 0.9);
-			outgoingLight += vec3(0.20, 0.32, 0.42) * pow(max(ca, 0.0), 6.0) * 0.14;
-		}
-	}
-`;
-
-/** injectWaterVivid 的每帧 uniform 集合（全部区块共享同一份对象，逐帧写入不重建 program） */
-interface WaterVividUniforms {
-  vivid: { value: number };
+/** injectWaterWave 的每帧 uniform 集合（全部区块共享同一份对象，逐帧写入不重建 program） */
+interface WaterWaveUniforms {
   time: { value: number };
   tide: { value: number };
   waveAmp: { value: number };
   windDir: { value: THREE.Vector2 };
-  currentDir: { value: THREE.Vector2 };
-  foamWidth: { value: number };
-  quality: { value: number };
-  sunDir: { value: THREE.Vector3 };
-  sunColor: { value: THREE.Color };
-  skyColor: { value: THREE.Color };
 }
 
-function injectWaterVivid(shader: ChunkShader, u: WaterVividUniforms) {
-  shader.uniforms.uVivid = u.vivid;
+function injectWaterWave(shader: ChunkShader, u: WaterWaveUniforms) {
   shader.uniforms.uTime = u.time;
   shader.uniforms.uTide = u.tide;
   shader.uniforms.uWaveAmp = u.waveAmp;
   shader.uniforms.uWindDir = u.windDir;
-  shader.uniforms.uCurrentDir = u.currentDir;
-  shader.uniforms.uFoamWidth = u.foamWidth;
-  shader.uniforms.uOceanQuality = u.quality;
-  shader.uniforms.uSunDir = u.sunDir;
-  shader.uniforms.uSunColor = u.sunColor;
-  shader.uniforms.uSkyColor = u.skyColor;
   shader.vertexShader =
     'attribute float aSway;\nuniform float uTime;\nuniform float uTide;\nuniform float uWaveAmp;\n' +
-    'uniform vec2 uWindDir;\nuniform vec2 uCurrentDir;\nuniform float uOceanQuality;\n' +
+    'uniform vec2 uWindDir;\n' +
     'varying vec3 vWaterPos;\nvarying float vWaterOpen;\n' +
     shader.vertexShader.replace(
       '#include <begin_vertex>',
@@ -410,35 +332,24 @@ function injectWaterVivid(shader: ChunkShader, u: WaterVividUniforms) {
         vWaterOpen = aSway;
         vec3 wPos = vWaterPos;
         float disp;
-        if (uOceanQuality < 0.001) {
-          // ?perf=off / 低画质：回到 v1.6.4 双正弦 ±0.02 基线（与旧水面逐像素一致）
-          float legacy = sin(wPos.x * 0.9 + uTime * 1.7) * 0.028 + cos(wPos.z * 1.1 + uTime * 1.3) * 0.028;
-          disp = clamp(legacy, -0.02, 0.02);
-        } else {
-          float open = clamp(aSway, 0.0, 1.0);
-          float amp = uWaveAmp * open;
-          vec2 wd = normalize(uWindDir + vec2(1e-5, 0.0));
-          float h = 0.0;
-          // ${OCEAN.WAVE_BANDS} 频叠加：主方向跟随风场，黄金角逐层错开方向 / 波长
-          for (int i = 0; i < ${OCEAN.WAVE_BANDS}; i++) {
-            float fi = float(i);
-            float ang = fi * 2.39996;
-            vec2 dir = vec2(wd.x * cos(ang) - wd.y * sin(ang), wd.x * sin(ang) + wd.y * cos(ang));
-            float k = 0.55 + fi * 0.73;
-            float ph = dot(wPos.xz, dir) * (k * 0.45) + uTime * (1.1 + fi * 0.27);
-            float falloff = 1.0 / (1.0 + fi * 0.65);
-            h += sin(ph) * falloff + 0.35 * cos(ph * 1.37 + fi) * falloff;
-          }
-          // 归一振幅后乘开阔度 / 天气倍率；潮位只对开阔海面生效
-          disp = clamp(h * 0.085 * amp + uTide * open, -0.12, 0.5);
+        float open = clamp(aSway, 0.0, 1.0);
+        float amp = uWaveAmp * open;
+        vec2 wd = normalize(uWindDir + vec2(1e-5, 0.0));
+        float h = 0.0;
+        // ${OCEAN.WAVE_BANDS} 频叠加：主方向跟随风场，黄金角逐层错开方向 / 波长
+        for (int i = 0; i < ${OCEAN.WAVE_BANDS}; i++) {
+          float fi = float(i);
+          float ang = fi * 2.39996;
+          vec2 dir = vec2(wd.x * cos(ang) - wd.y * sin(ang), wd.x * sin(ang) + wd.y * cos(ang));
+          float k = 0.55 + fi * 0.73;
+          float ph = dot(wPos.xz, dir) * (k * 0.45) + uTime * (1.1 + fi * 0.27);
+          float falloff = 1.0 / (1.0 + fi * 0.65);
+          h += sin(ph) * falloff + 0.35 * cos(ph * 1.37 + fi) * falloff;
         }
+        // 归一振幅后乘开阔度 / 天气倍率；潮位只对开阔海面生效
+        disp = clamp(h * 0.085 * amp + uTide * open, -0.12, 0.5);
         transformed.y += disp;`,
     );
-  shader.fragmentShader =
-    'varying vec3 vWaterPos;\nvarying float vWaterOpen;\nuniform float uVivid;\nuniform float uTime;\n' +
-    'uniform float uWaveAmp;\nuniform vec2 uCurrentDir;\nuniform float uFoamWidth;\nuniform float uOceanQuality;\n' +
-    'uniform vec3 uSunDir;\nuniform vec3 uSunColor;\nuniform vec3 uSkyColor;\n' +
-    shader.fragmentShader.replace('#include <opaque_fragment>', `${WATER_VIVID_FRAG}\n#include <opaque_fragment>`);
 }
 
 /**
@@ -535,29 +446,17 @@ export class ChunkManager implements System {
   readonly lightUniform = { value: 1 };
   /** 太阳颜色，日出/日落时给天空光染色 */
   readonly sunTint = { value: new THREE.Color(1, 1, 1) };
-  /** 细腻着色：uRefined 开关（0=关）与太阳方向（由 Sky 真源每帧写入） */
-  readonly refinedUniforms = {
-    uRefined: { value: 0 },
-    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-  };
   private waterTime = { value: 0 };
   /**
-   * 灵动视效水面 uniforms：uVivid 由 main 按档位平滑写入（0 = 与旧水面逐像素一致），
-   * uSunDir / uSunColor / uSkyColor 每帧跟随 Sky。
-   * 动态海洋新增：uTide=tideAt().visualOffset（夹 [-0.12,+0.5]）、uWaveAmp=天气×阵风倍率、
-   * uCurrentDir=currentAt() 方向（泡沫滚动）、uOceanQuality=qualityGovernor 档位（0 回退旧水面）。
+   * 动态海洋水面 uniforms：uTide=tideAt().visualOffset（夹 [-0.12,+0.5]）、
+   * uWaveAmp=天气×阵风倍率、uCurrentDir=currentAt() 方向（洋流）。
    * 这些值由本类 refreshOceanUniforms() 每帧驱动；S1 可用 setOceanState() 注入真实 day/weather 时钟。
+   * 原太阳方向 / 反射色 uniforms 与细腻着色开关已随 P1/P3 移除，此处不再保留死字段。
    */
   readonly waterUniforms = {
-    uVivid: { value: 0 },
-    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-    uSunColor: { value: new THREE.Color(1, 1, 1) },
-    uSkyColor: { value: new THREE.Color(0xc4ddff) },
     uTide: { value: 0 },
     uWaveAmp: { value: 1 },
     uCurrentDir: { value: new THREE.Vector2(1, 0) },
-    uFoamWidth: { value: OCEAN.FOAM_BAND_WIDTH },
-    uOceanQuality: { value: 1 },
   };
   /** 世界 seed：潮汐 / 洋流确定性派生用（读自生成器，不新增存档字段） */
   private readonly worldSeed: number;
@@ -713,13 +612,11 @@ export class ChunkManager implements System {
     };
     // 不透明 / 半透明通道：烘焙光照 + 昼夜天空光
     for (const mat of [this.materials.opaque, this.materials.transparent]) {
-      mat.onBeforeCompile = (shader) =>
-        injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption, this.refinedUniforms);
+      mat.onBeforeCompile = (shader) => injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption);
       mat.customProgramCacheKey = () => `light-${this.packedLightingOption ? 'packed8' : 'float2'}`;
     }
-    // 水面：先注入光照；多频浪 / 潮汐 / 泡沫 / 焦散由 injectWaterVivid 统一注入（见下方串联）
-    this.materials.water.customProgramCacheKey = () =>
-      `light-${this.packedLightingOption ? 'packed8' : 'float2'}-vivid`;
+    // 水面：先注入光照；多频浪 / 潮汐由 injectWaterWave 顶点注入（见下方串联）
+    this.materials.water.customProgramCacheKey = () => `light-${this.packedLightingOption ? 'packed8' : 'float2'}-wave`;
     this.materials.water.onBeforeCompile = (shader) => {
       injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption);
     };
@@ -739,23 +636,16 @@ export class ChunkManager implements System {
     // 各通道统一安装图集平铺（会串联 water 已有的 onBeforeCompile）
     // tile UV 尺寸取自本张图集实例：GRID 换档后 shader 必须跟着换，不能写死常量
     for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch], this.atlas.tileUvSize);
-    // 灵动视效水面：在图集注入之后再串一层，最后改写出 outgoingLight
+    // 水面波浪顶点注入：在图集注入之后再串一层
     {
       const prev = this.materials.water.onBeforeCompile;
       this.materials.water.onBeforeCompile = (shader, renderer) => {
         prev?.call(this.materials.water, shader, renderer);
-        injectWaterVivid(shader, {
-          vivid: this.waterUniforms.uVivid,
+        injectWaterWave(shader, {
           time: this.waterTime,
           tide: this.waterUniforms.uTide,
           waveAmp: this.waterUniforms.uWaveAmp,
           windDir: this.windDir,
-          currentDir: this.waterUniforms.uCurrentDir,
-          foamWidth: this.waterUniforms.uFoamWidth,
-          quality: this.waterUniforms.uOceanQuality,
-          sunDir: this.waterUniforms.uSunDir,
-          sunColor: this.waterUniforms.uSunColor,
-          skyColor: this.waterUniforms.uSkyColor,
         });
       };
     }
@@ -1700,7 +1590,6 @@ export class ChunkManager implements System {
   /** 每帧从 S1 逻辑快照刷新水面 uniform：纯读取，不重算噪声，不进存档 */
   private refreshOceanUniforms(): void {
     const u = this.waterUniforms;
-    u.uOceanQuality.value = oceanFxLevel();
     const t = this.waterTime.value;
     const dayLength = 600; // 与 Sky.dayLength 默认值一致；S1 注入 day/dayTime 后仅作兜底
     const day = this.oceanClock?.day ?? Math.floor(t / dayLength);

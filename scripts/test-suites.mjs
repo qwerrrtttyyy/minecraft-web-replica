@@ -192,7 +192,6 @@ export const SUITES = [
 
   // ---- 5. 内容 / 摄影 / 3D 实验 ----
   { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },
-  { id: 'post-fx-logic', group: 'content', cmd: 'npm run test:post-fx-logic', label: '后处理三档纯逻辑' },
   { id: 'structure', group: 'content', cmd: 'npm run test:structure', label: '静态结构 21 项' },
   { id: 'photo', group: 'content', cmd: 'npm run test:photo', label: '摄影模式 50 项' },
 
@@ -367,7 +366,6 @@ export const MANUAL = {
   'test:armor': 'test:equipment 的兼容别名，同一脚本不重复跑',
   'test:content': '旧内容回归需要 three 运行时依赖，历史上未挂链；补了单组入口，验证通过前不进全量',
   'test:jei:vitest': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
-  'test:post-fx-logic': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
   'test:coverage':
     'test:vitest 的覆盖率变体（vitest run --coverage），CI 阶段 5 用它产出 lcov，本地全量仍走 test:vitest',
   'test:experiment': '手动 3D 实验，非回归断言',

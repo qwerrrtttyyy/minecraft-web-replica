@@ -163,7 +163,6 @@ export class GameSession {
     this.diagnosticsRunner = createDiagnostics({
       engine: base.engine,
       input: base.input,
-      settings: launch.settings,
       registry: worldParts.registry,
       world: worldParts.world,
       chunks: worldParts.chunks,
@@ -178,7 +177,6 @@ export class GameSession {
       wind: systemParts.wind,
       botany: systemParts.botany,
       wasm,
-      qualityGovernor: base.qualityGovernor,
       systems: systemParts,
       services,
       seed: launch.seed,
@@ -208,11 +206,6 @@ export class GameSession {
       flowerParticles: systemParts.flowerParticles,
       player: entityParts.player,
       touch: () => this.panels.touch,
-      qualityGovernor: base.qualityGovernor,
-      isMobile: base.isMobile,
-      perfProfile: base.perfProfile,
-      postFx: base.postFx,
-      urlPostFxOverride: launch.urlPostFxOverride,
       state,
       applyMesherThreads: (v: MesherThreads) => {
         if (v === 'auto') worldParts.chunks.setWorkerPoolSize(worldParts.chunks.recommendedPoolSize());
@@ -1361,11 +1354,6 @@ export class GameSession {
         input.invertY = v;
         persistOptions(settings);
       },
-      setQuality: (v) => {
-        settings.quality = v;
-        hudBundle.applyQuality(v);
-        persistOptions(settings);
-      },
       setParticles: (v) => {
         settings.particles = v;
         particles.enabled = v;
@@ -1605,7 +1593,7 @@ export class GameSession {
     const { survival, smelting, cooking } = this.survivalParts;
     const { chests } = this.survivalParts;
     const { weather, cold, coldWave, geology, geoQueue, botany, fire } = this.systemParts;
-    const { engine, input, atlas, sound, particles, postFx, services, weatherParticles } = this.base;
+    const { engine, input, atlas, sound, particles, services, weatherParticles } = this.base;
     const { hud } = this;
     const self = this;
     return {
@@ -1633,7 +1621,6 @@ export class GameSession {
       registry,
       sound,
       particles,
-      postFx,
       tntList,
       survival,
       drops,
@@ -1726,25 +1713,14 @@ export class GameSession {
     const { player, entities } = this.entityParts;
     const { survival } = this.survivalParts;
     const { weather, coldWave } = this.systemParts;
-    const { postFx, sound } = this.base;
+    const { sound } = this.base;
     const hud = this.hud;
     const { highlight, crack } = this.panels;
-    const { legacyWater } = this.launch;
 
     // 昼夜强度写进区块 shader；天气变暗因子与 sky.ts 的实体光共用同一函数
     const daylight = (0.16 + 0.84 * sky.daylight) * weather.darknessFactor();
     chunks.lightUniform.value = daylight;
     chunks.sunTint.value.copy(sky.sunTint);
-    // 细腻着色：太阳方向复用水面 uSunDir 的真源写入（sky.sunDirection）
-    chunks.refinedUniforms.uSunDir.value.copy(chunks.waterUniforms.uSunDir.value);
-    // 灵动视效水面：随档位平滑启停；方向 / 颜色复用 Sky 真源，不另立时钟
-    const waterFx = postFx.preset === 'vivid';
-    const waterTarget = !legacyWater && waterFx ? 1 : 0;
-    chunks.waterUniforms.uVivid.value += (waterTarget - chunks.waterUniforms.uVivid.value) * Math.min(1, dt * 6);
-    sky.sunDirection(chunks.waterUniforms.uSunDir.value);
-    // 高光随天气压暗，避免雨天/寒潮下出现“全亮高光”
-    chunks.waterUniforms.uSunColor.value.copy(sky.sunTint).multiplyScalar(weather.darknessFactor());
-    chunks.waterUniforms.uSkyColor.value.copy(sky.skyColor);
     const eyeX = Math.floor(player.pos.x);
     const eyeY = Math.floor(player.pos.y + 1.62);
     const eyeZ = Math.floor(player.pos.z);
@@ -1866,7 +1842,7 @@ export class GameSession {
    */
   applyStartupSettings(): void {
     const { settings } = this.launch;
-    const { engine, input, sound, particles, postFx, qualityGovernor } = this.base;
+    const { engine, input, sound, particles } = this.base;
     const { chunks, sky } = this.worldParts;
     const { player } = this.entityParts;
     const { survival } = this.survivalParts;
@@ -1885,9 +1861,6 @@ export class GameSession {
     flowerParticles.enabled = settings.particles;
     player.viewBob = settings.viewBob;
     player.autoJump = settings.autoJump;
-    this.hudBundle.applyQuality(settings.quality);
-    // URL ?post= 覆盖优先于持久化设置，但 URL 值本身不写入 localStorage
-    postFx.setPreset(this.launch.urlPostFxOverride ?? settings.postFx);
     chunks.setGenThreads(settings.genThreads);
     // 实验性玩法初始值（从 localStorage / 存档还原后立即推送到子系统）
     botany.setTickSpeed(settings.randomTickSpeed);
@@ -1907,7 +1880,6 @@ export class GameSession {
     chunks.transparentSortEnabled = settings.sortTransparent;
     // 原版 UI 主题：纯 CSS 切换，启动时必须应用（默认开启），否则开关初态与持久化不一致
     document.getElementById('ui')?.classList.toggle('vanilla-ui', settings.vanillaUI);
-    void qualityGovernor;
   }
 
   /** 自动保存计量 */

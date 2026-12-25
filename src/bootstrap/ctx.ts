@@ -11,8 +11,6 @@ import type { Engine } from '../core/engine';
 import type { Options } from '../core/options';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { Particles } from '../gfx/particles';
-import type { PostFX } from '../gfx/postFx';
-import type { QualityGovernor } from '../gfx/qualityGovernor';
 import type { WeatherParticles } from '../gfx/weatherParticles';
 import type { Input } from '../input/input';
 import type { Services } from '../services';
@@ -24,8 +22,6 @@ export interface BootstrapCtx {
   settings: Options;
   atlas: TextureAtlas;
   input: Input;
-  postFx: PostFX;
-  qualityGovernor: QualityGovernor;
   particles: Particles;
   weatherParticles: WeatherParticles;
   wasm: WasmRuntime;

@@ -33,6 +33,7 @@ export interface BenchResult {
   innerWidth: number;
   innerHeight: number;
   basePixelRatio: number;
+  /** 恒为 1：P2 起无运行时缩放，字段保留供基准脚本口径不变 */
   qualityScale: number;
   pixelRatio: number;
   phases: { warmup: FrameSummary; idle: FrameSummary; walk: FrameSummary; look: FrameSummary };
@@ -181,7 +182,7 @@ export function createBench(deps: BenchDeps): BenchController {
       innerWidth: typeof innerWidth !== 'undefined' ? innerWidth : 0,
       innerHeight: typeof innerHeight !== 'undefined' ? innerHeight : 0,
       basePixelRatio: engine.basePixelRatio,
-      qualityScale: engine.qualityScale,
+      qualityScale: 1, // 已无动态分辨率，恒定全分辨率
       pixelRatio: engine.renderer.getPixelRatio(),
       phases: {
         warmup: summary('warmup'),

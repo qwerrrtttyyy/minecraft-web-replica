@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { SoundEngine } from '../audio/sound';
 import type { AAMode, Engine } from '../core/engine';
-import type { MesherThreads, QualityMode } from '../core/options';
+import type { MesherThreads } from '../core/options';
 import type { RegisterOptions } from '../core/registry';
 import { type FlammableEntry, type FoodValueEntry, flammableRegistry, foodRegistry } from '../core/tuning';
 import type { GameMode } from '../core/types';
@@ -313,8 +313,6 @@ export interface CraftAPI {
     volume(v: number): void;
     /** 反转 Y 轴 */
     invertY(v: boolean): void;
-    /** 画质档位（自动 / 高 / 均衡 / 省电） */
-    quality(v: QualityMode): void;
     particles(v: boolean): void;
     viewBob(v: boolean): void;
     autoJump(v: boolean): void;
@@ -398,7 +396,6 @@ export interface APIDeps {
   setSound(v: boolean): void;
   setVolume(v: number): void;
   setInvertY(v: boolean): void;
-  setQuality(v: QualityMode): void;
   setParticles(v: boolean): void;
   setViewBob(v: boolean): void;
   setAutoJump(v: boolean): void;
@@ -634,7 +631,6 @@ export function createCraftAPI(d: APIDeps): CraftAPI {
       sound: (v) => d.setSound(v),
       volume: (v) => d.setVolume(v),
       invertY: (v) => d.setInvertY(v),
-      quality: (v) => d.setQuality(v),
       particles: (v) => d.setParticles(v),
       viewBob: (v) => d.setViewBob(v),
       autoJump: (v) => d.setAutoJump(v),

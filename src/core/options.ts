@@ -9,19 +9,10 @@ import { clamp } from './types';
  * main 启动时以本模块为准，改动即写回，并同步进世界存档的 settings 字段。
  */
 
-/**
- * 画质档位：auto = 交给帧预算 governor 按帧耗时分档（桌面 / 移动同一套逻辑）；
- * 其余为固定渲染分辨率倍率，governor 停用。
- */
-export type QualityMode = 'auto' | 'high' | 'balanced' | 'power';
 /** 网格化线程：auto 按核数推断，main 走主线程同步，其余为固定 Worker 数量 */
 export type MesherThreads = 'auto' | 'main' | 1 | 2 | 4;
-/** 目标帧率：auto = min(设置档, 屏幕实测刷新率) */
-export type FrameTarget = 'auto' | 30 | 60 | 120;
 /** 地形生成线程：auto 从网格池匀出，0 = 不启用（主线程同步），其余为固定数量 */
 export type GenThreads = 'auto' | 0 | 1 | 2 | 4;
-/** 画面效果预设：off = 关闭（默认，完全绕过后处理）；vanilla = 原彩；vivid = 灵动视效（含电影级调色 / 体积光 / 辉光） */
-export type PostFxPreset = 'off' | 'vanilla' | 'vivid';
 
 export interface Options {
   /** 音效总开关 */
@@ -36,8 +27,6 @@ export interface Options {
   fov: number;
   /** 反转 Y 轴（鼠标 / 触屏） */
   invertY: boolean;
-  /** 画质档位（渲染分辨率倍率） */
-  quality: QualityMode;
   /** 粒子效果（破坏碎屑 / 爆炸火花） */
   particles: boolean;
   /** 视角摇晃（走路摆动 + 受击 / 爆炸抖动） */
@@ -48,8 +37,6 @@ export interface Options {
   touchSensitivity: number;
   /** 开发者：常显调试信息（等价于一直按着 F3） */
   debugOverlay: boolean;
-  /** 细腻着色：逐像素太阳方向调制（向阳暖 / 背光冷），关闭则只保留烘焙光 */
-  refinedShading: boolean;
   /** 开发者：开发者工具面板（F3 / 设置页打开，只读观测） */
   devTools: boolean;
   /** 开发者：Greedy 网格合并 */
@@ -96,12 +83,6 @@ export interface Options {
   sortTransparent: boolean;
   /** 实验性玩法：JEI 物品管理器（J 键打开物品 / 配方 / 用途索引面板） */
   jei: boolean;
-  /** 动态分辨率：auto 画质下允许 governor 按帧耗时升降渲染分辨率（桌面/移动端均可，默认开） */
-  dynamicResolution: boolean;
-  /** 画面效果预设（后处理链档位，默认关闭＝零额外开销） */
-  postFx: PostFxPreset;
-  /** 目标帧率档：决定 governor 的预算（auto = 跟随屏幕实测刷新率） */
-  frameTarget: FrameTarget;
   /** 开发者：地形生成线程（Worker 只算 data；0/主线程为同步回退） */
   genThreads: GenThreads;
   /** 原版界面风格（默认开启；已持久化的老用户配置仍被尊重） */
@@ -140,13 +121,11 @@ export const DEFAULT_OPTIONS: Options = {
   sensitivity: 1,
   fov: 72,
   invertY: false,
-  quality: 'auto',
   particles: true,
   viewBob: true,
   autoJump: false,
   touchSensitivity: 1,
   debugOverlay: false,
-  refinedShading: true,
   devTools: false,
   greedy: true,
   mesherThreads: 'auto',
@@ -170,27 +149,15 @@ export const DEFAULT_OPTIONS: Options = {
   geology: true,
   sortTransparent: true,
   jei: false,
-  dynamicResolution: true,
-  frameTarget: 'auto',
-  postFx: 'off',
   genThreads: 'auto',
   vanillaUI: true,
   densityTerrain: false,
   difficulty: 'normal',
 };
 
-const QUALITY_MODES: readonly QualityMode[] = ['auto', 'high', 'balanced', 'power'];
 const MESHER_THREAD_OPTIONS: readonly MesherThreads[] = ['auto', 'main', 1, 2, 4];
-const FRAME_TARGETS: readonly FrameTarget[] = ['auto', 30, 60, 120];
 const GEN_THREAD_OPTIONS: readonly GenThreads[] = ['auto', 0, 1, 2, 4];
 const RANDOM_TICK_SPEEDS: readonly RandomTickSpeed[] = [0, 1, 2, 3];
-/** 画面效果预设白名单（设置页循环行 / URL ?post= 校验共用） */
-export const POST_FX_PRESETS: readonly PostFxPreset[] = ['off', 'vanilla', 'vivid'];
-
-/** 画面效果预设的合法取值判定（URL 参数 / 导入校验共用） */
-export function isPostFxPreset(v: unknown): v is PostFxPreset {
-  return POST_FX_PRESETS.includes(v as PostFxPreset);
-}
 /** 难度档位：和平 / 简单 / 普通 / 困难 */
 export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal', 'hard'];
 
@@ -199,22 +166,9 @@ const bool = (v: unknown, def: boolean) => (typeof v === 'boolean' ? v : def);
 const num = (v: unknown, def: number, min: number, max: number) => (finite(v) ? clamp(v, min, max) : def);
 const pick = <T>(v: unknown, allowed: readonly T[], def: T): T => (allowed.includes(v as T) ? (v as T) : def);
 
-/** 画质档位对应的渲染分辨率倍率；auto 返回 null，由引擎按帧率自适应 */
-export function qualityScale(mode: QualityMode): number | null {
-  if (mode === 'high') return 1;
-  if (mode === 'balanced') return 0.85;
-  if (mode === 'power') return 0.7;
-  return null;
-}
-
 /** 网格化线程的合法取值（设置页循环行与导入校验共用） */
 export function isMesherThreads(v: unknown): v is MesherThreads {
   return MESHER_THREAD_OPTIONS.includes(v as MesherThreads);
-}
-
-/** 目标帧率的合法取值（设置页循环行与导入校验共用） */
-export function isFrameTarget(v: unknown): v is FrameTarget {
-  return FRAME_TARGETS.includes(v as FrameTarget);
 }
 
 /** 地形生成线程的合法取值（设置页循环行与导入校验共用） */
@@ -240,13 +194,11 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
       sensitivity: num(o.sensitivity, base.sensitivity, 0.4, 2),
       fov: Math.round(num(o.fov, base.fov, 60, 95)),
       invertY: bool(o.invertY, base.invertY),
-      quality: pick(o.quality, QUALITY_MODES, base.quality),
       particles: bool(o.particles, base.particles),
       viewBob: bool(o.viewBob, base.viewBob),
       autoJump: bool(o.autoJump, base.autoJump),
       touchSensitivity: num(o.touchSensitivity, base.touchSensitivity, 0.5, 2),
       debugOverlay: bool(o.debugOverlay, base.debugOverlay),
-      refinedShading: bool(o.refinedShading, base.refinedShading),
       devTools: bool(o.devTools, base.devTools),
       greedy: bool(o.greedy, base.greedy),
       mesherThreads: pick(o.mesherThreads, MESHER_THREAD_OPTIONS, base.mesherThreads),
@@ -270,9 +222,6 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
       geology: bool(o.geology, base.geology),
       sortTransparent: bool(o.sortTransparent, base.sortTransparent),
       jei: bool(o.jei, base.jei),
-      dynamicResolution: bool(o.dynamicResolution, base.dynamicResolution),
-      frameTarget: pick(o.frameTarget, FRAME_TARGETS, base.frameTarget),
-      postFx: pick(o.postFx, POST_FX_PRESETS, base.postFx),
       genThreads: pick(o.genThreads, GEN_THREAD_OPTIONS, base.genThreads),
       vanillaUI: bool(o.vanillaUI, base.vanillaUI),
       densityTerrain: bool(o.densityTerrain, base.densityTerrain),
@@ -302,13 +251,11 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
     sensitivity: num(base.sensitivity, DEFAULT_OPTIONS.sensitivity, 0.4, 2),
     fov: Math.round(num(base.fov, DEFAULT_OPTIONS.fov, 60, 95)),
     invertY: bool(base.invertY, DEFAULT_OPTIONS.invertY),
-    quality: pick(base.quality, QUALITY_MODES, DEFAULT_OPTIONS.quality),
     particles: bool(base.particles, DEFAULT_OPTIONS.particles),
     viewBob: bool(base.viewBob, DEFAULT_OPTIONS.viewBob),
     autoJump: bool(base.autoJump, DEFAULT_OPTIONS.autoJump),
     touchSensitivity: num(base.touchSensitivity, DEFAULT_OPTIONS.touchSensitivity, 0.5, 2),
     debugOverlay: bool(base.debugOverlay, DEFAULT_OPTIONS.debugOverlay),
-    refinedShading: bool(base.refinedShading, DEFAULT_OPTIONS.refinedShading),
     devTools: bool(base.devTools, DEFAULT_OPTIONS.devTools),
     greedy: bool(base.greedy, DEFAULT_OPTIONS.greedy),
     mesherThreads: pick(base.mesherThreads, MESHER_THREAD_OPTIONS, DEFAULT_OPTIONS.mesherThreads),
@@ -332,9 +279,6 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
     geology: bool(base.geology, DEFAULT_OPTIONS.geology),
     sortTransparent: bool(base.sortTransparent, DEFAULT_OPTIONS.sortTransparent),
     jei: bool(base.jei, DEFAULT_OPTIONS.jei),
-    dynamicResolution: bool(base.dynamicResolution, DEFAULT_OPTIONS.dynamicResolution),
-    frameTarget: pick(base.frameTarget, FRAME_TARGETS, DEFAULT_OPTIONS.frameTarget),
-    postFx: pick(base.postFx, POST_FX_PRESETS, DEFAULT_OPTIONS.postFx),
     genThreads: pick(base.genThreads, GEN_THREAD_OPTIONS, DEFAULT_OPTIONS.genThreads),
     vanillaUI: bool(base.vanillaUI, DEFAULT_OPTIONS.vanillaUI),
     densityTerrain: bool(base.densityTerrain, DEFAULT_OPTIONS.densityTerrain),

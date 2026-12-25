@@ -3,7 +3,6 @@ import { clamp, lerp, mulberry32, SEA_LEVEL, type System, smoothstep } from '../
 import type { EventService } from '../services/events';
 import { Noise } from '../world/noise';
 import { type WeatherSnapshot, weatherFactor } from '../world/weather';
-import { oceanFxLevel } from './qualityGovernor';
 
 /** 水下环境色：天穹整体压向这一色相，与 HUD 的水下叠层共同构成水下氛围 */
 const UNDERWATER_SKY = 0x0e2f5e;
@@ -28,11 +27,6 @@ export class Sky implements System {
   showClouds = true;
   /** 当前天气快照（由 WeatherSystem 每帧写入）；天气变暗的唯一真源 */
   weather: WeatherSnapshot | null = null;
-  /**
-   * 电影级天空增强混合 0~1（由 main 按画面档位平滑写入，vivid 灵动视效档为 1）。
-   * 0 时天空表现与改造前逐位一致；1 时提升天穹饱和、太阳光晕与云层对比。
-   */
-  cinematicBlend = 0;
 
   /** 累计游戏日（从 0 开始）；季节 / 天气历法由此推导 */
   get dayCount(): number {
@@ -401,17 +395,6 @@ export class Sky implements System {
     this.tmpHorizon.copy(this.cNightHorizon).lerp(this.cDayHorizon, this.daylight);
     this.tmpHorizon.lerp(this.cDusk, dusk * 0.42);
     this.tmpTop.lerp(this.cDuskTop, dusk * 0.18);
-    // 电影级天空增强：天穹提饱和 + 暮光更艳。以亮度灰为锚向外插值，cinematicBlend=0 时完全跳过
-    if (this.cinematicBlend > 0.001) {
-      const sat = 1 + 0.22 * this.cinematicBlend;
-      for (const c of [this.tmpTop, this.tmpHorizon]) {
-        const l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-        c.r = clamp((l + (c.r - l) * sat) * 1.0, 0, 1);
-        c.g = clamp((l + (c.g - l) * sat) * 1.0, 0, 1);
-        c.b = clamp((l + (c.b - l) * sat) * 1.0, 0, 1);
-      }
-      this.tmpHorizon.lerp(this.cDusk, dusk * 0.18 * this.cinematicBlend);
-    }
 
     const u = this.domeMat.uniforms;
     (u.uTop.value as THREE.Color).copy(this.tmpTop);
@@ -420,7 +403,7 @@ export class Sky implements System {
     u.uDaylight.value = this.daylight;
     u.uSub.value = sub * 0.85;
     this.tmpSun.set(0xfff2c0).lerp(this.cSunset, dusk);
-    (u.uSunColor.value as THREE.Color).copy(this.tmpSun).multiplyScalar(1 + 0.55 * this.cinematicBlend);
+    (u.uSunColor.value as THREE.Color).copy(this.tmpSun);
     this.sunTint.copy(this.tmpSun);
     // 水面反射取「地平线为主、混入天顶」的代表色；与天穹 shader 共用同一份天气因子
     this.skyColor.copy(this.tmpHorizon).lerp(this.tmpTop, 0.45).multiplyScalar(wf);
@@ -445,7 +428,7 @@ export class Sky implements System {
       moonMat.needsUpdate = true;
     }
     // 两组星以不同相位缓慢闪烁；用 pow 门控，黄昏余晖尚在时不提前冒出
-    const starVis = (1 - this.daylight) ** 2.2 * (0.9 + 0.35 * this.cinematicBlend);
+    const starVis = (1 - this.daylight) ** 2.2 * 0.9;
     this.starMat.opacity = starVis * (0.84 + 0.16 * Math.sin(elapsed * 1.7));
     this.starMatB.opacity = starVis * (0.84 + 0.16 * Math.sin(elapsed * 2.3 + 1.9));
     this.stars.rotation.y = elapsed * 0.004;
@@ -486,12 +469,10 @@ export class Sky implements System {
     // 远景更早雾化，海面与天穹之间不再硬切
     this.fog.near = lerp(R * 0.42, 2, sub);
     this.fog.far = lerp(R * 0.92, R * 0.42, sub);
-    // A5 深度雾：越深越暗越蓝、雾越浓。?perf=off / governor 低档时 fx=0，
-    // 完全保留上面这条历史基线（水下可读性曾专门调过，绝不回退）。
-    const oceanFx = oceanFxLevel();
-    if (sub > 0.001 && oceanFx > 0) {
+    // A5 深度雾：越深越暗越蓝、雾越浓。恒定生效（画面只有唯一质量，无低档回退）。
+    if (sub > 0.001) {
       const depth = Math.max(0, SEA_LEVEL - cam.y);
-      const dF = clamp(depth / 28, 0, 1) * sub * oceanFx;
+      const dF = clamp(depth / 28, 0, 1) * sub;
       this.fog.color.lerp(this.cUnderDeep, dF * 0.55);
       this.fog.near = Math.max(0.6, this.fog.near - 1.1 * dF);
       this.fog.far = Math.max(this.fog.near + 4, this.fog.far - R * 0.28 * dF);
