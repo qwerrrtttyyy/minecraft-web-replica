@@ -349,5 +349,6 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
     genThreads: pick(base.genThreads, GEN_THREAD_OPTIONS, merged.genThreads),
     vanillaUI: bool(base.vanillaUI, merged.vanillaUI),
     densityTerrain: bool(base.densityTerrain, merged.densityTerrain),
-    difficulty: pick(base.difficulty, DIFFICULTIES, merged.difficulty),  };
+    difficulty: pick(base.difficulty, DIFFICULTIES, merged.difficulty),
+  };
 }

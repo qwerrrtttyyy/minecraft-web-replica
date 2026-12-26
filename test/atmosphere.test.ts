@@ -2,10 +2,12 @@
  * 大气模型回归（1.6.10-alpha.2「光影重塑」）：纯函数，不触碰 three / WebGL。
  *
  * 覆盖：天空关键帧（白天逐位对齐 / 夜间压深 / 黎明黄昏分色 / 无硬跳）、
- * 太阳染色、星空门控、降水雾、雾区间（海拔 / 水下）、昼夜光比、海拔归一。
+ * 太阳染色、星空门控、降水雾、雾区间（海拔 / 水下）、昼夜光比、海拔归一；
+ * 以及感官沉浸层大气快照（季节 / 天气 / 湿度 / 彩虹 / 群系雾 / 海岸探针）。
  */
 
 import { describe, expect, it } from 'vitest';
+import { SEA_LEVEL } from '../src/core/types';
 import {
   altitudeFactor,
   dawnWeight,
@@ -20,6 +22,17 @@ import {
   sunTintHex,
   weatherMist,
 } from '../src/gfx/atmosphere';
+import {
+  coastProximityOf,
+  createAtmosphereSnapshot,
+  fogAt,
+  rainbowAt,
+  seasonMixAt,
+  seasonTAt,
+  sunElevationAt,
+  wetnessStep,
+} from '../src/world/atmosphere';
+import { AtmosphereSystem } from '../src/world/atmosphereSystem';
 
 const red = (hex: number) => (hex >> 16) & 0xff;
 const green = (hex: number) => (hex >> 8) & 0xff;
@@ -249,20 +262,8 @@ describe('altitudeFactor', () => {
     expect(altitudeFactor(150, 30)).toBeCloseTo(1, 6);
     expect(altitudeFactor(-40, 30)).toBe(0);
     expect(altitudeFactor(400, 30)).toBe(1);
-
-import { describe, expect, it } from 'vitest';
-import { SEA_LEVEL } from '../src/core/types';
-import {
-  coastProximityOf,
-  createAtmosphereSnapshot,
-  fogAt,
-  rainbowAt,
-  seasonMixAt,
-  seasonTAt,
-  sunElevationAt,
-  wetnessStep,
-} from '../src/world/atmosphere';
-import { AtmosphereSystem } from '../src/world/atmosphereSystem';
+  });
+});
 
 describe('季节权重 seasonMixAt', () => {
   it('季内纯段权重为 1，且四元和恒为 1', () => {
@@ -476,5 +477,6 @@ describe('AtmosphereSystem 运行时汇总', () => {
     expect(system.current.seasonsActive).toBe(false);
     expect(system.current.wetness).toBe(0);
     expect(system.current.weatherForm).toBe('none');
-    expect(system.current.seasonMix).toEqual({ spring: 0, summer: 1, autumn: 0, winter: 0 });  });
+    expect(system.current.seasonMix).toEqual({ spring: 0, summer: 1, autumn: 0, winter: 0 });
+  });
 });

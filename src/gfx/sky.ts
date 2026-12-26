@@ -590,8 +590,8 @@ export class Sky implements System {
       this.fog.far = range.far;
     } else {
       // 远景更早雾化，海面与天穹之间不再硬切
-      this.fog.near = lerp(R * 0.42, 2, sub);
-      this.fog.far = lerp(R * 0.92, R * 0.42, sub);
+      this.fog.near = lerp(baseNear, 2, sub);
+      this.fog.far = lerp(baseFar, R * 0.42, sub);
     }
     // A5 深度雾：越深越暗越蓝、雾越浓。?perf=off / governor 低档时 fx=0，
     // 完全保留上面这条历史基线（水下可读性曾专门调过，绝不回退）。
