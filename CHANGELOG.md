@@ -128,6 +128,41 @@
   无全局色偏；bench p95 对照未显著劣化。
 - **文档**：ARCHITECTURE §8.3.2 / §8.4 补邻接通道与玻璃去边框取舍；TESTING 更新 hotspot 口径并登记两项新测试。
 
+### P4-F：草方块侧面 overlay（启用 aAdj 族位）
+
+> vanilla-max 第四阶段渲染块，单 PR 范围：实现草侧 overlay 并启用 P4-E 预留的 aAdj 族 1；
+> 不动游戏机制 / 联机协议 / 方块 id / 后处理 / 透明排序，不引入随机源，不新增依赖。
+
+- **贴图**：内置自绘 `grass_side_overlay`（绿顶带向下渐隐入泥土边缘，atlas 固定 tile）；
+  材质包策略从 IGNORED 改为别名 `grass_block_side_overlay -> grass_side_overlay`，
+  原版资源包可覆盖该 tile；内置 tile 总数 508→509（mod 基线 544→545）。
+- **数据通路**：复用 `aAdj` 高 4 位族选择子，族 1 = 草侧 overlay，低 4 位沿用四边同类邻居位；
+  overlay UV 走 shader uniform `uGrassOverlayUv`（固定 tile），**顶点布局不变，仍 53 B/顶点**，
+  带宽增量只有冷路径的 `getId`/`def` 与族判定。对比「扩展 tile 字段 +8 B/顶点」与
+  「族位再背第二个 tile（位数不够）」均否决。
+- **邻接规则**：U 边有同类（草）邻居则该边 overlay 不内缩，否则在 tile 局部坐标做 ~2px
+  smoothstep 收缩；V 边恒满。合并矩形按 any 语义逐格统计；由于收缩量按 `fract(vMapUv)`
+  计算，横向合并会把块间缝两侧的 U 位藏进同一 quad 导致误判，故启用 overlay 时草侧
+  **禁止横向扩宽（w=1），只允许竖向合并**（`computeFaceEdgeMaskRect`）。
+- **渲染关系**：overlay 与基础面共用同一块不透明 quad，在 `color_fragment` 处逐片元
+  `mix(base, overlay.rgb, overlay.a * fU0 * fU1)` 合成，合成点在光照 / 植被染色之前，
+  灰度 overlay 由既有 saturation-mask 群系色图自动上色；无第二几何 / 第二 pass，
+  **无 z-fight、无透明排序影响、depthWrite 不变**。
+- **兜底**：旧配置缺 overlay tile（`ZERO_UV`）或快照越界返回空气 → mesher 整族不写
+  （`aAdj=0`），shader 对族 != 1 无操作，退回改动前 `grass_side` 观感，不报错不发黑。
+- **测试**：新增 `test/mesher-grass-overlay.test.ts`（35 项：rect 位序 / any 语义、
+  逐面族 1 分布 `{族:2, 族|U0:2, 族|U1:2}`、贪心竖向 rect 与横排禁宽、packMesh 往返、
+  真实种子哈希一致、缺 tile 兜底、带宽口径）与浏览器冒烟 `test/grass-overlay-smoke.mjs`
+  （`npm run test:grass-overlay`：三组样本、族 1 到达几何、相邻位非零、值域 [0,31]、
+  无运行时报错）；`glass-adjacency-smoke` 值域同步放宽到 [0,31]。
+- **性能**：帧指纹三帧 meanLum Δ = -0.031 / +0.009 / +0.005，网格最大 |Δ| 2.23 / 1.66 / 0.70，
+  |Δ|>4 的网格为 0（差异只在草侧区域）；bench p95 warmup 183.3→166.6、idle 199.9→166.7、
+  walk 200→200、look 300→300.1 ms，无显著劣化。合成极端用例（16×16 纯草平台）
+  mesher 0.95→1.05 ms/段（+8.4%）、顶点 24→264（禁横向合并的代价），
+  混合地形 hotspot 基线 134812 / 0 / 552 / 7832 不变（fixture 区域无暴露草侧面）。
+- **文档**：ARCHITECTURE §8.3.2 补 P4-F 段落（族语义表 / 合并约束 / 兜底）；
+  TESTING 登记两项新测试；MOD-SYSTEM 图集占用 545。
+
 ### P5：keepInventory 默认值回归原版（死亡掉落口径）
 
 > vanilla-max 第五阶段（P5-1），仍不动联机协议 / 方块 id / 数值契约，不新增依赖。

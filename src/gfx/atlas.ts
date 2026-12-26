@@ -1272,6 +1272,21 @@ function builtinPainters(): Record<string, Painter> {
         if (rng() < 0.4) p.set(x, depth, jitter(gray(0x6b9a3e), rng, 8));
       }
     },
+    // 草侧 overlay（P4-F）：叠在 grass_side 上的半透明草裙。顶部不透明，
+    // 底沿逐列锯齿状淡出；像素画成灰度，由 shader 按群系色图染色，
+    // 与草顶 / 草侧条带共用同一套灰阶语言。alpha=0 区域完全不参与混合。
+    grass_side_overlay: (p, rng) => {
+      for (let x = 0; x < TILE; x++) {
+        const depth = 5 + ((rng() * 5) | 0); // 5..9：比底层条带垂得更深
+        for (let y = 0; y < depth; y++) {
+          const last = y === depth - 1;
+          p.set(x, y, jitter(gray(0x7ba848), rng, 10), last ? 150 : 255);
+        }
+        // 边界像素半透明，底沿呈现锯齿状过渡而非一刀切
+        if (rng() < 0.35) p.set(x, depth, jitter(gray(0x6b9a3e), rng, 8), 90);
+        if (rng() < 0.5) p.set(x, 1, jitter(gray(0x8fbe57), rng, 8));
+      }
+    },
     stone: stoneBase,
     cobblestone: (p, rng) => {
       fillNoise(p, rng, 0x565656, 6);

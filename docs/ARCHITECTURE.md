@@ -496,6 +496,37 @@ v1.5.1 把光照也改成逐顶点：**每个角点取「空气侧」相邻 4 �
 透明排序 / `depthWrite:false` / DoubleSide 行为完全不变。角落位（对角相邻）本阶段未用，
 留待草侧 overlay 阶段定义。
 
+**草侧 overlay（P4-F，1.6.11）**：草方块侧面在基础 `grass_side` 之上再叠一层
+`grass_side_overlay`（绿色顶带向下渐隐入泥土边缘，atlas 固定 tile + 自绘 painter，
+像素语言与既有 painter 一致；材质包 `grass_block_side_overlay` 走别名，不再进 IGNORED）。
+
+- 数据通路复用 P4-E 的 `aAdj` 高 4 位族选择子：**族 1 = 草侧 overlay**，低 4 位沿用
+  四边同类邻居位。overlay 的 UV 走 shader uniform `uGrassOverlayUv`（图集固定 tile，
+  无需逐顶点携带），因此**顶点布局不变，仍是 53 B/顶点**，带宽增量仅限冷路径的
+  `getId`/`def` 查询与族判定。对比方案「扩展 tile 字段」（+8 B/顶点）与
+  「族位再背第二个 tile」（位数不够且语义混淆）都不采用。
+- 邻接规则：某条 U 边存在同类（草）邻居 → 该边 overlay **不内缩**，否则在 tile 局部
+  坐标里做 ~2px smoothstep 收缩；V 边恒满（草顶/底不参与水平收缩）。合并矩形的掩码按
+  any 语义统计：一条竖边上任意一格有草即置位，保证竖向合并列不出现半截收缩。
+- 合并约束：shader 的收缩量按 `fract(vMapUv)`（tile 局部）计算，**横向合并会把块间缝
+  两侧的 U 位藏进同一 quad**，外侧无草时整条边被误判为有邻接；因此启用 overlay 时
+  草侧面禁止横向扩宽（w=1），只允许竖向合并，掩码由 `computeFaceEdgeMaskRect` 逐格统计。
+- 渲染关系：overlay 与基础面共用同一个不透明 quad，在 `color_fragment` 处按
+  `diffuseColor.rgb = mix(base, overlay.rgb, overlay.a * fU0 * fU1)` 逐片元合成，
+  位置在光照 / 植被染色注入之前，灰度 overlay 会被既有的 saturation-mask 群系色图自动染色。
+  **没有第二份几何 / 第二个 pass**，天然无 z-fight、无透明排序影响，depthWrite 不变。
+- 兜底：旧配置缺 overlay tile（`uv('grass_side_overlay') == ZERO_UV`）或快照越界返回空气时
+  mesher 整族不写（`aAdj=0`），shader 对族 != 1 不做任何事 —— 退回改动前的 `grass_side` 观感，
+  不报错、不发黑。
+
+**邻接族语义表**（`src/world/adjacency.ts` 单点定义）：
+
+| 族（高 4 位） | 消费者                  | 低 4 位语义                             | 启用条件                                       |
+| ------------- | ----------------------- | --------------------------------------- | ---------------------------------------------- |
+| 0             | 通用边邻接 / 玻璃去边框 | 四边同类邻居位（U0/U1/V0/V1）           | `needsAdjacency(def)`（玻璃）                  |
+| 1             | 草侧 overlay（P4-F）    | 同上，表示该边有草邻居 → overlay 不内缩 | `needsGrassOverlay(def)` + 图集有 overlay tile |
+| 2..15         | 预留                    | ——                                      | ——                                             |
+
 **抗锯齿分档（E2）**：`?aa=off|msaa`，默认 `off`（1.6.11 P2 撤销 `ssaa`）。
 
 - `off`：原生分辨率，默认档。

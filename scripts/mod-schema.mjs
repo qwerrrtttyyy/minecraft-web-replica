@@ -48,7 +48,7 @@ export const ATLAS_CAPACITY = 4096;
 /** 图集最低剩余格数（镜像 `ATLAS_MIN_FREE_TILES`） */
 export const ATLAS_MIN_FREE_TILES = 1024;
 /**
- * 内置 + 内置插件已占用的图集格数基线（1.6.11 P5-5 实测：内置 508 + 插件植物 36）。
+ * 内置 + 内置插件已占用的图集格数基线（1.6.11 P4-F 实测：内置 509 + 插件植物 36）。
  *
  * 只能写死：真实值要实例化 `TextureAtlas`（需要 canvas），静态脚本拿不到。
  * 取**偏大**的保守口径——低估会让门禁放行超限的 mod，高估只会让门禁更严。
@@ -60,9 +60,10 @@ export const ATLAS_MIN_FREE_TILES = 1024;
  * 动态海洋追加 12 张涨到 499；基础体验还原工程 第二轮追加 3 张（箱子顶面 / 侧面 + 钓鱼竿）涨到 502；
  * vanilla-max P5-3「附魔台与铁砧」追加 5 张（附魔台顶 / 侧 + 铁砧底 / 侧 / 顶）涨到 507；
  * vanilla-max P5-5「盾牌」追加 1 张自绘 tile 涨到 508；
- * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 544）。
+ * vanilla-max P4-F「草侧 overlay」追加 1 张（grass_side_overlay）涨到 509；
+ * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 545）。
  */
-export const ATLAS_USED_TILES_BASELINE = 544;
+export const ATLAS_USED_TILES_BASELINE = 545;
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;

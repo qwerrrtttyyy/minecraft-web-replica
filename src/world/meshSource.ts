@@ -1,5 +1,6 @@
 import { CHUNK_SIZE, SECTION_HEIGHT, WORLD_HEIGHT } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
+import { GRASS_OVERLAY_TILE } from './adjacency';
 import type { BlockRegistry, BlockShape } from './blocks';
 import {
   AIR_MESH_DEF,
@@ -74,6 +75,9 @@ export function buildMeshConfig(
     addTile(d.tiles.bottom);
     addTile(d.tiles.side);
   }
+  // P4-F：草侧 overlay 是固定 tile（UV 走 shader uniform），配置里有才写族 1；
+  // 旧配置 / 缺图时 mesher 不写该族，画面退回现行 grass_side。
+  if (atlas.hasTile?.(GRASS_OVERLAY_TILE)) addTile(GRASS_OVERLAY_TILE);
   return {
     defs,
     uv,

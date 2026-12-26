@@ -258,8 +258,19 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   独立构造单格 / 双格 / L 形 / 真实 World seed 2026 快照，逐面断言 `U0/U1/V0/V1` 位、
   同 quad 四顶点同位、非玻璃与水的掩码全零、packMesh 字节往返与 transfer 保留、同种子两次输出哈希一致。
 - **test:glass-adjacency**（`npm run test:glass-adjacency`，浏览器冒烟，未挂 `verify`）：生产构建里
-  放石头平台 + 相邻玻璃 + 孤立玻璃，等 dirty=0 后遍历场景几何，断言 `aAdj` 存在、非零顶点、值 ⊆ [0,15]，
-  且无 pageerror / console.error（着色器编译链路）。
+  放石头平台 + 相邻玻璃 + 孤立玻璃，等 dirty=0 后遍历场景几何，断言 `aAdj` 存在、非零顶点、
+  值 ⊆ [0,31]（族 0 玻璃 / 族 1 草侧共用同一条通道），且无 pageerror / console.error
+  （着色器编译链路）。
+- **test:mesher-grass-overlay**（`npm run test:vitest` 内含 `test/mesher-grass-overlay.test.ts`）：
+  P4-F 纯逻辑回归。锁 `computeFaceEdgeMaskRect` 位序与 any 语义（含 1×1 == 逐面）、
+  非贪心只给草侧面写族 1（顶/底恒 0、同 quad 四顶点一致）、双联草块分布
+  `{族:2, 族|U0:2, 族|U1:2}`（±x 内侧面被 opaque 邻居剔除）、贪心竖向合并 rect 路径、
+  横排禁止合并宽 quad、packMesh 字节往返 / transfer / structuredClone、真实种子快照哈希一致、
+  缺 overlay tile 整族归零兜底、`adj.length == positions.length/3` 带宽口径。
+- **test:grass-overlay**（`npm run test:grass-overlay`，浏览器冒烟，未挂 `verify`）：生产构建里
+  放「孤立草 / 双联草 / 草+泥土相邻」三组样本，等 dirty=0 后遍历场景几何，断言 overlay tile
+  已进图集、不透明几何带 `aAdj`、族 1 出现且相邻样本带非零低 4 位、值 ⊆ [0,31]，
+  且无 pageerror / console.error（overlay shader 编译链路）。
 - **services-check**：服务容器、事件服务、插件生命周期、权限裁剪（emit 门禁 / 通道归属 /
   manifest 防篡改）、级联停用、存档校验。
 - **diagnostics-check**：健康快照 + 注入异常后对应 `issue.id` 必须出现（含

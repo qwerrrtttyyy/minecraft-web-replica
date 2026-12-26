@@ -44,6 +44,10 @@ function makeConfig(reg, greedy, mergeEmissive = true) {
       const v0 = Math.floor(i / 16) / 16;
       return [u0, v0, u0 + 1 / 16, v0 + 1 / 16];
     },
+    // P4-F：让 hotspot fixture 走真实配置路径（overlay tile 存在）
+    hasTile() {
+      return true;
+    },
   };
   return buildMeshConfig(reg, atlas, greedy, 1, mergeEmissive);
 }

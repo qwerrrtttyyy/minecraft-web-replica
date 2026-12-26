@@ -141,8 +141,8 @@ try {
   ok('透明几何带 aAdj 属性', probe.withAdj > 0, `${probe.withAdj} 个`);
   ok('aAdj 出现非零掩码（玻璃相连被记录）', probe.nonzero > 0, `${probe.nonzero} 个顶点`);
   ok(
-    'aAdj 只使用族 0（低 4 位）',
-    probe.values.every((v) => Number.isInteger(v) && v >= 0 && v <= 15),
+    'aAdj 值域 ⊆ [0,31]（族 0 玻璃边框 / 族 1 草侧 overlay）',
+    probe.values.every((v) => Number.isInteger(v) && v >= 0 && v <= 31),
     JSON.stringify(probe.values),
   );
   ok('玻璃渲染无 pageerror / console.error', errors.length === 0, errors.slice(0, 3).join(' | '));

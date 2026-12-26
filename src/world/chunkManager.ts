@@ -14,11 +14,13 @@ import {
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { EventService } from '../services/events';
+import { GRASS_OVERLAY_TILE } from './adjacency';
 import { installBorderAdjacency } from './borderAdjacency';
 import { resolveResidencyPolicy, selectEvictions } from './chunkRetention';
 import { currentAt } from './current';
 import { foliageTintGlsl } from './foliageColormap';
 import type { IWorldGenerator, TerrainOptions } from './generator';
+import { installGrassOverlay } from './grassOverlay';
 import { buildLightTables } from './lightColumn';
 import { packVertexLights, unpackVertexLights, type VertexLightMode } from './lightPacking';
 import MeshWorker from './mesh.worker?worker&inline';
@@ -621,6 +623,12 @@ export class ChunkManager implements System {
     // 各通道统一安装图集平铺（会串联 water 已有的 onBeforeCompile）
     // tile UV 尺寸取自本张图集实例：GRID 换档后 shader 必须跟着换，不能写死常量
     for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch], this.atlas.tileUvSize);
+    // 草侧 overlay（P4-F）：只装不透明通道。tile UV 走 uniform，顶点布局不扩；
+    // 缺 tile 时 shader 的族 1 分支永不触发（mesher 也不写该族）。
+    if (this.atlas.hasTile?.(GRASS_OVERLAY_TILE)) {
+      const [u0, v0, u1, v1] = this.atlas.uv(GRASS_OVERLAY_TILE);
+      installGrassOverlay(this.materials.opaque, [u0, v0, u1 - u0, v1 - v0]);
+    }
     // 玻璃边框条：只装在透明通道。aAdj 在所有几何里都有（非玻璃为 0），
     // 草侧 overlay 接入时在对应通道另装族语义，不复用这里的像素规则。
     installBorderAdjacency(this.materials.transparent);

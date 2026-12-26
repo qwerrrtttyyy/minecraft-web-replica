@@ -21,17 +21,34 @@ export const ADJ_EDGE_MASK = ADJ_U0 | ADJ_U1 | ADJ_V0 | ADJ_V1;
  */
 export const ADJ_FAMILY_SHIFT = 4;
 export const ADJ_FAMILY_NONE = 0;
+/** 族 1：草方块侧面 overlay（P4-F 启用）。高 4 位写 1，低 4 位仍是四边同类邻居位。 */
+export const ADJ_FAMILY_GRASS_OVERLAY = 1;
+
+/** 草侧 overlay 的固定图集 tile 名（P4-F）。shader 用 uniform 拿它的 UV，不扩顶点布局。 */
+export const GRASS_OVERLAY_TILE = 'grass_side_overlay';
 
 /**
- * 该方块是否需要邻接掩码。阶段一仅玻璃：其纹理四周有 1px 边框，
- * 相连时边框要消失；草侧 overlay 接入后在此登记第二个族。
+ * 该方块是否需要邻接掩码。玻璃（族 0，去边框）与草方块（族 1，侧 overlay）各用一套。
  */
 export const needsAdjacency = (def: MeshBlockDef): boolean => def.name === 'glass';
+
+/** 草方块侧面 overlay：只有草方块的四个侧面（axis !== 1）参与，顶 / 底面不参与。 */
+export const needsGrassOverlay = (def: MeshBlockDef): boolean => def.name === 'grass';
 
 /**
  * 计算某个面四条边的同类相邻位。只查面内切向邻居（法向邻居已被面剔除处理），
  * 坐标越界时 MeshSource 返回空气，位保持 0（保守保留边框）。
  */
+/** 从 corners 反推面内切向轴与方向（corners 是单位正方形，方向即 ±1）。 */
+const faceAxes = (face: FaceDef): { uAxis: 0 | 1 | 2; vAxis: 0 | 1 | 2; du: number; dv: number } => {
+  const c0 = face.corners[0];
+  const c1 = face.corners[1];
+  const c3 = face.corners[3];
+  const uAxis = c1[0] !== c0[0] ? 0 : c1[1] !== c0[1] ? 1 : 2;
+  const vAxis = c3[0] !== c0[0] ? 0 : c3[1] !== c0[1] ? 1 : 2;
+  return { uAxis, vAxis, du: c1[uAxis] - c0[uAxis], dv: c3[vAxis] - c0[vAxis] };
+};
+
 export function computeFaceEdgeMask(
   src: MeshSource,
   bx: number,
@@ -40,14 +57,7 @@ export function computeFaceEdgeMask(
   def: MeshBlockDef,
   face: FaceDef,
 ): number {
-  const c0 = face.corners[0];
-  const c1 = face.corners[1];
-  const c3 = face.corners[3];
-  const uAxis = c1[0] !== c0[0] ? 0 : c1[1] !== c0[1] ? 1 : 2;
-  const vAxis = c3[0] !== c0[0] ? 0 : c3[1] !== c0[1] ? 1 : 2;
-  // corners 是单位正方形，uDir / vDir 即 ±1 的切向单位向量
-  const du = c1[uAxis] - c0[uAxis];
-  const dv = c3[vAxis] - c0[vAxis];
+  const { uAxis, vAxis, du, dv } = faceAxes(face);
   let mask = 0;
   const same = (x: number, y: number, z: number) => src.getId(x, y, z) === def.id;
   // U 起点边在 -uDir 侧，终点边在 +uDir 侧
@@ -63,6 +73,64 @@ export function computeFaceEdgeMask(
   }
   if (same(bx + (vAxis === 0 ? dv : 0), by + (vAxis === 1 ? dv : 0), bz + (vAxis === 2 ? dv : 0))) {
     mask |= ADJ_V1;
+  }
+  return mask;
+}
+
+/**
+ * 合并矩形（Greedy）的边掩码。与 computeFaceEdgeMask 同一套位序与「同类」判据，
+ * 但一条边可能跨越多个方块：只要该边外侧**存在**同类邻居就置位（any 语义），
+ * 1×1 矩形时与逐面结果完全一致。
+ *
+ * (bx,by,bz) 是扫描起点方块（U=0,V=0）；面内第 (i,j) 格的世界坐标 =
+ * 起点 + i·uVec + j·vVec，uVec / vVec 由面的切向轴与方向决定。
+ */
+export function computeFaceEdgeMaskRect(
+  src: MeshSource,
+  def: MeshBlockDef,
+  face: FaceDef,
+  bx: number,
+  by: number,
+  bz: number,
+  w: number,
+  h: number,
+): number {
+  const { uAxis, vAxis, du, dv } = faceAxes(face);
+  const ux = uAxis === 0 ? du : 0,
+    uy = uAxis === 1 ? du : 0,
+    uz = uAxis === 2 ? du : 0;
+  const vx = vAxis === 0 ? dv : 0,
+    vy = vAxis === 1 ? dv : 0,
+    vz = vAxis === 2 ? dv : 0;
+  const same = (x: number, y: number, z: number) => src.getId(x, y, z) === def.id;
+  let mask = 0;
+  // U 起点边：i = -1，沿 j∈[0,h)
+  for (let j = 0; j < h; j++) {
+    if (same(bx - ux + vx * j, by - uy + vy * j, bz - uz + vz * j)) {
+      mask |= ADJ_U0;
+      break;
+    }
+  }
+  // U 终点边：i = w，沿 j∈[0,h)
+  for (let j = 0; j < h; j++) {
+    if (same(bx + ux * w + vx * j, by + uy * w + vy * j, bz + uz * w + vz * j)) {
+      mask |= ADJ_U1;
+      break;
+    }
+  }
+  // V 起点边：j = -1，沿 i∈[0,w)
+  for (let i = 0; i < w; i++) {
+    if (same(bx + ux * i - vx, by + uy * i - vy, bz + uz * i - vz)) {
+      mask |= ADJ_V0;
+      break;
+    }
+  }
+  // V 终点边：j = h，沿 i∈[0,w)
+  for (let i = 0; i < w; i++) {
+    if (same(bx + ux * i + vx * h, by + uy * i + vy * h, bz + uz * i + vz * h)) {
+      mask |= ADJ_V1;
+      break;
+    }
   }
   return mask;
 }

@@ -1,5 +1,13 @@
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../core/types';
-import { computeFaceEdgeMask, needsAdjacency } from './adjacency';
+import {
+  ADJ_FAMILY_GRASS_OVERLAY,
+  ADJ_FAMILY_SHIFT,
+  computeFaceEdgeMask,
+  computeFaceEdgeMaskRect,
+  GRASS_OVERLAY_TILE,
+  needsAdjacency,
+  needsGrassOverlay,
+} from './adjacency';
 import { AO_LEVELS, FACES, type FaceDef } from './faces';
 import { NEUTRAL_PACKED_CLIMATE, packClimate } from './foliageColormap';
 import {
@@ -330,6 +338,12 @@ function computeCornerLightInto(
 const tileFor = (def: MeshBlockDef, face: FaceDef) =>
   face.axis === 1 ? (face.sign > 0 ? def.tiles.top : def.tiles.bottom) : def.tiles.side;
 
+/** 配置里有没有草侧 overlay tile；旧配置 / 缺图时整族不写，shader 退回现行 grass_side 表现。 */
+const hasOverlayTile = (src: MeshSource): boolean => {
+  const uv = src.uv(GRASS_OVERLAY_TILE);
+  return uv[2] !== 0 || uv[3] !== 0;
+};
+
 export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
   // 竖向分段：section 只遍历自己那 16 层，几何顶点 y 归一到 0..yCount，
   // 由 mesh.position.y 抬到世界高度。这样改一格只需重算一个 section。
@@ -492,8 +506,12 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     }
     const flip = ao[0] + ao[2] < ao[1] + ao[3];
     const flags = flagsFor(def);
-    // 玻璃边框条：只查面内切向的同类邻居（法向内部面已被 faceVisible 剔除）。
-    const adj = needsAdjacency(def) ? computeFaceEdgeMask(src, bx, by, bz, def, face) : 0;
+    // 邻接位：玻璃族 0（去边框）与草侧 overlay 族 1（边缘过渡）各查面内切向同类邻居，
+    // 法向内部面已被 faceVisible 剔除。缺 overlay tile 的旧配置只写族 0，shader 退回原表现。
+    let adj = needsAdjacency(def) ? computeFaceEdgeMask(src, bx, by, bz, def, face) : 0;
+    if (adj === 0 && needsGrassOverlay(def) && face.axis !== 1 && hasOverlayTile(src)) {
+      adj = (ADJ_FAMILY_GRASS_OVERLAY << ADJ_FAMILY_SHIFT) | computeFaceEdgeMask(src, bx, by, bz, def, face);
+    }
     pushQuad(
       g,
       tile,
@@ -773,8 +791,23 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
             continue;
           }
           const keyClim = maskClimate[V * dimU + U];
+          // 草侧 overlay 的边缘收缩在 shader 里按 tile 局部坐标（fract(vMapUv)）计算，
+          // 横向合并会把「块间缝」两侧的 U 位都藏进同一个 quad，外侧无草时整条边被误判为有邻接。
+          // 因此启用 overlay 的草侧面禁止横向扩宽（w=1），只允许竖向合并；
+          // 竖直方向不参与收缩，h>1 时 rect 掩码用 any 语义逐格统计左右邻居。
+          const wideAllowed = !(
+            needsGrassOverlay(src.def((key - 1) & 0xffff)) &&
+            face.axis !== 1 &&
+            hasOverlayTile(src)
+          );
           let w = 1;
-          while (U + w < dimU && mask[V * dimU + U + w] === key && maskClimate[V * dimU + U + w] === keyClim) w++;
+          while (
+            wideAllowed &&
+            U + w < dimU &&
+            mask[V * dimU + U + w] === key &&
+            maskClimate[V * dimU + U + w] === keyClim
+          )
+            w++;
           let h = 1;
           grow: while (V + h < dimV) {
             for (let i = 0; i < w; i++) {
@@ -813,6 +846,13 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
           const bright = face.shade * AO_LEVELS[ao];
           const flags = flagsFor(def);
           const climate = flags === FLAG_FOLIAGE ? keyClim : NEUTRAL_PACKED_CLIMATE;
+          // 合并矩形的草侧邻接位：与逐面同一套位序，一条边只要存在同类邻居就置位。
+          let adj = 0;
+          if (needsGrassOverlay(def) && face.axis !== 1 && hasOverlayTile(src)) {
+            adj =
+              (ADJ_FAMILY_GRASS_OVERLAY << ADJ_FAMILY_SHIFT) |
+              computeFaceEdgeMaskRect(src, def, face, bx, by, bz, w, h);
+          }
           for (let i = 0; i < 4; i++) {
             const c = face.corners[i];
             const ww = c[3] * w;
@@ -825,7 +865,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
             qb[i] = bright;
             qs[i] = 0;
           }
-          pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
+          pushQuad(g, tile, false, quadSky, quadBlock, flags, climate, adj);
           out.stats.merged += w * h - 1;
           U += w;
         }

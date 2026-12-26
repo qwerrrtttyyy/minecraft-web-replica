@@ -663,8 +663,8 @@ describe('农夫乐事 · 图集', () => {
       }
       expect(nonZero, `tile ${name} 像素为空`).toBeGreaterThan(20);
     }
-    // 独立实例化的图集只含内置 painter：502 + P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 = 508
-    // （另 36 张来自插件启动时 registerTile，合计 544 由 scripts/mod-schema.mjs 基线门禁单独守卫）
-    expect(atlas.tileCount).toBe(508);
+    // 独立实例化的图集只含内置 painter：502 + P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 + P4-F 草侧 overlay 1 = 509
+    // （另 36 张来自插件启动时 registerTile，合计 545 由 scripts/mod-schema.mjs 基线门禁单独守卫）
+    expect(atlas.tileCount).toBe(509);
   });
 });

@@ -287,8 +287,8 @@ describe('村民职业与工作站 · 表现层', () => {
       expect(nonZero, `tile ${name} 像素为空`).toBeGreaterThan(20);
     }
     // 内置 painter 总数：绘画台段 468 + 工作站 13 张（6 顶 + 6 侧 + 1 共用底）+ 职业徽标 6 张 + 动态海洋 12 张
-    // + 基础体验还原工程 3 张 = 502；P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 = 508
-    expect(atlas.tileCount).toBe(508);
+    // + 基础体验还原工程 3 张 = 502；P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 + P4-F 草侧 overlay 1 = 509
+    expect(atlas.tileCount).toBe(509);
   });
 });
 
