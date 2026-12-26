@@ -12,6 +12,7 @@ import { RELEASE, VERSION } from '../core/version';
 import { type DiagnosticReport, type DiagnosticSnapshot, DiagnosticsRunner } from '../diagnostics/RuntimeDiagnostics';
 import type { EntityManager } from '../entity/entity';
 import type { QualityGovernor } from '../gfx/qualityGovernor';
+import { describeRenderer } from '../gfx/renderBackend';
 import type { Sky } from '../gfx/sky';
 import type { Input } from '../input/input';
 import type { PhotoMode } from '../photo/PhotoMode';
@@ -290,6 +291,9 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
       distantAt = performance.now();
     }
     const qstats = qualityGovernor.stats();
+    // F3 文本每 0.2s 重建一次：计数循环替代 filter().length，避免为一次读数分配整表数组
+    let beeCount = 0;
+    for (const e of entities.entities) if (e.type.id === 'bee') beeCount++;
     return [
       `Minecraft TS ${RELEASE} (${VERSION}) · three.js r170`,
       `FPS: ${engine.fps}  DrawCalls: ${info.calls}  三角形: ${(info.triangles / 1000).toFixed(1)}k  分辨率: ${Math.round(engine.qualityScale * 100)}%` +
@@ -306,7 +310,7 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
       `季节: ${seasonAt(sky.dayCount)} / 天气: ${weather.current.kind} / 形态: ${weather.current.form} / 亮度: ${weather.current.darkness.toFixed(2)} / 第 ${sky.dayCount} 天`,
       `极寒: ${coldWave.current.phase} / 强度 ${Math.round(systems.coldWaveIntensity() * 100)}% / 第 ${coldWave.current.cycle + 1} 轮`,
       `地质: ${geology.current.phase} / ${geology.current.kind} / 应力 ${Math.round(geology.current.stress * 100)}% / 火山 ${volcanoPhaseFor(geology.current)} / 波前 ${Math.round(tsunamiProgressFor(geology.current) * 100)}% / 队列 ${systems.geoQueue.length} / 第 ${geology.current.cycle + 1} 轮`,
-      `风: ${wind.current.dz === 1 ? '南' : wind.current.dz === -1 ? '北' : wind.current.dx === 1 ? '东' : '西'}  强度 ${wind.current.strength.toFixed(2)}  阵风 ${wind.current.gust.toFixed(2)}  蜜蜂 ${entities.entities.filter((e) => e.type.id === 'bee').length}`,
+      `风: ${wind.current.dz === 1 ? '南' : wind.current.dz === -1 ? '北' : wind.current.dx === 1 ? '东' : '西'}  强度 ${wind.current.strength.toFixed(2)}  阵风 ${wind.current.gust.toFixed(2)}  蜜蜂 ${beeCount}`,
       `运行时诊断: ${diagStr}`,
       `性能: ${perf.format(3)}${scheduler.budget > 0 ? ` · 软预算 ${scheduler.budget}ms` : ' · 软预算关'}`,
       `时间: ${sky.timeString()}  种子: ${seed}`,
@@ -318,6 +322,7 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
       `脱困次数: ${player.unstuckCount}  透明排序条目: ${chunks.transparentOrderCount}`,
       `地形生成器: ${deps.generatorVersionText} [${deps.generatorVersionId}] ${deps.generatorVersionStable ? '' : '(实验)'} · 族 ${deps.generatorVersionFamily}`,
       `实验: 地形 ${deps.worldType === 'flat' ? 'flat' : deps.terrainMode === 'density' ? 'density' : 'classic'} · 光照 ${chunks.lightingMode} (${chunks.vertexLightBytes} B/顶点) · 材质 ${deps.texturePackName()}`,
+      `后端: ${engine.rendererResolution ? describeRenderer(engine.rendererResolution) : 'WebGL（默认）'}`,
     ].join('\n');
   };
 

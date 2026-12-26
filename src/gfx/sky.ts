@@ -3,6 +3,7 @@ import { clamp, lerp, mulberry32, SEA_LEVEL, type System, smoothstep } from '../
 import type { EventService } from '../services/events';
 import { Noise } from '../world/noise';
 import { type WeatherSnapshot, weatherFactor } from '../world/weather';
+import { getMaterialFactories, type SkyMaterialDeps } from './materialBackend';
 import { oceanFxLevel } from './qualityGovernor';
 
 /** 水下环境色：天穹整体压向这一色相，与 HUD 的水下叠层共同构成水下氛围 */
@@ -52,7 +53,9 @@ export class Sky implements System {
   }
 
   private dome: THREE.Mesh;
-  private domeMat: THREE.ShaderMaterial;
+  private domeMat: THREE.Material;
+  /** 天穹 uniforms 的真源：GLSL ShaderMaterial 直接复用，TSL 节点材质链接到同一对象 */
+  private domeUniforms: SkyMaterialDeps;
   private sun: THREE.Mesh;
   private moon: THREE.Mesh;
   private stars: THREE.Points;
@@ -110,28 +113,32 @@ export class Sky implements System {
     private events: EventService,
     isMobile: boolean,
   ) {
-    // 天穹
-    this.domeMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        uTop: { value: new THREE.Color() },
-        uHorizon: { value: new THREE.Color() },
-        uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-        uSunColor: { value: new THREE.Color(0xfff2c0) },
-        uDaylight: { value: 1 },
-        uWater: { value: new THREE.Color(UNDERWATER_SKY) },
-        uSub: { value: 0 },
-      },
-      vertexShader: `
+    // 天穹：uniforms 只有一份真源，两种材质实现共用
+    this.domeUniforms = {
+      uTop: { value: new THREE.Color() },
+      uHorizon: { value: new THREE.Color() },
+      uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+      uSunColor: { value: new THREE.Color(0xfff2c0) },
+      uDaylight: { value: 1 },
+      uWater: { value: new THREE.Color(UNDERWATER_SKY) },
+      uSub: { value: 0 },
+    };
+    const factories = getMaterialFactories();
+    this.domeMat = factories
+      ? factories.skyMaterial(this.domeUniforms)
+      : new THREE.ShaderMaterial({
+          side: THREE.BackSide,
+          depthWrite: false,
+          fog: false,
+          uniforms: this.domeUniforms as unknown as Record<string, THREE.IUniform>,
+          vertexShader: `
         varying vec3 vDir;
         void main() {
           vDir = normalize(position);
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
         }`,
-      fragmentShader: `
+          fragmentShader: `
         varying vec3 vDir;
         uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uSunDir;
         uniform vec3 uSunColor; uniform float uDaylight;
@@ -162,7 +169,7 @@ export class Sky implements System {
           float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
           gl_FragColor = vec4(col + (n - 0.5) / 255.0, 1.0);
         }`,
-    });
+        });
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(460, 32, 16), this.domeMat);
     this.dome.renderOrder = -10;
     this.group.add(this.dome);
@@ -413,7 +420,7 @@ export class Sky implements System {
       this.tmpHorizon.lerp(this.cDusk, dusk * 0.18 * this.cinematicBlend);
     }
 
-    const u = this.domeMat.uniforms;
+    const u = this.domeUniforms;
     (u.uTop.value as THREE.Color).copy(this.tmpTop);
     (u.uHorizon.value as THREE.Color).copy(this.tmpHorizon);
     (u.uSunDir.value as THREE.Vector3).copy(sunDir);

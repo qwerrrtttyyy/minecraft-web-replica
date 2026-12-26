@@ -17,3 +17,4 @@
 | [2026-12-12-vanilla-experience.md](2026-12-12-vanilla-experience.md)                     | 原版体验还原工程                        |
 | [2026-12-13-detail-update.md](2026-12-13-detail-update.md)                               | 细节更新（Detail Update）               |
 | [2026-12-13-modularization.md](2026-12-13-modularization.md)                             | 组装根模块化与解构拆分                  |
+| [2026-12-19-webgpu-backend.md](2026-12-19-webgpu-backend.md)                             | WebGPU 渲染后端技术更新（实验轨道）     |

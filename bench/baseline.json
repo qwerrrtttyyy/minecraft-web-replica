@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-19T14:54:07.197Z",
+  "node": "v24.21.0",
+  "platform": "linux x64",
+  "rounds": 5,
+  "warmupRounds": 2,
+  "cases": {
+    "backend/select": {
+      "label": "后端决策 resolveRendererFromUrl（6 组 URL×能力）",
+      "iters": 2000,
+      "minNsPerOp": 249.81500000012602,
+      "medianNsPerOp": 311.97900000006484,
+      "meanNsPerOp": 786.7330000000038,
+      "maxNsPerOp": 2304.837500000076
+    },
+    "perf/quantiles": {
+      "label": "quantiles.ts quickselect（120 样本窗口）",
+      "iters": 4000,
+      "minNsPerOp": 652.3642500000051,
+      "medianNsPerOp": 667.1312500000113,
+      "meanNsPerOp": 664.0723999999864,
+      "maxNsPerOp": 669.9562499999274
+    },
+    "perf/quantiles-sort": {
+      "label": "对照：旧 subarray().sort() 路径（同窗口）",
+      "iters": 4000,
+      "minNsPerOp": 1706.3450000000557,
+      "medianNsPerOp": 1750.7917499999621,
+      "meanNsPerOp": 1749.0842500000101,
+      "maxNsPerOp": 1785.7960000000048
+    },
+    "perf/report": {
+      "label": "PerfService.report()（20 系统 × 120 帧）",
+      "iters": 300,
+      "minNsPerOp": 15326.523333333173,
+      "medianNsPerOp": 16263.636666665965,
+      "meanNsPerOp": 18044.178000000105,
+      "maxNsPerOp": 25206.216666667086
+    },
+    "scheduler/frame": {
+      "label": "FrameScheduler.update()（20 系统 + 软预算）",
+      "iters": 3000,
+      "minNsPerOp": 13357.966999999919,
+      "medianNsPerOp": 13444.121666666737,
+      "meanNsPerOp": 13558.296733333342,
+      "maxNsPerOp": 14101.195000000038
+    },
+    "benchStats/frames": {
+      "label": "summarizeFrames（1000 帧样本）",
+      "iters": 600,
+      "minNsPerOp": 6051.2949999997545,
+      "medianNsPerOp": 6169.15833333375,
+      "meanNsPerOp": 6145.135333333353,
+      "maxNsPerOp": 6241.14000000039
+    },
+    "benchStats/frames-sort": {
+      "label": "对照：旧 filter + 展开 + sort 路径（1000 帧样本）",
+      "iters": 600,
+      "minNsPerOp": 135951.98666666646,
+      "medianNsPerOp": 137062.3633333336,
+      "meanNsPerOp": 140102.44200000004,
+      "maxNsPerOp": 153254.8333333337
+    },
+    "world/light-packing": {
+      "label": "顶点光照打包往返（512 顶点）",
+      "iters": 4000,
+      "minNsPerOp": 7547.883250000041,
+      "medianNsPerOp": 7655.783499999984,
+      "meanNsPerOp": 8363.989500000001,
+      "maxNsPerOp": 11314.618750000021
+    },
+    "world/noise-fbm": {
+      "label": "Noise.fbm2（3 octaves，地形列采样）",
+      "iters": 6000,
+      "minNsPerOp": 65.25533333342537,
+      "medianNsPerOp": 70.7751666667112,
+      "meanNsPerOp": 93.73840000004444,
+      "maxNsPerOp": 187.89783333340893
+    },
+    "world/mesher": {
+      "label": "meshChunk（固定 fixture 前 4 个 section）",
+      "iters": 120,
+      "minNsPerOp": 990948.8166666658,
+      "medianNsPerOp": 995275.9083333375,
+      "meanNsPerOp": 995489.3633333342,
+      "maxNsPerOp": 1003600.8916666636
+    }
+  }
+}

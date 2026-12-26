@@ -359,3 +359,18 @@ CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
    不在本轮范围。新增掉落规则同时更新 `test:drop`。
 8. 图集新增纹理（含新物品 tile）必须追加在全部既有 painter 之后，既有 tile 索引不变；
    方块 id 只追加；当前内置方块总数 262（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 火光地基 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25 + 沙漠与绿洲 10），最大 id 290（189 为簇花、190~197 为春风插件花卉、198~200 为极寒冰、201~229 为深邃之海段、230~255 为热带风光段、256~280 为荒芜的大陆段、281~290 为沙漠与绿洲段）。新增方块 / 纹理后同步更新 `test:terrain-system` 的 id / tile 断言与本文。
+
+## WebGPU 实验轨道与基准（登记）
+
+> 唯一权威顺序仍是 `scripts/test-suites.mjs`（`npm run verify:list`）；本表只做入口索引。
+
+| 命令                                                                         | 内容                                                               |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `npm run test:webgpu` / `test:renderer-factory` / `test:webgpu:experimental` | 后端决策、工厂接缝、实验性语义守卫（auto 恒 WebGL）                |
+| `npm run test:tsl-materials` / `test:tsl-post-fx` / `test:tsl-compute`       | TSL 节点材质 / 节点后处理 / GPU compute 契约自检                   |
+| `npm run test:visual:webgpu` / `test:visual:webgpu:post` / `test:deploy:web` | 实验产物真机实拍、vivid 档、默认产物不白屏守卫                     |
+| `npm run test:compute:webgpu` / `test:compute:ab`                            | 真机 compute 逐字节等价 + 原版/优化前/当前/免读回同场 A/B 价值判定 |
+| `npm run test:perf-quantiles` / `bench:check` / `test:bench-suite`           | 分位数零分配选择、基线防退化、10 个 CPU 热点微基准套件             |
+
+数据归档 `bench/compute-report.json` / `bench/compute-ab-report.json`，结论见
+[docs/BENCHMARKS.md](BENCHMARKS.md)。

@@ -48,5 +48,7 @@ coverage/
 # Rust 插件 V2 编译产物（cargo build 现场再生；base64 内联已提交进 src/plugins/rustV2）
 native/rust-plugin-v2/target/
 
-# 多文件产物
+# 多文件产物 / WebGPU 实验构建轨道产物（均由脚本现场再生）
 dist-web
+dist-webgpu
+dist-webgpu-check

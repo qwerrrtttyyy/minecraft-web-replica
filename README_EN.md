@@ -163,6 +163,16 @@ contributions are welcome as long as they follow the rules and are clearly label
 - 🔒 Security issues: see [SECURITY.md](SECURITY.md) — do **not** file public issues
 - 📜 [Code of Conduct](CODE_OF_CONDUCT.md)
 
+## WebGPU experimental track
+
+WebGPU is **experimental**: the auto path stays on WebGL (identical to pre-change behavior);
+only experimental toggle ON + explicit `?renderer=webgpu` enables it. `npm run build:webgpu`
+produces the single-file experimental bundle; `test:webgpu:experimental`,
+`test:visual:webgpu`, `test:compute:webgpu` and `test:compute:ab` cover real-device rendering
+and same-run A/B against the original CPU path. Pipeline reuse is kept (5.8–8.1× faster),
+while the readback-bound shape remains slower than the original and does not replace the
+generation Worker. Benchmarks and value judgements live in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
 ## License
 
 [MIT](LICENSE)

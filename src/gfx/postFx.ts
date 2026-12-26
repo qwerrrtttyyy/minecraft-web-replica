@@ -6,6 +6,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { PostFxPreset } from '../core/options';
 import { SEA_LEVEL } from '../core/types';
+import { computePostFxFrame, getPostFxNodeFactory, type PostFxNodePipeline } from './postFxBackend';
 import { oceanFxLevel } from './qualityGovernor';
 
 /**
@@ -249,7 +250,10 @@ export class PostFX {
   /** 是否正在走 composer 渲染（false 时 engine 直出，零开销） */
   active = false;
 
-  private readonly renderer: THREE.WebGLRenderer;
+  private readonly renderer: THREE.WebGLRenderer | null;
+  /** 阶段 2：WebGPU 后端用 TSL 节点管线接管渲染；默认 WebGL 构建下恒为 null */
+  private readonly nodePipeline: PostFxNodePipeline | null;
+  private readonly disabled: boolean;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.Camera;
   private readonly samples: number;
@@ -286,8 +290,17 @@ export class PostFX {
   /** 首次 setMouth 时是否已把 moodCur snap 到目标（避免夜局以白天启动再慢慢变暗） */
   private _moodInited = false;
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples = 0) {
+  constructor(
+    renderer: THREE.WebGLRenderer | null,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    samples = 0,
+    /** WebGPU 后端的渲染器实例（默认构建恒为 null，由 base 在选中 WebGPU 时传入） */
+    altRenderer: unknown = null,
+  ) {
     this.renderer = renderer;
+    this.nodePipeline = renderer === null ? (getPostFxNodeFactory()?.(altRenderer, scene, camera) ?? null) : null;
+    this.disabled = this.nodePipeline === null && renderer === null;
     this.scene = scene;
     this.camera = camera;
     this.samples = samples;
@@ -320,17 +333,24 @@ export class PostFX {
         Math.max(1, Math.floor(h * pixelRatio)),
       );
     }
+    this.nodePipeline?.setSize(w, h, pixelRatio);
   }
 
   /** 切换预设；'off' 释放 composer，回到引擎直出 */
   setPreset(preset: PostFxPreset): void {
+    if (this.disabled) {
+      this.preset = preset;
+      this.active = false;
+      return;
+    }
     this.preset = preset;
     if (preset === 'off') {
       this.disposeComposer();
       this.active = false;
       return;
     }
-    this.ensureComposer();
+    this.nodePipeline?.setPreset(preset);
+    if (!this.nodePipeline) this.ensureComposer();
     this.active = true;
     const p = POST_FX_PRESET_PARAMS[preset];
     this.params = { ...p };
@@ -400,39 +420,39 @@ export class PostFX {
 
   /** 渲染一帧；仅在 active 时调用 */
   render(dt: number): void {
-    if (!this.active || !this.composer) return;
+    if (!this.active || (!this.composer && !this.nodePipeline)) return;
     this.time += dt;
     this.underwater += (this.underwaterTarget - this.underwater) * Math.min(1, dt * 6);
-    const rich = this.preset === 'vivid';
+    this.cinematicIntensity += (this.cinematicTarget - this.cinematicIntensity) * Math.min(1, dt * 5);
+    if (Math.abs(this.cinematicIntensity - this.cinematicTarget) < 0.002) {
+      this.cinematicIntensity = this.cinematicTarget;
+    }
+    // 阶段 2：mood → 帧参数的唯一真源，WebGL composer 与 TSL 节点链共用
+    const f = computePostFxFrame(
+      this.moodCur,
+      this.params,
+      this.preset,
+      this.time,
+      this.underwater,
+      this.sunUv.x,
+      this.sunUv.y,
+      this.sunVis,
+      this.cinematicIntensity,
+    );
+    if (this.nodePipeline) {
+      this.nodePipeline.setFrame(f);
+      this.nodePipeline.render(dt);
+      return;
+    }
     const u = this.gradeUniforms;
     if (u) {
-      const { daylight, darkness, flash, lowSun } = this.moodCur;
-      // 夜晚轻微提亮蓝调、压饱和；雷暴整体去饱和；晨昏加暖；闪电瞬时提亮度
-      const night = 1 - daylight;
-      const storm = THREE.MathUtils.clamp(1 - darkness, 0, 0.6);
-      u.uSaturation.value = THREE.MathUtils.clamp(
-        this.params.saturation * (1 - 0.18 * night - 0.25 * storm + 0.05 * lowSun + 0.15 * (rich ? flash : 0)),
-        0.5,
-        1.6,
-      );
-      const tint = (u.uTint.value as THREE.Color).setRGB(1, 1, 1);
-      if (rich) {
-        tint.r += 0.06 * lowSun + 0.02 * flash;
-        tint.g += 0.01 * lowSun;
-        tint.b += 0.05 * night + 0.02 * flash;
-        tint.r -= 0.03 * night;
-        tint.b += 0.02 * storm;
-        // 闪电瞬时提亮（不只换色）：亮度随 flash 指数收敛
-        const bright = 1 + flash * 0.6;
-        tint.r *= bright;
-        tint.g *= bright;
-        tint.b *= bright;
-      }
-      u.uTime.value = this.time;
-      u.uUnderwater.value = rich ? this.underwater : 0;
+      u.uSaturation.value = f.saturation;
+      (u.uTint.value as THREE.Color).setRGB(f.tintR, f.tintG, f.tintB);
+      u.uTime.value = f.time;
+      u.uUnderwater.value = f.underwater;
       // A5：焦散只在 vivid 档 + governor 完整档启用；深度 / 世界坐标每帧从相机读取，
       // 不新增 draw call，也不降低水下可读性（只增亮）。
-      u.uCaustic.value = rich ? oceanFxLevel() : 0;
+      u.uCaustic.value = this.preset === 'vivid' ? oceanFxLevel() : 0;
       const cam = this.camera.position;
       (u.uCamXZ.value as THREE.Vector2).set(cam.x, cam.z);
       u.uWaterDepth.value = Math.max(0, SEA_LEVEL - cam.y);
@@ -440,35 +460,30 @@ export class PostFX {
     if (this.bloom && this.bloom.enabled) {
       // 昼夜自适应：夜里压低阈值、加强强度（灯光在暗背景上更明显）；
       // 白天抬阈值、收强度，避免明亮天空被整片洗白
-      const dl = this.moodCur.daylight;
+      const dl = f.bloomDaylight;
       this.bloom.threshold = this.params.bloomThreshold + 0.5 * dl;
       this.bloom.strength = this.params.bloomStrength * (1 - 0.6 * dl) * (1 + 0.25 * (1 - dl));
     }
-    // 电影级增强：强度淡入淡出 + 每帧写入 mood / 太阳投影 / 时间
-    this.cinematicIntensity += (this.cinematicTarget - this.cinematicIntensity) * Math.min(1, dt * 5);
-    if (Math.abs(this.cinematicIntensity - this.cinematicTarget) < 0.002) {
-      this.cinematicIntensity = this.cinematicTarget;
-    }
     const cu = this.cinematicUniforms;
     if (cu) {
-      const { daylight, flash, lowSun } = this.moodCur;
-      cu.uIntensity.value = this.cinematicIntensity;
-      cu.uTime.value = this.time;
-      (cu.uSunUv.value as THREE.Vector2).copy(this.sunUv);
-      cu.uSunVis.value = this.sunVis;
-      cu.uDaylight.value = daylight;
-      cu.uWarmth.value = lowSun;
-      cu.uFlash.value = this.preset === 'vivid' ? flash : 0;
+      cu.uIntensity.value = f.intensity;
+      cu.uTime.value = f.time;
+      (cu.uSunUv.value as THREE.Vector2).set(f.sunUvX, f.sunUvY);
+      cu.uSunVis.value = f.sunVis;
+      cu.uDaylight.value = f.daylight;
+      cu.uWarmth.value = f.warmth;
+      cu.uFlash.value = f.flash;
     }
-    this.composer.render(dt);
+    this.composer!.render(dt);
   }
 
   dispose(): void {
     this.disposeComposer();
+    this.nodePipeline?.dispose();
   }
 
   private ensureComposer(): void {
-    if (this.composer) return;
+    if (this.disabled || this.composer || !this.renderer) return;
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     const target = new THREE.WebGLRenderTarget(size.x, size.y, {
       type: THREE.HalfFloatType,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
 import { describe, it } from 'vitest';
 import { type APIDeps, createCraftAPI } from '../src/api/CraftAPI';
 import { CHUNK_SIZE, sectionKey } from '../src/core/types';
@@ -177,7 +178,6 @@ describe('planet generation', () => {
 
 describe('planet creation wiring', () => {
   it('HUD creates the selected planet descriptor through real DOM clicks', async () => {
-    const { JSDOM } = await import('jsdom');
     const dom = new JSDOM('<!doctype html><html><body><div id="ui"></div></body></html>', {
       url: 'http://localhost/',
     });
@@ -328,8 +328,11 @@ describe('planet creation wiring', () => {
       }
       await dom.window.close();
     }
-    // JSDOM + 完整 HUD 构造在低配 / 容器环境可超过默认 5s；用例本身是确定性的，只放宽时限。
-  }, 30_000);
+    // jsdom 在文件顶层静态导入：慢盘容器里它的首次模块加载可达数十秒甚至上百秒
+    // （I/O 拥塞时），放在用例内会让任何时限都变成抛硬币。collect 阶段不计入用例超时，
+    // 用例本身只剩 JSDOM 构造（~70ms）与 HUD 构造 / 断言；保留宽限只防低配环境抖动，
+    // 不掩盖断言失败。
+  }, 120_000);
 
   it('wires sessionStorage and save metadata', () => {
     const hud = readFileSync(new URL('../src/ui/hud.ts', import.meta.url), 'utf8');

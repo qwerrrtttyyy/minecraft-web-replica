@@ -4,6 +4,271 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [Unreleased] 实验性语义回退 + 同场 A/B 价值判定 - 2026-12-26
+
+> 按「还是确定为实验的」把 auto 档改回 WebGL；用同场对照筛掉没价值的优化。
+
+- **实验性语义回退**：`resolveRenderer('auto')` 恒返回 `auto-webgl`，能力齐备也不自动升格；
+  只有实验总闸开启 + 显式 `?renderer=webgpu` 才启用。决策纯函数与工厂接缝测试同步。
+  `test:webgpu:primary` 更名 `test:webgpu:experimental`，真机断言改为 6 项
+  （auto 仍 WebGL / 显式才 WebGPU / 出画面 / 无脚本错误 / 总闸关闭回退）。
+- **继续优化 + 同场 A/B**：新增 `test:compute:ab`，同一页面同一时刻对照
+  「改造前原版 CPU / 优化前形状（每轮重建管线）/ 当前形状 / 免读回派发」，
+  三档两条读回路径全部 `mismatches=0`；管线复用 **5.8~8.1×**（有价值，保留），
+  含读回形状相对原版仍慢 2.1~7.8×、读回占 97~100%，**0/3 档更快**，不替换 Worker。
+- **已淘汰**：尝试「遮光表快照比对、未变则跳过 256KB 上传」，同场收益 0~1.4ms 抖动、
+  不稳定且引入 65536 次比对，**净收益不足以证明有价值，已回退**；报告 `rejected` 留档。
+- 登记：`test:compute:ab` 到清单与 CI 阶段 7；BENCHMARKS 新增同场对照表与价值判定，
+  README 中英 / TESTING / 规格 / 计划 / check-docs（140 项）同步。
+- 与改造前原版的另一条对照仍由 `npm run bench:check` 守：`bench/baseline.json`
+  是 2026-12-19 基线，本轮全部 case 在 3× 容差内，无数量级回归。
+
+## [Unreleased] compute 管线复用性能更新（WebGPU 保持实验轨道） - 2026-12-26
+
+> compute 管线复用给出可复现的 5~7× 提速；WebGPU 仍确定为实验能力，不自动升格。
+
+- **性能**：`tslCompute.ts` 的内核、三张 storage buffer 与 WGSL 管线改为构造期一次性
+  建立（此前每次 `run()` 重建 `ComputeNode`，导致 three 的管线缓存失效、重复编译 WGSL）；
+  `upload()` 用 `TypedArray.set` + `needsUpdate` 就地更新、输出缓冲每轮清零。
+  新增 `SkyColumnCompute.dispatch()` 免读回入口，只派发不触发 `getArrayBufferAsync`。
+- **真机 A/B**（SwiftShader / WebGPUBackend，逐字节 `mismatches=0`）：1/4/8 区块端到端
+  20.30→3.00、33.00→4.90、42.90→7.90 ms（**6.8× / 6.7× / 5.4×**）；纯派发 0.00/0.10/0.10 ms
+  是命令提交开销而非 GPU 执行时间；读回占 98~100%，故仍不替换生成 Worker。
+- **WebGPU 确定保持实验轨道**：auto 档恒 `auto-webgl`，只有实验总闸开启且显式
+  `?renderer=webgpu` 才启用；`test:webgpu:experimental` 真机 6 项断言
+  （auto 仍 WebGL / 显式才 WebGPU / 出画面 / 无脚本错误 / 总闸关闭回退）把语义钉死。
+  默认 `dist` 兼容包保持 WebGL（上轮白屏修复不变）。
+- 登记：`test:webgpu:experimental` 到测试清单与 CI 阶段 7；`test:tsl-compute` 扩到 25 项
+  （复用管线 / dispatch 免读回 / dispose 拒绝等源码护栏）；README 中英、TESTING、
+  BENCHMARKS（新旧对照表）、设计规格、实施计划、check-docs 同步。
+
+## [Unreleased] 默认构建可运行性修复 + 实际部署产物守卫 - 2026-12-26
+
+> 「最实际化的构建」实测发现并修掉一个会白屏的真实 bug；默认构建逐位不变。
+
+- 现象：静态托管 `build:web` 产物、在带 WebGPU 能力的 Chromium 下打开，页面抛
+  `TSL material factories require the WEBGPU=1 build` 并白屏；此前 `test:visual`
+  的 30s 超时也是同一原因，不是环境抖动。
+- 根因：`resolveRenderer('auto')` 在能力齐备时选 WebGPU，而默认构建的
+  `tsl-materials` 是 stub；`base.ts` 随即调用 `installWebGPUMaterialBackend()` 抛错。
+- 修复：`src/gfx/buildFlags.ts` 读 `vite.config.ts` 的 `define: __WEBGPU_BUILD__`
+  （默认 false、`WEBGPU=1` true；Vitest 定义 true 以保留决策纯函数测试语义）；
+  `currentRendererEnvironment()` 在非实验轨道不报告 `navigator.gpu`。
+  于是默认构建 auto 档恒走同步 WebGL，显式请求给出 `webgpu-unavailable` 回退原因。
+- 新增 `test:deploy:web`（`test/deploy-web-check.mjs`）：静态 HTTP 托管 `dist-web`，
+  在**带 WebGPU 能力**的 Chromium 下断言资源全 200、`window.__mc` 就绪、无脚本错误、
+  `backendKind=webgl`、能力条件成立（5 项），把回归条件钉死在 CI。
+- 登记：测试清单、CI 阶段 7（`build:web` 后冒烟）、README 中英、TESTING、
+  check-docs 一致性检查（轨道标志 / 能力快照 / 登记）；三条构建链重跑全绿。
+
+## [Unreleased] 阶段 3 · GPU compute 首次落地（天空光列） - 2026-12-20
+
+> 项目首次真正跑起 WGSL compute shader；默认构建仍逐位不变，生成 Worker 路径未被替换。
+
+- 新增 `src/gfx/computeBackend.ts`：compute 管线唯一注册处 + CPU 真源 `cpuSkyColumns`
+  （与 `initColumnLight` 第 1 步逐位同式）+ `countSkyMismatches`；支持 `chunks` 批量。
+- 新增 `src/gfx/webgpu/tslCompute.ts`（真实现）与 `tslComputeStub.ts`（默认构建替身），
+  虚拟 id `tsl-compute` 由 vite / vitest 别名决定轨道；`rendererFactory` 与材质 / 后处理
+  工厂同源注册。内核：三张 u32 storage buffer（体素 id / 遮光代价 / 天空光输出）、
+  `Fn().compute(256×chunks)` 派生 WGSL `@compute @workgroup_size(64)`、
+  `instanceIndex` 低 8 位为列号、高位为区块号，`Loop` 自上而下扫 256 层，
+  `Break` 对应 `cost>=16` / `level<=0` 两处终止。
+- **真机逐字节等价**：Xvfb + SwiftShader 的 WebGPUBackend 下，1 / 4 / 8 区块三档
+  （65,536 → 524,288 体素，256 → 2,048 invocations）全部 `mismatches=0`；
+  `test:compute:webgpu` 写 `bench/compute-report.json` 归档。
+- **A/B 结论（诚实）**：GPU 20.30 / 33.00 / 42.90 ms（含首次预热后的 min-of-3 全量读回），
+  CPU 0.10 / 0.30 / 0.30 ms（min-of-5）；8× 数据 GPU 仅增 2.1×，并行扩展性成立，但
+  含读回仍慢 110~203×，**当前形状不替换生成 Worker**。后续需「免读回、storage 直接参与渲染」。
+- 新增 `test:tsl-compute`（19 项契约，含 `cpuSkyColumns` ↔ `initColumnLight` 的 6 组 oracle
+  对照）、`test:compute:webgpu`（真机 A/B）；登记测试清单、CI 阶段 5/7、两条 verify 链、
+  README 中英、TESTING、BENCHMARKS L3、设计规格与实施计划、check-docs 一致性检查。
+
+## [Unreleased] 阶段 2 第一步 · TSL 节点后处理接管渲染 - 2026-12-20
+
+> 默认构建仍逐位不变；WebGPU 实验轨道的 vivid / vanilla 档不再只能关闭。
+
+- 新增 `src/gfx/postFxBackend.ts`：节点后处理管线的唯一注册处 + 帧参数纯函数
+  `computePostFxFrame`（mood → 饱和 / 对比 / 染色 / 入水 / 电影级强度等 16 个字段）。
+  `PostFX.render()` 改为先算这份帧参数再分派，WebGL composer 与 TSL 节点链共用同一真源，
+  旧 WebGL 公式由 600 组 oracle 对照守逐位等价（`test/postFx-logic.test.ts` 扩到 10 项）。
+- 新增 `src/gfx/webgpu/tslPostFx.ts`（真实现）与 `tslPostFxStub.ts`（默认构建替身），
+  虚拟 id `tsl-post-fx` 由 vite / vitest 别名决定轨道；`rendererFactory` 与材质工厂同源注册。
+  节点链：`pass(scene, camera)` 离屏 HalfFloat 线性 → Grade（对比 / 饱和 / 染色 / 暗角 /
+  入水扭曲）→ Cinematic 子集（ACES / 阴影冷高光暖 / 暗角 / 胶片颗粒）→
+  `PostProcessing` 自动 `renderOutput` 做 tone mapping + sRGB 收口。
+- `PostFX` 构造加可选第五参数 `altRenderer`：WebGPU 后端下 base 传 `engine.renderer`，
+  注册处有工厂时构造节点管线接管渲染；默认 WebGL 构建下注册处为空、参数为 null，
+  构造与逐帧行为逐位不变。`setPreset` / `setSize` / `render` / `dispose` 均分派到节点管线。
+- **诚实边界**：three 0.170 没有屏幕空间 `bloom()` 节点（`blur` 是 PMREM 立方体模糊），
+  也没有体积光现成节点，泛光与 12 步体积光留待升级后的阶段 2 后续；节点链在 pass 的
+  线性空间调色，与 WebGL 的 sRGB 空间 GradePass **不承诺逐像素等价**。
+- **实拍**：`?renderer=webgpu&post=vivid` 在 Xvfb 有头 Chromium 下出完整画面，
+  中心亮度 105.97 / 5371 种颜色（off 档 123.8 / 3300+ 色），胶片颗粒与调色可见，
+  WGSL 编译错误与页面报错清零；`renderer.info.calls` 持续增长。
+- 新增 `test:tsl-post-fx`（18 项契约）、`test:visual:webgpu:post`（vivid 档实拍 +
+  档位 / active 断言）；`test:renderer-factory` 更新到阶段 2 接线语义 15 项。
+  登记测试清单、CI 阶段 5/7、两条 `verify` 链、README 中英、TESTING、BENCHMARKS L3、
+  check-docs 一致性检查、设计规格与实施计划。
+
+## [Unreleased] 性能调优 · 帧统计层零分配选择与基准可信度 - 2026-12-19
+
+> 不改玩法 / 存档 / 默认渲染路径；两处改动均在观测统计与基准体系内。
+
+- `src/diagnostics/frameQuantiles.ts`（新增）：原地多顺序统计量选择。
+  Hoare 分区后按 rank 升序依次起步，总工作量约 1.6n；scratch / ranks / out 全部复用，
+  调用本身零分配。
+- `src/diagnostics/benchStats.ts`：`summarizeFrames` 去掉 `filter` + `[...values]` 两次
+  全量复制与 `(a,b)=>a-b` 排序，只选 p50 / p95 / p99 / max 四个下标；旧排序路径保留为
+  `summarizeFramesSorted` 作等价性 oracle 与基准对照。最近等级口径与非法值过滤不变。
+- **实测**：L0 `benchStats/frames` 142.4 µs → 6.05 µs（约 23×，对照 0.04×）；
+  默认产物与其它 case 无退化。
+- 等价守卫：`test/bench-stats.test.ts` 扩到 9 项（600 组随机分布含 NaN / Infinity /
+  负数 / 重复 / 单调 / 常量 / 极端量级，逐字段比对 oracle；含 scratch 复用边界）。
+- 基准清单加 `benchStats/frames-sort` 常驻内部对照（10 个 case / 2 组对照），
+  重采 `bench/baseline.json`；`bench:check` 对基线 <500 ns 的 case 加 1 µs 绝对容差，
+  防 GC 抖动把 250 ns 的 `backend/select` 判成 4.59× 假退化（数量级退化仍拦），
+  由 `test/bench-suite.test.ts` 守源码契约。
+- 登记：BENCHMARKS / README 中英 / TESTING / CHANGELOG / check-docs 同步。
+
+## [Unreleased] 阶段 1 · TSL 材质重写与 WebGPU 出画面 - 2026-12-19
+
+> 承接阶段 0 骨架；默认构建仍逐位不变，无玩法 / 存档 / 渲染路径默认值变更。
+> 实验轨道（`WEBGPU=1` 构建 + `?renderer=webgpu` + 实验开关）现已渲染完整世界。
+
+### TSL 节点材质（5 类 GLSL 注入全部重写）
+
+- 新增 `src/gfx/materialBackend.ts`（材质工厂注册处，纯数据模块）与
+  `src/gfx/webgpu/tslMaterials.ts`（真实现）、`tslMaterialsStub.ts`（默认构建替身）：
+  图集平铺（`aTileOrigin` + `fract(uv)` × tile 尺寸）、烘焙光照 / 昼夜天空光 / 群系染色、
+  植物风摆（风向 / 强度 / 阵风）、水面顶点微波 + 灵动视效 fresnel / 天空反射 / 日月 glint、
+  渐变天穹（太阳光晕 / 地平线霞光 / 蓝噪声抖动）逐项改写为节点图。
+- uniform 用访问器链接到业务层原有 `{ value }` holder，Sky / ChunkManager 每帧写值方式不变。
+- 引入虚拟模块 id `tsl-materials`：`vite.config.ts` 与 `vitest.config.ts` 用别名决定解析到
+  真实现（实验构建）还是替身（默认构建 / Node 测试）；替身的安装函数立刻抛错，防止门控漂移。
+- `WEBGPU_MATERIALS_READY = true`；`buildBase` 仅在后端决策选中 WebGPU 时装工厂，
+  且必须在 ChunkManager / Sky 构造之前。WebGPU 后端把 PostFX 置为关闭模式（阶段 2 迁移）。
+- 体积：默认产物 1,741.58 kB（较阶段 0 的 1,739.31 kB 仅 +2.27 kB 接线代码），
+  实验产物 2,295.04 kB；默认构建不含 WebGPU 渲染器与 TSL 节点图。
+
+### 真机实拍踩过的两个坑（已修并加护栏）
+
+- Dawn 不支持 itemSize=1 的 uint8 顶点格式：`packedLightAttribute` 在 TSL 路径把 packed8
+  光照转成**数值相同**的 Float32Array，默认 WebGL 路径仍用 Uint8Array。
+- `unpackLight` 原先在 `buildChannel` 里回写共享的 `u.light`，第二通道会生成非法的
+  `vec2(vec2,vec2)` WGSL：解包改为在 `makeUniforms` 里只做一次。
+
+### 验证与登记
+
+- `test:visual:webgpu`：Xvfb 有头 Chromium + 固定种子 autostart（避开创建世界的
+  `location.reload()` 触发的 device 销毁），截图内 PNG 解码后对中心区做亮度 / 颜色数断言，
+  区分「代码失败」与「容器 SwiftShader 适配器 device lost」并最多重试 4 次；实测成功画面
+  中心亮度约 123.8、3300+ 种颜色，贴图 / 树木 / 天空 / 云 / HUD 均可见。
+- `test:tsl-materials`：19 项契约自检（Vite SSR 直吃真实现），含上述两个坑的源码级护栏。
+- `test:renderer-factory` 更新到阶段 1 语义（15 项）：门控解除后的决策矩阵、工厂与
+  init 钩子、fellBack、stub 抛错、boot/base/postFx 接线。
+- 登记测试清单、CI 阶段 5/7（阶段 7 先 `build:webgpu` 再视觉回归）、两条 `verify` 链、
+  README 中英、TESTING、BENCHMARKS L3、设计规格与实施计划、`check:docs` 一致性检查。
+
+## [Unreleased] 阶段 0 收尾：工厂接线回归 + 超时用例稳定性 - 2026-12-19
+
+> 承接基准体系一轮；无玩法 / 存档 / 渲染路径变更，默认体验逐位不变。
+
+### 工厂接线回归（`test:renderer-factory`，12 项）
+
+- 新增 `test/renderer-factory.test.ts`，与 `test:webgpu`（决策纯函数）互补，守的是**接缝契约**：
+  材料门控恒 false、5×2×3=30 组 URL/实验/能力组合全部 `materials-pending` 倒向 WebGL、
+  `fellBack` 只对显式 WebGPU 请求置真、门控期工厂与 init 钩子均为 null（Engine 走默认同步
+  WebGLRenderer）、F3 文案含「TSL 材质尚未就绪」、stub 构造即抛错，以及
+  `boot → base → engine` 三处接线与 `vite.config.ts` 别名的源码文本断言。
+- `vitest.config.ts` 把 `three/webgpu` 别名到 `src/gfx/webgpu/stub.ts`（与默认构建同构）：
+  three 0.170 的 WebGPU 构建在模块顶层读 `self`，Node 下直接 `ReferenceError`，此前
+  **任何 Node 侧导入 `rendererFactory` 都会崩**，导致工厂层无法脱离浏览器单测。
+  别名只影响测试解析，不改生产构建与运行时行为。
+- 登记 `test:renderer-factory` 到测试清单、CI 阶段 5、两条 `verify` 链、README 中英测试表、
+  `docs/TESTING.md`、`check:docs` 一致性检查（新增 6 项）。
+
+### 测试稳定性（上游既有用例）
+
+- `test/planet.test.ts` 把 `jsdom` 改为**文件顶层静态导入**（原用例内 `await import('jsdom')`），
+  并把时限 30s → 120s 作宽限。分阶段实测：慢盘容器里首次加载 jsdom 单独约 30.15s
+  （I/O 拥塞时 >120s），JSDOM 构造仅 70ms、断言逻辑毫秒级；加载成本放在 collect 阶段
+  不受用例超时约束，这是环境性 I/O 成本而非断言逻辑，与本次技术更新无关。
+  用例本身确定性，改动只消除环境误报，不掩盖断言失败。
+
+## [Unreleased] WebGPU 后端骨架 + 观测层提速 - 2026-12-19
+
+> 技术更新，不含玩法与存档变更；0 新增运行时依赖、0 新增方块 id、0 新增纹理 tile。
+> 默认构建与默认参数下渲染路径逐位不变。
+
+### 技术更新：WebGPU 渲染后端（阶段 0 · 骨架与门禁）
+
+现状审计结论：区块材质靠 5 类 `onBeforeCompile` 注入 GLSL、天穹是 `ShaderMaterial`、
+后处理是 `EffectComposer` + 两组 `ShaderPass`，three 的 WebGPU 路径走 NodeMaterial / TSL，
+因此不能靠「换个 Renderer」完成迁移。本次先把接缝拆干净：
+
+- 新增 `src/gfx/renderBackend.ts`：URL 请求解析、能力快照、后端决策、回退原因与 F3 文案
+  （纯函数、无 DOM / three 依赖，Node 可直接单测）。
+- 新增 `src/gfx/rendererFactory.ts` / `src/gfx/webgpu/`：把决策接到 `Engine` 的
+  渲染器工厂与异步 `init` 钩子；`Engine` 依赖 `EngineRenderer` 结构接口，
+  不再硬编码 `THREE.WebGLRenderer`，WebGL 上下文丢失钩子按后端门控。
+- 实验构建轨道 `npm run build:webgpu`（`WEBGPU=1`）：默认构建由 `vite.config.ts`
+  把 `three/webgpu` 别名到极小 stub；阶段 0 材料门控恒 false，WebGPU 分支被
+  tree-shaking 整体剔除，实测默认与实验构建同为约 1.74 MB（零增量）。
+  临时解除门控后实验构建可成功编译并内联 WebGPU 渲染器（约 2.2 MB），轨道已验证可用。
+- URL：`?renderer=webgl` 强制回退做真机 A/B；`?renderer=webgpu` 为显式请求，
+  实验总闸关闭 / 非安全上下文 / 无适配器 / TSL 材质未就绪时回退 WebGL，
+  F3 新增「后端」行显示具体原因。
+- 材料门控 `WEBGPU_MATERIALS_READY = false`：阶段 1 完成 5 类 GLSL 注入的 TSL 重写前，
+  任何 WebGPU 请求都挡回 WebGL，避免静默得到错乱贴图。**阶段 0 不产生 WebGPU 可见画面**。
+- 设计规格与四阶段路线：`docs/specs/2026-12-19-webgpu-backend-design.md`、
+  `docs/plans/2026-12-19-webgpu-backend.md`。
+
+### 性能：观测层分位数选择零分配化
+
+- `PerfService.summarize()` 由「每次 `scratch.subarray(0, filled).sort()`」改为
+  `src/services/perf/quantiles.ts` 的原地快速选择（quickselect）：平均 O(n) 取代
+  O(n log n)，复用 scratch 与结果对象，热路径零分配（旧路径每个系统每次 report
+  新建一个 TypedArray 视图）。NaN 比较语义与 `TypedArray.prototype.sort` 一致，
+  p50 / p95 / max 逐位等价。
+- 微基准（120 样本窗口，min-of-5）：约 0.30~0.41× 旧耗时，即约 2.5~3× 提速；
+  `test:perf-quantiles` 用 600 组分布做逐位等价断言 + 比值守卫（< 1.0）。
+- F3 诊断文本蜜蜂计数由 `filter().length` 改为零分配计数循环。
+
+### 基准体系：四层索引 + 统一微基准套件
+
+- 新增 [docs/BENCHMARKS.md](docs/BENCHMARKS.md) 作为唯一入口索引，把此前分散的
+  `test/mesher-hotspot` 基线、`test:ai:perf` / `test:perf-quantiles` / `test:perf-services`、
+  `test/experiment-perf-scheduler.mjs`、浏览器内 `?bench=1` 归到 L0~L3 四层，
+  明确各层测什么、何时用、互不替代。
+- L0 运行器 `scripts/bench-suite.mjs` + 用例清单 `scripts/bench-cases.ts`：
+  Vite SSR 直吃 `src` TS（解决无扩展名导入），setup 构造不计入计时，
+  2 预热 + 5 轮、min-of-rounds 取 ns/op；结果 schema 1 写 `test/artifacts/bench-results.json`。
+- 9 个用例：后端决策、分位数 quickselect、旧 sort 对照、`PerfService.report()`、
+  `FrameScheduler.update()`、`summarizeFrames`、顶点光照打包往返、`Noise.fbm2`、
+  `meshChunk`（复用既有 24 区块 fixture）。内部对照断言 `quickselect < 旧 sort × 0.9`
+  （实测 0.37~0.41×），与 `test:perf-quantiles` 互相印证本轮提速。
+- 归档基线 `bench/baseline.json`（提交进仓库，同 schema）；`bench:check` 用 3× 阈值
+  防数量级退化（CI 跨机器），同机精确 A/B 可用 `--tolerance 1.1`；
+  `test:bench-suite` 断言「用例清单 ↔ 基线」集合逐项一致，漏重采直接 CI 失败。
+- 登记 `bench` / `bench:check` / `bench:baseline` / `test:bench-suite`，同步
+  测试清单、CI 阶段 4、两条 `verify` 链、README 中英测试表、`docs/TESTING.md` 与
+  `check:docs` 一致性检查。
+
+### 阶段 0 收尾
+
+- 后端决策的 `experimental` 由 `boot()` 用 `loadOptions()` 预读并透传 `buildBase()`：
+  该字段只来自 localStorage，与 `resolveLaunch` 的 `settings.experimental` 同源，
+  材料门控解除后这根接线即刻生效，不引入第二份真源。
+- `Engine.start()` 显式处理异步渲染器 `init()` 的 rejection（此前会留未捕获 Promise 异常）；
+  `buildBase()` 把同步构造失败与异步 init 失败收敛到同一块降级文案。
+
+### 兼容性与门禁
+
+- 存档格式、方块表、纹理、玩法、WASM / 插件 / 联机协议均不变；
+  默认 URL 下引擎初始化仍是同步 WebGL 路径，首帧时序与改造前一致。
+- 新增 `test:webgpu` / `test:perf-quantiles` / `test:bench-suite`，同步登记测试清单、
+  CI 阶段 4/5、两条 `verify` 链、README 中英测试表、`docs/TESTING.md` 与 `check:docs` 一致性检查。
+
 ## [1.6.10-beta.2] 动态海洋 · 基础体验 · 联机 QoS · 文档重构（本轮最终版） - 2026-12-20
 
 > 里程碑集成版：把 1.6.10-alpha.2 之后并行推进的五条线合并进主线——联机 MP-NG（#115）、
