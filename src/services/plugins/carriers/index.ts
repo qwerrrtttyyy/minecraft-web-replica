@@ -31,7 +31,9 @@ import type {
   WasmModuleCarrier,
 } from './types';
 
-const toBytes = (input: WasmBytes): Uint8Array<ArrayBuffer> => {
+// 返回类型交给推断：TS 5.7+ 的 tsgo 推断为 Uint8Array<ArrayBuffer>（满足 BufferSource），
+// 依赖里的 TypeScript 5.6 不支持泛型 TypedArray 语法，显式标注会直接报 TS2315。
+const toBytes = (input: WasmBytes) => {
   if (typeof input === 'string') {
     const decoded = decodeBase64(input);
     return new Uint8Array(decoded.buffer as ArrayBuffer, decoded.byteOffset, decoded.byteLength);
