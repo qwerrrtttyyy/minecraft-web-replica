@@ -1,0 +1,9 @@
+[package]
+name = "mc-rust-v2-calc"
+version = "0.1.0"
+edition = "2021"
+description = "Rust 插件 V2 · wasm:module 零 import 纯计算模块（确定性矿脉场）"
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"

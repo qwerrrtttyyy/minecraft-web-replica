@@ -1,0 +1,129 @@
+/* 摄影模式覆盖层：独立 DOM，不属于游戏 HUD；容器不吃指针，只有按钮可点 */
+#photo-overlay.photo-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px 22px;
+  pointer-events: none;
+  color: #f2f2f2;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  text-shadow: 1px 1px 0 #1a1a1a;
+}
+/* 显示态由类切换：flex 布局 / 上下分栏 / hints 居中只在可见时生效 */
+#photo-overlay.photo-overlay.photo-visible {
+  display: flex;
+}
+#photo-overlay .mc-panel {
+  align-self: flex-start;
+  max-width: min(560px, 92vw);
+  padding: 10px 14px;
+  border: 2px solid #373737;
+  border-top-color: #7a7a7a;
+  border-left-color: #5a5a5a;
+  background: rgba(18, 18, 22, 0.72);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+#photo-overlay .photo-title {
+  color: #f8d44f;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  margin-bottom: 6px;
+}
+#photo-overlay .photo-line {
+  line-height: 1.65;
+}
+#photo-overlay .photo-actions {
+  position: absolute;
+  top: 18px;
+  right: 22px;
+  align-self: auto;
+  max-width: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+#photo-overlay .photo-actions button {
+  pointer-events: auto;
+  min-width: 56px;
+  padding: 7px 11px;
+  border: 2px solid #373737;
+  border-top-color: #7a7a7a;
+  border-left-color: #5a5a5a;
+  background: #6b6b6b;
+  color: #ffffff;
+  font: inherit;
+  text-shadow: 1px 1px 0 #303030;
+  cursor: pointer;
+}
+#photo-overlay .photo-actions button:hover {
+  background: #838383;
+}
+#photo-overlay .photo-actions button:active {
+  background: #555555;
+}
+#photo-overlay .photo-hints {
+  align-self: center;
+  text-align: center;
+  line-height: 1.6;
+  color: #dddddd;
+}
+/* 游戏内摄影入口：桌面 P 键与移动端按钮共用同一 enter() 路径 */
+#photo-enter {
+  display: none;
+  position: absolute;
+  right: 14px;
+  bottom: 92px;
+  z-index: 19;
+  min-width: 48px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 2px solid #373737;
+  border-top-color: #7a7a7a;
+  border-left-color: #5a5a5a;
+  background: rgba(46, 46, 52, 0.82);
+  color: #ffffff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#photo-enter.photo-enter-visible {
+  display: block;
+}
+#photo-enter:hover {
+  background: rgba(82, 82, 88, 0.9);
+}
+@media (pointer: coarse) {
+  #photo-overlay.photo-overlay {
+    padding: 12px 14px;
+    font-size: 12px;
+  }
+  #photo-overlay .photo-actions {
+    top: 12px;
+    right: 14px;
+    max-width: 60vw;
+  }
+  #photo-overlay .photo-actions button {
+    /* 横屏 390px 高时 7 个按钮必须排成一行：原 64px 最小宽 + 24px 内边距会挤成
+       三行（-/+ 与退出被甩到下面）。文字按钮按内容收窄，高度仍保证 44px 触控。 */
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  #photo-enter {
+    /* 触屏：放到右上角图标行下方。原先 bottom:118px 会与右侧动作键（跳/放置）重叠，
+       横屏 390px 高时尤其明显，点击摄影会误触跳跃。 */
+    top: 60px;
+    right: 10px;
+    bottom: auto;
+    min-height: 48px;
+    padding: 10px 12px;
+  }
+}

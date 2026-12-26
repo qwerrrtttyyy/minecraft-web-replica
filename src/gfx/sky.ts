@@ -1,0 +1,599 @@
+import * as THREE from 'three';
+import { clamp, lerp, mulberry32, SEA_LEVEL, type System, smoothstep } from '../core/types';
+import type { EventService } from '../services/events';
+import { Noise } from '../world/noise';
+import { type WeatherSnapshot, weatherFactor } from '../world/weather';
+import { oceanFxLevel } from './qualityGovernor';
+
+/** 水下环境色：天穹整体压向这一色相，与 HUD 的水下叠层共同构成水下氛围 */
+const UNDERWATER_SKY = 0x0e2f5e;
+/** 水下雾色（比天穹更饱和一点，靠近观察者处仍保留可读性） */
+const UNDERWATER_FOG = 0x124079;
+/** 深水雾色：仅随深度渐变使用，越深越暗越蓝；近观察者处仍保持可读（历史调过的水下可读性） */
+const UNDERWATER_FOG_DEEP = 0x071f45;
+
+/**
+ * 天空系统：渐变天穹 + 方形太阳/月亮 + 星空 + 体素云层 + 昼夜循环。
+ * 同时驱动世界亮度、雾色与实体光照。
+ */
+export class Sky implements System {
+  readonly name = 'sky';
+  /** 0=午夜 0.25=日出 0.5=正午 0.75=日落 */
+  dayTime = 0.32;
+  dayLength = 600;
+  daylight = 1;
+  /** 实验性玩法「昼夜循环」：false 时 dayTime 定格，太阳/光照停在当前时刻（对应 /gamerule doDaylightCycle） */
+  advanceTime = true;
+  /** 实验性玩法「体素云层」：false 时隐藏云并跳过云几何重建（省电） */
+  showClouds = true;
+  /** 当前天气快照（由 WeatherSystem 每帧写入）；天气变暗的唯一真源 */
+  weather: WeatherSnapshot | null = null;
+  /**
+   * 电影级天空增强混合 0~1（由 main 按画面档位平滑写入，vivid 灵动视效档为 1）。
+   * 0 时天空表现与改造前逐位一致；1 时提升天穹饱和、太阳光晕与云层对比。
+   */
+  cinematicBlend = 0;
+
+  /** 累计游戏日（从 0 开始）；季节 / 天气历法由此推导 */
+  get dayCount(): number {
+    return Math.floor(this.localTime / this.dayLength);
+  }
+
+  /** 读档回填时刻与累计天数，保证季节 / 月相与存档一致 */
+  setTime(dayTime: number, dayCount: number): void {
+    this.dayTime = clamp(dayTime, 0, 1);
+    this.localTime = Math.max(0, dayCount) * this.dayLength + this.dayTime * this.dayLength;
+  }
+
+  /** 即时切换云层显示（不必等下一帧 update） */
+  setCloudsEnabled(v: boolean): void {
+    this.showClouds = v;
+    this.clouds.visible = v && this.sub < 0.99;
+  }
+
+  private dome: THREE.Mesh;
+  private domeMat: THREE.ShaderMaterial;
+  private sun: THREE.Mesh;
+  private moon: THREE.Mesh;
+  private stars: THREE.Points;
+  private starMat: THREE.PointsMaterial;
+  /** 第二层星点：与 stars 用不同相位闪烁，避免整片星空同步明灭 */
+  private starsB: THREE.Points;
+  private starMatB: THREE.PointsMaterial;
+  /** 原版 8 相月贴图，按累计游戏天数循环 */
+  private moonTextures: THREE.CanvasTexture[] = [];
+  private clouds: THREE.Mesh;
+  /** 云块网格以世界格为锚点，玩家移动 / 云漂移过大时整体重建（接缝按世界格对齐） */
+  private cloudCell = 12;
+  private cloudSize = 48;
+  private cloudOriginX = 0;
+  private cloudOriginZ = 0;
+  private cloudDrift = 0;
+  private readonly cloudNoise = new Noise(777);
+  readonly sunLight: THREE.DirectionalLight;
+  readonly hemi: THREE.HemisphereLight;
+  /** 当前太阳颜色（日出/日落偏暖），区块 shader 用它给天空光染色 */
+  readonly sunTint = new THREE.Color(0xffffff);
+  /** 天空代表色（地平线为主、混入天顶，已乘天气变暗因子）：水面伪环境反射用 */
+  readonly skyColor = new THREE.Color(0xc4ddff);
+  private fog: THREE.Fog;
+  private group = new THREE.Group();
+  private emitAcc = 0;
+  /** 本地累计时间：暂停期间 sky.update 不被调用，恢复后云与星空不会跳变 */
+  private localTime = 0;
+  /** 目标状态：相机是否没入水中（由 main 每帧写入） */
+  private submerged = false;
+  /** 平滑后的水下强度 0~1，避免入水瞬间雾与天穹硬切 */
+  private sub = 0;
+
+  private cDayTop = new THREE.Color(0x5f9dff);
+  private cDayHorizon = new THREE.Color(0xc4ddff);
+  private cNightTop = new THREE.Color(0x0a1030);
+  private cNightHorizon = new THREE.Color(0x1b2547);
+  private cDusk = new THREE.Color(0xf0a765);
+  private tmpTop = new THREE.Color();
+  private tmpHorizon = new THREE.Color();
+  private tmpSun = new THREE.Color();
+  /** 每帧复用的临时对象：update() 不再分配 Vector3 / Color */
+  private tmpSunDir = new THREE.Vector3();
+  private cDuskTop = new THREE.Color(0x4a5a8a);
+  private cSunset = new THREE.Color(0xf59a55);
+  private cWhite = new THREE.Color(0xffffff);
+  private cWarm = new THREE.Color(0xffb066);
+  private cUnderFog = new THREE.Color(UNDERWATER_FOG);
+  private cUnderDeep = new THREE.Color(UNDERWATER_FOG_DEEP);
+
+  constructor(
+    scene: THREE.Scene,
+    private camera: THREE.PerspectiveCamera,
+    private getRenderDistance: () => number,
+    private events: EventService,
+    isMobile: boolean,
+  ) {
+    // 天穹
+    this.domeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTop: { value: new THREE.Color() },
+        uHorizon: { value: new THREE.Color() },
+        uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+        uSunColor: { value: new THREE.Color(0xfff2c0) },
+        uDaylight: { value: 1 },
+        uWater: { value: new THREE.Color(UNDERWATER_SKY) },
+        uSub: { value: 0 },
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        varying vec3 vDir;
+        uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uSunDir;
+        uniform vec3 uSunColor; uniform float uDaylight;
+        uniform vec3 uWater; uniform float uSub;
+        // 天穹是裸 ShaderMaterial，不会自动走 <colorspace_fragment>：
+        // 不手动编码时颜色仍是线性值，会明显偏暗偏艳，并和已编码的雾 / 地形出现地平线色差
+        vec3 encodeSRGB(vec3 c) {
+          c = max(c, vec3(0.0));
+          return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+        }
+        void main() {
+          vec3 dir = normalize(vDir);
+          float h = clamp(dir.y, 0.0, 1.0);
+          // smootherstep 曲线：比 pow(h, 0.58) 更连续，地平线附近保留更多雾色衔接
+          float t = h * h * h * (h * (h * 6.0 - 15.0) + 10.0);
+          vec3 col = mix(uHorizon, uTop, t * 0.92 + h * 0.08);
+          vec3 sd = normalize(uSunDir);
+          float d = max(dot(dir, sd), 0.0);
+          float vis = smoothstep(-0.12, 0.05, sd.y);
+          col += uSunColor * pow(d, 90.0) * 0.5 * vis;
+          col += uSunColor * pow(d, 8.0) * 0.14 * vis;
+          // 地平线霞光带：把日出/日落的暖色压向贴近地平线的窄带，并与太阳方位对齐
+          vec2 hz = dir.xz; vec2 sh = sd.xz;
+          float hl = length(hz) * length(sh);
+          if (hl > 1e-4) {
+            float az = max(dot(hz, sh) / hl, 0.0);
+            float band = exp(-abs(dir.y) * 7.0);
+            col += uSunColor * pow(az, 4.0) * band * 0.11 * vis * (1.0 - uDaylight * 0.55);
+          }
+          float md = max(dot(dir, -sd), 0.0);
+          col += vec3(0.7, 0.8, 1.0) * pow(md, 120.0) * 0.22 * (1.0 - uDaylight);
+          col = mix(col, uWater, uSub);
+          // 8bit 输出下的蓝噪声式抖动（在编码后的显示域抖动），消除大面积天穹渐变的色带
+          float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+          gl_FragColor = vec4(encodeSRGB(col) + (n - 0.5) / 255.0, 1.0);
+        }`,
+    });
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(460, 32, 16), this.domeMat);
+    this.dome.renderOrder = -10;
+    this.group.add(this.dome);
+
+    // 太阳 / 月亮（原版风格的方形贴图）
+    this.sun = new THREE.Mesh(
+      new THREE.PlaneGeometry(30, 30),
+      new THREE.MeshBasicMaterial({ map: makeSunTexture(), transparent: true, fog: false, depthWrite: false }),
+    );
+    this.sun.renderOrder = -8;
+    this.moonTextures = Array.from({ length: 8 }, (_, i) => makeMoonTexture(i));
+    this.moon = new THREE.Mesh(
+      new THREE.PlaneGeometry(24, 24),
+      new THREE.MeshBasicMaterial({ map: this.moonTextures[0], transparent: true, fog: false, depthWrite: false }),
+    );
+    this.moon.renderOrder = -8;
+    this.group.add(this.sun, this.moon);
+
+    // 星空
+    const rng = mulberry32(20261113);
+    const starPosA: number[] = [];
+    const starPosB: number[] = [];
+    const starCount = isMobile ? 450 : 750;
+    for (let i = 0; i < starCount; i++) {
+      const az = rng() * Math.PI * 2;
+      const el = Math.asin(rng() * 0.98);
+      const r = 430;
+      (i % 2 === 0 ? starPosA : starPosB).push(
+        Math.cos(az) * Math.cos(el) * r,
+        Math.sin(el) * r,
+        Math.sin(az) * Math.cos(el) * r,
+      );
+    }
+    const makeStarLayer = (pos: number[], size: number) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      const mat = new THREE.PointsMaterial({
+        color: 0xdde6ff,
+        size,
+        sizeAttenuation: false,
+        transparent: true,
+        opacity: 0,
+        fog: false,
+        depthWrite: false,
+      });
+      const pts = new THREE.Points(geo, mat);
+      pts.renderOrder = -9;
+      return { pts, mat };
+    };
+    const layerA = makeStarLayer(starPosA, 2.2);
+    const layerB = makeStarLayer(starPosB, 1.6);
+    this.stars = layerA.pts;
+    this.starMat = layerA.mat;
+    this.starsB = layerB.pts;
+    this.starMatB = layerB.mat;
+    this.group.add(this.stars, this.starsB);
+
+    // 体素云
+    this.cloudSize = isMobile ? 36 : 48;
+    this.clouds = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({
+        // depthWrite: 云块自身的前脸遮住后方的侧面/顶面，消除“华夫格”状多层叠加，
+        // 云因此读成有厚度的体素板；云位于世界最高层之上，不影响任何地形通道的深度关系
+        color: 0xffffff,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.82,
+        fog: false,
+        depthWrite: true,
+      }),
+    );
+    this.clouds.renderOrder = -5;
+    this.group.add(this.clouds);
+    this.rebuildClouds(0, 0);
+    scene.add(this.group);
+
+    // 雾
+    this.fog = new THREE.Fog(0xc4ddff, 60, 140);
+    scene.fog = this.fog;
+
+    // 实体光照
+    this.sunLight = new THREE.DirectionalLight(0xffffff, 1);
+    this.hemi = new THREE.HemisphereLight(0xbfd9ff, 0x8a7f6a, 0.6);
+    scene.add(this.sunLight, this.sunLight.target, this.hemi);
+  }
+
+  /**
+   * 重建云层几何。格坐标为世界坐标（gx, gz），因此玩家移动 / 云漂移触发重建时，
+   * 重叠区域的云块完全一致，不会出现旧实现每 96 格整体跳变的问题；
+   * 同时 cloudDrift 只改变位置、不改变格划分，长时间挂机云也不会漂出可视范围。
+   */
+  private rebuildClouds(centerX: number, centerZ: number): void {
+    const cell = this.cloudCell;
+    const n = this.cloudSize;
+    const originX = Math.round(centerX / cell) * cell;
+    const originZ = Math.round(centerZ / cell) * cell;
+    this.cloudOriginX = originX;
+    this.cloudOriginZ = originZ;
+    const gx0 = originX / cell - n / 2;
+    const gz0 = originZ / cell - n / 2;
+    const pos: number[] = [];
+    const col: number[] = [];
+    const idx: number[] = [];
+    const y = 80;
+    const thick = 2.6;
+    // 逐面烘焙明暗（顶亮 / 底暗 / 侧面区分 x、z 轴），让方块云读成有厚度的体素而非白色纸片
+    const shade = [1, 0.62, 0.74, 0.86, 0.7, 0.8];
+    const addBox = (x0: number, z0: number) => {
+      const x1 = x0 + cell,
+        z1 = z0 + cell,
+        y0 = y,
+        y1 = y + thick;
+      const faces = [
+        [
+          [x0, y1, z0],
+          [x0, y1, z1],
+          [x1, y1, z1],
+          [x1, y1, z0],
+        ],
+        [
+          [x0, y0, z0],
+          [x1, y0, z0],
+          [x1, y0, z1],
+          [x0, y0, z1],
+        ],
+        [
+          [x0, y0, z0],
+          [x0, y0, z1],
+          [x0, y1, z1],
+          [x0, y1, z0],
+        ],
+        [
+          [x1, y0, z0],
+          [x1, y1, z0],
+          [x1, y1, z1],
+          [x1, y0, z1],
+        ],
+        [
+          [x0, y0, z0],
+          [x1, y0, z0],
+          [x1, y1, z0],
+          [x0, y1, z0],
+        ],
+        [
+          [x0, y0, z1],
+          [x0, y1, z1],
+          [x1, y1, z1],
+          [x1, y0, z1],
+        ],
+      ];
+      for (let f = 0; f < faces.length; f++) {
+        const base = pos.length / 3;
+        for (const v of faces[f]) {
+          pos.push(v[0], v[1], v[2]);
+          const s = shade[f];
+          col.push(s, s, s);
+        }
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+    };
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const gx = gx0 + i;
+        const gz = gz0 + j;
+        const v = this.cloudNoise.fbm2(gx / 7.5, gz / 7.5, 3);
+        if (v > 0.22) addBox(gx * cell - originX, gz * cell - originZ);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    geo.computeBoundingSphere();
+    this.clouds.geometry.dispose();
+    this.clouds.geometry = geo;
+  }
+
+  /** 由外部（main 的 ui 系统）每帧写入：相机没入水中时切换水下大气表现 */
+  setUnderwater(v: boolean) {
+    this.submerged = v;
+  }
+
+  /** 太阳方向（单位向量） */
+  sunDirection(out: THREE.Vector3): THREE.Vector3 {
+    const theta = (this.dayTime - 0.25) * Math.PI * 2;
+    return out.set(Math.cos(theta), Math.sin(theta), 0.28).normalize();
+  }
+
+  timeString(): string {
+    const total = this.dayTime * 24 * 60;
+    const h = Math.floor(total / 60) % 24;
+    const m = Math.floor(total % 60);
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+
+  /** 供视觉回归断言使用的只读快照（不依赖私有字段名） */
+  visualState() {
+    return {
+      moonPhases: this.moonTextures.length,
+      moonPhase: Math.floor(this.localTime / this.dayLength) % 8,
+      starLayers: 2,
+      starOpacity: [this.starMat.opacity, this.starMatB.opacity],
+      sunScale: this.sun.scale.x,
+      moonScale: this.moon.scale.x,
+      cloudOpacity: (this.clouds.material as THREE.MeshBasicMaterial).opacity,
+      fogNear: this.fog.near,
+      fogFar: this.fog.far,
+      daylight: this.daylight,
+      weatherKind: this.weather?.kind ?? 'clear',
+      weatherDarkness: this.weather ? weatherFactor(this.weather.kind, this.weather.flash) : 1,
+      weatherFlash: this.weather?.flash ?? 0,
+    };
+  }
+
+  update(dt: number, _elapsed: number) {
+    this.localTime += dt;
+    const elapsed = this.localTime;
+    // 昼夜冻结只停时间推进；云漂移 / 星空闪烁用 localTime，不受影响，
+    // 这样关闭循环后太阳定格但天空仍有微动，符合原版观感且回档不跳变。
+    if (this.advanceTime) this.dayTime = (this.dayTime + dt / this.dayLength) % 1;
+    const sunDir = this.sunDirection(this.tmpSunDir);
+    const elev = sunDir.y;
+    this.daylight = smoothstep(-0.14, 0.16, elev);
+    const dusk = clamp(1 - Math.abs(elev) / 0.32, 0, 1);
+    // 水下强度：指数趋近目标值，约 0.2s 完成过渡，避免入/出水瞬间硬切
+    const subTarget = this.submerged ? 1 : 0;
+    this.sub += (subTarget - this.sub) * Math.min(1, dt * 8);
+    if (Math.abs(this.sub - subTarget) < 0.005) this.sub = subTarget;
+    const sub = this.sub;
+    // 天气变暗因子：方块光（main.ts 的 lightUniform）与本处实体光 / 云雾
+    // 必须乘同一个纯函数结果，否则会出现"地块暗、实体亮"。
+    const wf = this.weather ? weatherFactor(this.weather.kind, this.weather.flash) : 1;
+
+    this.tmpTop.copy(this.cNightTop).lerp(this.cDayTop, this.daylight);
+    this.tmpHorizon.copy(this.cNightHorizon).lerp(this.cDayHorizon, this.daylight);
+    this.tmpHorizon.lerp(this.cDusk, dusk * 0.42);
+    this.tmpTop.lerp(this.cDuskTop, dusk * 0.18);
+    // 电影级天空增强：天穹提饱和 + 暮光更艳。以亮度灰为锚向外插值，cinematicBlend=0 时完全跳过
+    if (this.cinematicBlend > 0.001) {
+      const sat = 1 + 0.22 * this.cinematicBlend;
+      for (const c of [this.tmpTop, this.tmpHorizon]) {
+        const l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        c.r = clamp((l + (c.r - l) * sat) * 1.0, 0, 1);
+        c.g = clamp((l + (c.g - l) * sat) * 1.0, 0, 1);
+        c.b = clamp((l + (c.b - l) * sat) * 1.0, 0, 1);
+      }
+      this.tmpHorizon.lerp(this.cDusk, dusk * 0.18 * this.cinematicBlend);
+    }
+
+    const u = this.domeMat.uniforms;
+    (u.uTop.value as THREE.Color).copy(this.tmpTop);
+    (u.uHorizon.value as THREE.Color).copy(this.tmpHorizon);
+    (u.uSunDir.value as THREE.Vector3).copy(sunDir);
+    u.uDaylight.value = this.daylight;
+    u.uSub.value = sub * 0.85;
+    this.tmpSun.set(0xfff2c0).lerp(this.cSunset, dusk);
+    (u.uSunColor.value as THREE.Color).copy(this.tmpSun).multiplyScalar(1 + 0.55 * this.cinematicBlend);
+    this.sunTint.copy(this.tmpSun);
+    // 水面反射取「地平线为主、混入天顶」的代表色；与天穹 shader 共用同一份天气因子
+    this.skyColor.copy(this.tmpHorizon).lerp(this.tmpTop, 0.45).multiplyScalar(wf);
+
+    // 跟随相机
+    this.group.position.copy(this.camera.position);
+    this.sun.position.copy(sunDir).multiplyScalar(400);
+    this.sun.lookAt(this.group.position);
+    this.moon.position.copy(sunDir).multiplyScalar(-400);
+    this.moon.lookAt(this.group.position);
+    // 地平线附近的大气折射感：日月略放大，太阳染暖、月亮压暗
+    const horizonGlow = 1 - smoothstep(0, 0.38, Math.abs(elev));
+    this.sun.scale.setScalar(1 + horizonGlow * 0.45);
+    this.moon.scale.setScalar(1 + horizonGlow * 0.3);
+    (this.sun.material as THREE.MeshBasicMaterial).color.set(0xffffff).lerp(this.cSunset, horizonGlow * 0.65);
+    (this.moon.material as THREE.MeshBasicMaterial).color.set(0xffffff).lerp(this.cDuskTop, horizonGlow * 0.45);
+    // 月相：累计游戏天数每过一天推进一相，8 相循环（满月 → 新月 → 满月）
+    const phase = Math.floor(elapsed / this.dayLength) % 8;
+    const moonMat = this.moon.material as THREE.MeshBasicMaterial;
+    if (moonMat.map !== this.moonTextures[phase]) {
+      moonMat.map = this.moonTextures[phase];
+      moonMat.needsUpdate = true;
+    }
+    // 两组星以不同相位缓慢闪烁；用 pow 门控，黄昏余晖尚在时不提前冒出
+    const starVis = (1 - this.daylight) ** 2.2 * (0.9 + 0.35 * this.cinematicBlend);
+    this.starMat.opacity = starVis * (0.84 + 0.16 * Math.sin(elapsed * 1.7));
+    this.starMatB.opacity = starVis * (0.84 + 0.16 * Math.sin(elapsed * 2.3 + 1.9));
+    this.stars.rotation.y = elapsed * 0.004;
+    this.starsB.rotation.y = elapsed * 0.004 + 0.35;
+
+    // 云漂移：以世界格为锚点重建，移动/漂移超过 1/4 网格宽度才重建，接缝连续
+    // 关闭云层时跳过重建（省 CPU），但不改 cloudDrift 相位——重新开启时云位置连续
+    const cam = this.camera.position;
+    this.cloudDrift = elapsed * 0.55;
+    const patchRadius = (this.cloudSize * this.cloudCell) / 4;
+    if (
+      this.showClouds &&
+      (Math.abs(cam.x - (this.cloudOriginX + this.cloudDrift)) > patchRadius ||
+        Math.abs(cam.z - this.cloudOriginZ) > patchRadius)
+    ) {
+      this.rebuildClouds(cam.x - this.cloudDrift, cam.z);
+    }
+    this.clouds.position.set(
+      this.cloudOriginX - this.group.position.x + this.cloudDrift,
+      -this.group.position.y,
+      this.cloudOriginZ - this.group.position.z,
+    );
+    const cloudMat = this.clouds.material as THREE.MeshBasicMaterial;
+    // 日落/日出时把云染向霞光色，夜里压暗；水下淡出以免穿帮
+    // 原版云：白天接近纯白、夜间压暗，且不过度跟随天色偏蓝
+    cloudMat.color.copy(this.tmpHorizon).lerp(this.cWhite, 0.5 + this.daylight * 0.5);
+    cloudMat.color.lerp(this.tmpSun, dusk * 0.15);
+    // 夜间云压到接近天穹底色，避免纯灰横条漂浮感
+    cloudMat.color.multiplyScalar((0.28 + this.daylight * 0.72) * wf);
+    cloudMat.opacity = (0.28 + this.daylight * 0.6) * (1 - sub * 0.9);
+    this.clouds.visible = this.showClouds && sub < 0.99;
+
+    // 雾：水下切换为近距蓝雾；世界亮度由区块 shader 的天空光 / 方块光分别处理
+    const R = this.getRenderDistance() * 16;
+    this.fog.color.copy(this.tmpHorizon).lerp(this.cUnderFog, sub);
+    this.fog.color.lerp(this.tmpSun, dusk * 0.045 * (1 - sub));
+    this.fog.color.multiplyScalar(lerp(wf, 1, sub));
+    // 远景更早雾化，海面与天穹之间不再硬切
+    this.fog.near = lerp(R * 0.42, 2, sub);
+    this.fog.far = lerp(R * 0.92, R * 0.42, sub);
+    // A5 深度雾：越深越暗越蓝、雾越浓。?perf=off / governor 低档时 fx=0，
+    // 完全保留上面这条历史基线（水下可读性曾专门调过，绝不回退）。
+    const oceanFx = oceanFxLevel();
+    if (sub > 0.001 && oceanFx > 0) {
+      const depth = Math.max(0, SEA_LEVEL - cam.y);
+      const dF = clamp(depth / 28, 0, 1) * sub * oceanFx;
+      this.fog.color.lerp(this.cUnderDeep, dF * 0.55);
+      this.fog.near = Math.max(0.6, this.fog.near - 1.1 * dF);
+      this.fog.far = Math.max(this.fog.near + 4, this.fog.far - R * 0.28 * dF);
+    }
+
+    // 实体光照
+    this.sunLight.position.copy(cam).addScaledVector(sunDir, 120);
+    this.sunLight.target.position.copy(cam);
+    this.sunLight.intensity = (0.18 + this.daylight * 1.0) * wf;
+    this.sunLight.color.set(0xffffff).lerp(this.cWarm, dusk * 0.5);
+    this.hemi.intensity = (0.32 + this.daylight * 0.5) * wf;
+    this.hemi.color.copy(this.tmpTop).lerp(this.cWhite, 0.4);
+
+    this.emitAcc += dt;
+    if (this.emitAcc > 0.5) {
+      this.emitAcc = 0;
+      this.events.emit('time:change', { dayTime: this.dayTime, daylight: this.daylight });
+    }
+  }
+}
+
+function makeSunTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 16;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#fdf6c3';
+  ctx.fillRect(0, 0, 16, 16);
+  ctx.fillStyle = '#fffbe0';
+  ctx.fillRect(2, 2, 12, 12);
+  ctx.fillStyle = '#f5e9a8';
+  for (const [x, y] of [
+    [0, 0],
+    [15, 0],
+    [0, 15],
+    [15, 15],
+  ])
+    ctx.clearRect(x, y, 1, 1);
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function makeMoonTexture(phase = 0): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 16;
+  const ctx = c.getContext('2d')!;
+  const p = ((phase % 8) + 8) % 8;
+  // 像素化月盘（半径约 7），逐格判定是否在圆内
+  const disc: boolean[][] = [];
+  for (let y = 0; y < 16; y++) {
+    disc[y] = [];
+    for (let x = 0; x < 16; x++) {
+      const dx = x - 7.5,
+        dy = y - 7.5;
+      disc[y][x] = dx * dx + dy * dy <= 50;
+    }
+  }
+  // 8 相：0 满月 → 4 新月 → 7 复圆；前四相阴影自右向左推进，后三相自左向右退去
+  const shadowCols = [0, 3, 6, 10, 16, 10, 6, 3][p];
+  const fromRight = p <= 4;
+  const isShaded = (x: number) => (fromRight ? x >= 16 - shadowCols : x < shadowCols);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      if (!disc[y][x]) continue;
+      ctx.fillStyle = isShaded(x) ? '#454c58' : '#e6ebf2';
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  // 亮面陨石坑与左上高光（只画在月盘内的亮面）
+  ctx.fillStyle = '#c3cbd6';
+  for (const [cx, cy, size] of [
+    [3, 4, 3],
+    [9, 2, 2],
+    [10, 9, 3],
+    [5, 11, 2],
+    [12, 5, 2],
+  ]) {
+    for (let y = cy; y < cy + size; y++) {
+      for (let x = cx; x < cx + size; x++) {
+        if (disc[y]?.[x] && !isShaded(x)) ctx.fillRect(x, y, 1, 1);
+      }
+    }
+  }
+  ctx.fillStyle = '#f6f8fb';
+  for (let y = 2; y < 5; y++) {
+    for (let x = 2; x < 6; x++) {
+      if (disc[y][x] && !isShaded(x)) ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}

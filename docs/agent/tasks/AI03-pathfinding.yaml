@@ -1,0 +1,31 @@
+id: AI03
+title: 寻路与运动——A* 绕障 / 跳跃意图 / 卡住重规划 / 群体避让
+description: |
+  修 P6：ChasePlayer 只写 moveYaw，敌对生物遇墙即卡死；
+  Perception.canReach 只做可达性判定，从不产出路径（闲置）。
+
+  产出：
+  - src/ai/pathfind.ts：findPath（8 邻域 + 高度差 ≤ 1 可跨越 + 落差 > 3 不可通行 + maxExpansions 512）
+  - src/ai/locomotion.ts：followPath（路径平滑 / 消费首点 / 卡住检测 12 tick）
+  - 黑板新增 jumpRequested（仅此一个新增字段），实体层仅新增消费分支
+  - 群体避让：近邻同向实体施加分离力
+  - test/ai-pathfind.test.ts（~30 组）
+
+  实体层改动必须只增不改：既有黑板字段语义零变化。
+touch:
+  allow:
+    - src/ai/pathfind.ts
+    - src/ai/locomotion.ts
+    - src/ai/actions.ts
+    - src/ai/AIComponent.ts
+    - src/entity/entity.ts
+    - test/ai-pathfind.test.ts
+  deny:
+    - src/main.ts
+    - src/world/**
+    - src/save/**
+outputs:
+  - ai pathfinding: src/ai/pathfind.ts 导出 findPath，绕墙 / 跨 1 格 / 展开上限可测
+  - ai pathfinding: 跳跃意图 jumpRequested 为唯一新增黑板字段，entity.ts 只增不改
+  - ai pathfinding: 卡住检测与重规划、群体避让有回归断言
+  - test:ai 新增寻路组，verify 全绿

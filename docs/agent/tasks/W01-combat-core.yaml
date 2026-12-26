@@ -1,0 +1,37 @@
+id: W01
+title: 战斗核心（攻速 / 蓄力 / 暴击 / 击退 / 横扫框架）
+description: |
+  「带上兵甲，随我出征」第一段（PR-1）：把固定 0.55s 攻击改为按武器 attackTime 的蓄力模型，
+  伤害走二次曲线缩放（保底 20%）；加入暴击条件判定与击退倍率参数化；剑预留 sweepLevel 字段。
+  数据进 equipment.ts / tuning.ts，规则集中在 combatRules.ts（纯逻辑），接线只在 player.ts / hud.ts / main.ts。
+touch:
+  allow:
+    - src/core/tuning.ts
+    - src/core/version.ts
+    - src/player/combatRules.ts
+    - src/player/equipment.ts
+    - src/player/playerHooks.ts
+    - src/player/player.ts
+    - src/entity/entity.ts
+    - src/ui/hud.ts
+    - src/main.ts
+    - test/combat.test.ts
+    - test/storage-access.test.ts
+    - package.json
+    - scripts/test-suites.mjs
+    - docs/agent/tasks/W01-combat-core.yaml
+    - docs/TESTING.md
+    - README.md
+    - CHANGELOG.md
+  deny:
+    - src/plugins/**
+    - src/save/**
+    - src/services/**
+outputs:
+  - 装备表新增 attackTime / knockback / sweepLevel，所有武器声明完整冷却
+  - 蓄力伤害系数（二次曲线，下限 20%）经 resolveAttack 统一生效；旧调用默认满蓄行为不变
+  - 暴击为纯函数判定（空中下落 / 非水 / 非潜行 / 非飞行），命中亮色粒子反馈
+  - hurt 击退倍率参数化并封顶（knockbackStrength），基础 3.2 / 上限 6.4
+  - HUD 蓄力条由主循环每帧同步；test:combat 8 组挂入 verify 与 verify:node
+  - 存储守卫测试的目录判断改为 path.relative 归一化（TS fileName 恒为正斜杠，Windows 下 startsWith 全漏判），verify 在 Windows 可跑通
+  - typecheck 与 build 通过（浏览器统一验证由用户执行）

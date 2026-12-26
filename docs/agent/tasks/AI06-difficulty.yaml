@@ -1,0 +1,30 @@
+id: AI06
+title: 难度系统——四档难度系数 + 刷怪量缩放 + 设置项
+description: |
+  修 P11：无难度概念，POPULATION 固定 targetDay 6 / targetNight 9 / hostileCap 4 / cap 24。
+
+  产出：
+  - src/core/tuning.ts：AI_DIFFICULTY（和平 / 简单 / 普通 / 困难 × 视觉 / 听觉 / 伤害 /
+    刷怪上限 / 记忆 TTL / 攻击冷却）
+  - src/core/options.ts：Options.difficulty（默认 normal），设置页新增一行
+  - src/entity/entity.ts：刷怪量按难度 spawnCap 缩放；和平难度不刷敌对；
+    创造 / 旁观模式不生成敌对
+  - test/ai-difficulty.test.ts（~16 组）
+
+  难度走全局设置（localStorage）+ 存档 settings 同步，不新增存档字段。
+touch:
+  allow:
+    - src/core/tuning.ts
+    - src/core/options.ts
+    - src/entity/entity.ts
+    - src/ui/**
+    - test/ai-difficulty.test.ts
+  deny:
+    - src/save/save.ts
+    - src/world/**
+    - src/ai/**
+outputs:
+  - ai difficulty: src/core/tuning.ts 导出 AI_DIFFICULTY 四档系数，Options.difficulty 存在
+  - ai difficulty: 刷怪量随难度缩放且和平难度不生成敌对生物
+  - ai difficulty: 难度设置持久化与存档 settings 同步（0 新增存档字段）
+  - test:ai 新增难度组，verify 全绿

@@ -1,0 +1,393 @@
+/**
+ * 测试清单（辅助分组入口）—— `npm run verify` 长链仍是验收权威；此清单供分组运行与自检使用。
+ *
+ * 新增 / 删除 / 重排测试只改这里：
+ * - package.json 的 `verify` / `verify:node` 保留完整聚合链（CI 与本地同链）；
+ * - `verify:list` / `verify:check` / `verify:<profile>` 提供分组运行与一致性自检；
+ * - 新增测试同时更新聚合链与本清单，`--check` 会报出未登记入口。
+ * `node scripts/run-verify.mjs --check` 校验清单与 package.json / 测试文件的一致性。
+ *
+ * 纯逻辑用例统一由 Vitest 直吃 src TS；browser 组需要 Xvfb / 软件 WebGL。
+ */
+
+/** 分组顺序即执行顺序。 */
+export const GROUPS = [
+  { id: 'gate', label: '静态门禁', browser: false },
+  { id: 'build', label: '构建与快照', browser: false },
+  { id: 'kernel', label: 'WASM / 插件 / 性能', browser: false },
+  { id: 'engine', label: '网格 / 地形 / 服务', browser: false },
+  { id: 'content', label: '内容 / 摄影 / 3D 实验', browser: false },
+  { id: 'gameplay', label: '玩法系统', browser: false },
+  { id: 'browser', label: '浏览器实景（需 Xvfb）', browser: true },
+];
+
+/** @type {{ id: string, group: string, cmd: string, label: string }[]} */
+export const SUITES = [
+  // ---- 1. 静态门禁 ----
+  { id: 'version', group: 'gate', cmd: 'npm run check:version', label: '双轨版本一致性' },
+  { id: 'docs', group: 'gate', cmd: 'npm run check:docs', label: '文档一致性门禁' },
+  { id: 'rules', group: 'gate', cmd: 'npm run check:rules', label: 'Agent 规则集门禁' },
+  // 任务卡契约：CI 一直单独执行它，但清单漏登记，导致本地 `verify` 全绿而
+  // CI 在这条上失败（bootstrap 重构后有 5 张卡的接线断言恒假就是这么漏过去的）。
+  { id: 'tasks', group: 'gate', cmd: 'npm run check:tasks', label: '任务卡契约（validate.py --strict）' },
+  {
+    id: 'mods-static',
+    group: 'gate',
+    cmd: 'npm run check:mods',
+    label: 'mod 声明 / 生成物同步 / 图集容量预检',
+  },
+  { id: 'suites-check', group: 'gate', cmd: 'node scripts/run-verify.mjs --check', label: '测试清单自检' },
+  { id: 'ci-suites', group: 'gate', cmd: 'npm run test:ci-suites', label: 'CI 链覆盖守卫' },
+  {
+    id: 'options-preload',
+    group: 'gate',
+    cmd: 'npm run test:options-preload',
+    label: '移动端预载语义守卫（阈值不放宽）',
+  },
+  { id: 'snapshot-retired', group: 'gate', cmd: 'npm run test:snapshot-retired', label: 'CJS 快照机制已淘汰' },
+  { id: 'biome-guard', group: 'gate', cmd: 'npm run test:biome-guard', label: 'BIOME_PROFILES 缺字段负向守卫' },
+  { id: 'permtable', group: 'gate', cmd: 'npm run test:permtable', label: '权限表一致性' },
+  { id: 'wasm-check', group: 'gate', cmd: 'npm run wasm:check', label: 'WASM 二进制完整性' },
+  { id: 'lint', group: 'gate', cmd: 'npm run lint', label: 'Biome lint' },
+  { id: 'check', group: 'gate', cmd: 'npm run check', label: 'Biome lint + format + import' },
+  { id: 'typecheck', group: 'gate', cmd: 'npm run typecheck', label: 'TypeScript strict' },
+
+  // ---- 2. 构建与快照（必须先于所有 require 快照的纯逻辑用例）----
+  { id: 'build', group: 'build', cmd: 'npm run build', label: '类型检查 + 单文件 dist/index.html' },
+  { id: 'gen-hash', group: 'build', cmd: 'npm run test:gen-hash', label: 'gen 池同 seed 逐位哈希等价' },
+
+  // ---- 3. WASM / 插件 / 性能 ----
+  { id: 'perf', group: 'kernel', cmd: 'npm run test:perf', label: '火焰系统每拍成本守卫' },
+  { id: 'drop', group: 'kernel', cmd: 'npm run test:drop', label: '掉落物纯逻辑' },
+  { id: 'ai-vitest', group: 'kernel', cmd: 'npm run test:ai:vitest', label: '实体 AI Vitest' },
+  { id: 'ai-cjs', group: 'kernel', cmd: 'npm run test:ai', label: '旧 CJS AI 回归（对照）' },
+  {
+    id: 'ai-overhaul',
+    group: 'kernel',
+    cmd: 'npm run test:ai:overhaul',
+    label: '实体 AI 五层回归（感知 / 记忆 / 寻路 / 目标 / 战斗 / 行为树 v2 / 服务 / 难度）',
+  },
+  { id: 'ai-perf', group: 'kernel', cmd: 'npm run test:ai:perf', label: 'AI 帧预算守卫' },
+  { id: 'wasm', group: 'kernel', cmd: 'npm run test:wasm', label: 'WASM ABI / 等价性 / 权限' },
+  { id: 'wasm-choice', group: 'kernel', cmd: 'npm run test:wasm-choice', label: 'WASM 后端选择' },
+  { id: 'wasm-install-decision', group: 'kernel', cmd: 'npm run test:wasm-install-decision', label: 'WASM 安装决策' },
+  { id: 'plugin-v2', group: 'kernel', cmd: 'npm run test:plugin-v2', label: '插件体系 v2' },
+  { id: 'plugin-ui-caps', group: 'kernel', cmd: 'npm run test:plugin-ui-caps', label: '插件 UI / 帧循环能力' },
+  { id: 'plugin-net-caps', group: 'kernel', cmd: 'npm run test:plugin-net-caps', label: '网络扩展点 / 插件门控' },
+  { id: 'multiplayer-state', group: 'kernel', cmd: 'npm run test:multiplayer-state', label: '玩家状态同步（v5）' },
+  { id: 'multiplayer-combat', group: 'kernel', cmd: 'npm run test:multiplayer-combat', label: '战斗帧搬运（v6）' },
+  { id: 'multiplayer-pickup', group: 'kernel', cmd: 'npm run test:multiplayer-pickup', label: '联机拾取（v6）' },
+  { id: 'multiplayer-aim', group: 'kernel', cmd: 'npm run test:multiplayer-aim', label: '访客准星目标解析（v6）' },
+  { id: 'multiplayer-mob', group: 'kernel', cmd: 'npm run test:multiplayer-mob', label: '生物→远端玩家威胁（v6）' },
+  { id: 'logging', group: 'kernel', cmd: 'npm run test:logging', label: '统一日志工具' },
+  { id: 'mirror-flash', group: 'kernel', cmd: 'npm run test:mirror-flash', label: '镜像受击反馈（v6）' },
+  {
+    id: 'multiplayer-panel',
+    group: 'kernel',
+    cmd: 'npm run test:multiplayer-panel',
+    label: '面板成员行复用 / 移出按钮',
+  },
+  { id: 'plugin-carrier', group: 'kernel', cmd: 'npm run test:plugin-carrier', label: '插件载体 / ABI' },
+  {
+    id: 'plugin-rust-v2',
+    group: 'kernel',
+    cmd: 'npm run test:plugin-rust-v2',
+    label: 'Rust 插件 V2（实验性，两载体 + 服务清单）',
+  },
+  { id: 'review-fixes', group: 'kernel', cmd: 'npm run test:review-fixes', label: '代码审查修复回归' },
+  { id: 'perf-services', group: 'kernel', cmd: 'npm run test:perf-services', label: '逐系统采样与帧预算调度' },
+  { id: 'mesh-typed-arrays', group: 'kernel', cmd: 'npm run test:mesh-typed-arrays', label: '网格 TypedArray 快照' },
+
+  // ---- 4. 网格 / 地形 / 服务 ----
+  { id: 'logic', group: 'engine', cmd: 'npm run test:logic', label: '生存 / 地形 / 拾取纯逻辑' },
+  { id: 'logic-vitest', group: 'engine', cmd: 'npm run test:logic:vitest', label: '生存 / 地形 Vitest' },
+  { id: 'vitest', group: 'engine', cmd: 'npm run test:vitest', label: 'Vitest 全量（src TS 直连）' },
+  { id: 'light', group: 'engine', cmd: 'npm run test:light', label: '天空光 / 方块光' },
+  { id: 'mesher', group: 'engine', cmd: 'npm run test:mesher', label: '网格快照 / Greedy / 光照等价' },
+  { id: 'mesher-hotspot', group: 'engine', cmd: 'npm run test:mesher-hotspot', label: '网格化热点基线' },
+  { id: 'section', group: 'engine', cmd: 'npm run test:section', label: '16³ section 调度' },
+  { id: 'services', group: 'engine', cmd: 'npm run test:services', label: '容器 / 事件 / 插件 / 存档校验' },
+  { id: 'diagnostics', group: 'engine', cmd: 'npm run test:diagnostics', label: '运行时诊断注入回归' },
+  { id: 'weather', group: 'engine', cmd: 'npm run test:weather', label: '天候 / 季节 / 冻伤' },
+  { id: 'cold-wave', group: 'engine', cmd: 'npm run test:cold-wave', label: '极寒寒潮 / 事件 / 冻伤加剧' },
+  { id: 'worker-pool', group: 'engine', cmd: 'npm run test:worker-pool', label: 'Worker 池退回与配置同步' },
+  { id: 'unstuck', group: 'engine', cmd: 'npm run test:unstuck', label: 'AABB 脱困' },
+  { id: 'edits', group: 'engine', cmd: 'npm run test:edits', label: '世界编辑差分' },
+  { id: 'save-v3', group: 'engine', cmd: 'npm run test:save-v3', label: '存档 v3 palette / 两阶段解析 / 缺 mod 降级' },
+  {
+    id: 'save-migration',
+    group: 'engine',
+    cmd: 'npm run test:save-migration',
+    label: '存档迁移守卫（golden schema / 坏档拒绝）',
+  },
+  {
+    id: 'storage-access',
+    group: 'engine',
+    cmd: 'npm run test:storage-access',
+    label: '存储访问器守卫（禁止绕过 chunk.data / sky / block）',
+  },
+  {
+    id: 'registry-namespace',
+    group: 'engine',
+    cmd: 'npm run test:registry-namespace',
+    label: '方块命名空间解析 / mod 方块 id 自动分配',
+  },
+  {
+    id: 'content-registries',
+    group: 'engine',
+    cmd: 'npm run test:content-registries',
+    label: '配方 / 熔炼 / 数值注册表 + 存档降级',
+  },
+  {
+    id: 'texture-spec',
+    group: 'engine',
+    cmd: 'npm run test:texture-spec',
+    label: '纹理 spec 校验 / 参数化 painter 确定性 / 图集容量守卫',
+  },
+  {
+    id: 'mods',
+    group: 'engine',
+    cmd: 'npm run test:mods',
+    label: 'mod 分发层：schema / 生成器幂等 / 端到端注册 / 存档往返 / 图集预检',
+  },
+  {
+    id: 'planet',
+    group: 'engine',
+    cmd: 'npm run test:planet',
+    label: '行星拓扑 / 接缝生成与光照 / 环游 / 存档 / DOM 创建',
+  },
+  { id: 'retention', group: 'engine', cmd: 'npm run test:retention', label: '区块驻留 / 配置竞态' },
+  { id: 'terrain-system', group: 'engine', cmd: 'npm run test:terrain-system', label: '方块表 / 群系 / 矿脉 139 组' },
+  {
+    id: 'generator-version',
+    group: 'engine',
+    cmd: 'npm run test:generator-version',
+    label: '地形生成器版本注册表 / 存档兼容',
+  },
+  {
+    id: 'terrain-cache-key',
+    group: 'engine',
+    cmd: 'npm run test:terrain-cache-key',
+    label: '地形列缓存数值 key 无碰撞 / 边界安全',
+  },
+  { id: 'block-id-budget', group: 'engine', cmd: 'npm run test:ids', label: '方块 id 预算守卫' },
+  {
+    id: 'atlas-equivalence',
+    group: 'engine',
+    cmd: 'npm run test:atlas-equivalence',
+    label: '图集扩容：GRID 32 / 64 逐像素等价',
+  },
+  {
+    id: 'mesher-16bit',
+    group: 'engine',
+    cmd: 'npm run test:mesher-16bit',
+    label: '16 位 id：greedy mask 不截断',
+  },
+  {
+    id: 'id-range',
+    group: 'engine',
+    cmd: 'npm run test:id-range',
+    label: '16 位 id 端到端：编辑日志 / 联机 / 存档 / 植物',
+  },
+
+  // ---- 5. 内容 / 摄影 / 3D 实验 ----
+  { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },
+  { id: 'post-fx-logic', group: 'content', cmd: 'npm run test:post-fx-logic', label: '后处理三档纯逻辑' },
+  { id: 'structure', group: 'content', cmd: 'npm run test:structure', label: '静态结构 21 项' },
+  { id: 'photo', group: 'content', cmd: 'npm run test:photo', label: '摄影模式 50 项' },
+
+  // ---- 6. 玩法系统 ----
+  { id: 'feel', group: 'gameplay', cmd: 'npm run test:feel', label: '跳跃缓冲 / 挖掘裂痕' },
+  { id: 'botany', group: 'gameplay', cmd: 'npm run test:botany', label: '植物随机刻 34 组' },
+  { id: 'plant-energy', group: 'gameplay', cmd: 'npm run test:plant-energy', label: '植物内在能量 55 组' },
+  { id: 'crossbreed', group: 'gameplay', cmd: 'npm run test:crossbreed', label: '杂交品系 18 项' },
+  { id: 'botany-rules', group: 'gameplay', cmd: 'npm run test:botany-rules', label: '生态扩展点' },
+  { id: 'litter', group: 'gameplay', cmd: 'npm run test:litter', label: '凋落物沉积 / 分解 / 回田闭环' },
+  { id: 'wind', group: 'gameplay', cmd: 'npm run test:wind', label: '风场 / 授粉 / 花卉标记' },
+  { id: 'bee', group: 'gameplay', cmd: 'npm run test:bee', label: '蜜蜂模型 / 飞行 / 访花 / 种群' },
+  { id: 'ocean', group: 'gameplay', cmd: 'npm run test:ocean', label: '深邃之海：群系 / 方块段 / 鱼群 / 食物链' },
+  {
+    id: 'tide',
+    group: 'gameplay',
+    cmd: 'npm run test:tide',
+    label: '潮汐：确定性 / 半日周期 / 视觉位移包络 / phase 四态 / 不读系统时间',
+  },
+  {
+    id: 'current',
+    group: 'gameplay',
+    cmd: 'npm run test:current',
+    label: '洋流：确定性 / 强度范围 / 行星回绕连续',
+  },
+  {
+    id: 'islands',
+    group: 'gameplay',
+    cmd: 'npm run test:islands',
+    label: '岛屿：确定性 / 跨区块完整 / 剖面单调 / 出生点保护 / 行星回绕 / 旧档逐位不变',
+  },
+  {
+    id: 'tropic',
+    group: 'gameplay',
+    cmd: 'npm run test:tropic',
+    label: '热带风光：群系 / 方块段 / 中暑 / 结构 / 花卉',
+  },
+  {
+    id: 'wasteland',
+    group: 'gameplay',
+    cmd: 'npm run test:wasteland',
+    label: '荒芜的大陆：群系 / 方块段 / 干燥 / 沙尘暴 / 结构',
+  },
+  {
+    id: 'desert',
+    group: 'gameplay',
+    cmd: 'npm run test:desert',
+    label: '沙漠与绿洲：2 群系 / 10 方块段 / 芦苇·仙人掌蔓延 / 沙漠热应激 / 沙暴',
+  },
+  {
+    id: 'desert-perf',
+    group: 'gameplay',
+    cmd: 'npm run test:desert-perf',
+    label: '沙漠与绿洲每拍成本守卫（蔓延 + 热应激 + 沙暴，开 / 关对照 min-of-5）',
+  },
+  {
+    id: 'geology',
+    group: 'gameplay',
+    cmd: 'npm run test:geology',
+    label: '地脉苏醒：应力轴 / 三灾害联动 / 改写 record 口径 / 分帧队列 / 版本不快进',
+  },
+  {
+    id: 'bronze-age',
+    group: 'gameplay',
+    cmd: 'npm run test:bronze-age',
+    label: '铜矿工艺与青铜时代：18 方块 / 青铜装备 / 合成与熔炼 / 铜氧化 / 孔雀石与青铜遗迹',
+  },
+  {
+    id: 'farmers-delight',
+    group: 'gameplay',
+    cmd: 'npm run test:farmers-delight',
+    label: '农夫乐事：16 方块 / 22 物品 / 4 配方 / 切配 / 汤锅严格匹配 / 存档 / 作物链 / 图集',
+  },
+  {
+    id: 'sway-plants',
+    group: 'gameplay',
+    cmd: 'npm run test:sway-plants',
+    label: '飘摇的植物：id 段 307~314 / crossHeight / 风场联动规则 / 生成权重',
+  },
+  {
+    id: 'prairie',
+    group: 'gameplay',
+    cmd: 'npm run test:prairie',
+    label: '草原生态：方块段 / 结构 / 生物刷新 / 生成概率',
+  },
+  {
+    id: 'snowpeak',
+    group: 'gameplay',
+    cmd: 'npm run test:snowpeak',
+    label: '山地之王：雪峰群系 / 方块段 295~302 / 生成实证',
+  },
+  {
+    id: 'distant-horizon',
+    group: 'gameplay',
+    cmd: 'npm run test:distant-horizon',
+    label: '遥远的地平线：远山/礁屿群系 / 方块段 303~306 / 超视距 LOD',
+  },
+  {
+    id: 'continent',
+    group: 'gameplay',
+    cmd: 'npm run test:continent',
+    label: '大陆：256 格高度 / 稀有大陆 / 3 高地群系 / 四种生物',
+  },
+  { id: 'crafting-vitest', group: 'gameplay', cmd: 'npm run test:crafting:vitest', label: '合成系统 Vitest' },
+  { id: 'crafting-cjs', group: 'gameplay', cmd: 'npm run test:crafting', label: '旧 CJS 合成 99 项（对照）' },
+  { id: 'equipment', group: 'gameplay', cmd: 'npm run test:equipment', label: '装备回归 + A2-6 穿戴闭环' },
+  { id: 'tools', group: 'gameplay', cmd: 'npm run test:tools', label: 'A2-7 工具档位 / 采集等级 / 耐久' },
+  { id: 'hooks', group: 'gameplay', cmd: 'npm run test:hooks', label: '玩家扩展点' },
+  {
+    id: 'combat',
+    group: 'gameplay',
+    cmd: 'npm run test:combat',
+    label: 'PR-1 战斗核心：蓄力 / 暴击 / 击退 / 横扫系数',
+  },
+  {
+    id: 'ranged',
+    group: 'gameplay',
+    cmd: 'npm run test:ranged',
+    label: 'PR-2 弓蓄力曲线 / 初速伤害映射 / 雪球物品与配方',
+  },
+  {
+    id: 'profession',
+    group: 'gameplay',
+    cmd: 'npm run test:profession',
+    label:
+      '村民职业与工作站：职业表 / 工作站方块段 359~364 / 职业报价池隔离 / 布局与生成落地 / 职业外观材质共享 / 徽标 tile / 工作站合成配方',
+  },
+  { id: 'smelting', group: 'gameplay', cmd: 'npm run test:smelting', label: '熔炉烧炼' },
+  {
+    id: 'painting',
+    group: 'gameplay',
+    cmd: 'npm run test:painting',
+    label: '绘画台与画：像素算子 / RLE 存档 / 画仓库 / 射线拾取 / 配方 / 存档校验',
+  },
+  {
+    id: 'experience',
+    group: 'gameplay',
+    cmd: 'npm run test:experience',
+    label: '基础体验还原 第二轮：经验曲线 / 等级进度 / 矿石与击杀经验 / 生存状态机 xp / 存档校验',
+  },
+  {
+    id: 'chest',
+    group: 'gameplay',
+    cmd: 'npm run test:chest',
+    label: '基础体验还原 第二轮：箱子方块 377 / 27 格堆叠合并 / 存档往返与过滤 / 配方 / 存档校验',
+  },
+  {
+    id: 'fishing',
+    group: 'gameplay',
+    cmd: 'npm run test:fishing',
+    label: '基础体验还原 第二轮：钓鱼竿物品与配方 / 战利品表 / 状态机 / 经验常量',
+  },
+
+  // ---- 7. 浏览器实景（整组必须在同一个 xvfb-run 会话内）----
+  { id: 'smoke', group: 'browser', cmd: 'npm run test:smoke', label: '桌面 + 移动端冒烟 125 项' },
+  { id: 'options', group: 'browser', cmd: 'npm run test:options', label: '设置页持久化 67 项' },
+  { id: 'options-closure', group: 'browser', cmd: 'npm run test:options-closure', label: '设置项持久化闭环' },
+  { id: 'mobile', group: 'browser', cmd: 'npm run test:mobile', label: '移动端组合回归' },
+  { id: 'visual', group: 'browser', cmd: 'npm run test:visual', label: '像素级视觉回归' },
+];
+
+/** profile = 分组子集；`--group` 可覆盖。 */
+export const PROFILES = {
+  all: ['gate', 'build', 'kernel', 'engine', 'content', 'gameplay', 'browser'],
+  node: ['gate', 'build', 'kernel', 'engine', 'content', 'gameplay'],
+  browser: ['gate', 'build', 'browser'],
+  logic: ['build', 'kernel', 'engine', 'content', 'gameplay'],
+};
+
+/** 有意不进全量链的单组入口：实验 / 环境变体 / 兼容别名 / 可选报告。 */
+export const MANUAL = {
+  'test:armor': 'test:equipment 的兼容别名，同一脚本不重复跑',
+  'test:content': '旧内容回归需要 three 运行时依赖，历史上未挂链；补了单组入口，验证通过前不进全量',
+  'test:jei:vitest': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
+  'test:post-fx-logic': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
+  'test:coverage':
+    'test:vitest 的覆盖率变体（vitest run --coverage），CI 阶段 5 用它产出 lcov，本地全量仍走 test:vitest',
+  'test:experiment': '手动 3D 实验，非回归断言',
+  'test:experiment-gameplay': '手动玩法实验，非回归断言',
+  'test:experiment-light': '手动光照实验（会重新构建），非回归断言',
+  'test:experiments3d': 'Vitest 直吃 TS 源码；verify / CI / 清单同一入口',
+  'test:experiment-perf': '同页 A/B/A′ 受控实验，非回归断言，不挂 verify',
+  'test:smoke:xvfb': 'Xvfb 变体；CI 由 browser 组外层 xvfb-run 提供',
+};
+
+/** 非测试入口：fixture / 探针 / 基准 / 数据文件（不参与孤儿检查）。 */
+export const TOOLS = [
+  'test/capture.mjs',
+  'test/qa-hotbar-probe.mjs',
+  'test/test.mjs',
+  'test/tuning-baseline.mjs',
+  'test/tuning-nodebench.mjs',
+  'test/mesher-fixture.ts',
+
+  'test/experiment-post.mjs',
+];
+
+export const RESULTS_FILE = 'test/artifacts/verify-results.json';

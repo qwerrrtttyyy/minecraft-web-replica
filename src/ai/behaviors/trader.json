@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "root": {
+    "type": "action",
+    "name": "trader_wander",
+    "nodeType": "VillageWander",
+    "speed": 1,
+    "idleMin": 3,
+    "idleMax": 7,
+    "walkMin": 2,
+    "walkMax": 4
+  },
+  "goals": {
+    "wander": {
+      "type": "action",
+      "name": "trader_wander",
+      "nodeType": "VillageWander",
+      "speed": 1,
+      "idleMin": 3,
+      "idleMax": 7,
+      "walkMin": 2,
+      "walkMax": 4
+    }
+  }
+}

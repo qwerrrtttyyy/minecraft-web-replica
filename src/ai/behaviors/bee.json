@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "root": {
+    "type": "action",
+    "name": "forage",
+    "nodeType": "BeeForage",
+    "radius": 9,
+    "speed": 2.1,
+    "pollinateTime": 1.6,
+    "pollinateAmount": 10
+  },
+  "goals": {
+    "forage": {
+      "type": "action",
+      "name": "forage",
+      "nodeType": "BeeForage",
+      "radius": 9,
+      "speed": 2.1,
+      "pollinateTime": 1.6,
+      "pollinateAmount": 10
+    },
+    "wander": {
+      "type": "action",
+      "name": "wander",
+      "nodeType": "Wander",
+      "speed": 2.1,
+      "idleMin": 1.5,
+      "idleMax": 3.5,
+      "walkMin": 2,
+      "walkMax": 4
+    }
+  }
+}

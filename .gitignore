@@ -1,0 +1,52 @@
+# 依赖（运行时唯一依赖 three.js，其余经 npm 安装）
+node_modules/
+
+# 构建产物（npm run build 重新生成单文件 dist/index.html）
+dist/
+
+# 测试产物（均由脚本现场再生，不进源码交付）
+test/artifacts/
+test/logic/
+test/terrain-logic/
+.test-build/
+
+# 覆盖率产物（test:coverage 现场再生，CI 走 artifact 上传）
+coverage/
+
+# 杂项
+.codebuddy/
+*.log
+.DS_Store
+.env
+# 仅忽略仓库根的 core dump；写成裸 `core` 会连带忽略 src/core/ 下的新增源码
+/core
+
+# 代理运行时 / 本地工具配置（非项目源码）
+.atomcode/
+.mcp.json
+
+# 工作区遗留材料（非项目源码，不纳入 lint / 版本控制）
+/.agents/
+/.chainguard/
+/.claude/
+/.kilo/
+/.commandcode/
+/.ef-plan.*
+/agent/
+/core/
+/agentmesh/
+/lua-5.5.0/
+/lua55_bench.lua
+/mcr-dl/
+/preview/
+/preview-voxel/
+/teach/
+/skills-lock.json
+/MinecraftTS-*.zip
+/minecraft-web-replica问题分析_精简版.txt
+
+# Rust 插件 V2 编译产物（cargo build 现场再生；base64 内联已提交进 src/plugins/rustV2）
+native/rust-plugin-v2/target/
+
+# 多文件产物
+dist-web
