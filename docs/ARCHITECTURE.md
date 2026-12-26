@@ -171,25 +171,25 @@ register ──► registered ──► enable ──► [递归启用依赖] �
                                               (teardown + 订阅清理)
 ```
 
-| 权限               | 放行能力                                                                                                                                                                           |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `world:write`      | `world.setBlock` / `decorate` / `tnt.ignite` / `entities.spawn`                                                                                                                    |
-| `player:write`     | `player.teleport` / `setFly` / `break` / `place` / `setCamera`；`survival.setMode` / `respawn` / `give` / `damage` / `heal`                                                        |
-| `save:write`       | `save.export` / `import` / `exportFile` / `importFile` / `setProvider`                                                                                                             |
-| `api:emit`         | `CraftAPI.emit`、`ctx.events.emit`、`api.events.scope(...).emit`                                                                                                                   |
-| `blocks:register`  | `registerBlock` / `registerTile` / `registerEntity` / `setGenerator` / `blocks.register`                                                                                           |
-| `recipes:register` | `registerRecipe` / `registerSmelt` / `registerFuel`（数据表注册口）                                                                                                                |
-| `tuning:register`  | `registerFood` / `registerFlammable`（数值注册口）                                                                                                                                 |
-| `time:write`       | `time.set` / `time.setDayLength`                                                                                                                                                   |
-| `settings:write`   | `settings.*`（渲染距离 / 灵敏度 / FOV / 声音 / 音量 / 画质 / 粒子 / 自动跳跃 / 调试面板 / 贪婪合并 / mesher 线程 / 自动保存间隔 / 导入设置）；`input.setBinding` / `resetBindings` |
-| `plugins:manage`   | `plugins.register` / `enable` / `disable` / `unload` / `reload` / `enableAll` / `install`（`list` / `get` / `stats` 只读）                                                         |
-| `wasm:use`         | `wasm.setEnabled` / `call` / `callModule` / `registerModule` / `unregisterModule`                                                                                                  |
-| `botany:register`  | `botany.registerPlant` / `unregisterPlant` / `registerRule` / `unregisterRules` / `pollinate`                                                                                      |
-| `ui:panel`         | `ctx.services.require(TOKENS.UiCapabilities).registerPanel`（注册暂停菜单面板）                                                                                                    |
-| `ui:hud`           | `UiCapabilities.anchor` / `decorateSlot`（取 HUD 锚点 / 装饰快捷栏格）                                                                                                             |
-| `loop:frame`       | `UiCapabilities.addFrameSystem`（注册逐帧系统，复用主调度器）                                                                                                                      |
-| `net:transport`    | `ctx.services.require(TOKENS.NetCapabilities).registerTransport`（注册传输工厂，按 id 替换 / 新增联机通道）                                                                        |
-| `net:message`      | `NetCapabilities.registerMessageType` / `sendCustom` / `onCustomMessage`（自定义消息类型与链路内收发）                                                                             |
+| 权限               | 放行能力                                                                                                                                                                    |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `world:write`      | `world.setBlock` / `decorate` / `tnt.ignite` / `entities.spawn`                                                                                                             |
+| `player:write`     | `player.teleport` / `setFly` / `break` / `place` / `setCamera`；`survival.setMode` / `respawn` / `give` / `damage` / `heal`                                                 |
+| `save:write`       | `save.export` / `import` / `exportFile` / `importFile` / `setProvider`                                                                                                      |
+| `api:emit`         | `CraftAPI.emit`、`ctx.events.emit`、`api.events.scope(...).emit`                                                                                                            |
+| `blocks:register`  | `registerBlock` / `registerTile` / `registerEntity` / `setGenerator` / `blocks.register`                                                                                    |
+| `recipes:register` | `registerRecipe` / `registerSmelt` / `registerFuel`（数据表注册口）                                                                                                         |
+| `tuning:register`  | `registerFood` / `registerFlammable`（数值注册口）                                                                                                                          |
+| `time:write`       | `time.set` / `time.setDayLength`                                                                                                                                            |
+| `settings:write`   | `settings.*`（渲染距离 / 灵敏度 / FOV / 声音 / 音量 / 粒子 / 自动跳跃 / 调试面板 / 贪婪合并 / mesher 线程 / 自动保存间隔 / 导入设置）；`input.setBinding` / `resetBindings` |
+| `plugins:manage`   | `plugins.register` / `enable` / `disable` / `unload` / `reload` / `enableAll` / `install`（`list` / `get` / `stats` 只读）                                                  |
+| `wasm:use`         | `wasm.setEnabled` / `call` / `callModule` / `registerModule` / `unregisterModule`                                                                                           |
+| `botany:register`  | `botany.registerPlant` / `unregisterPlant` / `registerRule` / `unregisterRules` / `pollinate`                                                                               |
+| `ui:panel`         | `ctx.services.require(TOKENS.UiCapabilities).registerPanel`（注册暂停菜单面板）                                                                                             |
+| `ui:hud`           | `UiCapabilities.anchor` / `decorateSlot`（取 HUD 锚点 / 装饰快捷栏格）                                                                                                      |
+| `loop:frame`       | `UiCapabilities.addFrameSystem`（注册逐帧系统，复用主调度器）                                                                                                               |
+| `net:transport`    | `ctx.services.require(TOKENS.NetCapabilities).registerTransport`（注册传输工厂，按 id 替换 / 新增联机通道）                                                                 |
+| `net:message`      | `NetCapabilities.registerMessageType` / `sendCustom` / `onCustomMessage`（自定义消息类型与链路内收发）                                                                      |
 
 未声明的写能力在插件上下文里会抛错（读能力默认全开）。上表与
 `PluginService.ts` 的 `WRITE_CAPABILITIES` 是同一事实的两种呈现，由
@@ -454,22 +454,85 @@ v1.5.1 把光照也改成逐顶点：**每个角点取「空气侧」相邻 4 �
 
 **顶点布局打包（E1）**：每顶点 60 B → 44 B。
 
-| 旧                                                                            | 新                                                                                          |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `position(3) + uv(2) + color(3) + aLight(2) + aTileRect(4)` = 14 float / 60 B | `position(3) + uv(2) + aShade(1) + aLight(2) + aTileOrigin(2) + aTint(1)` = 11 float / 44 B |
+| 旧                                                                            | 新                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `position(3) + uv(2) + color(3) + aLight(2) + aTileRect(4)` = 14 float / 60 B | `position(3) + uv(2) + aShade(1) + aLight(2) + aTileOrigin(2) + aTint(1)` = 11 float / 44 B；平滑光照同期加入 `aSway(1)` → 12 float / 48 B；P4-D 追加 `aClimate(1)` → 13 float / 52 B；P4-E 再追加 `aAdj(1 B)` → 53 B |
 
 - `color` 三分量同值（面定向 × AO），单分量 `aShade` 即可，shader 侧用 `vec3(vShade)`。
 - 图集 tile 只需存**起点** `aTileOrigin(2)`，尺寸由新 uniform `uTileSize` 提供；
   片元里 `fract(vLocalUv)` 乘 `uTileSize` 再加起点，与原来的 `aTileRect` 等价。
 - 收益只在显存与带宽，着色不变（`test/mesher` 与 `test:visual` 双重锁定）。
 
-**抗锯齿分档（E2）**：`?aa=off|msaa|ssaa`，默认 `off`。
+**群系色图顶点通道（P4-D，1.6.11）**：每顶点 48 B → 52 B（+8.3%，含 aSway 的基线口径）。
+
+- `aClimate` 单 float 打包 8 位温度 + 8 位湿度（`(t8 << 8) | h8`），数据源是
+  生成器 `columnInfo(x, z)`；自定义生成器无该能力时 mesher 回退中性气候
+  （色图中心 0.5/0.5），shader 与几何均保持确定性。
+- 植被着色从「世界坐标值噪声」换成 `foliageColormap.ts` 的 3×3 锚点双线性插值
+  （冷 → 深绿、干热 → 黄褐、湿热 → 浓绿），TS 采样与 shader GLSL 由同一张锚点表生成。
+- Greedy 合并把 `aClimate` 一并写入相等判定（`maskClimate`）：相邻但气候不同的植被面
+  不合并，避免合并 quad 上出现跨气候的错误渐变；fixture 实测 opaque 顶点 +904（约 +0.7%）。
+
+**邻接位通道（P4-E，1.6.11）**：每顶点追加 1 字节 `aAdj`（52 B → 53 B，+1.9%）。
+
+- 位布局：低 4 位 = 所在面四边的同类邻居位（`bit0 U起点边 / bit1 U终点边 /
+  bit2 V起点边 / bit3 V终点边`，与 tile 局部 UV 对齐）；高 4 位 = 族选择子，
+  `0` 为通用边邻接，`1..15` 预留给后续族（草侧 overlay 必须使用 ≥1，不能复用 0）。
+- 生成范围：只对 `needsAdjacency(def)` 的面计算（阶段一仅玻璃）。内部面已被
+  `faceVisible` 的同类剔除处理，这里查的是**面内切向**邻居，跨 section / 区块边界
+  由快照 1 格 halo 保证；坐标越界返回空气 → 保留边框（保守）。
+- 通道贯穿：`mesher` 逐顶点写（同 quad 4 顶点同值）→ `GeoArrays.adj?: GeoArray` /
+  `PackedGeo.adj: Uint8Array` → `packMesh` transfer → Worker 原样回传 →
+  `buildGeo` 声明 `aAdj` → shader `attribute float aAdj`（WebGL 无符号字节属性，
+  不归一化，shader 收到 0..255）。高 / 低比特语义由 `src/world/adjacency.ts` 单点定义。
+- 取舍：也可把掩码塞进 `aTint` 空闲高位或新增 float，但前者让「开关」与几何耦合、
+  后者每顶点多 3 B；独立 1 字节通道保持属性语义单一，且为草侧 overlay 预留族位。
+- 代价：只多 1 B/顶点 + 玻璃面少量 `getId`；不改变 quad 数、顶点总数与透明排序。
+
+**玻璃去边框（P4-E）**：shader 在 tile 局部坐标里把对应边的 1px 边框像素 alpha 清零
+（`borderAdjacency.ts`，只装在透明通道）。选 shader 方案而非「多画无边框变体 +
+邻接选 tile」：变体会让图集容量 ×最多 16、tile 起点选择需要第二套 UV/选择通道，
+且玻璃不参与 Greedy 合并、`fract(vMapUv)` 已提供稳定局部坐标，零额外带宽即可隐藏边框；
+透明排序 / `depthWrite:false` / DoubleSide 行为完全不变。角落位（对角相邻）本阶段未用，
+留待草侧 overlay 阶段定义。
+
+**草侧 overlay（P4-F，1.6.11）**：草方块侧面在基础 `grass_side` 之上再叠一层
+`grass_side_overlay`（绿色顶带向下渐隐入泥土边缘，atlas 固定 tile + 自绘 painter，
+像素语言与既有 painter 一致；材质包 `grass_block_side_overlay` 走别名，不再进 IGNORED）。
+
+- 数据通路复用 P4-E 的 `aAdj` 高 4 位族选择子：**族 1 = 草侧 overlay**，低 4 位沿用
+  四边同类邻居位。overlay 的 UV 走 shader uniform `uGrassOverlayUv`（图集固定 tile，
+  无需逐顶点携带），因此**顶点布局不变，仍是 53 B/顶点**，带宽增量仅限冷路径的
+  `getId`/`def` 查询与族判定。对比方案「扩展 tile 字段」（+8 B/顶点）与
+  「族位再背第二个 tile」（位数不够且语义混淆）都不采用。
+- 邻接规则：某条 U 边存在同类（草）邻居 → 该边 overlay **不内缩**，否则在 tile 局部
+  坐标里做 ~2px smoothstep 收缩；V 边恒满（草顶/底不参与水平收缩）。合并矩形的掩码按
+  any 语义统计：一条竖边上任意一格有草即置位，保证竖向合并列不出现半截收缩。
+- 合并约束：shader 的收缩量按 `fract(vMapUv)`（tile 局部）计算，**横向合并会把块间缝
+  两侧的 U 位藏进同一 quad**，外侧无草时整条边被误判为有邻接；因此启用 overlay 时
+  草侧面禁止横向扩宽（w=1），只允许竖向合并，掩码由 `computeFaceEdgeMaskRect` 逐格统计。
+- 渲染关系：overlay 与基础面共用同一个不透明 quad，在 `color_fragment` 处按
+  `diffuseColor.rgb = mix(base, overlay.rgb, overlay.a * fU0 * fU1)` 逐片元合成，
+  位置在光照 / 植被染色注入之前，灰度 overlay 会被既有的 saturation-mask 群系色图自动染色。
+  **没有第二份几何 / 第二个 pass**，天然无 z-fight、无透明排序影响，depthWrite 不变。
+- 兜底：旧配置缺 overlay tile（`uv('grass_side_overlay') == ZERO_UV`）或快照越界返回空气时
+  mesher 整族不写（`aAdj=0`），shader 对族 != 1 不做任何事 —— 退回改动前的 `grass_side` 观感，
+  不报错、不发黑。
+
+**邻接族语义表**（`src/world/adjacency.ts` 单点定义）：
+
+| 族（高 4 位） | 消费者                  | 低 4 位语义                             | 启用条件                                       |
+| ------------- | ----------------------- | --------------------------------------- | ---------------------------------------------- |
+| 0             | 通用边邻接 / 玻璃去边框 | 四边同类邻居位（U0/U1/V0/V1）           | `needsAdjacency(def)`（玻璃）                  |
+| 1             | 草侧 overlay（P4-F）    | 同上，表示该边有草邻居 → overlay 不内缩 | `needsGrassOverlay(def)` + 图集有 overlay tile |
+| 2..15         | 预留                    | ——                                      | ——                                             |
+
+**抗锯齿分档（E2）**：`?aa=off|msaa`，默认 `off`（1.6.11 P2 撤销 `ssaa`）。
 
 - `off`：原生分辨率，默认档。
 - `msaa`：在 `WebGLRenderer` 构造时传 `antialias:true` —— 上下文属性只能在创建时决定，
   所以它在 boot 开头解析，且**不能运行时切换**。
-- `ssaa`：`setPixelRatio(basePixelRatio × SSAA_SCALE)`，`SSAA_SCALE = 1.5`，
-  受 `MAX_PIXEL_RATIO` 封顶；可运行时切换。
+- 像素比恒为 `basePixelRatio`（设备 DPR 按平台上限收窄），无超采样、无运行期改倍率。
 
 **自发光并入不透明通道（E3）**：萤石 / 南瓜灯 / 火把不再开独立 emissive 通道。
 
@@ -525,9 +588,10 @@ v1.3.0 已按 `navigator.hardwareConcurrency` 起 Worker 池（least-busy 派发
 > 注：逐面基线从 11,526 涨到 12,507，是平滑光照把一部分面从「合并面」退回「逐面」所致
 > （面覆盖集合本身不变，只是 quad 组织方式变了）。
 
-顶点布局与渲染通道的收益不在这张表里：v1.5.1 把每顶点从 60 B 压到 **44 B**（-26.7%），
-自发光并入不透明通道把 draw call 从 64 降到 47，两者都不改变着色（见 §8.3.2 与
-[EXPERIMENTS.md](EXPERIMENTS.md)）。
+顶点布局与渲染通道的收益不在这张表里：v1.5.1 把每顶点从 60 B 压到 **48 B**
+（含 `aSway`；表内 E1 口径 44 B 不含它，-20%），P4-D 承载群系气候到 **52 B**，
+P4-E 追加邻接位到 **53 B**（仍比旧布局低 11.7%）；自发光并入不透明通道把 draw call
+从 64 降到 47，两者都不改变着色（见 §8.3.2 与 [EXPERIMENTS.md](EXPERIMENTS.md)）。
 
 ### 8.5 运行时诊断组（v1.3.2）
 
@@ -629,7 +693,7 @@ Worker 都确认当前 `revision` 后才为 true。运行时注册方块 / 纹�
 | `src/ai/conditions.ts` / `actions.ts` / `Perception.ts` | 条件 / 动作节点库 + 只读感知视图                                                                                 | 节点只依赖 `TickContext` 接口，不 import three / World / DOM；副作用经 `ctx.events` / `ctx.api` 发送                                                 |
 | `src/ai/BehaviorTree.ts` / `registry.ts`                | `BehaviorTree.fromJSON` / `NodeRegistry`                                                                         | JSON 编译器与节点注册表，支持热重载                                                                                                                  |
 | `src/ai/AIService.ts` / `AIComponent.ts`                | `registerType` / `attach` / `update` / `enable` / `disable` / `reloadConfig`                                     | 每帧批量更新、分帧预算，实体 spawn/despawn 时 attach/detach                                                                                          |
-| `src/ai/behaviors.ts` + `behaviors/*.json`              | 4 种内置生物行为树配置                                                                                           | 猪/羊 wander、僵尸/骷髅 chase+attack+wander，与 v1.4.9 行为等价                                                                                      |
+| `src/ai/behaviors.ts` + `behaviors/*.json`              | 25 份内置行为树 JSON（`registerType` 注册 29 种实体类型）                                                        | schemaVersion 2 双形态；P5-7 起被动生物全部有树（走停 / 觅食 / 受击逃开 / 狐怕人），未挂树的实体仍走实体层硬编码漫步兜底                             |
 
 新增动物（牛 / 鸡 / 兔）与猪 / 羊一起进入 `ANIMALS` 加权生成表，权重与掉落走
 `dropHash(seed, 'spawn:'+serial, 0)` 抽取；五种被动动物均可喂食繁殖。`ITEMS` 追加
@@ -705,71 +769,29 @@ painter **之后**追加注册，既有 tile 索引（0..63 及其后各段）�
 `crafting_table` / `bookshelf` 燃料；`terrain-system-check` / `botany-rules-check` 的
 方块总数 152→156。`check:version` 校验 `VERSION` / `RELEASE` 在唯一版本源与三处声明中一致（现行值见 `src/core/version.ts`）。
 
-### 8.10 后处理链（v1.6.4「流光」）
+### 8.10 后处理链（v1.6.4「流光」）—— 已于 1.6.11 整体移除
 
-`src/gfx/postFx.ts` 是可选的渲染管线层：引擎主循环按 `RenderPipeline` 接口分支，
-`post.active` 为假时仍走 `renderer.render()` 直出，**默认路径与本版本之前逐像素一致、
-零额外开销**。链序固定：
+`src/gfx/postFx.ts`（EffectComposer / UnrealBloomPass / OutputPass / GradePass / 电影级 pass，
+off / vanilla / vivid 三档与 mood 平滑）与引擎 `RenderPipeline` 分流已整体删除：主循环恒为
+`renderer.render(scene, camera)`，默认路径逐像素等同 v1.6.4 之前。设置项 `Options.postFx`、
+HUD 视频页「画面效果」循环行、URL `?post=` 覆盖同步移除；旧 localStorage 中的 `postFx` 键
+不再被白名单识别。同批 P2 又移除了画质档位系统（QualityMode / governor / dynamicResolution / SSAA），
+见 §8.14。历史设计存档见 [plans/2026-12-05-post-fx.md](plans/2026-12-05-post-fx.md)。
 
-```
-RenderPass → UnrealBloomPass → OutputPass → GradePass(自写 shader) → CinematicPass(自写 shader)
-```
+### 8.11 水面观感升级（跟随「灵动视效」档）—— 已于 1.6.11 归零
 
-- `OutputPass` 是色彩空间收口：renderer 全程 `NoToneMapping + SRGBColorSpace`，
-  tone mapping / sRGB 转换只在 composer 里做一次；调色（饱和 / 对比 / 染色 / 暗角 /
-  入水扭曲）在 OutputPass 之后的 sRGB 空间进行，不做二次色彩空间变换。
-- **预设三档**：`off`（默认，惰性初始化，切回即释放全部 RT）/ `vanilla`（仅微饱和对比，
-  bloom 关闭）/ `vivid`（泛光 + 调色 + 暗角 + 电影级 tonemap / 体积光 / 分色，见 8.12）。
-  原独立 `cinematic` 档已于 v1.6.7-alpha.3 撤销、整体并入 `vivid`，不再有第四档。
-  参数集中在 `POST_FX_PRESET_PARAMS`，实例侧保留 `params` 快照供昼夜调制与测试微调。
-- **mood 联动**：主循环每帧把 `Sky.visualState()` 的 daylight / weatherDarkness /
-  weatherFlash 写入 `setMood()`，指数平滑后驱动染色与泛光。bloom 强度昼夜自适应
-  （夜里 `threshold=0.35`、白天抬到 `0.85` 并收强度），避免正午天空被整片洗白。
-- **设置链路**：`Options.postFx`（localStorage 白名单校验）→ HUD 视频页「画面效果」
-  循环行 → URL `?post=off|vanilla|vivid` 覆盖（仅实验用）。
-- **验证**：`test:visual` 在同一页面内切档断言「默认关闭且直出 / vivid 生效 /
-  关 bloom 对照出泛光净贡献 / 切回关闭档回基线 / 切换不改天空模拟状态」；
-  受控 ABBA 数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §11 与 `test/experiment-post.mjs`。
-- **门控约定**：`off` 档完全绕过 composer 直出；`vanilla` 与 `vivid` 均走 composer，`underwater` 畸变与 `flash` 提亮在 `vivid` 生效（水面观感升级见 8.11）。
+原随 `uVivid` 门控的片元升级（fresnel 天空反射 / 日月波光 / 离岸泡沫带 / 焦散微光）已随后处理链
+一并移除；chunkManager 只保留动态海洋顶点波形（多频浪 + 潮汐）这一套唯一实现，
+P2 起恒定完整波形、无低档回退分支（原 `uOceanQuality` 门控已删）。P3 进一步删除
+`?water=legacy` URL 解析占位与 `waterUniforms` 中失去消费者的太阳方向 / 反射色字段，
+水面只剩 `uTide` / `uWaveAmp` / `uCurrentDir` 三个 uniform。
 
-### 8.11 水面观感升级（跟随「灵动视效」档）
+### 8.12 电影级视觉增强（v1.6.7「焕然一新」，并入灵动视效）—— 已于 1.6.11 整体移除
 
-水材质在 `chunkManager.installTiledAtlas` 的 `onBeforeCompile` 中按通道注入
-（顶点补 `vWaterPos` varying，片元在 `#include <opaque_fragment>` 前插配方），
-全部改动由 `uVivid` 混合：`mix(原值, 新值, uVivid)`，`uVivid=0` 时与原实现逐像素一致。
-
-- **配方要点**：视角向量 + 屏幕空间导数法线叠加双层正弦波纹；fresnel 加权天空反射
-  （`Sky.skyColor`，与天穹共用 weatherFactor）；太阳方向来自 `Sky.sunDirection`，
-  颜色随 `Sky.sunTint` 走昼夜渐变；高光为半角向量 pow140 波光，随 fresnel 收敛；
-  透明度同步 +0.10 并随 fresnel 微调。入水扭曲仍由 GradePass 的 `uUnderwater` 承担。
-- **门控与写入**：主循环每帧把 `uVivid` 向目标指数收敛（`dt*6`），目标仅
-  `postFx.preset === 'vivid'` 且非 `?water=legacy` 时为 1；`off` / `vanilla` /
-  legacy 路径全程保持 0。太阳 / 天空 uniform 每帧从 `Sky` 拷贝，无需手动同步。
-- **验证**：`test:visual` 水面段做同实例 `uVivid` 1/0 对照（亮度提升、颜色数不腰斩、
-  门控语义与 legacy 对照）；`test/experiment-post.mjs` 湖泊场景（白天 / 夜晚）
-  ABBA 复测，数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §12。
-
-### 8.12 电影级视觉增强（v1.6.7「焕然一新」，并入灵动视效）
-
-v1.6.7-alpha.2 曾以独立第四档 `cinematic`（焕然视效）交付整体视觉升级；alpha.3 起
-**撤销第四档、整体并入既有 `vivid`（灵动视效）**——设置页「画面效果」回到三档，开启灵动视效
-即得全套电影级增强。它只作用于镜头 / 大气层，**不改世界模拟、方块 id、存档与联机**；
-默认仍为 `off`，`off` / `vanilla` 两档观感逐像素不变。
-
-- **CinematicPass**（`src/gfx/postFx.ts`，链尾，sRGB 空间）：在 GradePass 之后常驻挂载、
-  由 `uIntensity` 门控——仅 `vivid` 档为 1，其余档 `≤0.001` 时一次采样直通（近乎零成本），
-  切档淡入淡出无闪跳。单 pass 完成：ACES 近似 tonemap 曲线（抬暗部 / 压高光肩部）→ 阴影冷 /
-  高光暖分色 → 太阳径向体积光束（从 `uSunUv` 出发 12 步亮度采样，昼夜 / 天气门控）→ 径向色差
-  （中心不影响可读性）→ 暗角 → 轻胶片颗粒（弱光更明显）。`vivid` 底座参数同步上调
-  （辉光 1.35 / 对比 1.09），URL `?post=vivid` 直达增强画面。
-- **太阳投影**：主循环每帧用 `Sky.sunDirection` 构造世界点并 `project(camera)` 得到屏幕 uv / 可见度，
-  经 `setSunScreen()` 喂入；太阳在视锥内且高于地平线时才投光束，避免夜间 / 背对太阳时泛白。
-- **天空 / 水面联动**（`src/gfx/sky.ts`）：`Sky.cinematicBlend`（0~1，主循环按 vivid 档平滑写入）
-  在天穹 shader 前提饱和 / 加艳暮光、放大 `uSunColor` 光晕、提亮双层星空；为 0 时逐位回到原版
-  天空。水面复用 8.11 的 `uVivid` 升级，不另立第二套时钟。
-- **验证**：`test:post-fx-logic` 断言档位恰为三档、无独立 cinematic、`vivid` 辉光 / 对比强于
-  `vanilla`、太阳投影输入不污染 mood；画面类改动为受控实验，同页 AB 对照见
-  [EXPERIMENTS.md](EXPERIMENTS.md)（`test:experiment`）。
+原独立 `cinematic` 档（曾并入 `vivid`）及其 CinematicPass、`Sky.cinematicBlend` 联动
+（天穹提饱和 / 暮光加艳 / 太阳光晕放大 / 双层星空提亮）均已删除，天空回到无档位的唯一实现，
+不再有「按档位平滑写入」的帧逻辑。历史 ABBA 数据仍存于 [EXPERIMENTS.md](EXPERIMENTS.md)
+§11 / §12 与 `test/artifacts/post-exp/`，仅作存档，不再更新。
 
 ### 8.13 3D 密度场优化与设置页现代化（v1.6.7-alpha.3）
 
@@ -783,7 +805,30 @@ v1.6.7-alpha.2 曾以独立第四档 `cinematic`（焕然视效）交付整体�
   （`applyOptionsFilter`），不动任何选项行 DOM 引用与 `syncOptions` 逻辑；分组元数据记在
   `dataset.category`，打开设置页时清空搜索词避免过滤残留。实测分类 / 搜索过滤正确、0 控制台报错。
 
-## 8.14 实体 AI 五层架构（v1.6.10-alpha.1「心智觉醒」）
+### 8.14 画质档位与动态分辨率（v1.6.10）—— 已于 1.6.11 P2 整体移除
+
+原「auto / 高 / 均衡 / 省电」四档 + `QualityGovernor` 跨端动态分辨率整套系统已删除：
+`src/gfx/qualityGovernor.ts`、`engine.setQualityScale()` / `qualityScale` 字段、
+`Options.quality` / `dynamicResolution` / `frameTarget`、设置页三行、CraftAPI
+`settings.quality()` / `setQuality()` 与插件权限键一并移除。画面只有一种质量：
+`pixelRatio` 恒等于 `basePixelRatio`（设备原生 DPR，移动端上限 1.25 / 桌面 2），
+不做超采样、无运行期降档；性能交给内部优化（本期未做）。旧 localStorage 中的
+`quality` / `dynamicResolution` / `frameTarget` 键自然失效（不回迁移）。
+水面 `uOceanQuality` 与水下深度雾的降档门控同时移除，恒定最高表现。
+
+### 8.14.1 P3：细腻着色移除与水面参数归零（1.6.11）
+
+- **细腻着色整体删除**：`Options.refinedShading`（默认开启）、设置页开发者组「细腻着色」行、
+  `onRefinedShading` 回调与 `injectLight()` 的屏幕空间法线太阳调制 GLSL / `refinedUniforms`
+  全部移除；不透明 / 半透明通道回到「烘焙面明暗 × AO + 昼夜天空光 + 方块光」的均匀光照，
+  逐像素等同该增强加入前的路径。旧 localStorage 中的 `refinedShading` 键自然失效（不回迁移）。
+  注：旧接线只在设置页切换 / 重置 / 导入时写 `uRefined`，冷启动并未把默认值下发到 shader
+  （初始 0），因此移除前默认截图本就几乎无该效果，移除后无可测画面差异。
+- **`?water=legacy` 彻底移除**：`LaunchState.legacyWater` 字段与 URL 解析删除，
+  全仓不再有该对照参数；水面只有 §8.11 的唯一顶点波形实现。`?perf=off` 的语义仅为
+  D1 帧预算 / 驻留与 D4 节流等内部优化开关，从不引用水面 legacy 分支。
+
+## 8.15 实体 AI 五层架构（v1.6.10-alpha.1「心智觉醒」）
 
 `src/ai/` 在 1.6.10-alpha.1「心智觉醒」里从行为树骨架扩展为五层递进结构，每层都是纯数据模块
 （不 import three / World / DOM），只有最外层与实体层有交互：
@@ -810,6 +855,24 @@ v1.6.7-alpha.2 曾以独立第四档 `cinematic`（焕然视效）交付整体�
 **行为配置形态**：`src/ai/behaviors/*.json` 为唯一真源，schemaVersion 2 采用双形态 —— `root` 是 v1 行为树
 （逐字保留既有配置），`goals` 是与 `root` 平级的目标分组；编译成 goalSelector 时以 `root` 作 fallback，
 因此未接目标层的调用方（模组、旧断言）拿到的仍是与升级前一致的行为。
+
+**被动生物行为树（P5-7）**：`cow / chicken / rabbit / horse / alpaca / fox / elk / bison` 八份新增 JSON
+（schemaVersion 2，纯 `root` 树、不接目标层），只用内置原语，统一骨架为
+`selector(recheck) → [sequence(HealthPctLt(pct<90%) + DistanceLt(player, 近) → FleeFrom(minDist)),
+randomSelector(Wander, EatGrass)]`。要点：
+
+- 走停与觅食用 `randomSelector` 每 tick 重排（随机走 `ctx.rng('randomSelector')`），不接目标层——
+  实测目标层存在粘滞（选择迟滞 1.15× 且当前目标分数不随时间刷新），白天无法稳定切进觅食；
+  纯 root 树保证行为混合、逐帧可复现。
+- 「受击后逃开」实现为**距离界守卫**（受伤且玩家在近距内才触发，拉开到 `minDist` 自动失效），
+  而非计时器；不为它新增原语。
+- 狐狸是反向特例：`DistanceLt(7) → FleeFrom(minDist 11)`，人靠近即远离，人不在则游走。
+- 麋鹿 / 野牛只有走停 + 觅食；受击逃跑与愤怒反击仍由实体层既有 `fleeTimer` / `angerTimer` 接管，
+  避免实体层与 AI 双头决策。
+- 速度沿用数值真源 `core/tuning.ts`（牛 / 羊驼 0.9、鸡 1.1、兔 1.4、马 1.6、狐 1.3、麋 1.25、野牛 0.85）。
+- 实测 60 个新被动树实体同屏单帧 ≈ 0.1 ms（min-of-5），约 1.7 µs / 实体 / tick，远低于 2 ms 预算。
+- 未挂 AI 的实体（模组、旧路径）保留实体层硬编码漫步兜底；`test/passive-behaviors.test.ts`
+  锁定加载、确定性（同种子逐帧序列一致）、行为语义与无 `Math.random`。
 
 **边界铁律**
 
@@ -889,6 +952,20 @@ id 字典序），`list()` 暴露 priority。内置扩展包现含 16 条生态�
 | `PanelHost`（`TOKENS.PanelHost`）               | 服务 | `register` 暂停菜单面板（与合成面板同一暂停态，关闭回来源）、`anchor` 取快捷栏上方锚点、`decorateSlot` 装饰快捷栏格                            |
 
 纯逻辑适配层在 `src/player/playerHooks.ts`，Player 只调用其中函数，玩法全部留给插件。
+
+**附魔与铁砧**（`core:enchanting`，P5-3）：抽取规则集中在 `src/player/enchanting.ts`
+（锋利 / 效率 / 保护 / 耐久的确定性三选一、铁砧修理合并与成本递增），效果经
+`player:attack` / `player:mining` / `combat:damage-incoming` / `player:used-tool`
+四个扩展点接线；附魔状态、铁砧次数与豁免掷点计数经 `save:collect` / `save:restore`
+写入 `SaveData.plugins['core:enchanting']`，面板装配在 `src/bootstrap/panels.ts`。
+
+**效果读取口径**（P5-6）：结算路径与其他插件统一经
+`effectLevel(map, id)` / `effectTierOf(source, itemKey, id)` 读取，字段名即附魔 id
+（`sharpness` / `efficiency` / `protection` / `unbreaking`，新增附魔只需扩展
+`EnchantmentId`），状态经 `EnchantState.enchantMap('i:<itemId>')` 读取，缺失 / 非法归一为 0。
+数值公式集中在 `src/player/enchanting.ts` 并注明 wiki 出处：锋利 `0.5×(L+1)`（仅剑）、
+效率 `+(1+L²)` 附加挖掘效率（仅工具类别与方块匹配时）、保护 EPF 每点 4% / 总上限 20（80%）、
+耐久 `L/(L+1)` 豁免。箭矢伤害目前没有附魔路径（弓不是 `EQUIPMENT`、无 Power 附魔），待拍板。
 
 **联机插件**（`core:multiplayer`，v1.7.1-alpha.1 起）：经 `PanelHost.register` 挂暂停菜单
 「联机」面板，协议与会话在 `src/services/replay/`（传输 / 信令 / 会话 / 宿主聚合 /

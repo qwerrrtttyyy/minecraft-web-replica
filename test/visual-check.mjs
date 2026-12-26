@@ -110,14 +110,10 @@ try {
 
   await page.goto(URL_UNDER_TEST, { waitUntil: 'load' });
   await page.waitForFunction('window.__mc !== undefined', { timeout: 30000 });
-  // 固定种子 / 模式 / 画质档：清掉存档后通过 sessionStorage 指定下一局；
-  // 画质钉死 high 且关闭动态分辨率——本测试按像素比对画面，governor 中途降采样会让断言失真
+  // 固定种子 / 模式：清掉存档后通过 sessionStorage 指定下一局；画面为唯一全分辨率直出，无画质档位可注入
   await page.evaluateOnNewDocument(() => {
     localStorage.clear();
-    localStorage.setItem(
-      'minecraft-ts-options-v1',
-      JSON.stringify({ quality: 'high', dynamicResolution: false, renderDistance: 5, landscapeMode: false }),
-    );
+    localStorage.setItem('minecraft-ts-options-v1', JSON.stringify({ renderDistance: 5, landscapeMode: false }));
     sessionStorage.setItem('mc-ts-new-seed', '2026');
     sessionStorage.setItem('mc-ts-new-mode', 'creative');
   });
@@ -244,127 +240,6 @@ try {
   ok('火把自身方块光 14', lightValues.torch === 14, `got=${lightValues.torch}`);
   ok('火把向邻格发光', lightValues.near === 13, `got=${lightValues.near}`);
 
-  // ---------- 后处理（v1.6.4「流光」）：默认零变化 + 灵动视效可测 ----------
-  const fxDefault = await page.evaluate(() => ({
-    preset: window.__mc.postFx.preset,
-    active: window.__mc.postFx.active,
-  }));
-  ok(
-    '画面效果默认关闭且引擎直出',
-    fxDefault.preset === 'off' && fxDefault.active === false,
-    `preset=${fxDefault.preset} active=${fxDefault.active}`,
-  );
-  const moodBefore = await page.evaluate(() => {
-    const v = window.__mc.sky.visualState();
-    return { daylight: v.daylight, weatherDarkness: v.weatherDarkness };
-  });
-  // 整帧亮度网格：用于定位「开 / 关 bloom」差异最大的单元，断言不依赖固定坐标
-  const gridLum = (page, cols = 24, rows = 13) =>
-    page.evaluate(
-      ({ cols, rows }) =>
-        new Promise((resolve) => {
-          requestAnimationFrame(() => {
-            const cv = document.querySelector('canvas');
-            const gl = cv.getContext('webgl2') || cv.getContext('webgl');
-            const w = gl.drawingBufferWidth,
-              h = gl.drawingBufferHeight;
-            const buf = new Uint8Array(w * h * 4);
-            gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-            const cw = Math.floor(w / cols),
-              ch = Math.floor(h / rows);
-            const out = [];
-            for (let r = 0; r < rows; r++) {
-              for (let c = 0; c < cols; c++) {
-                let sum = 0,
-                  n = 0;
-                for (let y = r * ch; y < (r + 1) * ch; y += 2) {
-                  for (let x = c * cw; x < (c + 1) * cw; x += 2) {
-                    const i = (y * w + x) * 4;
-                    sum += 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
-                    n++;
-                  }
-                }
-                out.push(sum / n);
-              }
-            }
-            resolve(out);
-          });
-        }),
-      { cols, rows },
-    );
-  // 同一状态采两帧取均值：削弱场景动画与采样时机带来的单帧漂移
-  const avgGrid = async (page) => {
-    const a = await gridLum(page);
-    const b = await gridLum(page);
-    return a.map((v, i) => (v + b[i]) / 2);
-  };
-  const gridOff = await avgGrid(page);
-  await page.evaluate(() => window.__mc.postFx.setPreset('vivid'));
-  await sleep(1500);
-  const vividActive = await page.evaluate(() => window.__mc.postFx.active);
-  await page.screenshot({ path: path.join(OUT, 'visual-lights-vivid.png') });
-  ok('灵动视效下 composer 生效', vividActive === true);
-  const gridVivid = await avgGrid(page);
-  await page.evaluate(() => {
-    window.__mc.postFx.composer.passes[1].enabled = false; // 关 bloom 保留调色
-  });
-  await sleep(800);
-  const gridNoBloom = await avgGrid(page);
-  await page.evaluate(() => {
-    window.__mc.postFx.composer.passes[1].enabled = true;
-  });
-  // 不同软件光栅化后端（SwiftShader / llvmpipe）单帧数值差异大，且场景动画使
-  // 单次采样本身漂移：故每个状态采两帧取均值，并在暗部单元集合上要求「系统性」
-  // 提亮——存在相对提升最大的单元，且有多个单元被抬高，避免单点阈值抖动。
-  let best = -1;
-  let bestIdx = -1;
-  let bestRatio = 0;
-  let lifted = 0;
-  for (let i = 0; i < gridVivid.length; i++) {
-    const base = gridNoBloom[i];
-    if (base < 6 || base >= 30) continue; // 只看暗部；过暗单元比值噪声大，亮单元比值趋近 1
-    const d = gridVivid[i] - base;
-    if (d > 1.5) lifted += 1;
-    if (d > 2.5 && gridVivid[i] / base > bestRatio) {
-      bestRatio = gridVivid[i] / base;
-      best = d;
-      bestIdx = i;
-    }
-  }
-  ok(
-    '灵动视效相对关闭档改变画面',
-    Math.max(...gridVivid.map((v, i) => Math.abs(v - gridOff[i]))) > 5,
-    `maxΔ=${Math.max(...gridVivid.map((v, i) => Math.abs(v - gridOff[i]))).toFixed(1)}`,
-  );
-  ok(
-    '暗部提亮来自 UnrealBloomPass',
-    bestRatio > 1.15 && best > 2.5 && lifted >= 3,
-    `bestCell=${bestIdx} bloom=${gridVivid[bestIdx].toFixed(1)} noBloom=${gridNoBloom[bestIdx].toFixed(1)} Δ=${best.toFixed(1)} ratio=${bestRatio.toFixed(3)} liftedCells=${lifted}`,
-  );
-  await page.evaluate(() => window.__mc.postFx.setPreset('vanilla'));
-  await sleep(1000);
-  const vanillaState = await page.evaluate(() => ({
-    preset: window.__mc.postFx.preset,
-    active: window.__mc.postFx.active,
-  }));
-  ok('原彩档生效', vanillaState.preset === 'vanilla' && vanillaState.active === true);
-  await page.evaluate(() => window.__mc.postFx.setPreset('off'));
-  await sleep(1200);
-  const litBack = await sample(page, 540, 280, 200, 160);
-  ok(
-    '切回关闭档后画面回到基线',
-    Math.abs(litBack.lum - lit.lum) < Math.max(1.5, lit.lum * 0.1),
-    `base=${lit.lum.toFixed(1)} back=${litBack.lum.toFixed(1)}`,
-  );
-  const moodAfter = await page.evaluate(() => {
-    const v = window.__mc.sky.visualState();
-    return { daylight: v.daylight, weatherDarkness: v.weatherDarkness };
-  });
-  ok(
-    '画面效果切换不改变天空模拟状态',
-    moodBefore.daylight === moodAfter.daylight && moodBefore.weatherDarkness === moodAfter.weatherDarkness,
-    `before=${JSON.stringify(moodBefore)} after=${JSON.stringify(moodAfter)}`,
-  );
   // 移除三个光源，用同一块区域的亮度对比验证「方块光确实在照亮环境」
   await page.evaluate((s) => {
     const mc = window.__mc;
@@ -382,120 +257,6 @@ try {
     lit.lum > dark.lum * 1.15,
     `lit=${lit.lum.toFixed(1)} dark=${dark.lum.toFixed(1)} @${lightScene.cx},${lightScene.cz}`,
   );
-
-  // ---------- 灵动视效水面（v1.6.4）：uVivid 门控 1/0 同实例对照 ----------
-  await page.evaluate((s) => {
-    const mc = window.__mc;
-    mc.sky.dayTime = 0.32; // 与诊断基准同条件（白昼），避免夜间低亮度干扰水面判据
-    const { cx, cz, gy } = s;
-    const waterId = mc.registry.byNameGet('water').id;
-    const stoneId = mc.registry.byNameGet('stone').id;
-    for (let dx = -2; dx <= 2; dx++) {
-      for (let dz = -2; dz <= 2; dz++) {
-        const x = cx + dx;
-        const z = cz + dz;
-        for (let y = gy - 2; y <= gy; y++) mc.world.setBlock(x, y, z, 0);
-        mc.world.setBlock(x, gy - 2, z, waterId);
-        mc.world.setBlock(x, gy - 1, z, waterId);
-      }
-    }
-    for (let dx = -3; dx <= 3; dx++) {
-      for (let dz = -3; dz <= 3; dz++) {
-        if (Math.abs(dx) === 3 || Math.abs(dz) === 3) {
-          mc.world.setBlock(cx + dx, gy, cz + dz, stoneId);
-        }
-      }
-    }
-    const p = mc.player.pos;
-    const ex = p.x;
-    const ey = p.y + 1.62;
-    const ez = p.z;
-    const dx = cx + 0.5 - ex;
-    const dy = gy - 1 - ey;
-    const dz = cz + 0.5 - ez;
-    mc.player.yaw = Math.atan2(-dx, -dz);
-    mc.player.pitch = Math.atan2(dy, Math.hypot(dx, dz));
-  }, lightScene);
-  await waitSettled(page);
-  await sleep(1000);
-
-  // 门控语义：只有 vivid 档拉高 uVivid；vanilla / off / ?water=legacy 均保持 0
-  await page.evaluate(() => window.__mc.postFx.setPreset('vanilla'));
-  await sleep(1200);
-  const uvVanilla = await page.evaluate(() => window.__mc.chunks.waterUniforms.uVivid.value);
-  ok('原彩档不启用新水面', uvVanilla < 0.05, `uVivid=${uvVanilla.toFixed(3)}`);
-
-  // vivid 档应启用新水面（uVivid 收敛到 1）；vanilla 档应回落到旧水面（uVivid 收敛到 0）
-  await page.evaluate(() => window.__mc.postFx.setPreset('vivid'));
-  // 门控按帧收敛，软件渲染帧率低时固定 sleep 不可靠——轮询到位再采样
-  await page.waitForFunction('window.__mc.chunks.waterUniforms.uVivid.value > 0.95', { timeout: 30000 });
-  const uvVivid = await page.evaluate(() => window.__mc.chunks.waterUniforms.uVivid.value);
-  const waterVivid = await sample(page, 520, 260, 240, 240);
-  // 切回 vanilla：后处理与水面门控目标都回到 legacy 路径
-  await page.evaluate(() => window.__mc.postFx.setPreset('vanilla'));
-  await page.waitForFunction('window.__mc.chunks.waterUniforms.uVivid.value < 0.05', { timeout: 30000 });
-  const uvOff = await page.evaluate(() => window.__mc.chunks.waterUniforms.uVivid.value);
-  const waterNoVivid = await sample(page, 520, 260, 240, 240);
-  await page.screenshot({ path: path.join(OUT, 'visual-water-vivid.png') });
-  await page.screenshot({ path: path.join(OUT, 'visual-water-novivid.png') });
-  ok(
-    'vivid 档水面亮度高于 vanilla 档',
-    waterVivid.lum > waterNoVivid.lum + 3,
-    `vivid=${waterVivid.lum.toFixed(1)} noVivid=${waterNoVivid.lum.toFixed(1)}`,
-  );
-  ok(
-    '新水面不掉颜色丰富度',
-    waterVivid.colors >= waterNoVivid.colors * 0.6,
-    `novivid=${waterNoVivid.colors} vivid=${waterVivid.colors}`,
-  );
-  ok('vivid 档门控 uVivid≈1', uvVivid > 0.95, `uVivid=${uvVivid.toFixed(3)}`);
-  ok('vanilla 档门控 uVivid≈0', uvOff < 0.05, `uVivid=${uvOff.toFixed(3)}`);
-  await page.evaluate(() => window.__mc.postFx.setPreset('off'));
-  await sleep(1000);
-
-  const legacyUrl = URL_UNDER_TEST + (URL_UNDER_TEST.includes('?') ? '&' : '?') + 'post=vivid&water=legacy';
-  const legacyPage = await browser.newPage();
-  await legacyPage.setViewport({ width: 1280, height: 760, deviceScaleFactor: 1 });
-  legacyPage.on('pageerror', (e) => errors.push(`legacy pageerror: ${e.message}`));
-  legacyPage.on('console', (m) => {
-    if (m.type() === 'error') errors.push(`legacy console: ${m.text()}`);
-  });
-  await legacyPage.evaluateOnNewDocument(() => {
-    localStorage.clear();
-    localStorage.setItem(
-      'minecraft-ts-options-v1',
-      JSON.stringify({ quality: 'high', dynamicResolution: false, renderDistance: 4, landscapeMode: false }),
-    );
-    sessionStorage.setItem('mc-ts-new-seed', '2026');
-    sessionStorage.setItem('mc-ts-new-mode', 'creative');
-  });
-  await legacyPage.goto(legacyUrl, { waitUntil: 'load' });
-  await legacyPage.waitForFunction('window.__mc !== undefined', { timeout: 30000 });
-  await legacyPage.click('.mode-btn[data-mode="creative"]');
-  await legacyPage.click('.title-buttons .mc-btn');
-  await legacyPage.waitForFunction(
-    () => {
-      const el = document.querySelector('.create-screen');
-      return !!el && getComputedStyle(el).display !== 'none';
-    },
-    { timeout: 10000 },
-  );
-  await legacyPage.$eval('.create-seed', (el) => {
-    el.value = '2026';
-  });
-  await legacyPage.click('.create-actions .mc-btn-big');
-  await legacyPage.waitForFunction(() => window.__mc?.mode === 'playing', { timeout: 60000 });
-  await sleep(2500);
-  const legacy = await legacyPage.evaluate(() => ({
-    preset: window.__mc.postFx.preset,
-    uVivid: window.__mc.chunks.waterUniforms.uVivid.value,
-  }));
-  ok(
-    'water=legacy 时即便 vivid 档也保持旧水面',
-    legacy.preset === 'vivid' && legacy.uVivid < 0.05,
-    `preset=${legacy.preset} uVivid=${legacy.uVivid.toFixed(3)}`,
-  );
-  await legacyPage.close();
 
   // ---------- 方块展示墙（悬空，避免树木/花朵干扰） ----------
   await page.evaluate(() => {
@@ -674,16 +435,15 @@ try {
     `height=${noteLayout ? noteLayout.height.toFixed(1) : 'n/a'}px`,
   );
 
-  const miningStyle = await page.evaluate(() => {
-    const bar = document.querySelector('.mining-bar');
-    if (!bar) return null;
-    const s = getComputedStyle(bar);
-    return { width: parseFloat(s.width), opacity: parseFloat(s.opacity) };
-  });
+  // P4-C：挖掘辅助绿条已从 HUD 移除（N3 语义变更：主反馈只剩 3D 裂痕 / 音效 / 粒子）
+  const miningGone = await page.evaluate(() => ({
+    bar: !!document.querySelector('.mining-bar'),
+    fill: !!document.querySelector('.mining-fill'),
+  }));
   ok(
-    'N3 绿条已弱化为辅助反馈',
-    !!miningStyle && miningStyle.width <= 96 && miningStyle.opacity <= 0.6,
-    JSON.stringify(miningStyle),
+    'N3 挖掘辅助绿条已从 HUD 移除（仅保留 3D 裂痕反馈）',
+    !miningGone.bar && !miningGone.fill,
+    JSON.stringify(miningGone),
   );
 
   ok('图形测试无运行时错误', errors.length === 0, errors.slice(0, 3).join(' | '));

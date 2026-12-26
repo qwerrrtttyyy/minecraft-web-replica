@@ -23,11 +23,14 @@ export function baseMiningTime(hardness: number): number {
   return Math.max(MIN_MINE_TIME, hardness * 1.1);
 }
 
-/** 手持物是工具 / 武器时返回装备 id；盔甲、方块与普通物品返回 null */
+/**
+ * 手持物是工具 / 武器时返回装备 id；盾牌不参与挖掘 / 攻击结算（避免误扣耐久），
+ * 盔甲、方块与普通物品同样返回 null。
+ */
 export function heldToolId(stack: HookStack | null | undefined): string | null {
   if (!stack || stack.kind !== 'item') return null;
   const def = equipmentDef(String(stack.id));
-  return def && !def.slot ? def.id : null;
+  return def && !def.slot && def.kind !== 'shield' ? def.id : null;
 }
 
 export interface MiningResult {

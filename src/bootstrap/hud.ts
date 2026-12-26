@@ -18,10 +18,7 @@ import {
   hostileCapOf,
   normalizeOptions,
   type Options,
-  type PostFxPreset,
   persistOptions,
-  type QualityMode,
-  qualityScale,
   type RandomTickSpeed,
 } from '../core/options';
 import type { BlockId, GameMode } from '../core/types';
@@ -31,8 +28,6 @@ import type { TextureAtlas } from '../gfx/atlas';
 import type { FlowerParticles } from '../gfx/flowerParticles';
 import type { PaintingIcons } from '../gfx/paintingIcons';
 import type { Particles } from '../gfx/particles';
-import type { PostFX } from '../gfx/postFx';
-import type { QualityGovernor } from '../gfx/qualityGovernor';
 import type { Sky } from '../gfx/sky';
 import { loadTexturePackInto } from '../gfx/texturePack';
 import type { Input } from '../input/input';
@@ -112,12 +107,9 @@ export interface HudDeps {
   generatorVersionText: string;
   settings: Options;
   mobileDefaults: () => Pick<Options, 'renderDistance' | 'autoJump' | 'landscapeMode'>;
-  perfProfile: 'on' | 'off';
   engine: Engine;
   input: Input;
   sound: SoundEngine;
-  postFx: PostFX;
-  qualityGovernor: QualityGovernor;
   particles: Particles;
   flowerParticles: FlowerParticles;
   paintingIcons: PaintingIcons;
@@ -143,39 +135,6 @@ export interface HudDeps {
   craftingHost: CraftingHost;
   /** 横屏模式应用（由本模块提供实现，session 复用） */
   onLandscape: (v: boolean, fromGesture?: boolean) => void;
-}
-
-/** 画质档位应用：固定倍率 vs dynamic governor */
-export function createApplyQuality(deps: {
-  engine: Engine;
-  settings: Options;
-  qualityGovernor: QualityGovernor;
-  isMobile: boolean;
-  perfProfile: 'on' | 'off';
-}): (mode: QualityMode) => void {
-  const { engine, settings, qualityGovernor, isMobile, perfProfile } = deps;
-  return (mode: QualityMode) => {
-    const fixed = qualityScale(mode);
-    if (fixed !== null) {
-      engine.setQualityScale(fixed);
-      return;
-    }
-    if (!settings.dynamicResolution) {
-      qualityGovernor.reset();
-      engine.setQualityScale(1);
-      return;
-    }
-    qualityGovernor.configure({
-      maxScale: 1,
-      targetFps: settings.frameTarget === 'auto' ? 120 : settings.frameTarget,
-      // 移动端 auto 档封顶 60：高刷屏上跑 120 只会把分辨率压得更低，得不偿失；
-      // 用户显式选 120 时尊重设置，不强制封顶。
-      maxTargetFps: isMobile && settings.frameTarget === 'auto' ? 60 : 240,
-      stepMode: perfProfile === 'off' ? 'fine' : 'coarse',
-    });
-    qualityGovernor.reset();
-    engine.setQualityScale(qualityGovernor.scale);
-  };
 }
 
 /** 网格化线程：auto = 按核数推断，main = 主线程同步 */
@@ -255,7 +214,6 @@ export function createLandscapeController(deps: { hud: () => HUD; isMobile: bool
 export interface HudBundle {
   hud: HUD;
   importOptions: (json: string) => number;
-  applyQuality: (mode: QualityMode) => void;
 }
 
 export function buildHud(deps: HudDeps): HudBundle {
@@ -271,8 +229,6 @@ export function buildHud(deps: HudDeps): HudBundle {
     engine,
     input,
     sound,
-    postFx,
-    qualityGovernor,
     particles,
     flowerParticles,
     paintingIcons,
@@ -301,13 +257,6 @@ export function buildHud(deps: HudDeps): HudBundle {
   // 因此这里用「已赋值」断言，回调体内的 hud.xxx 在运行期一定已就绪。
   let hud!: HUD;
 
-  const applyQuality = createApplyQuality({
-    engine,
-    settings,
-    qualityGovernor,
-    isMobile,
-    perfProfile: deps.perfProfile,
-  });
   const applyMesherThreads = createApplyMesherThreads(chunks);
 
   /** 导出面板用：写进剪贴板，失败时提示手动复制 */
@@ -352,8 +301,8 @@ export function buildHud(deps: HudDeps): HudBundle {
     cmd.markDirty();
     return keys.length;
   };
-  // 暴露给 session 的 importOptions / applyQuality（HUD 面板与设置页共用同一实现）
-  const hudBundle: HudBundle = { hud: null as unknown as HUD, importOptions, applyQuality };
+  // 暴露给 session 的 importOptions（HUD 面板与设置页共用同一实现）
+  const hudBundle: HudBundle = { hud: null as unknown as HUD, importOptions };
 
   hud = new HUD({
     uiRoot,
@@ -418,33 +367,6 @@ export function buildHud(deps: HudDeps): HudBundle {
       persistOptions(settings);
       cmd.markDirty();
     },
-    onQuality: (v) => {
-      settings.quality = v;
-      applyQuality(v);
-      persistOptions(settings);
-      cmd.markDirty();
-    },
-    onPostFx: (v: PostFxPreset) => {
-      settings.postFx = v;
-      postFx.setPreset(v);
-      persistOptions(settings);
-      cmd.markDirty();
-    },
-    onDynamicResolution: (v) => {
-      settings.dynamicResolution = v;
-      applyQuality(settings.quality);
-      persistOptions(settings);
-      cmd.markDirty();
-    },
-    onFrameTarget: (v) => {
-      settings.frameTarget = v;
-      qualityGovernor.configure({
-        targetFps: v === 'auto' ? 120 : v,
-        maxTargetFps: isMobile && v === 'auto' ? 60 : 240,
-      });
-      persistOptions(settings);
-      cmd.markDirty();
-    },
     onGenThreads: (v) => {
       settings.genThreads = v;
       chunks.setGenThreads(v);
@@ -485,12 +407,6 @@ export function buildHud(deps: HudDeps): HudBundle {
     },
     onDevTools: (v) => {
       settings.devTools = v;
-      persistOptions(settings);
-      cmd.markDirty();
-    },
-    onRefinedShading: (v) => {
-      settings.refinedShading = v;
-      chunks.refinedUniforms.uRefined.value = v ? 1 : 0;
       persistOptions(settings);
       cmd.markDirty();
     },
@@ -778,11 +694,6 @@ export function createApplyAllSettings(deps: {
   flowerParticles: FlowerParticles;
   player: Player;
   touch: () => TouchControls | null;
-  qualityGovernor: QualityGovernor;
-  isMobile: boolean;
-  perfProfile: 'on' | 'off';
-  postFx: PostFX;
-  urlPostFxOverride: PostFxPreset | null;
   state: UiMutableState;
   applyMesherThreads: (v: MesherThreads) => void;
   wasm: WasmRuntime;
@@ -803,13 +714,6 @@ export function createApplyAllSettings(deps: {
   geology: GeologySystem;
 }): () => void {
   const d = deps;
-  const applyQuality = createApplyQuality({
-    engine: d.engine,
-    settings: d.settings,
-    qualityGovernor: d.qualityGovernor,
-    isMobile: d.isMobile,
-    perfProfile: d.perfProfile,
-  });
   return () => {
     const { settings } = d;
     d.sound.setEnabled(settings.sound);
@@ -826,12 +730,9 @@ export function createApplyAllSettings(deps: {
     d.player.autoJump = settings.autoJump;
     const touch = d.touch();
     if (touch) touch.lookScale = settings.touchSensitivity;
-    applyQuality(settings.quality);
-    d.postFx.setPreset(d.urlPostFxOverride ?? settings.postFx);
     d.state.debugOn = settings.debugOverlay;
     if (!d.state.debugOn) d.hud().setDebug(null);
     d.chunks.greedy = settings.greedy;
-    d.chunks.refinedUniforms.uRefined.value = settings.refinedShading ? 1 : 0;
     d.applyMesherThreads(settings.mesherThreads);
     // 地形生成池同理：重置 / 导入后必须重新下发，否则要手动再改一次才生效
     d.chunks.setGenThreads(settings.genThreads);

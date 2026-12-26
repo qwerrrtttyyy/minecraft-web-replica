@@ -14,12 +14,7 @@ import { describe, it } from 'vitest';
 import { pickRemoteTarget } from '../src/plugins/builtin/remoteAttackTarget';
 import { HostEntityBroadcaster } from '../src/services/replay/entitySync';
 import { type LinkWorld, MultiplayerLink, type TransportFactory } from '../src/services/replay/linkup';
-import {
-  encodeEntityMove,
-  encodeMessage,
-  encodePlayerStateMessage,
-  MESSAGE_TYPE,
-} from '../src/services/replay/protocol';
+import { encodeMessage, encodePlayerStateMessage, MESSAGE_TYPE } from '../src/services/replay/protocol';
 import type { NetTransport } from '../src/services/replay/transport';
 
 const stubWorld = (): LinkWorld => ({ applyRemoteEdit: () => true });

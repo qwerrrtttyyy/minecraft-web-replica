@@ -344,27 +344,6 @@ try {
   });
   ok('反转 Y 轴改变视角增量方向', inv1.invertY ? look < 0 : look > 0, `dy=${look}`);
 
-  // 画质档位（循环行）：自动 → 高 → 均衡，引擎分辨率倍率同步变化
-  const quality = await page.evaluate(() => {
-    const row = [...document.querySelectorAll('.options-panel .opt-row')].find(
-      (b) => b.querySelector('.opt-label')?.textContent === '画质',
-    );
-    const before = row.querySelector('.opt-val').textContent;
-    row.click();
-    const high = row.querySelector('.opt-val').textContent;
-    row.click();
-    const balanced = row.querySelector('.opt-val').textContent;
-    return { before, high, balanced, scale: window.__mc.engine.qualityScale };
-  });
-  ok(
-    '画质档位循环并生效',
-    quality.before === '自动' &&
-      quality.high === '高' &&
-      quality.balanced === '均衡' &&
-      Math.abs(quality.scale - 0.85) < 0.02,
-    JSON.stringify(quality),
-  );
-
   // 粒子 / 视角摇晃 / 自动跳跃
   const toggles = await page.evaluate(() => {
     const pick = (l) =>
@@ -494,20 +473,35 @@ try {
   );
   await clickRow(page, '昼夜循环'); // 恢复开启
 
-  // 死亡保留物品：关闭后 survival.keepInventory=false
-  const keepInvOff = await page.evaluate(() => {
+  // 死亡保留物品：原版默认关闭（死亡掉物），开启后 survival.keepInventory=true
+  const keepInvDefault = await page.evaluate(() => ({
+    label: [...document.querySelectorAll('.options-panel .opt-row')]
+      .find((b) => b.querySelector('.opt-label')?.textContent === '死亡保留物品')
+      ?.querySelector('.opt-val')?.textContent,
+    keep: window.__mc.survival.keepInventory,
+  }));
+  ok(
+    '死亡保留物品默认关闭且 survival.keepInventory 同步',
+    keepInvDefault.label === '关' && keepInvDefault.keep === false,
+    JSON.stringify(keepInvDefault),
+  );
+  const keepInvOn = await page.evaluate(() => {
     const row = [...document.querySelectorAll('.options-panel .opt-row')].find(
       (b) => b.querySelector('.opt-label')?.textContent === '死亡保留物品',
     );
     row.click();
-    return { label: row.querySelector('.opt-val').textContent, keep: window.__mc.survival.keepInventory };
+    return {
+      label: row.querySelector('.opt-val').textContent,
+      keep: window.__mc.survival.keepInventory,
+      stored: JSON.parse(localStorage.getItem('minecraft-ts-options-v1') || 'null')?.keepInventory,
+    };
   });
   ok(
-    '死亡保留物品可关闭并即时生效',
-    keepInvOff.label === '关' && keepInvOff.keep === false,
-    JSON.stringify(keepInvOff),
+    '死亡保留物品可开启并即时生效',
+    keepInvOn.label === '开' && keepInvOn.keep === true && keepInvOn.stored === true,
+    JSON.stringify(keepInvOn),
   );
-  await clickRow(page, '死亡保留物品'); // 恢复开启
+  await clickRow(page, '死亡保留物品'); // 恢复关闭（原版默认）
 
   // 生物生成：关闭后 entities.allowSpawn=false
   const spawnOff = await page.evaluate(() => {
@@ -626,7 +620,6 @@ try {
     rd: window.__mc.chunks.renderDistance,
     fov: Math.round(window.__mc.engine.camera.fov),
     invertY: window.__mc.input.invertY,
-    quality: window.__mc.engine.qualityScale,
     particles: window.__mc.particles.enabled,
     viewBob: window.__mc.player.viewBob,
     autoJump: window.__mc.player.autoJump,
@@ -644,8 +637,7 @@ try {
   );
   ok(
     '刷新后高级/开发者设置保留',
-    Math.abs(persisted.quality - 0.85) < 0.02 &&
-      persisted.particles === false &&
+    persisted.particles === false &&
       persisted.viewBob === false &&
       persisted.autoJump === true &&
       persisted.greedy === false &&
@@ -665,7 +657,6 @@ try {
     rd: window.__mc.chunks.renderDistance,
     fov: Math.round(window.__mc.engine.camera.fov),
     invertY: window.__mc.input.invertY,
-    quality: window.__mc.engine.qualityScale,
     particles: window.__mc.particles.enabled,
     viewBob: window.__mc.player.viewBob,
     autoJump: window.__mc.player.autoJump,
@@ -680,7 +671,6 @@ try {
       reset.rd === 5 &&
       reset.fov === 72 &&
       reset.invertY === false &&
-      Math.abs(reset.quality - 1) < 0.02 &&
       reset.particles === true &&
       reset.viewBob === true &&
       reset.autoJump === false &&
@@ -691,7 +681,6 @@ try {
     '重置后本地设置同步',
     reset.stored?.volume === 50 &&
       reset.stored?.invertY === false &&
-      reset.stored?.quality === 'auto' &&
       reset.stored?.mesherThreads === 'auto' &&
       reset.stored?.autosaveInterval === 8 &&
       reset.stored?.debugOverlay === false &&
@@ -734,7 +723,6 @@ try {
     '导出设置为合法 JSON 且字段齐全',
     !!exported &&
       exported.volume === 50 &&
-      exported.quality === 'auto' &&
       exported.mesherThreads === 'auto' &&
       exported.autosaveInterval === 8 &&
       exported.debugOverlay === false,
@@ -909,7 +897,7 @@ try {
   ok(
     '移动端触控按钮全部留在视口内',
     touchUi.visible &&
-      touchUi.buttons.length === 5 &&
+      touchUi.buttons.length === 6 /* 含 P5-2 格挡按钮 */ &&
       touchUi.buttons.every(
         (r) => r.left >= 0 && r.top >= 0 && r.right <= touchUi.vw + 1 && r.bottom <= touchUi.vh + 1,
       ),

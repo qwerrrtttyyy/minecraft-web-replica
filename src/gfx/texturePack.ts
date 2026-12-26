@@ -4,6 +4,8 @@ import { readZip } from './zipReader';
 const TILE_ALIASES: Readonly<Record<string, string>> = {
   grass_block_top: 'grass_top',
   grass_block_side: 'grass_side',
+  // P4-F：原版资源包的草侧 overlay 现在有消费者，映射到内置 tile，允许被包覆盖
+  grass_block_side_overlay: 'grass_side_overlay',
   grass_block_snow: 'snow',
   oak_log: 'log_side',
   oak_log_top: 'log_top',
@@ -20,7 +22,6 @@ const TILE_ALIASES: Readonly<Record<string, string>> = {
 };
 
 const IGNORED_TEXTURES = new Set([
-  'grass_block_side_overlay',
   'destroy_stage_0',
   'destroy_stage_1',
   'destroy_stage_2',

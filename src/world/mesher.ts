@@ -1,5 +1,15 @@
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../core/types';
+import {
+  ADJ_FAMILY_GRASS_OVERLAY,
+  ADJ_FAMILY_SHIFT,
+  computeFaceEdgeMask,
+  computeFaceEdgeMaskRect,
+  GRASS_OVERLAY_TILE,
+  needsAdjacency,
+  needsGrassOverlay,
+} from './adjacency';
 import { AO_LEVELS, FACES, type FaceDef } from './faces';
+import { NEUTRAL_PACKED_CLIMATE, packClimate } from './foliageColormap';
 import {
   AIR_MESH_DEF,
   type ChunkMeshData,
@@ -42,7 +52,9 @@ const newGeo = (): MutableGeoArrays => ({
   lights: [],
   tile: [],
   tints: [],
+  climate: [],
   sways: [],
+  adj: [],
   indices: [],
 });
 
@@ -168,6 +180,15 @@ const CROSS_B = new Float64Array([0.95, 0.95, 1, 1]);
 const FLAG_NONE = 0;
 const FLAG_FOLIAGE = 1;
 const FLAG_UNLIT = 2;
+
+/**
+ * 把MeshSource 的气候查询打包成 aClimate 顶点值（8 位温度 << 8 | 8 位湿度）。
+ * 只有染色方块会走到这里；缺能力 / 缺数据统一回退中性气候（色图中心绿）。
+ */
+const packedClimateAt = (src: MeshSource, lx: number, y: number, lz: number): number => {
+  const c = src.getClimate?.(lx, y, lz);
+  return c ? packClimate(c[0], c[1]) : NEUTRAL_PACKED_CLIMATE;
+};
 
 /** 顶点开关：自发光常亮，其次群系染色，其余普通 */
 const flagsFor = (def: MeshBlockDef): number =>
@@ -317,6 +338,12 @@ function computeCornerLightInto(
 const tileFor = (def: MeshBlockDef, face: FaceDef) =>
   face.axis === 1 ? (face.sign > 0 ? def.tiles.top : def.tiles.bottom) : def.tiles.side;
 
+/** 配置里有没有草侧 overlay tile；旧配置 / 缺图时整族不写，shader 退回现行 grass_side 表现。 */
+const hasOverlayTile = (src: MeshSource): boolean => {
+  const uv = src.uv(GRASS_OVERLAY_TILE);
+  return uv[2] !== 0 || uv[3] !== 0;
+};
+
 export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
   // 竖向分段：section 只遍历自己那 16 层，几何顶点 y 归一到 0..yCount，
   // 由 mesh.position.y 抬到世界高度。这样改一格只需重算一个 section。
@@ -393,6 +420,8 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     lightSky: Float32Array,
     lightBlock: Float32Array,
     flags: number,
+    climate: number,
+    adj = 0,
   ) => {
     const base = g.positions.length / 3;
     // tile 尺寸全图集一致，走 shader uniform；顶点只带 tile 起点
@@ -404,7 +433,12 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     const S = g.shade;
     const L = g.lights;
     const N = g.tints;
+    const C = g.climate;
     const SW = g.sways;
+    // 邻接掩码逐顶点存储（与其余属性同布局，shader 直接按顶点读取）：
+    // 同一 quad 的 4 个顶点共用一份掩码；阶段一只有玻璃写非零值。
+    const A = g.adj;
+    if (A) A.push(adj, adj, adj, adj);
     for (let i = 0; i < 4; i++) {
       P.push(qx[i], qy[i], qz[i]);
       U.push(qu[i], qv[i]);
@@ -413,6 +447,8 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       // 逐顶点光照：平滑光照下 4 个角点亮度各不相同
       L.push(lightSky[i], lightBlock[i]);
       N.push(flags);
+      // 整 quad 同一列气候（原版按方块坐标取色）；非染色面为中性占位值
+      C.push(climate);
       SW.push(qs[i]);
     }
     const I = g.indices;
@@ -469,7 +505,23 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       qs[i] = def.liquid && c[1] === 1 ? openW : 0;
     }
     const flip = ao[0] + ao[2] < ao[1] + ao[3];
-    pushQuad(g, tile, flip, quadSky, quadBlock, flagsFor(def));
+    const flags = flagsFor(def);
+    // 邻接位：玻璃族 0（去边框）与草侧 overlay 族 1（边缘过渡）各查面内切向同类邻居，
+    // 法向内部面已被 faceVisible 剔除。缺 overlay tile 的旧配置只写族 0，shader 退回原表现。
+    let adj = needsAdjacency(def) ? computeFaceEdgeMask(src, bx, by, bz, def, face) : 0;
+    if (adj === 0 && needsGrassOverlay(def) && face.axis !== 1 && hasOverlayTile(src)) {
+      adj = (ADJ_FAMILY_GRASS_OVERLAY << ADJ_FAMILY_SHIFT) | computeFaceEdgeMask(src, bx, by, bz, def, face);
+    }
+    pushQuad(
+      g,
+      tile,
+      flip,
+      quadSky,
+      quadBlock,
+      flags,
+      flags === FLAG_FOLIAGE ? packedClimateAt(src, bx, by, bz) : NEUTRAL_PACKED_CLIMATE,
+      adj,
+    );
   };
 
   /**
@@ -495,6 +547,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     fillUniform(quadSky, src.getSkyLight(bx, by, bz) / 15);
     fillUniform(quadBlock, src.getBlockLight(bx, by, bz) / 15);
     const flags = flagsFor(def);
+    const climate = flags === FLAG_FOLIAGE ? packedClimateAt(src, bx, by, bz) : NEUTRAL_PACKED_CLIMATE;
     // 植物高度：贴图仍是 16px，几何按群系高度压缩/拉伸，矮花不再顶满整格
     const height = Math.max(0.1, Math.min(1, def.crossHeight ?? 1));
     const x0 = bx + 0.15,
@@ -524,7 +577,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     qs[1] = 0;
     qs[2] = height;
     qs[3] = height;
-    pushQuad(g, tile, false, quadSky, quadBlock, flags);
+    pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
     // 面 A（反面：顶点反序 + UV 反序，亮度保持原顺序）
     qx[0] = x0;
     qy[0] = y1;
@@ -550,7 +603,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     qs[1] = height;
     qs[2] = 0;
     qs[3] = 0;
-    pushQuad(g, tile, false, quadSky, quadBlock, flags);
+    pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
 
     // 面 B（正面）
     qx[0] = x1;
@@ -572,7 +625,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     qs[1] = 0;
     qs[2] = height;
     qs[3] = height;
-    pushQuad(g, tile, false, quadSky, quadBlock, flags);
+    pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
     // 面 B（反面）
     qx[0] = x1;
     qy[0] = y1;
@@ -598,7 +651,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     qs[1] = height;
     qs[2] = 0;
     qs[3] = 0;
-    pushQuad(g, tile, false, quadSky, quadBlock, flags);
+    pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
   };
 
   /** 逐方块逐面输出（greedy 关闭时的完整路径，或特殊方块的兜底路径） */
@@ -651,6 +704,8 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
   //    id 占低 16 位（16 位方块 id）；ao 2 位、sky / blk 各 4 位，最高位到 bit25，
   //    远未触及 Int32 符号位。同一 face 下 tile 与 shade 完全由 (blockId, face) 决定，无需进 key。
   let mask = new Int32Array(1);
+  /** 与 mask 并行的群系气候（aClimate 打包值）：合并判定必须同时相等，见下方注释 */
+  let maskClimate = new Int32Array(1);
   for (const fg of FACE_GEOMS) {
     const { face, uAxis, vAxis, uDir, vDir, origin, nx, ny, nz } = fg;
     // 竖向轴的尺寸取当前 section 的高度，其余两轴仍是 16
@@ -670,9 +725,13 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       dvY = vAxis === 1 ? vDir : 0,
       dvZ = vAxis === 2 ? vDir : 0;
     if (mask.length < stride) mask = new Int32Array(stride);
+    // 群系气候与 key 并行记录：染色方块跨列合并时若气候不同，合并面会被插值成
+    // 「半边冷绿半边黄褐」的错误渐变色带，因此必须一并参与相等判定。
+    if (maskClimate.length < stride) maskClimate = new Int32Array(stride);
 
     for (let L = 0; L < dimD; L++) {
       mask.fill(0, 0, stride);
+      maskClimate.fill(0, 0, stride);
       for (let V = 0; V < dimV; V++) {
         const bv = vDir > 0 ? V : lastV - V;
         for (let U = 0; U < dimU; U++) {
@@ -717,6 +776,9 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
           const sky = cornerSky[0];
           const blk = cornerBlock[0];
           mask[V * dimU + U] = (id | (ao[0] << 16) | (sky << 18) | (blk << 22)) + 1;
+          const flags = flagsFor(def);
+          maskClimate[V * dimU + U] =
+            flags === FLAG_FOLIAGE ? packedClimateAt(src, bx, by, bz) : NEUTRAL_PACKED_CLIMATE;
         }
       }
 
@@ -728,14 +790,39 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
             U++;
             continue;
           }
+          const keyClim = maskClimate[V * dimU + U];
+          // 草侧 overlay 的边缘收缩在 shader 里按 tile 局部坐标（fract(vMapUv)）计算，
+          // 横向合并会把「块间缝」两侧的 U 位都藏进同一个 quad，外侧无草时整条边被误判为有邻接。
+          // 因此启用 overlay 的草侧面禁止横向扩宽（w=1），只允许竖向合并；
+          // 竖直方向不参与收缩，h>1 时 rect 掩码用 any 语义逐格统计左右邻居。
+          const wideAllowed = !(
+            needsGrassOverlay(src.def((key - 1) & 0xffff)) &&
+            face.axis !== 1 &&
+            hasOverlayTile(src)
+          );
           let w = 1;
-          while (U + w < dimU && mask[V * dimU + U + w] === key) w++;
+          while (
+            wideAllowed &&
+            U + w < dimU &&
+            mask[V * dimU + U + w] === key &&
+            maskClimate[V * dimU + U + w] === keyClim
+          )
+            w++;
           let h = 1;
           grow: while (V + h < dimV) {
-            for (let i = 0; i < w; i++) if (mask[(V + h) * dimU + U + i] !== key) break grow;
+            for (let i = 0; i < w; i++) {
+              if (mask[(V + h) * dimU + U + i] !== key || maskClimate[(V + h) * dimU + U + i] !== keyClim) {
+                break grow;
+              }
+            }
             h++;
           }
-          for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) mask[(V + j) * dimU + U + i] = 0;
+          for (let j = 0; j < h; j++) {
+            for (let i = 0; i < w; i++) {
+              mask[(V + j) * dimU + U + i] = 0;
+              maskClimate[(V + j) * dimU + U + i] = 0;
+            }
+          }
 
           const k = key - 1;
           const id = k & 0xffff;
@@ -758,6 +845,14 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
             baseZ = bz + oz;
           const bright = face.shade * AO_LEVELS[ao];
           const flags = flagsFor(def);
+          const climate = flags === FLAG_FOLIAGE ? keyClim : NEUTRAL_PACKED_CLIMATE;
+          // 合并矩形的草侧邻接位：与逐面同一套位序，一条边只要存在同类邻居就置位。
+          let adj = 0;
+          if (needsGrassOverlay(def) && face.axis !== 1 && hasOverlayTile(src)) {
+            adj =
+              (ADJ_FAMILY_GRASS_OVERLAY << ADJ_FAMILY_SHIFT) |
+              computeFaceEdgeMaskRect(src, def, face, bx, by, bz, w, h);
+          }
           for (let i = 0; i < 4; i++) {
             const c = face.corners[i];
             const ww = c[3] * w;
@@ -770,7 +865,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
             qb[i] = bright;
             qs[i] = 0;
           }
-          pushQuad(g, tile, false, quadSky, quadBlock, flags);
+          pushQuad(g, tile, false, quadSky, quadBlock, flags, climate, adj);
           out.stats.merged += w * h - 1;
           U += w;
         }

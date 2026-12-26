@@ -838,7 +838,8 @@ try {
       midProgress = st.progress;
       if (!sawMid) {
         sawMid = true;
-        barVisible = await page.$eval('.mining-bar', (el) => el.style.display !== 'none');
+        // P4-C 起 HUD 辅助绿条已移除：断言元素不存在，挖掘反馈只由 3D 裂痕承担。
+        barVisible = (await page.$('.mining-bar')) === null;
         await page.screenshot({ path: path.join(OUT, 'desktop-mining.png') });
       }
     }
@@ -864,7 +865,7 @@ try {
   await page.mouse.up({ button: 'left' });
   await sleep(250);
   ok('挖掘进度累积（非瞬间破坏）', sawMid, `progress=${midProgress}`);
-  ok('挖掘进度条可见', barVisible);
+  ok('挖掘辅助条已移除（仅保留 3D 裂痕反馈）', barVisible);
   if (brokenId !== 0) brokenId = await page.evaluate((c) => window.__mc.world.getBlock(c.x, c.y, c.z), mineCell);
   ok('生存模式按住可破坏方块', brokenId === 0, `block=${brokenId}`);
   // 可见掉落物有 1.2 格拾取半径与 0.4s 游戏时间的拾取延迟；石头在正前方 3 格，
@@ -1019,32 +1020,93 @@ try {
     `${samePlace.before}→${samePlace.after} cell=${samePlace.cell} want=${samePlace.torch}`,
   );
 
-  // ---- 伤害 / 死亡 / 重生 ----
+  // ---- 伤害 / 死亡 / 重生（默认 keepInventory=false：死亡掉物；开启后保留） ----
   await page.evaluate(() => window.__mc.survival.damage(6, '测试伤害'));
   await sleep(300);
   ok('受到伤害扣血', await page.evaluate(() => window.__mc.survival.health === 14));
   ok('受伤红屏触发', await page.$eval('.hurt-flash', (el) => el.classList.contains('go')));
-  await page.evaluate(() => {
-    const iv = setInterval(() => {
-      if (window.__mc.mode === 'dead') {
-        clearInterval(iv);
-        return;
-      }
-      window.__mc.survival.damage(30, '测试致死');
-    }, 120);
-    setTimeout(() => clearInterval(iv), 6000);
+
+  // 默认口径：keepInventory=false，且背包非空（初始 2 苹果 + 8 火把，这里再补 2 苹果做基准）
+  const deathSetup = await page.evaluate(() => {
+    const mc = window.__mc;
+    mc.survival.addDrop('apple', 2);
+    return { keep: mc.survival.keepInventory, inv: mc.survival.inventory.size, drops: mc.drops.items.length };
   });
+  ok('死亡保留物品默认关闭', deathSetup.keep === false, JSON.stringify(deathSetup));
+
+  const killPlayer = () =>
+    page.evaluate(() => {
+      const iv = setInterval(() => {
+        if (window.__mc.mode === 'dead') {
+          clearInterval(iv);
+          return;
+        }
+        window.__mc.survival.damage(30, '测试致死');
+      }, 120);
+      setTimeout(() => clearInterval(iv), 6000);
+    });
+
+  await killPlayer();
   await page.waitForFunction('window.__mc.mode === "dead"', { timeout: 6000 }).catch(() => {});
   ok('生命归零进入死亡状态', (await page.evaluate(() => window.__mc.mode)) === 'dead');
   ok('死亡界面显示', await page.$eval('.death-overlay', (el) => el.style.display !== 'none'));
   ok('死亡原因展示', (await page.$eval('.death-cause', (el) => el.textContent)).includes('测试致死'));
+
+  // 默认死亡：背包清空，内容物变成可见掉落物（丢失栈全部实体化）
+  const deathState = await page.evaluate(() => ({
+    inv: window.__mc.survival.inventory.size,
+    drops: window.__mc.drops.items.length,
+    dropped: window.__mc.drops.items.reduce((n, it) => n + it.count, 0),
+  }));
+  ok(
+    '默认死亡清空背包并生成掉落物',
+    deathState.inv === 0 && deathState.drops > 0 && deathState.dropped >= deathSetup.inv,
+    `${JSON.stringify(deathSetup)} → ${JSON.stringify(deathState)}`,
+  );
   await page.screenshot({ path: path.join(OUT, 'desktop-death.png') });
 
   await page.click('.death-actions .mc-btn-big');
+  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 10000 }).catch(() => {});
   await sleep(900);
   ok('点击重生回到游戏', (await page.evaluate(() => window.__mc.mode)) === 'playing');
   ok('重生后满血', await page.evaluate(() => window.__mc.survival.health === 20));
-  ok('重生后保留背包', (await page.evaluate(() => window.__mc.survival.inventory.size)) > 0);
+  ok('重生后掉落物仍在场（由自身生命周期管理）', (await page.evaluate(() => window.__mc.drops.items.length)) > 0);
+  // 补回初始口粮，避免后续进食用例把「背包被死亡清空」误判成进食失败
+  await page.evaluate(() => window.__mc.survival.addDrop('apple', 2));
+
+  // keepInventory=true：死亡保留背包（含刚补的 2 苹果 + 额外 3 个标记苹果）
+  const keepSetup = await page.evaluate(() => {
+    const mc = window.__mc;
+    mc.survival.keepInventory = true;
+    mc.survival.addDrop('apple', 3);
+    return {
+      keep: mc.survival.keepInventory,
+      apples: mc.survival.countKey('i:apple'),
+      inv: mc.survival.inventory.size,
+    };
+  });
+  await killPlayer();
+  await page.waitForFunction('window.__mc.mode === "dead"', { timeout: 6000 }).catch(() => {});
+  const keepDead = await page.evaluate(() => ({
+    apples: window.__mc.survival.countKey('i:apple'),
+    inv: window.__mc.survival.inventory.size,
+  }));
+  ok(
+    'keepInventory=true 死亡保留背包',
+    keepSetup.keep === true && keepDead.apples === keepSetup.apples && keepDead.inv === keepSetup.inv,
+    `${JSON.stringify(keepSetup)} → ${JSON.stringify(keepDead)}`,
+  );
+  await page.click('.death-actions .mc-btn-big');
+  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 10000 }).catch(() => {});
+  await sleep(900);
+  ok(
+    'keepInventory=true 重生后背包仍在',
+    (await page.evaluate(() => window.__mc.survival.countKey('i:apple'))) === keepSetup.apples,
+  );
+  // 恢复原版默认，避免把实验开关残留带进后续冒烟段
+  await page.evaluate(() => {
+    window.__mc.survival.keepInventory = false;
+  });
   ok('重生后清空饥饿压力', await page.evaluate(() => window.__mc.survival.hunger > 0));
 
   // ---- 进食 ----
@@ -1403,17 +1465,16 @@ try {
 
   ok('触控层显示', await mpage.$eval('.touch-ui', (el) => el.style.display !== 'none'));
   ok('虚拟摇杆存在', await mpage.$eval('.joy-zone', (el) => el.offsetWidth > 100));
-  ok('动作按钮 5 个', (await mpage.$$eval('.tbtn', (e) => e.length)) === 5);
+  ok('动作按钮 6 个（含 P5-2 格挡）', (await mpage.$$eval('.tbtn', (e) => e.length)) === 6);
   ok(
     '移动端渲染距离默认更低',
     await mpage.evaluate(() => window.__mc.chunks.renderDistance <= 4),
     `rd=${await mpage.evaluate(() => window.__mc.chunks.renderDistance)}`,
   );
-  ok('动态分辨率接口就绪', await mpage.evaluate(() => typeof window.__mc.engine.setQualityScale === 'function'));
   ok(
-    '移动端锁定像素比上限 1.5',
-    await mpage.evaluate(() => window.__mc.engine.basePixelRatio <= 1.5),
-    `dpr=${await mpage.evaluate(() => window.__mc.engine.basePixelRatio)}`,
+    '移动端锁定像素比上限 1.25',
+    await mpage.evaluate(() => window.__mc.engine.basePixelRatio <= 1.25),
+    `basePixelRatio=${await mpage.evaluate(() => window.__mc.engine.basePixelRatio)}`,
   );
 
   // BugFix：手机横竖屏轻点快捷栏槽位必须切换手持物（此前 pointer-events 穿透）

@@ -98,17 +98,18 @@ export const AIR: BlockId = 0;
  * 358 为「绘画台与画」的 `painting_table`，359~364 为「村民职业与工作站」
  * （`farmer_station` 359 … `cartographer_station` 364），365~376 为「动态海洋与更真实的岛屿」
  * （`wet_sand` 365 … `seashell` 376；原清单 `driftwood` 已在热带风光段注册，跳过，由 `seashell` 补齐），
- * 377 为「基础体验还原工程」的箱子 `chest` ——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 378（容量 65158）。
+ * 377 为「基础体验还原工程」的箱子 `chest`，378~379 为「附魔台与铁砧」的
+ * `enchanting_table` / `anvil` ——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 380（容量 65156）。
  */
-export const MOD_BLOCK_ID_START = 378;
+export const MOD_BLOCK_ID_START = 380;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（378~65535，共 65158 个） */
+/** mod 方块槽位总数（380~65535，共 65156 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -216,7 +217,7 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 378）起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 380）起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
@@ -1624,9 +1625,11 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     { top: 'farmer_station_top', bottom: 'station_base', side: 'farmer_station_side' },
     { id: 359, hardness: 2.5, sound: 'wood' },
   );
+  // 村民站的「铁砧」实为原版口径的锻造台（smithing table），改名避免与 P5-3 的真铁砧撞名；
+  // id 360 不变，只改显示名。真铁砧见本文件末尾 id 379。
   cube(
     'smith_station',
-    '铁砧',
+    '锻造台',
     { top: 'smith_station_top', bottom: 'station_base', side: 'smith_station_side' },
     { id: 360, hardness: 3.5, sound: 'stone', lightEmission: 13 },
   );
@@ -1727,5 +1730,27 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     '箱子',
     { top: 'chest_top', bottom: 'chest_top', side: 'chest_side' },
     { id: 377, hardness: 2, sound: 'wood' },
+  );
+
+  // ---- 附魔台与铁砧（1.6.11-alpha.1 P5-3，id 378~379 末位追加；mod 起点随后顺延到 380）----
+  // 附魔台：右键打开三选一附魔面板（青金石 + 经验等级消耗）；结果确定
+  // （world seed + 台坐标 + 累计操作序号，哈希抽取，无 Math.random）。
+  cube(
+    'enchanting_table',
+    '附魔台',
+    { top: 'enchanting_table_top', bottom: 'enchanting_table_side', side: 'enchanting_table_side' },
+    { id: 378, hardness: 5, sound: 'stone', drops: [{ name: 'self' }] },
+  );
+  // 铁砧：素材合并修理 + 附魔转移；经验成本含「重复使用惩罚」（每次操作累乘递增，封顶）。
+  cube(
+    'anvil',
+    '铁砧',
+    { top: 'anvil_top', bottom: 'anvil_base', side: 'anvil_side' },
+    {
+      id: 379,
+      hardness: 5,
+      sound: 'stone',
+      drops: [{ name: 'self' }],
+    },
   );
 }

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 2,
+  "root": {
+    "type": "selector",
+    "name": "fox_root",
+    "recheck": true,
+    "children": [
+      {
+        "type": "sequence",
+        "name": "wary_of_player",
+        "children": [
+          {
+            "type": "condition",
+            "name": "player_close",
+            "nodeType": "DistanceLt",
+            "target": "player",
+            "dist": 7,
+            "horizontal": true
+          },
+          {
+            "type": "action",
+            "name": "keep_away",
+            "nodeType": "FleeFrom",
+            "target": "player",
+            "speed": 1.7,
+            "minDist": 11
+          }
+        ]
+      },
+      {
+        "type": "action",
+        "name": "wander",
+        "nodeType": "Wander",
+        "speed": 1.3,
+        "idleMin": 1.5,
+        "idleMax": 3,
+        "walkMin": 2,
+        "walkMax": 4
+      }
+    ]
+  }
+}

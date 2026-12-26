@@ -4,6 +4,431 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [1.6.11] 本色工程 vanilla-max：渲染路径收敛与原版体验收口 - 2026-12-25
+
+> 单分支 14 个提交（af1111c..d3e4b4b，基于 origin/main cf908df），按 P1–P6 推进。目标：画面收敛为
+> 「唯一全分辨率直出」，并对齐原版 HUD / 战斗 / 附魔 / 结构 / 被动 AI 口径。红线：不改联机协议、
+> 不改既有方块 / 物品 id 与数值契约表（新增内容一律追加）；不新增依赖；不引入新的随机源
+> （无 `Math.random`）；`VERSION` / `RELEASE` 保持 `1.6.10-beta.2` / `v1` 不变，本条目为**未发布口径**的变更记录。
+
+### 破坏性变更（升级前必读）
+
+- **后处理链整体移除（P1）**：v1.6.4「流光」的 `postFx` 链删除，默认渲染回到恒直出（逐像素等同 v1.6.4 之前路径）。
+  用户影响：设置页「画面效果」预设与 URL `?post=` 覆盖失效；旧 localStorage 的 `postFx` 键被忽略（不回迁移）。详见下文 P1。
+- **画质档位 / SSAA / 动态分辨率撤销（P2）**：画面只有一种质量——设备原生 DPR 恒直出（移动端上限 1.25 / 桌面 2），
+  运行期不可改倍率。用户影响：设置页「画质」「动态分辨率」「帧目标」、CraftAPI `settings.quality()/setQuality()` 与
+  插件权限键 `settings:write` 的 `quality` 全部消失；低端设备失去运行时降档手段，性能只能依赖内部优化
+  （本期未做 governor 类兜底）。旧配置自然回退，无迁移映射。详见下文 P2。
+- **`keepInventory` 默认值 true→false（P5-1）**：默认死亡清空背包并掉落内容物，对齐原版 `/gamerule keepInventory`。
+  用户影响：升级后死亡会掉物（本地存档中显式开启过「死亡保留物品」的老配置仍被尊重）；可在设置页
+  「实验性内容 → 死亡保留物品」恢复旧行为。
+- **HUD 挖掘辅助绿条移除（P4-C）**：生存模式挖掘不再有准星 / HUD 进度条，只保留方块表面 3D 裂痕（阶段 0–9）
+  与音效 / 粒子反馈。用户影响：习惯看绿条判断进度的玩家需改看裂纹阶段；无机制数值变化。
+- **选项键自然失效**：`refinedShading`（P3）、`quality` / `dynamicResolution` / `frameTarget`（P2）、`postFx`（P1）
+  在旧 localStorage 中不再被白名单识别，忽略即可，不做迁移。
+
+#### P5-1 · keepInventory 默认值回归原版（死亡掉落口径）
+
+> vanilla-max 第五阶段（P5-1），仍不动联机协议 / 方块 id / 数值契约，不新增依赖。
+
+- **默认值 true→false**：`Options.keepInventory` 与 `SurvivalState.keepInventory` 默认均改为
+  false，对齐原版 `/gamerule keepInventory`——默认死亡清空背包并掉落内容物；
+  `loadOptions` / `normalizeOptions` 回退语义不变，已持久化的老配置（显式 true）仍被尊重。
+- **死亡掉落链路复核与补齐**：`survival:death` 的 `lost` 栈此前只有载荷、没有实体化消费者
+  （PR-3 设计在装配根重构时掉了线）。本次在组装根把丢失栈经 `DropManager.spawn` 变成可见
+  掉落物，位置散布复用既有确定性 `scatterOffset`（同 seed + source + index 恒同一组偏移，
+  无 `Math.random`）；重生不再无条件 `drops.clear()`，掉落物由自身生命周期管理。
+- **装备 / 经验现状**：甲槽与手持耐久在 `keepInventory=false` 时清空但不产生装备实体掉落；
+  经验不随死亡掉落或清零。两者为已知差距，列为后续候选，本期未新增机制。
+- **测试与文档**：`test/options-check.mjs` 改为验证「默认关闭 + 可开启」；`test/survival-smoke.mjs`
+  死亡段验证「默认死亡掉物、keepInventory=true 保留」两条路径；新增
+  `test/keep-inventory-default.test.ts` 直接锁定默认值与持久化回退语义；features 生存篇同步死亡口径。
+
+### 视觉与渲染
+
+#### P1 · 后处理链移除（v1.6.4「流光」）
+
+> 「本色工程 / vanilla-max」第一阶段，单 PR 范围：只拆后处理链，**不动画质档位系统**
+> （QualityMode / qualityGovernor / dynamicResolution 留待 P2），不动游戏机制 / 联机 /
+> 方块 id / 数值契约。默认渲染回到恒直出，逐像素等同 v1.6.4 之前的路径。
+
+- **模块与引擎**：删除 `src/gfx/postFx.ts`（EffectComposer / UnrealBloomPass / OutputPass /
+  GradePass / 电影级 pass，off / vanilla / vivid 三档与 mood 平滑）；`Engine` 摘除
+  `RenderPipeline` 分流与 `setPostFx` / `syncPostSize`，主循环恒为 `renderer.render(scene, camera)`。
+- **装配与选项**：`base.ts` / `ctx.ts` / `boot.ts` / `frame.ts` / `bootstrap/hud.ts` /
+  `session.ts` 的 postFx 接线全部摘除；`Options.postFx`、`POST_FX_PRESETS` / `isPostFxPreset`、
+  设置页「画面效果」循环行与 URL `?post=` 覆盖一并移除。CraftAPI 从未暴露 postFx；
+  `quality()` / `setQuality()` 服务画质档位，属 P2，原样保留。
+- **水面 / 天空联动归零**：`Sky.cinematicBlend` 及 vivid 混合路径移除；水面 `uVivid` 片元门控
+  （fresnel 反射 / 波光 / 泡沫 / 焦散）移除，chunkManager 只保留动态海洋顶点波形这套唯一实现；
+  `?water=legacy` 的 URL 解析暂留占位（P3 删除），不再产生分支。
+- **测试**：删除 `test/postFx-logic.test.ts` 与 `test:post-fx-logic` 脚本（verify / verify:node
+  同步摘除）；`test/visual-check.mjs` 移除后处理与 uVivid 断言段，其余断言逐条保留；
+  `test/experiment-post.mjs` 去掉切档轮次与 postFx 探针，保留 qScale / 噪声底门禁（供 P2 复用）。
+- **兼容与验证**：旧 localStorage 中的 `postFx` 键不再被白名单识别（忽略即可）；
+  画面指纹基准 `test/artifacts/quality-baseline.json` 不变（默认路径即原 off 直出）。
+
+#### P2 · 画质档位 / SSAA / 动态分辨率整体撤销
+
+> 同属「本色工程 / vanilla-max」，在 P1 基础上继续，仍不动游戏机制 / 联机 / 方块 id /
+> 数值契约 / PROTOCOL_VERSION / VERSION。画面只保留一种质量，默认即最高清晰度。
+
+- **撤销 SSAA 与运行时改倍率**：`AAMode` 收窄为 `off | msaa`（`AA_MODES` / URL 白名单同步），
+  删除 `SSAA_SCALE` / `MAX_PIXEL_RATIO` / `MIN_QUALITY_SCALE` / `MAX_QUALITY_SCALE`；
+  `Engine` 删除 `qualityScale` 字段、`setQualityScale()` 与 `applyPixelRatio()`，
+  `pixelRatio` 仅在构造时设为 `basePixelRatio`（设备原生 DPR，移动端上限 1.25 / 桌面 2），
+  运行期恒定；`EngineOptions.maxPixelRatio` 一并移除（`?perf=off` 的 DPR 覆盖随之撤销）。
+- **动态分辨率整链删除**：`src/gfx/qualityGovernor.ts` 全文件删除（含 `oceanFxLevel()`），
+  `frame.ts` 的每帧 governor 调度条目、`bootstrap/hud.ts` 的 `createApplyQuality`、
+  `session.ts` 启动推送与 CraftAPI 接线全部摘除；性能靠内部优化兜底（本期未做）。
+- **设置项移除**：`Options.quality` / `dynamicResolution`，以及仅服务 governor 预算的
+  `frameTarget`（含 `FrameTarget` / `isFrameTarget` / 设置页三行）；旧本地配置自然回退，
+  不做迁移映射。CraftAPI `settings.quality()` / `setQuality()` 与插件权限键 `settings:write`
+  的 `quality` 一并摘除。
+- **水面恒定最高表现**：chunkManager 删除 `uOceanQuality` 门控与 shader 内旧双正弦分支
+  （恒走完整多频浪形），Sky 的水下深度雾降档门控同时移除。
+- **测试与门禁**：删除 `test/quality-governor.test.ts`（随 test:vitest 全量收集自然消失，
+  verify 链无专项登记）；`visual-check` / `experiment-post` / `options-check` /
+  `options-persistence-check` / `survival-smoke` / `permission-table-check` 按新口径改写，
+  `services.test` 的引擎隐藏键断言移除已删写入口；bench 结果保留 `qualityScale` / `pixelRatio`
+  字段，前者恒为 1、后者取真实值（软件渲染下不再降档）。
+- **文档**：README / README_EN / ARCHITECTURE / TESTING / EXPERIMENTS / MOD-SYSTEM /
+  features 移动端篇同步为「唯一全分辨率直出」口径。
+
+#### P3 · 细腻着色移除与水面参数归零
+
+> vanilla-max 第三阶段，仍不动游戏机制 / 联机 / 方块 id / 数值契约 /
+> PROTOCOL_VERSION / VERSION，不新增任何后处理 / 调色 / 超采样。
+
+- **细腻着色整体删除**：`Options.refinedShading`（原默认开启）、设置页开发者组该行、
+  `onRefinedShading` 回调与 `injectLight()` 的屏幕空间法线太阳调制 GLSL（`uRefined` /
+  太阳方向 uniform 写入）全部移除；不透明 / 半透明通道回到「烘焙面明暗 × AO、昼夜天空光、
+  方块光」的均匀光照。旧 localStorage 中的 `refinedShading` 键自然失效（不回迁移）。
+  注：旧接线仅在切换 / 重置 / 导入时写 `uRefined`，冷启动未把默认值下发（shader 初始 0），
+  故移除前默认截图本就几乎无该效果，A/B 未见可测差异（详见 ARCHITECTURE §8.14.1）。
+- **`?water=legacy` 彻底删除**：`LaunchState.legacyWater` 字段与 URL 解析删除，只留一套
+  水面实现；顺带清掉因此失去消费者的 `waterUniforms.uSunDir / uSunColor / uSkyColor`
+  与 session 每帧写入（含 `sky.sunDirection` 的共享向量调用），水面 uniform 只剩
+  `uTide / uWaveAmp / uCurrentDir`。
+- **天色 / 雾确认**：cinematicBlend（P1）与深度雾 A5 降档门控（P2）均已无残留路径，
+  基础表现即唯一实现；未做新的调色。`?perf=off` 经核查只控制内部优化开关
+  （D1 预算 / 驻留、D4 节流），从不引用水面 legacy 分支。
+- **文档**：ARCHITECTURE 新增 §8.14.1 并更新 §8.11；TESTING / RUNBOOK 改为当前口径；
+  EXPERIMENTS §12 与 plans/2026-12-05-post-fx.md 仅加归档加注，历史正文不改。
+
+#### P4-B · 实体姿态状态机（攻击 / 受击 / 在岗替代整体缩放）
+
+> vanilla-max 第四阶段表现块：把「受击 = 整体缩放 1.14」的单一表现拆成分状态的程序化姿态。
+> 不动游戏机制 / 联机协议 / 方块 id / 数值契约，不引入随机源。
+
+- **状态机**：新增 `src/entity/posture.ts`（确定性 dt 积分包络，全文件无 `Math.random`），状态
+  `idle / move / attack / hurt / work`，优先级固定 `受击 > 攻击 > 在岗 > 移动 > 待机`；攻击包络 0.5s
+  （前摇 40% / 挥击 25% / 回位 35%），受击 0.35s，包络端点速度连续（smoothstep）不抽帧。
+- **接入方式**：模型层以「叠加层」接入——先跑既有腿摆动画，再按姿态叠加 limb 变换；`animate` 增加第四参
+  且向后兼容，29 种模型 builder 叠加姿态；未接入的 builder 完全不受影响（回落原有腿摆）。
+- **移除项**：受击 1.14 整体缩放路径删除，`terrain-system` 旧断言按新契约更新。
+- **测试**：新增 `test/entity-posture.test.ts`（状态优先级 / 包络边界 / 确定性 / 模型叠加与回落）。
+
+#### P4-D · 植被染色改为群系色图采样（温度 × 湿度）
+
+> vanilla-max 第四阶段渲染块，单 PR 范围：只换植被取色来源与承载通道，不动游戏机制 /
+> 联机协议 / 方块 id / 后处理（P1~P3 已移除）/ 数值契约，不新增依赖。
+
+- **色图单一真源**：新增 `src/world/foliageColormap.ts`，3×3 锚点（温度 0/.5/1 ×
+  湿度 0/.5/1）双线性插值——冷 → 深绿、干热 → 黄褐、湿热 → 浓绿，形态参照
+  Minecraft Wiki foliage colormap（数值为本项目自定乘数，不引入原版像素表）。
+  shader GLSL 由同一张锚点表生成，TS 采样与 GPU 取色不会漂移；旧的世界坐标值噪声
+  染色整段删除。
+- **数据通路**：顶点布局追加 `aClimate(1)`，8 位温度 + 8 位湿度打包进一个 float
+  （`(t8 << 8) | h8`），每顶点 44 B → 48 B（+9%）；气候来自生成器
+  `columnInfo(x, z)`，经 `buildMeshSnapshot` 的 `climate` 缓冲（W×W 列 × 2 字节）
+  随快照转移 / 回收，主线程直读路径复用同一能力。
+- **兜底与合并**：自定义生成器无 `columnInfo` / 查询失败时回退色图中心中性气候
+  （确定性、无噪点），由 mesher 统一处理；Greedy 把 `aClimate` 纳入相等判定
+  （`maskClimate`），相邻但气候不同的植被面不合并，杜绝「半冷半暖」错误渐变，
+  fixture 实测 opaque 顶点 133908 → 134812（+0.7%）。
+- **测试**：新增 `test/foliage-colormap.test.ts`（锚点 / 极端气候语义、打包往返、
+  顶点通道存在性与值域、同 seed 逐字节确定性、快照与 `columnInfo` 一致性）；
+  `mesher-hotspot` 顶点基线按上述合并口径更新，wire format 与 typed-array 回归
+  同步加入 `climate` 通道。
+- **画质复核**：同一世界、冻结水面 / 风场 / 星相并关闭云层后双构建同态抓帧，像素级
+  最大通道差 237（昼，叶簇与天空交界；同态噪声底平均 |Δ| < 0.01）；>8 通道差像素
+  仅 0.07% 且集中在植被团块，三帧整帧亮度带符号偏移 -0.09 / -0.04 / -0.05，
+  无全局色偏或闪烁。
+- **文档**：ARCHITECTURE §8.3.2 / §8.4 同步 12 float / 48 B 布局与色图说明。
+
+#### P4-E · 邻接位通道与玻璃去边框
+
+> vanilla-max 第四阶段渲染块，单 PR 范围：新增顶点邻接位通道并用于相邻玻璃不画边框；
+> 不动游戏机制 / 联机协议 / 方块 id / 后处理 / 透明排序，不引入随机源，不新增依赖。
+> 草侧 overlay 属下一阶段，本阶段只预留族位接口（低 4 位通用、高 4 位保留 ≥1）。
+
+- **邻接位布局**：`aAdj` 每顶点 1 字节，低 4 位对应所在面四边的同类邻居
+  （`U0/U1/V0/V1`，与 tile 局部 UV 对齐），高 4 位为族选择子（0 = 通用边邻接，
+  `1..15` 预留给草侧 overlay 等后续族）。只查面内切向邻居，跨 section 由快照 1 格 halo 保证，
+  越界按空气处理（保守保留边框）。仅 `needsAdjacency(def)`（当前仅玻璃）参与计算，
+  冷路径少量 `getId`，不进入 Greedy 热循环。
+- **通道贯穿**：`mesher` 逐顶点写（同 quad 四顶点同值）→ `GeoArrays.adj` /
+  `PackedGeo.adj: Uint8Array` → `packMesh` transfer → Worker 原样回传 → `buildGeo`
+  声明 `aAdj` → shader `attribute float aAdj`；WebGL 无符号字节属性收到 0..255。
+  顶点带宽 52 B → 53 B（+1.9%），quad 数与顶点总数不变。
+- **玻璃去边框**：选 shader 方案——透明材质在 `fract(vMapUv)` 的 tile 局部坐标里把
+  对应边 1px 边框像素 alpha 清零（`borderAdjacency.ts`）；相比「多画无边框变体 + 邻接选 tile」
+  不多占图集 / 不需要第二套 tile 起点选择，且玻璃不合并、排序 / `depthWrite:false` /
+  DoubleSide 行为完全不变；内部玻璃-玻璃面仍由既有 `faceVisible` 剔除，互不重复。
+- **测试**：新增 `test/mesher-adjacency.test.ts`（35 项断言，含真实 seed 2026 两次哈希一致）
+  与浏览器冒烟 `test/glass-adjacency-smoke.mjs`（`aAdj` 到达几何、非零位、值域、
+  无运行时报错）；`mesher-hotspot` 顶点基线 134812 / 0 / 552 / 7832 不变（仅 wire 格式加 `adj`）。
+- **画质 / 性能**：三帧 meanLum 与改动前备份相邻（详见验收记录），仅玻璃区域差异，
+  无全局色偏；bench p95 对照未显著劣化。
+- **文档**：ARCHITECTURE §8.3.2 / §8.4 补邻接通道与玻璃去边框取舍；TESTING 更新 hotspot 口径并登记两项新测试。
+
+#### P4-F · 草方块侧面 overlay（启用 aAdj 族位）
+
+> vanilla-max 第四阶段渲染块，单 PR 范围：实现草侧 overlay 并启用 P4-E 预留的 aAdj 族 1；
+> 不动游戏机制 / 联机协议 / 方块 id / 后处理 / 透明排序，不引入随机源，不新增依赖。
+
+- **贴图**：内置自绘 `grass_side_overlay`（绿顶带向下渐隐入泥土边缘，atlas 固定 tile）；
+  材质包策略从 IGNORED 改为别名 `grass_block_side_overlay -> grass_side_overlay`，
+  原版资源包可覆盖该 tile；内置 tile 总数 508→509（mod 基线 544→545）。
+- **数据通路**：复用 `aAdj` 高 4 位族选择子，族 1 = 草侧 overlay，低 4 位沿用四边同类邻居位；
+  overlay UV 走 shader uniform `uGrassOverlayUv`（固定 tile），**顶点布局不变，仍 53 B/顶点**，
+  带宽增量只有冷路径的 `getId`/`def` 与族判定。对比「扩展 tile 字段 +8 B/顶点」与
+  「族位再背第二个 tile（位数不够）」均否决。
+- **邻接规则**：U 边有同类（草）邻居则该边 overlay 不内缩，否则在 tile 局部坐标做 ~2px
+  smoothstep 收缩；V 边恒满。合并矩形按 any 语义逐格统计；由于收缩量按 `fract(vMapUv)`
+  计算，横向合并会把块间缝两侧的 U 位藏进同一 quad 导致误判，故启用 overlay 时草侧
+  **禁止横向扩宽（w=1），只允许竖向合并**（`computeFaceEdgeMaskRect`）。
+- **渲染关系**：overlay 与基础面共用同一块不透明 quad，在 `color_fragment` 处逐片元
+  `mix(base, overlay.rgb, overlay.a * fU0 * fU1)` 合成，合成点在光照 / 植被染色之前，
+  灰度 overlay 由既有 saturation-mask 群系色图自动上色；无第二几何 / 第二 pass，
+  **无 z-fight、无透明排序影响、depthWrite 不变**。
+- **兜底**：旧配置缺 overlay tile（`ZERO_UV`）或快照越界返回空气 → mesher 整族不写
+  （`aAdj=0`），shader 对族 != 1 无操作，退回改动前 `grass_side` 观感，不报错不发黑。
+- **测试**：新增 `test/mesher-grass-overlay.test.ts`（35 项：rect 位序 / any 语义、
+  逐面族 1 分布 `{族:2, 族|U0:2, 族|U1:2}`、贪心竖向 rect 与横排禁宽、packMesh 往返、
+  真实种子哈希一致、缺 tile 兜底、带宽口径）与浏览器冒烟 `test/grass-overlay-smoke.mjs`
+  （`npm run test:grass-overlay`：三组样本、族 1 到达几何、相邻位非零、值域 [0,31]、
+  无运行时报错）；`glass-adjacency-smoke` 值域同步放宽到 [0,31]。
+- **性能**：帧指纹三帧 meanLum Δ = -0.031 / +0.009 / +0.005，网格最大 |Δ| 2.23 / 1.66 / 0.70，
+  |Δ|>4 的网格为 0（差异只在草侧区域）；bench p95 warmup 183.3→166.6、idle 199.9→166.7、
+  walk 200→200、look 300→300.1 ms，无显著劣化。合成极端用例（16×16 纯草平台）
+  mesher 0.95→1.05 ms/段（+8.4%）、顶点 24→264（禁横向合并的代价），
+  混合地形 hotspot 基线 134812 / 0 / 552 / 7832 不变（fixture 区域无暴露草侧面）。
+- **文档**：ARCHITECTURE §8.3.2 补 P4-F 段落（族语义表 / 合并约束 / 兜底）；
+  TESTING 登记两项新测试；MOD-SYSTEM 图集占用 545。
+
+### HUD 与 UI
+
+#### P4-A · HUD 原版布局（hearts 居左 / 鸡腿居右夹快捷栏 / 护甲图标排）
+
+> vanilla-max 第四阶段 UI 块：仅作用于 `.vanilla-ui` 主题，现代主题保持现状；不动游戏机制 /
+> 联机协议 / 方块 id / 数值契约。
+
+- **布局**：hearts 位于快捷栏左侧、hunger 位于右侧夹住快捷栏；护甲改为 hearts 上方的胸甲图标行，
+  氧气泡居中于 heart 行上方，温暖指示叠在气泡之上。几何全部由槽位 / 状态图标尺寸推导，断点只改变量。
+- **移动端**：触屏 landscape 回退为居中横排，避免与虚拟摇杆重叠。
+- **面板收口**：空甲占位对比度、经验条间距调整；护甲行沿用 PanelHost 展示层，甲槽状态仍来自 `EquipmentState`。
+- **测试**：新增 `test/hud-layout.test.mjs`（P4-A 28 项，P4-C 收尾后共 30 项全部通过）。
+
+#### P4-C · vanillaUI 扩面与 HUD 收尾
+
+> vanilla-max 第四阶段 UI 块：把原版主题覆盖到更多界面，并删除挖掘辅助绿条。不动游戏机制 /
+> 联机协议 / 方块 id / 数值契约。
+
+- **覆盖扩面**：`vanilla-ui.css` 扩至方块库 / JEI / 联机面板 / 护甲行 / 交易 chip / 日志 / 营火提示 /
+  旋转引导 gate；清理 `styles.css` / `ui-polish.css` 中已无消费者的规则。
+- **删挖掘辅助绿条**：生存模式 HUD 不再绘制挖掘进度绿条（含准星处），只保留方块表面 3D 裂痕
+  （0–9 阶段）、音效与粒子；`visual-check` N3 与 `survival-smoke` 同步改为「元素不存在」语义。
+- **压测收口**：横屏 hearts 与摇杆水平净空 ≥40px、hunger 与动作按钮簇左缘净空 ≥6px 纳入 `hud-layout` 断言。
+- **测试**：`test/hud-layout.test.mjs` 增至 30 项；`test/visual-check.mjs` / `test/survival-smoke.mjs` 按新语义更新。
+
+### 战斗与装备
+
+#### P5-2 · 横扫几何与格挡基础动作
+
+> vanilla-max 第五阶段第二块：补齐横扫命中框架与举盾格挡基础动作，为 P5-5 / P5-6 的收紧与附魔接线打底。
+> 不动联机协议 / 既有 id / 数值契约表（新增字段一律追加）。
+
+- **横扫**：`combatRules` 新增 `sweepTargets` / `sweepDamage` / `sweepProbesOf`——以主目标为中心，水平半径
+  `COMBAT.sweepRadius=2.5`、竖直容差 `sweepVertical=1.5`、玩家面向前半球（`sweepArcCos=0`），排除主目标、
+  按 id 去重；伤害按既有 `sweepMultiplier`（0 / 0.5 / 0.65 / 0.75）结算。
+- **格挡**：新增 `blockRules.BlockGuard` 纯逻辑状态机并接入 Player——抬起 `blockRaiseTime=0.25s`，正面 ±90°
+  （`blockArcCos=0`）来袭按 `blockReduction=1.0` 全额削减，举盾移动减速 `blockMoveScale=0.5`；松手立即收盾，
+  `resolve()` 返回 `{blocked, amount}`；反馈沿用既有叮声 / 粒子 / 震屏。
+- **输入**：键盘 `KeyR`（可重绑定、实时读取）+ 移动端按住按钮（手柄预留未映射）；`hurtPlayer` 起携带攻击者坐标。
+- **当批简化（后续已收紧）**：该版本允许无盾举盾、横扫之刃尚无附魔来源，分别由 P5-5（必须持盾）与
+  P5-6（`resolveSweepLevel` + `effectTierOf` 接线）收口。
+- **测试**：`test/combat.test.ts` 扩展至 17 项（几何边界 / 去重 / 格挡抬起与正面判定 / 数值来源锁定）。
+
+#### P5-5 · 盾牌物品与格挡门槛收紧
+
+> vanilla-max 第五阶段第五块：实装可制作 / 可修复的盾牌，并把格挡从「任意手持物均可」
+> 收紧为「必须持盾」。不动联机协议与既有方块 id；新**物品**沿用既有 `item:shield`
+> 字符串账本（EQUIPMENT 追加，自动注册进 ITEMS / 创造模式 / 手持渲染），不占数字方块 id；
+> 不新增依赖，全程无 `Math.random`。
+
+- **物品与贴图**：`EQUIPMENT.shield` 末位追加（kind `shield`、材质 iron、耐久 336），
+  经既有 `EQUIP_ITEMS` 自动注册为物品并进创造模式物品栏；自绘 1 张 16×16 tile
+  （木板面 + 铁边 + 中央圆凸），图集内置 507→508。
+- **配方与修复**：追加原版造型配方（`PPP/PIP/ ␣␣␣P`，P = 任一种木板，I = 铁锭）；
+  铁砧按既有「铁→铁锭」材料表可修，耐久随存档序列化（`i:shield`）。
+- **格挡收紧**：`BlockGuard` 仅在持盾且未被破防时有效（新增 `setShieldEquipped` /
+  `disable` / `disabledRemainingTime`）；Player 每帧用主手栈判定，移动端按钮同步置灰。
+- **耐久消耗**：成功格挡扣 1 点（`COMBAT.blockCost`），耗尽走既有 `equipment:broken`
+  → 生存模式移除 1 面盾并 toast「盾牌已损坏」+ 震动反馈；创造模式不消耗（等同无限盾）；
+  每次格挡保留既有叮声 / 粒子 / 屏幕震动。
+- **斧类破防**：持斧攻击触发 5 秒无法格挡（`COMBAT.blockDisableTime`）；联机仅宿主侧生效
+  （DAMAGE 帧无 toolId，协议不改，访客被破防由宿主仲裁呈现）。
+- **横扫之刃接口**：`sweepDamage` 新增 `resolveSweepLevel(base, enchant)`，Player 经 P5-6 统一口径
+  `effectTierOf(state, 'i:<toolId>', 'sweeping_edge')` 读取；附魔行以末位追加方式写入，不回退对方改动。
+- **测试与文档**：新增 `test/shield.test.ts`（物品注册 / 配方匹配 / 持盾才可格挡 /
+  破防计时 / 耐久耗尽移除 / 横扫等级归一）；`crafting.test` 装备配方数 50→51；
+  `bronze-age`/`farmers-delight`/`profession` 的 `tileCount` 507→508；MOD-SYSTEM /
+  mod-schema 基线 543→544（内置 508 + 插件植物 36）。
+
+### 附魔与经验
+
+#### P5-3 · 附魔台与铁砧（经验获取 → 消费闭环）
+
+> vanilla-max 第五阶段第三块，单 PR 范围：只加两个功能方块与对应面板 / 结算接线，
+> 不动联机协议 / 数值契约；新方块 id **只追加**（附魔台 378 / 铁砧 379），
+> mod 起点顺延到 380；不新增依赖，UI 沿用既有 vanillaUI 风格并支持移动端。
+
+- **方块与贴图**：`enchanting_table`（id 378）、`anvil`（id 379）末位追加注册，
+  `MOD_BLOCK_ID_START` 378→380（容量 65156）；图集自绘 5 张 tile
+  （附魔台顶 / 侧 + 铁砧底 / 侧 / 顶，内置 502→507）。两者进创造模式方块库。
+- **附魔台**：右键开三选一面板，消耗 1 / 2 / 3 个青金石与等量经验等级；
+  锋利 V（剑）/ 效率 V（镐·斧·锹）/ 保护 IV（盔甲）/ 耐久 III（全部装备）。
+  结果确定性由「世界种子 + 台坐标 + 玩家 key + 尝试序号 + 物品」经 `villageHash` 得出，
+  无 `Math.random`；「换一批」递增尝试序号（计数随存档持久化）。
+- **效果接线**：经扩展点接入既有结算——`player:attack` 锋利每级 +1 起每级 +0.5、
+  `player:mining` 效率按 `1/(1+L)` 缩短耗时、`combat:damage-incoming` 保护按已穿甲
+  每级减伤 4%（80% 封顶）、`player:used-tool` 耐久按 `L/(L+1)` 概率豁免并置
+  `skipDurability` 让 core:tools 跳过本次扣除。
+- **铁砧**：左目标右材料；同名装备合并（耐久相加 + 12% 上限奖励、附魔逐项取最大），
+  修理恢复 25% 上限耐久（项目内近似材料表：木→木棍 / 石→圆石 / 铁→铁锭 / 金→金锭 /
+  钻石→钻石 / 皮革→皮革 / 铜→铜锭 / 青铜→青铜锭）。成本 = 基础 1（修理）或
+  2 + 结果附魔总等级（合并）+ 重复使用惩罚 `2^n-1`（封顶 31），超过 **39 级**显示
+  「过于昂贵」。
+- **状态与面板**：附魔 / 铁砧次数 / 豁免掷点计数随 `SaveData.plugins['core:enchanting']`
+  持久化；装备损坏清同 id 记录避免新装备继承；台面物品在关闭 / 死亡时退回背包（简化：无方块实体）。
+  新增 `SurvivalState.spendLevels(n)` 消费口径（事件 gained 为负、leveledUp=false）。
+- **已知简化**：不扫描书架（三档门槛固定 1 / 15 / 30）；附魔种类 / 等级由哈希直接决定，
+  未做原版权重枚举；玩家 key 当前统一 `'local'`（架构暂无全局 selfId，维度保留在哈希中）；
+  修理材料用近似表而非原版材质材料。
+- **测试与文档**：新增 `test/enchanting.test.ts`（19 项：同输入一致 / 异种子·玩家·坐标·
+  尝试序号差异 / 档位与青金石 / 修理合并成本递增与 39 封顶 / spendLevels / 存档往返），
+  登记进 test-suites 与 verify 链；README(+EN) / AGENTS / features / ARCHITECTURE /
+  TESTING / MOD-SYSTEM 同步数量与 id 段，check-docs 期望值一并更新。
+
+#### P5-6 · 附魔效果接入结算（wiki 数值锚点收口）
+
+> vanilla-max 第五阶段第六块：P5-3 已把四个扩展点注册好，本块核实生效路径并把数值校准到
+> Minecraft Wiki，补齐读取接口与边界用例。不动联机协议 / 既有方块与物品 id / 数值契约结构；
+> 不新增依赖；新增数值一律走确定性哈希口径（无新增随机源）。
+
+- **效果读取接口**：`src/player/enchanting.ts` 新增统一口径——`effectLevel(map, id)` /
+  `effectTierOf(source, itemKey, id)`。字段名即 `EnchantMap` 的键（现有 `sharpness` /
+  `efficiency` / `protection` / `unbreaking`，P5-5 的 `sweeping_edge` 直接沿用），状态经
+  `EnchantState.enchantMap('i:<itemId>')` 读取，缺失 / 非法 / 非正数一律归一到 0
+  （无附魔 = 原值）。供结算路径与其他插件复用。
+- **锋利**：仅剑生效，额外近战伤害 `0.5×(L+1)`（wiki「Sharpness」Java 式：I~V = 1 / 1.5 /
+  2 / 2.5 / 3）；错工具 / 徒手无加成。
+- **效率**：替换 P5-3 的 `time/(1+L)` 线性简化为 wiki「Efficiency」口径——仅当工具类别与
+  方块材质匹配（`blockToolRule`）时生效，有效挖掘速度 = 工具基础倍率 + `(1+L²)`
+  （附加 2 / 5 / 10 / 17 / 26）；错工具 / 徒手方块保持原耗时。
+- **保护**：四甲片保护等级求和为 EPF，每点减伤 4%、总 EPF 上限 20（80%）（wiki「Protection」），
+  在 core:armor 护甲点数减伤之后再乘算；仍只对 attack / explosion 生效（沿用项目白名单）。
+- **耐久**：沿用 P5-3 确定性掷点（`unbreakingRoll(seed, playerKey, key, rolls)`，rolls 随存档
+  持久化），豁免概率统一为 `L/(L+1)`（wiki「Unbreaking」工具 / 武器口径）；core:tools 据
+  `skipDurability` 跳过本次扣除。
+- **未完成（待拍板）**：箭矢伤害加成。wiki 中 Sharpness 不作用于弓，远程伤害附魔是 Power；
+  本项目弓是普通物品（不在 EQUIPMENT）、没有可附魔的远程武器，接入需新增 Power / 把弓纳入
+  装备表，触及物品 / 图鉴 / 配方与附魔池，成本超出本批范围，已在 features / ARCHITECTURE 标注。
+- **测试与文档**：新增 `test/enchanting-effects.test.ts`（18 项）：四条公式边界、效果读取接口、
+  锋利 / 效率 / 保护 / 耐久的管道用例（含无附魔 = 原值、错工具不加速、EPF 叠加、确定性豁免
+  逐次核对与存档往返）；features 生存篇 / ARCHITECTURE / MOD-SYSTEM 同步读取口径与公式出处。
+
+### 世界与结构
+
+#### P5-4 · 结构战利品箱（确定性 loot）
+
+> vanilla-max 第五阶段第四块：为六种固定结构配置箱锚点与按结构类型分池的初始战利品。
+> 不动联机协议 / 既有方块 id / 数值契约；不新增依赖，也不新增方块（箱子沿用 id 377）。
+
+- **选点**：地牢 / 沉船 / 海底遗迹 / 火山岛遗迹 / 荒芜遗迹 / 青铜遗迹各 1 只箱，
+  锚点取模板内空气格（脚下有支撑）；在既有放置流程末端挂点写入，不改布局，也不给旋转的村庄小屋放箱。
+- **战利品池**：按结构分池且池间材料不重叠；每箱 2~4 组，每组数量落在条目区间内。
+  数值参考 Minecraft Wiki 的地牢 / 沉船 / 海底废墟等结构战利品表做合理近似，并按本工程物品表裁剪
+  （如地牢的小麦种子·煤·红石·铁锭·金锭·钻石；沉船的线·火药·羽毛·鳕鱼·鲑鱼·皮革），
+  未复刻原版幸运 / 附魔 / 稀有特殊条目。
+- **确定性**：由 `villageHash(seed, 箱世界坐标, 池 salt)` 驱动堆数、条目与数量；
+  同 seed 同结构两次生成逐项一致，全程无 `Math.random`。
+- **接入与防刷**：`chunk:generated` 扫描播种 + 开箱兜底补种（幂等）；
+  玩家编辑差分 / 非结构锚点 / 已播种三道守卫；箱子存档新增可选 `seeded` 标记，
+  拿空后读档不会重刷（旧档缺字段仍兼容）。
+- **测试与文档**：新增 `test/structure-loot.test.ts` 10 项（锚点支撑 / 池不重叠与数量边界 /
+  确定性 / 空池兜底 / 播种守卫与读档防刷 / 固定 seed 生成枚举复跑一致），
+  登记进 test-suites、verify 链与 CI 阶段 5；features 生存篇「箱子储物」与 TESTING / README 同步。
+
+### AI
+
+#### P5-7 · 被动生物行为树补齐（牛 / 鸡 / 兔 / 马 / 羊驼 / 狐狸 / 麋鹿 / 野牛）
+
+> vanilla-max 第五阶段第七块：为仅剩硬编码漫步的 8 种被动生物补行为树，只用现有 action /
+> condition 原语，不新增依赖、不动联机协议 / 方块与物品 id / 数值契约表。
+
+- **树设计**：八份新增 JSON（schemaVersion 2，纯 root 树）统一骨架为
+  「selector(recheck) → [受击逃开守卫（HealthPctLt + DistanceLt(player) → FleeFrom）、
+randomSelector(Wander, EatGrass)]」，速度沿用 `core/tuning.ts`；走停与觅食每 tick 经
+  `ctx.rng('randomSelector')` 重排，不接目标层（目标层存在粘滞，白天切不进觅食，详见 ARCHITECTURE §8.15）。
+- **行为差异**：狐狸反向——玩家靠近即 `FleeFrom` 远离、否则游走；麋鹿 / 野牛只有走停 + 觅食，
+  受击逃跑与愤怒反击仍由实体层既有 `fleeTimer` / `angerTimer` 接管；「受击后逃开」是距离界守卫
+  （拉开到 minDist 自动失效），非计时器，未新增原语。
+- **兼容与性能**：未挂 AI 的实体保留实体层硬编码漫步兜底；实测 60 个新被动树实体同屏单帧
+  ≈ 0.1 ms（min-of-5），约 1.7 µs / 实体 / tick，远低于 2 ms AI 预算。
+- **测试与文档**：新增 `test/passive-behaviors.test.ts`（17 项）：加载与原语白名单、同种子两次
+  运行逐帧序列一致（确定性）、受击逃开 / 狐怕人 / 啄食语义、回落兼容与改动文件无 `Math.random`；
+  mob / ai / feel / ranged 等既有套件全绿；ARCHITECTURE §8.15 同步行为树清单与要点。
+
+### 性能账本
+
+> 口径：以下为各阶段提交记录的实测值，P6 末次采集见下。bench p95 在 SwiftShader 软件渲染下跨采集波动较大，
+> 只作量级参考，不作严格回归结论。
+
+| 项目         | 改动            | 实测                                                                                                     |
+| ------------ | --------------- | -------------------------------------------------------------------------------------------------------- |
+| 顶点布局     | P4-D `aClimate` | 44 → 48 B / 顶点（+9%）；fixture opaque 顶点 133908 → 134812（+0.7%）                                    |
+| 顶点布局     | P4-E `aAdj`     | 52 → 53 B / 顶点（+1.9%），quad / 顶点总数不变；hotspot 基线 134812 / 0 / 552 / 7832 不变                |
+| 草侧 overlay | P4-F 族位复用   | 顶点布局仍 53 B；极端 16×16 纯草平台 mesher 0.95 → 1.05 ms/段（+8.4%）、顶点 24 → 264；混合 hotspot 不变 |
+| bench p95    | P4-F 相邻对照   | warmup 183.3 → 166.6、idle 199.9 → 166.7、walk 200 → 200、look 300 → 300.1 ms                            |
+| AI 开销      | P5-7            | 60 个新被动树实体同屏 ≈ 0.1 ms/帧（min-of-5，约 1.7 µs / 实体 / tick，预算 2 ms）                        |
+
+**P6 末次帧指纹**（2026-12-26T08:15:59Z，seed 2026，SwiftShader）：三帧整帧 meanLum
+day 88.576 / dusk 65.562 / night 16.557；bench p95 warmup / idle / walk / look =
+200 / 316.7 / 300 / 300 ms。与 P0 归档（2026-12-25T11:08Z，meanLum 88.511 / 65.315 / 16.735，
+p95 283.3 / 300 / 383.3 / 350 ms）相比，整帧均值差 +0.065 / +0.247 / -0.178，亮度带无可见漂移。
+
+网格级差异不能按长间隔直接下结论：同构建相邻两次采集（噪声底）在 1.5 容差下仍有 52 / 51 / 40 格超差、
+maxΔ 11.37 / 8.32 / 13.66；P0 长间隔为 76 / 92 / 61 格、maxΔ 21.46 / 22.28 / 9.06。即网格级超差被采集
+相位 / 采样噪声主导，**只有相邻采集才严格可比**，本次不据此判定劣化或改进；p95 同理（复采为
+116.7 / 166.8 / 266.6 / 300 ms），仅记录不改结论。
+
+### 已知简化
+
+- **死亡掉落（P5-1）**：甲槽装备与手持耐久在 `keepInventory=false` 时清空但不产生装备实体掉落；经验不随死亡掉落或清零。
+- **附魔台（P5-3）**：不扫描书架（三档门槛固定 1 / 15 / 30）；附魔种类 / 等级由哈希直接决定，未做原版权重枚举；
+  玩家 key 统一 `'local'`（架构暂无全局 selfId）；修理材料用项目内近似表；台面物品关闭 / 死亡退回背包（无方块实体）。
+- **铁砧（P5-3）**：合并 / 修理成本为项目内近似公式；单次超过 39 级显示「过于昂贵」。
+- **结构战利品（P5-4）**：六种固定结构各 1 箱；池按 wiki 近似裁剪，未复刻原版幸运 / 附魔 / 稀有特殊条目。
+- **盾牌 / 格挡（P5-5）**：联机斧类破防仅宿主侧生效（DAMAGE 帧无 toolId，协议不改）；创造模式不消耗耐久。
+- **附魔效果（P5-6）**：弓不在 EQUIPMENT、无可附魔远程武器，Power / 箭矢加成未接入；保护仍只对 attack /
+  explosion 生效（沿用项目白名单）。
+- **被动 AI（P5-7）**：未接目标层（避免粘滞）；受击逃开为距离界守卫而非计时器；未挂 AI 的实体保留实体层硬编码漫步兜底。
+- **性能兜底（P2）**：撤销动态分辨率后未补 governor 类运行时降档，性能靠内部优化；本期未做新的兜底机制。
+- **全局**：所有新增内容不使用 `Math.random`，随机性一律来自既有确定性哈希 / 种子口径。
+
 ## [1.6.10-beta.2] 动态海洋 · 基础体验 · 联机 QoS · 文档重构（本轮最终版） - 2026-12-20
 
 > 里程碑集成版：把 1.6.10-alpha.2 之后并行推进的五条线合并进主线——联机 MP-NG（#115）、

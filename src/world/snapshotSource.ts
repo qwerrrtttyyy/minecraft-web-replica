@@ -68,6 +68,21 @@ export class SnapshotMeshSource implements MeshSource {
     return known[(row * W + iz) * W + ix] === 1;
   }
 
+  /**
+   * 群系气候（温度, 湿度）：只读快照里预抽好的每列字节（buildMeshSnapshot 从
+   * generator.columnInfo 写入），缺失 / 越界返回 null，由 mesher 回退中性气候。
+   */
+  getClimate(lx: number, _y: number, lz: number): readonly [number, number] | null {
+    const climate = this.snapshot.climate;
+    if (!climate) return null;
+    const W = SW;
+    const ix = lx + 1;
+    const iz = lz + 1;
+    if (ix < 0 || ix >= W || iz < 0 || iz >= W) return null;
+    const i = (iz * W + ix) * 2;
+    return [climate[i] / 255, climate[i + 1] / 255];
+  }
+
   def(id: number): MeshBlockDef {
     return this.config.defs[id] ?? AIR_MESH_DEF;
   }

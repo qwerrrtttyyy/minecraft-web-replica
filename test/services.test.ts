@@ -735,7 +735,6 @@ describe('权限裁剪', () => {
     const hidden = [
       'dispose',
       'start',
-      'setQualityScale',
       'resize',
       'onRawFrame',
       'onAfterRender',
@@ -745,7 +744,6 @@ describe('权限裁剪', () => {
       'camera',
       'systems',
       'paused',
-      'qualityScale',
     ];
     const view = scoped.engine as unknown as Record<string, unknown>;
     for (const k of hidden) expect(view[k]).toBeUndefined();

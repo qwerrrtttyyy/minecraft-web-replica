@@ -3,11 +3,10 @@
  * 并注册唯一的引擎系统 `frame`。
  *
  * 顺序与原装配根完全一致：input → simulate（天空 / 天气 / 光照 / 灾害 / 区块 / 玩法 /
- * 风 / 生态 / 粒子 / 火 / 温暖 / 寒冷）→ post（UI / 远平面 / 动态分辨率 / 后处理）。
+ * 风 / 生态 / 粒子 / 火 / 温暖 / 寒冷）→ post（UI / 远平面）。
  * 每个系统只在需要时读 `session.mode`，暂停 / 死亡 / 加载期间不推进世界。
  */
 
-import * as THREE from 'three';
 import { GEO } from '../core/tuning';
 import { professionDef } from '../core/village';
 import { canPickup } from '../entity/basketball';
@@ -39,7 +38,7 @@ export interface FrameDeps {
 
 export function registerFrameSystems(deps: FrameDeps): void {
   const { base, launch, worldParts, survivalParts, entityParts, systemParts, panels, session } = deps;
-  const { engine, services, input, sound, particles, postFx, weatherParticles, qualityGovernor } = base;
+  const { engine, services, input, sound, particles, weatherParticles } = base;
   const { world, generator, chunks, sky } = worldParts;
   const { registry } = worldParts;
   const { survival, smelting, cooking } = survivalParts;
@@ -70,11 +69,6 @@ export function registerFrameSystems(deps: FrameDeps): void {
   const { settings } = launch;
   const scheduler = services.scheduler;
 
-  // 焕然视效体积光：复用的太阳投影向量，避免每帧分配（project 会原地改写，故用副本）
-  const sunWorld = new THREE.Vector3();
-  const sunNdc = new THREE.Vector3();
-  const sunScreenUv = new THREE.Vector2();
-
   // AI 每帧帧上下文复用对象（AIService.update 只读取、不持有）：避免每帧新建字面量
   const aiFrameCtx = { playerPos: player.pos, daylight: 1, playerDead: false };
 
@@ -85,7 +79,8 @@ export function registerFrameSystems(deps: FrameDeps): void {
     daylight: 1,
     playerDead: false,
     playing: true,
-    hurtPlayer: (amount: number, cause: string, kind?: 'attack') => survival.damage(amount, cause, true, kind),
+    hurtPlayer: (amount: number, cause: string, kind?: 'attack', fromX?: number, fromZ?: number) =>
+      player.receiveAttack(amount, cause, kind, fromX, fromZ),
     explode: (x: number, y: number, z: number, radius: number) => session.explode(x, y, z, radius),
   };
   const titleEntityFrameCtx = {
@@ -436,49 +431,6 @@ export function registerFrameSystems(deps: FrameDeps): void {
       }
     },
   });
-  scheduler.add({
-    name: 'quality',
-    phase: 'post',
-    priority: 2,
-    update: () => {
-      if (session.mode !== 'playing') return;
-      if (settings.quality !== 'auto' || !settings.dynamicResolution) return;
-      const scale = qualityGovernor.update(base.rawFrame.value);
-      if (Math.abs(scale - engine.qualityScale) > 1e-6) engine.setQualityScale(scale);
-    },
-  });
-  scheduler.add({
-    name: 'post-fx',
-    phase: 'post',
-    priority: 9,
-    update: (dt) => {
-      // 焕然视效：天空饱和度 / 光晕 / 星空随档位平滑联动（0 档完全回到原版天空）
-      const skyCinematicTarget = postFx.preset === 'vivid' ? 1 : 0;
-      sky.cinematicBlend += (skyCinematicTarget - sky.cinematicBlend) * Math.min(1, dt * 4);
-      if (Math.abs(sky.cinematicBlend - skyCinematicTarget) < 0.002) sky.cinematicBlend = skyCinematicTarget;
-      if (!postFx.active) return;
-      const vs = sky.visualState();
-      const sunDir = sky.sunDirection(sunWorld);
-      postFx.setMood(
-        {
-          daylight: vs.daylight,
-          weatherDarkness: vs.weatherDarkness,
-          flash: vs.weatherFlash,
-          sunElevation: sunDir.y,
-        },
-        dt,
-      );
-      // 太阳屏幕投影（体积光束中心）：世界点 = 相机位置 + 方向×400，与 Sky 的太阳贴图同轴
-      sunNdc.copy(engine.camera.position).addScaledVector(sunDir, 400).project(engine.camera);
-      sunScreenUv.set(sunNdc.x * 0.5 + 0.5, sunNdc.y * 0.5 + 0.5);
-      const inFront =
-        sunNdc.z > -1 && sunNdc.z < 1 && sunNdc.x > -1.6 && sunNdc.x < 1.6 && sunNdc.y > -1.6 && sunNdc.y < 1.6;
-      postFx.setSunScreen(sunScreenUv, inFront && sunDir.y > -0.08 ? 1 : 0);
-      // 入水扭曲与天空的水下大气、HUD 叠层共用同一真源 player.eyeInWater
-      postFx.setUnderwater(player.eyeInWater && (session.mode === 'playing' || session.mode === 'paused') ? 1 : 0);
-    },
-  });
-
   // ---- 调度器驱动：唯一引擎系统，按阶段 / 优先级 / 软帧预算跑全部业务系统 ----
   engine.addSystem({
     name: 'frame',

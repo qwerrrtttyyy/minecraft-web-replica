@@ -121,7 +121,7 @@ describe('3d-experiments', () => {
         nameToTile('textures/blocks/planks_oak.png') === 'oak_planks',
     );
     ok(
-      '草丛侧面叠加层不会覆盖最终纹理',
+      '草丛侧面叠加层有消费者但未注册时不误配',
       tileForPath('assets/minecraft/textures/block/grass_block_side_overlay.png', new Set(['grass_side'])) === null,
     );
     ok(
@@ -129,11 +129,17 @@ describe('3d-experiments', () => {
       normalizeZipPath('assets/pack/pack.json', './textures/stone.png') === 'assets/pack/textures/stone.png' &&
         normalizeZipPath('pack.json', 'textures/stone.png') === 'textures/stone.png',
     );
+    // P4-F：overlay 从 IGNORED 移入别名表，指向内置 grass_side_overlay；
+    // 测试传入的已知集合没有该 tile → 归入 missed（不再被静默丢弃）。
     const filtered = filterKnownTiles(
       ['stone', 'nope.png', 'grass_block_side_overlay.png'],
       new Set(['stone', 'grass_top', 'grass_side']),
     );
-    ok('材质包匹配统计', filtered.known.join(',') === 'stone' && filtered.missed.join(',') === 'nope.png');
+    ok(
+      '材质包匹配统计',
+      filtered.known.join(',') === 'stone' && filtered.missed.join(',') === 'nope.png,grass_block_side_overlay.png',
+      JSON.stringify(filtered),
+    );
 
     // 动画纹理首帧：条带与网格都要取左上 16×16，不能把整张表压成一格
     {

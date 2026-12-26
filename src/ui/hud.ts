@@ -1,17 +1,9 @@
-import type {
-  FrameTarget,
-  GenThreads,
-  MesherThreads,
-  Options,
-  PostFxPreset,
-  QualityMode,
-  RandomTickSpeed,
-} from '../core/options';
+import type { GenThreads, MesherThreads, Options, RandomTickSpeed } from '../core/options';
 import { COLD, type Difficulty, WARMTH } from '../core/tuning';
 import { type BlockId, clamp, type GameMode } from '../core/types';
 import { ENGINE_NAME, PLUGIN_API_VERSION, RELEASE, VERSION } from '../core/version';
 import type { TextureAtlas } from '../gfx/atlas';
-import type { HotbarState, MiningState } from '../player/player';
+import type { HotbarState } from '../player/player';
 import { ITEMS, itemDef, MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack } from '../player/survival';
 import type { HudAnchor, SlotDecorator } from '../services/ui/PanelHost';
 import type { BlockRegistry } from '../world/blocks';
@@ -58,13 +50,6 @@ export interface HUDOptions {
   onOptionsOpen: (from: 'game' | 'menu' | 'title') => void;
   onOptionsClose: () => void;
   getOptions: () => Options;
-  onQuality: (v: QualityMode) => void;
-  /** 画面效果预设（后处理链档位：关闭 / 原彩 / 灵动视效） */
-  onPostFx: (v: PostFxPreset) => void;
-  /** 动态分辨率开关（auto 画质下允许 governor 逐帧调分辨率） */
-  onDynamicResolution: (v: boolean) => void;
-  /** 目标帧率档（governor 的预算来源） */
-  onFrameTarget: (v: FrameTarget) => void;
   /** 开发者：地形生成线程（0 = 主线程同步） */
   onGenThreads: (v: GenThreads) => void;
   onParticles: (v: boolean) => void;
@@ -72,8 +57,6 @@ export interface HUDOptions {
   onAutoJump: (v: boolean) => void;
   onTouchSensitivity: (v: number) => void;
   onDebugOverlay: (v: boolean) => void;
-  /** 细腻着色（逐像素太阳方向调制）开关 */
-  onRefinedShading: (v: boolean) => void;
   /** 开发者工具面板开关 */
   onDevTools: (v: boolean) => void;
   onGreedy: (v: boolean) => void;
@@ -176,32 +159,13 @@ const STAT_PATHS: Record<'heart' | 'hunger' | 'bubble', string> = {
 const WARMTH_FLAME_PATH =
   'M12 2C14 5 9 6.5 9 10a3 3 0 0 0 6 0c0-1.5-1-2.5-1-2.5c2.5 1.2 4.5 3.5 4.5 6.5a7 7 0 1 1-14 0C4.5 8 9.5 5.5 12 2z';
 
-/** 设置页循环行的候选值：画质 / 网格化线程 / 自动保存间隔 */
-const QUALITY_CHOICES: { value: QualityMode; label: string }[] = [
-  { value: 'auto', label: '自动' },
-  { value: 'high', label: '高' },
-  { value: 'balanced', label: '均衡' },
-  { value: 'power', label: '省电' },
-];
-/** 画面效果预设候选（关闭 = 默认零开销；灵动视效 = 泛光 + 调色 + 电影级体积光 / 分色） */
-const POST_FX_CHOICES: { value: PostFxPreset; label: string }[] = [
-  { value: 'off', label: '关闭' },
-  { value: 'vanilla', label: '原彩' },
-  { value: 'vivid', label: '灵动视效' },
-];
+/** 设置页循环行的候选值：网格化线程 / 自动保存间隔 */
 const THREAD_CHOICES: { value: MesherThreads; label: string }[] = [
   { value: 'auto', label: '自动' },
   { value: 'main', label: '主线程' },
   { value: 1, label: '1' },
   { value: 2, label: '2' },
   { value: 4, label: '4' },
-];
-/** 目标帧率候选（自动 = 跟随屏幕实测刷新率） */
-const FRAME_TARGET_CHOICES: { value: FrameTarget; label: string }[] = [
-  { value: 'auto', label: '自动' },
-  { value: 30, label: '30' },
-  { value: 60, label: '60' },
-  { value: 120, label: '120' },
 ];
 /** 地形生成线程候选（与网格化线程同风格；主线程项用 0 表达） */
 const GEN_THREAD_CHOICES: { value: GenThreads; label: string }[] = [
@@ -293,8 +257,6 @@ export class HUD {
   private warmthFill!: HTMLElement;
   private warmthGlow!: HTMLElement;
   private coldWaveBanner!: HTMLElement;
-  private miningBar!: HTMLElement;
-  private miningFill!: HTMLElement;
   private menuOverlay!: HTMLElement;
   private optionsOverlay!: HTMLElement;
   /** 设置页现代化：分类导航 / 搜索 / 分组折叠 */
@@ -326,20 +288,12 @@ export class HUD {
   private invertRow!: HTMLButtonElement;
   private touchSensSlider!: HTMLInputElement;
   private touchSensVal!: HTMLElement;
-  private qualityRow!: HTMLButtonElement;
-  /** 画面效果预设循环行（后处理链档位） */
-  private postFxRow!: HTMLButtonElement;
-  /** 动态分辨率开关行（auto 画质下生效） */
-  private dynamicResRow!: HTMLButtonElement;
-  /** 目标帧率循环行 */
-  private frameTargetRow!: HTMLButtonElement;
   /** 开发者：地形生成线程循环行 */
   private genThreadsRow!: HTMLButtonElement;
   private particlesRow!: HTMLButtonElement;
   private viewBobRow!: HTMLButtonElement;
   private autoJumpRow!: HTMLButtonElement;
   private debugRow!: HTMLButtonElement;
-  private refinedShadingRow!: HTMLButtonElement;
   private devToolsRow!: HTMLButtonElement;
   private greedyRow!: HTMLButtonElement;
   private threadsRow!: HTMLButtonElement;
@@ -802,13 +756,6 @@ export class HUD {
     }
     this.gameHud.appendChild(this.crosshair);
 
-    // 挖掘进度条（准星下方）
-    this.miningBar = h('div', 'mining-bar');
-    this.miningFill = h('div', 'mining-fill');
-    this.miningBar.appendChild(this.miningFill);
-    this.miningBar.style.display = 'none';
-    this.gameHud.appendChild(this.miningBar);
-
     this.underwater = h('div', 'underwater');
     this.gameHud.appendChild(this.underwater);
     this.flashEl = h('div', 'flash');
@@ -1248,17 +1195,6 @@ export class HUD {
     this.chargeFill.style.background = p >= 1 ? '#f2e394' : '#8a8f98';
   }
 
-  setMining(state: MiningState | null) {
-    // N3：裂痕阶段与目标键由 main 帧循环交给 CrackOverlay，HUD 只维护弱化后的辅助绿条
-    if (!state) {
-      this.miningBar.style.display = 'none';
-      return;
-    }
-    this.miningBar.style.display = '';
-    this.miningFill.style.width = `${Math.round(state.progress * 100)}%`;
-    this.miningFill.style.background = state.block.hardness >= 1.5 ? '#d8b45a' : '#8bd45a';
-  }
-
   // ---------- 暂停菜单 ----------
   private buildMenu() {
     this.menuOverlay = h('div', 'overlay menu-overlay');
@@ -1489,33 +1425,6 @@ export class HUD {
     video.appendChild(fov.row);
     this.fovSlider = fov.input;
     this.fovVal = fov.val;
-    this.qualityRow = this.cycleRow(
-      '画质',
-      QUALITY_CHOICES,
-      () => this.opts.getOptions().quality,
-      (v) => this.opts.onQuality(v),
-    );
-    video.appendChild(this.qualityRow);
-    this.postFxRow = this.cycleRow(
-      '画面效果',
-      POST_FX_CHOICES,
-      () => this.opts.getOptions().postFx,
-      (v) => this.opts.onPostFx(v),
-    );
-    video.appendChild(this.postFxRow);
-    this.dynamicResRow = this.optionRow('动态分辨率', () => {
-      this.opts.onDynamicResolution(!this.opts.getOptions().dynamicResolution);
-      this.syncOptions(this.opts.getOptions());
-    });
-    video.appendChild(this.dynamicResRow);
-    video.appendChild(h('div', 'menu-note', '自动档按帧耗时实时升降渲染分辨率，桌面与移动端均可。'));
-    this.frameTargetRow = this.cycleRow(
-      '目标帧率',
-      FRAME_TARGET_CHOICES,
-      () => this.opts.getOptions().frameTarget,
-      (v) => this.opts.onFrameTarget(v),
-    );
-    video.appendChild(this.frameTargetRow);
     this.particlesRow = this.optionRow('粒子效果', () => {
       this.opts.onParticles(!this.opts.getOptions().particles);
       this.syncOptions(this.opts.getOptions());
@@ -1736,11 +1645,6 @@ export class HUD {
       this.syncOptions(this.opts.getOptions());
     });
     dev.appendChild(this.devToolsRow);
-    this.refinedShadingRow = this.optionRow('细腻着色（太阳方向调制）', () => {
-      this.opts.onRefinedShading(!this.opts.getOptions().refinedShading);
-      this.syncOptions(this.opts.getOptions());
-    });
-    dev.appendChild(this.refinedShadingRow);
     this.greedyRow = this.optionRow('Greedy 网格合并', () => {
       this.opts.onGreedy(!this.opts.getOptions().greedy);
       this.syncOptions(this.opts.getOptions());
@@ -1892,13 +1796,8 @@ export class HUD {
     this.setRowVal(this.viewBobRow, o.viewBob ? '开' : '关', !o.viewBob);
     this.setRowVal(this.autoJumpRow, o.autoJump ? '开' : '关', !o.autoJump);
     this.setRowVal(this.debugRow, o.debugOverlay ? '开' : '关', !o.debugOverlay);
-    this.setRowVal(this.refinedShadingRow, o.refinedShading ? '开' : '关', !o.refinedShading);
     this.setRowVal(this.devToolsRow, o.devTools ? '开' : '关', !o.devTools);
     this.setRowVal(this.greedyRow, o.greedy ? '开' : '关', !o.greedy);
-    this.setRowVal(this.qualityRow, choiceLabel(QUALITY_CHOICES, o.quality));
-    this.setRowVal(this.postFxRow, choiceLabel(POST_FX_CHOICES, o.postFx));
-    this.setRowVal(this.dynamicResRow, o.dynamicResolution ? '开' : '关', !o.dynamicResolution);
-    this.setRowVal(this.frameTargetRow, choiceLabel(FRAME_TARGET_CHOICES, o.frameTarget));
     this.setRowVal(this.threadsRow, choiceLabel(THREAD_CHOICES, o.mesherThreads));
     this.setRowVal(this.genThreadsRow, choiceLabel(GEN_THREAD_CHOICES, o.genThreads));
     this.setRowVal(this.autosaveRow, choiceLabel(AUTOSAVE_CHOICES, o.autosaveInterval));
@@ -2227,7 +2126,7 @@ export class HUD {
       ['双击空格 或 F', '切换飞行（仅创造模式）'],
       ['Shift', '潜行（慢速）'],
       ['Ctrl 或 双击W', '疾跑（消耗饥饿）'],
-      ['鼠标左键', '破坏方块：生存模式需按住直到进度条满'],
+      ['鼠标左键', '破坏方块：生存模式需按住直到方块裂开'],
       ['鼠标右键', '放置方块；手持食物时进食'],
       ['鼠标中键', '取样准星方块'],
       ['滚轮 / 1-9', '切换快捷栏'],

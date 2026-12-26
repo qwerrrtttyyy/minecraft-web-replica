@@ -51,7 +51,7 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 14    | `npm run test:review-fixes`       | 代码审查修复回归（M/L 项，纯逻辑）                                                                                                                                                                                                                                                                                                                                                | ✓      |
 | 15    | `npm run test:logic`              | 纯逻辑主干：生存状态机 9 组 + 地形基础 23 组 + 篮球弹跳 / 拾取 76 项                                                                                                                                                                                                                                                                                                              | ✓      |
 | 16    | `npm run test:logic:vitest`       | 生存状态机 + 地形基础 Vitest                                                                                                                                                                                                                                                                                                                                                      | —      |
-| 17    | `npm run test:vitest`             | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / mesh-apply-queue / quality-governor / entity-model-share / bench-stats（498 项）                                                                                                                                                                                                  | —      |
+| 17    | `npm run test:vitest`             | Vitest 全量：fire / warmth / campfire / survival-saturation / ai / logic / terrain / crafting / mesh-apply-queue / entity-model-share / bench-stats（140 文件 / 1104 项；quality-governor 已于 1.6.11 P2 移除）                                                                                                                                                                   | —      |
 | 17a   | `npm run test:coverage`           | test:vitest 的覆盖率变体（vitest run --coverage）：CI 阶段 5 同集执行并上传 coverage/lcov.info，本地全量仍走 test:vitest；现阶段只上报不设阈，阈值门禁待基线稳定后分目录引入（先上报、后设阈）                                                                                                                                                                                    | —      |
 | 18    | `npm run test:light`              | 天空光 / 方块光 23 项                                                                                                                                                                                                                                                                                                                                                             | ✓      |
 | 19    | `npm run test:mesher`             | 网格快照保真、Greedy 等价与收益、slab / candle 盒几何、N4 未知来源液面                                                                                                                                                                                                                                                                                                            | ✓      |
@@ -93,26 +93,28 @@ node scripts/run-verify.mjs --keep-going       # 失败后继续跑完并汇总
 | 29j   | `npm run test:geology`            | 地脉苏醒：应力轴确定性 / 四阶段曲线 / 周期边界、联动阈值与地带映射、事件边沿与总闸 / 强制钩子、断层场、三类灾害改写 `record` 口径、分帧队列预算、火山 / 波前状态派生、版本不快进守卫                                                                                                                                                                                              | ✓      |
 | 29m   | `npm run test:farmers-delight`    | 农夫乐事：16 个新方块账本（id 333~348）/ 22 物品与食物数值 / 4 条合成配方 / 砧板切配与边界 / 汤锅严格匹配与运行时（受热 / 暂停 / 取回）/ 存档校验与降级 / 作物链（含沃土翻倍统计）/ 图集 43 张 tile 像素核验，共 23 组                                                                                                                                                            | ✓      |
 | 29n   | `npm run test:painting`           | 绘画台与画：方块 id 358 / 像素算子 / RLE 存档 / 画仓库 / 射线拾取 / 配方 / 存档校验，共 13 项                                                                                                                                                                                                                                                                                     | ✓      |
-| 29o   | `npm run test:profession`         | 村民职业与工作站：职业表 / 工作站方块账本（id 359~364，mod 起点 378）/ 职业报价池隔离与确定性 / 「村内序号 → 职业」派生 / 布局与生成落地 / 职业外观共享材质上界 / 图集 tile 像素 / 交易面板分组 / 工作站合成配方，共 16 项                                                                                                                                                        | ✓      |
+| 29o   | `npm run test:profession`         | 村民职业与工作站：职业表 / 工作站方块账本（id 359~364，mod 起点 380）/ 职业报价池隔离与确定性 / 「村内序号 → 职业」派生 / 布局与生成落地 / 职业外观共享材质上界 / 图集 tile 像素 / 交易面板分组 / 工作站合成配方，共 16 项                                                                                                                                                        | ✓      |
 | 29p   | `npm run test:experience`         | 经验与等级系统：经验曲线 / 等级进度 / 矿石与击杀经验 / 生存状态机 xp 与事件 / 存档校验，共 11 项                                                                                                                                                                                                                                                                                  | ✓      |
 | 29q   | `npm run test:chest`              | 箱子储物：方块 377 账本 / 27 格堆叠合并 / 存档往返与过滤 / 材料降级 / 配方 / 存档校验                                                                                                                                                                                                                                                                                             | ✓      |
 | 29r   | `npm run test:fishing`            | 钓鱼：物品与配方 / 战利品表 / 等待时长 / 状态机（抛竿·咬钩·收竿·逃脱）/ 经验常量                                                                                                                                                                                                                                                                                                  | ✓      |
+| 29s   | `npm run test:enchanting`         | 附魔台与铁砧：确定性三选一（同输入一致 / 异种子·玩家·坐标·尝试序号有差异）/ 等级与青金石消耗 / 可附魔类别 / 修理与合并（耐久、附魔取最大、惩罚递增、39 封顶）/ spendLevels / EnchantState 存档往返，共 19 项                                                                                                                                                                      | ✓      |
 | 29k   | `npm run test:sway-plants`        | 飘摇的植物：8 种风摇植物 id 段 307~314、crossHeight / spawn 域、7 条风场联动规则确定性行为（静风 / 阵风播种 / 背风落种 / 遮荫窗口 / 风雨叠加）、生成权重与临水约束 8 组                                                                                                                                                                                                           | ✓      |
 | 30    | `npm run test:crafting:vitest`    | 合成系统 Vitest                                                                                                                                                                                                                                                                                                                                                                   | —      |
 | 31    | `npm run test:equipment`          | 装备（武器 / 工具 / 护甲）回归 + A2-6 穿戴闭环（右键穿戴互换 / 伤害类型过滤 / 死亡清甲 / 袋存档与旧档迁移 / 停用零残留）                                                                                                                                                                                                                                                          | ✓      |
 | 31a   | `npm run test:tools`              | A2-7 core:tools：规则表覆盖全部内置方块 / 采集等级门槛（开关与关闭口径）/ 剑加伤 / 手持耐久与坏损移除 / 袋存档 / 停用零残留                                                                                                                                                                                                                                                       | ✓      |
 | 32    | `npm run test:smelting`           | 远端熔炉烧炼 37 项                                                                                                                                                                                                                                                                                                                                                                | ✓      |
-| 33    | `npm run test:smoke`              | Chromium 实景（桌面 + 移动端）125 项                                                                                                                                                                                                                                                                                                                                              | —      |
+| 33    | `npm run test:smoke`              | Chromium 实景（桌面 + 移动端）145 项                                                                                                                                                                                                                                                                                                                                              | —      |
 | 34    | `npm run test:options`            | 设置页与选项持久化 / 行为回归 67 项                                                                                                                                                                                                                                                                                                                                               | —      |
 | 35    | `npm run test:mobile`             | 移动端组合：网格 / 旋转引导 / 手感 / 裂纹覆盖层                                                                                                                                                                                                                                                                                                                                   | ✓      |
-| 36    | `npm run test:visual`             | 像素级视觉回归（昼夜 / 火光 / 方块墙 / 移动端 UI / 后处理三档、泛光对照与水面门控 33 项）                                                                                                                                                                                                                                                                                         | —      |
+| 36    | `npm run test:visual`             | 像素级视觉回归（昼夜 / 火光 / 方块墙 / 移动端 UI / 挖掘绿条移除 21 项）                                                                                                                                                                                                                                                                                                           | —      |
 | 15a   | `npm run test:retention`          | 区块驻留三层策略与配置竞态                                                                                                                                                                                                                                                                                                                                                        | ✓      |
 | 16a   | `npm run test:content`            | 生物 / 弓箭 / 砂岩家族内容回归                                                                                                                                                                                                                                                                                                                                                    | ✓      |
 | 37    | `npm run test:crossbreed`         | 植物杂交品系 17 项                                                                                                                                                                                                                                                                                                                                                                | ✓      |
 | 38    | `npm run test:hooks`              | A2-5 玩家扩展点回归                                                                                                                                                                                                                                                                                                                                                               | ✓      |
-| 42    | `npm run test:combat`             | PR-1 战斗核心：蓄力曲线 / 武器冷却与击退表 / 暴击条件 / 横扫系数 / 结算缩放 8 项                                                                                                                                                                                                                                                                                                  | ✓      |
+| 42    | `npm run test:combat`             | PR-1 战斗核心：蓄力曲线 / 武器冷却与击退表 / 暴击条件 / 横扫几何与格挡基础动作 / 结算缩放 17 项                                                                                                                                                                                                                                                                                   | ✓      |
 | 43    | `npm run test:ranged`             | PR-2 弓蓄力曲线 / 初速·伤害映射边界 / 雪球物品与合成登记 8 项                                                                                                                                                                                                                                                                                                                     | ✓      |
 | 39    | `npm run test:structure`          | 静态结构：模板纯度 / 确定性 / 跨区块连续 / 群系与出生点守卫 / Worker 一致性 21 项                                                                                                                                                                                                                                                                                                 | ✓      |
+| 39a   | `npm run test:structure-loot`     | 结构战利品箱：锚点支撑 / 池不重叠与边界 / 同种子确定性 / 空池兜底 / 播种守卫与读档防刷 / 固定 seed 生成枚举复跑一致 10 项                                                                                                                                                                                                                                                         | ✓      |
 | 40    | `npm run test:photo`              | 摄影模式纯逻辑：FOV / 时刻 / 天气 / 相机边界 / 元数据 / 真实 Esc 与伪 pause 边沿区分 50 项                                                                                                                                                                                                                                                                                        | ✓      |
 | 41    | `npm run test:experiments3d`      | 3D 实验：密度地形确定性 / 8 位光照打包往返 / 材质包路径·首帧·ZIP 过滤后条目上限 23 项（`verify` / CI 同一入口，Vitest 直吃 TS 源码）                                                                                                                                                                                                                                              | ✓      |
 | —     | `npm run test:jei:vitest`         | JEI 只读索引（倒排表 / 材料组展开 / 搜索）10 项；独立入口，暂未挂 `verify`                                                                                                                                                                                                                                                                                                        | —      |
@@ -151,7 +153,8 @@ CHANGELOG。不要在本文档里堆历史流水账——那会让「当前口�
 #54 已删除 `scripts/build-test-snapshot.mjs` 与 `test/logic/`、`test/terrain-logic/`。
 全部纯逻辑测试位于 `test/*.test.ts`，由 Vitest 直接消费 `src` TS（含原先依赖快照的
 light / mesher / section / services / diagnostics / terrain-system / botany 等 34 组，以及
-1.6.5 新增的 mesh-apply-queue / quality-governor / entity-model-share / bench-stats 四个主题）。
+1.6.5 新增的 mesh-apply-queue / quality-governor / entity-model-share / bench-stats 四个主题；
+其中 quality-governor 已于 1.6.11 P2 随画质档位系统一并移除）。
 `npm run test:vitest` 全量收集；`npm run test:snapshot-retired` 机械守卫快照机制不再回归。
 `vitest.config.ts` 关闭文件级并行，避免计时守卫在多文件并发下被宿主负载放大成假失败。
 覆盖率（R4 第一阶段）：`npm run test:coverage` 同集执行并采集 src 覆盖率（provider v8、
@@ -237,8 +240,9 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   内存与扫码识别仍需真机复测。
 - **test:mesher-hotspot**（`npm run test:mesher-hotspot`，已挂入 `verify`）：生产路径输出护栏。
   脚本用 seed 2026 的 24 区块（`SnapshotMeshSource` + Greedy 默认配置）打包四通道几何，
-  硬断言是**逐通道顶点总数**（`opaque 133020 / emissive 0 / transparent 552 / water 7832`）——
+  硬断言是**逐通道顶点总数**（`opaque 134812 / emissive 0 / transparent 552 / water 7832`）——
   顶点总数跨机器稳定，任何 quad 顺序或面覆盖变化都会 FAIL，同时打印 8 轮预热后的 ms/区块供性能对照。
+  P4-E 的邻接位不改变 quad / 顶点总数，只让 fixture wire 格式多一条 `adj` 字节通道（hash 基线会变）。
   SHA-256 只打印、不参与判定：hash 依赖 `Float32Array` 未初始化位，跨机器 / 预热状态会漂移，
   同一分支在两台机器上实测 hash 不同而顶点总数逐项相同。
   `--record` 只在故意修改 fixture 时重记基线，不可用于让优化「过门禁」。
@@ -250,6 +254,23 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
 - **test:mesh-typed-arrays**（`npm run test:mesh-typed-arrays`，**不挂 `verify`**）：`packMesh`
   对预分配 typed array 只打包 `GeoArrays.used` 标出的前缀，尾部容量不入几何，且与 `number[]`
   版本逐字节一致；防止几何输出护栏被 typed-array 化破坏。
+- **test:mesher-adjacency**（`npm run test:mesher-adjacency`，已挂入 `test:vitest`）：P4-E 邻接位纯逻辑回归。
+  独立构造单格 / 双格 / L 形 / 真实 World seed 2026 快照，逐面断言 `U0/U1/V0/V1` 位、
+  同 quad 四顶点同位、非玻璃与水的掩码全零、packMesh 字节往返与 transfer 保留、同种子两次输出哈希一致。
+- **test:glass-adjacency**（`npm run test:glass-adjacency`，浏览器冒烟，未挂 `verify`）：生产构建里
+  放石头平台 + 相邻玻璃 + 孤立玻璃，等 dirty=0 后遍历场景几何，断言 `aAdj` 存在、非零顶点、
+  值 ⊆ [0,31]（族 0 玻璃 / 族 1 草侧共用同一条通道），且无 pageerror / console.error
+  （着色器编译链路）。
+- **test:mesher-grass-overlay**（`npm run test:vitest` 内含 `test/mesher-grass-overlay.test.ts`）：
+  P4-F 纯逻辑回归。锁 `computeFaceEdgeMaskRect` 位序与 any 语义（含 1×1 == 逐面）、
+  非贪心只给草侧面写族 1（顶/底恒 0、同 quad 四顶点一致）、双联草块分布
+  `{族:2, 族|U0:2, 族|U1:2}`（±x 内侧面被 opaque 邻居剔除）、贪心竖向合并 rect 路径、
+  横排禁止合并宽 quad、packMesh 字节往返 / transfer / structuredClone、真实种子快照哈希一致、
+  缺 overlay tile 整族归零兜底、`adj.length == positions.length/3` 带宽口径。
+- **test:grass-overlay**（`npm run test:grass-overlay`，浏览器冒烟，未挂 `verify`）：生产构建里
+  放「孤立草 / 双联草 / 草+泥土相邻」三组样本，等 dirty=0 后遍历场景几何，断言 overlay tile
+  已进图集、不透明几何带 `aAdj`、族 1 出现且相邻样本带非零低 4 位、值 ⊆ [0,31]，
+  且无 pageerror / console.error（overlay shader 编译链路）。
 - **services-check**：服务容器、事件服务、插件生命周期、权限裁剪（emit 门禁 / 通道归属 /
   manifest 防篡改）、级联停用、存档校验。
 - **diagnostics-check**：健康快照 + 注入异常后对应 `issue.id` 必须出现（含
@@ -258,12 +279,9 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   指数逼近帧率无关性、环境惩罚（冬季夜间叠加、遮蔽缩放、「天气与季节」关闭后彻底停寒冷）、
   冻伤节拍与 `ColdSystem` 开关集成。
 - **survival-smoke**：真实浏览器里的完整玩法链路；固定 seed=2026，条件轮询等世界收敛。
-- **visual-check**：固定 seed=2026 / 时段，断言夜间变暗、火光提亮、方块墙颜色丰富；
-  画质钉死 `high` 且关闭动态分辨率（避免 governor 中途降采样让像素断言失真）。
-  后处理段在同一页面内切档：默认关闭直出、vivid 生效、整帧亮度网格定位「开 / 关 bloom」
-  差异最大单元验证泛光净贡献、切回关闭档回基线、切换不改天空模拟状态。
-  水面段同实例对照 `uVivid` 1/0（白天水池 patch 亮度提升、颜色数不腰斩）、门控语义
-  （vanilla/off 为 0）与 `?water=legacy` 独立页对照（vivid 档下仍保持 0）。
+- **visual-check**：固定 seed=2026 / 时段，断言白天非纯色、夜间明显变暗且仍有细节、
+  火把提亮与方块光数值、方块展示墙颜色丰富；画面为唯一全分辨率直出
+  （P2 起无画质档位 / 动态分辨率，P3 起无后处理 / 细腻着色 / 水面 legacy 对照路径）。
 - **experiment-3d**（`npm run test:experiment`，**不挂 `verify`**）：3D 优化的受控 A/B 测量。
   固定种子 / 相机 / 区块集合，换最小系统组并冻结水面与天空相位，同页翻转变量后比对
   帧率 / draw call / 逐通道 mesh 与顶点字节 / 归一化像素签名；自带 12 项有效性闸门
@@ -284,16 +302,16 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   门槛默认开（徒手 / 低档 ×3.3 且无掉落，达标镐加速掉落），`requireCorrectTool` 关闭后只保留加速；
   剑按档位加伤（徒手基础 3 不变）；挖掘 / 攻击完成扣手持耐久，坏损自动从背包移除；手持耐久随世界袋存档、
   keepInventory=false 死亡清空；停用后挖掘 / 攻击路径零残留。快捷栏耐久条经 PanelHost 装饰器绘制（仅浏览器）。
-- **experiment-post**（`node test/experiment-post.mjs`，**不挂 `verify`**）：后处理受控 ABBA。
-  同页 `off → vanilla → off → vivid` × 白昼 / 夜晚火光 / 湖泊（白天与黑夜），采集整帧签名
-  （MAD）、亮度、颜色数、2 秒帧率与渲染分辨率倍率；固定 `high` 画质 + 关闭动态分辨率
-  （四轮同分辨率才可比）。只产出数据与结论，不做硬失败；设置与数据见
-  [EXPERIMENTS.md](EXPERIMENTS.md) §11 / §12。
+- **experiment-post**（`node test/experiment-post.mjs`，**不挂 `verify`**）：直出画面稳定性受控实验
+  （v1.6.4「流光」后处理链已移除，脚本不再切档）。同状态两轮采样（off#1 / off#2）× 白昼 /
+  夜晚火光，采集整帧签名（MAD）、亮度、颜色数、2 秒帧率与当前像素比；画面唯一全分辨率直出，
+  各轮天然同分辨率，仅保留噪声底门禁。只产出数据与结论，
+  不做硬失败；历史后处理数据存档见 [EXPERIMENTS.md](EXPERIMENTS.md) §11 / §12。
 - **experiment-gameplay**（`npm run test:experiment-gameplay`，**不挂 `verify`**）：玩法/生存机制实验（node 实景）：
   生存状态机经济与死亡阈值 / 生态随机刻节奏 / 实体攻击+射线 / 确定性掉落 / 脱困解算。
   脚本 `test/experiment-gameplay.cjs`，设置与实测数据见 [EXPERIMENTS.md](EXPERIMENTS.md)。
 - **options-check**：桌面 + 移动端两标签页；覆盖设置入口与关闭回源、音效 / 音量 / 渲染距离 /
-  FOV / 灵敏度 / 反转 Y、画质档位（映射 `engine.qualityScale`）、粒子 / 视角摇晃 / 自动跳跃 /
+  FOV / 灵敏度 / 反转 Y、粒子 / 视角摇晃 / 自动跳跃 /
   Greedy / 网格化线程（主线程 ↔ Worker 池）/ 自动保存间隔 / 调试信息常显，以及设置导出
   （合法 JSON）与导入（未知字段过滤 + 即时生效），最后校验 localStorage 跨刷新保留与一键重置。
 

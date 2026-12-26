@@ -583,7 +583,7 @@ export const CRAFTING_RECIPES: Recipe[] = [
   },
   {
     id: 'smith_station',
-    label: '铁砧',
+    label: '锻造台',
     pattern: ['III', ' C ', 'CCC'],
     key: { I: 'item:iron_ingot', C: 'cobblestone' },
     result: { material: 'smith_station', count: 1 },
@@ -611,6 +611,30 @@ export const CRAFTING_RECIPES: Recipe[] = [
     label: '制图台',
     shapeless: ['#planks', '#planks', 'item:leather', 'item:ink_sac', 'item:feather'],
     result: { material: 'cartographer_station', count: 1 },
+  },
+  // —— 附魔台与铁砧（1.6.11-alpha.1 P5-3）——
+  // 附魔台：项目无「书」物品，用青金石替代（概念锚点仍是原版「书 + 钻石 + 黑曜石」）。
+  {
+    id: 'enchanting_table',
+    label: '附魔台',
+    shapeless: ['obsidian', 'obsidian', 'obsidian', 'obsidian', 'item:diamond', 'item:diamond', 'item:lapis'],
+    result: { material: 'enchanting_table', count: 1 },
+  },
+  // 铁砧：原版是 3 铁块 + 4 铁锭；项目无铁块，简化为 7 铁锭（保留“铁为主”的取向）。
+  {
+    id: 'anvil',
+    label: '铁砧',
+    pattern: ['III', 'III', ' I '],
+    key: { I: 'item:iron_ingot' },
+    result: { material: 'anvil', count: 1 },
+  },
+  // 盾牌（P5-5）：对齐原版「6 木板 + 1 铁锭」，木板走 #planks 材料组。
+  {
+    id: 'shield',
+    label: '盾牌',
+    pattern: ['PPP', 'PIP', ' P '],
+    key: { P: '#planks', I: 'item:iron_ingot' },
+    result: { material: 'item:shield', count: 1 },
   },
 ]; /** 合成格里的一个材料：方块名或 'item:xxx' */
 export type GridMaterial = MaterialId;

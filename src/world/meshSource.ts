@@ -1,5 +1,6 @@
 import { CHUNK_SIZE, SECTION_HEIGHT, WORLD_HEIGHT } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
+import { GRASS_OVERLAY_TILE } from './adjacency';
 import type { BlockRegistry, BlockShape } from './blocks';
 import {
   AIR_MESH_DEF,
@@ -74,6 +75,9 @@ export function buildMeshConfig(
     addTile(d.tiles.bottom);
     addTile(d.tiles.side);
   }
+  // P4-F：草侧 overlay 是固定 tile（UV 走 shader uniform），配置里有才写族 1；
+  // 旧配置 / 缺图时 mesher 不写该族，画面退回现行 grass_side。
+  if (atlas.hasTile?.(GRASS_OVERLAY_TILE)) addTile(GRASS_OVERLAY_TILE);
   return {
     defs,
     uv,
@@ -218,7 +222,25 @@ export function buildMeshSnapshot(world: World, cx: number, cz: number, sy = 0, 
   copy(data, (c) => c.data, true);
   copy(sky, (c) => c.sky);
   copy(block, (c) => c.block);
-  return { cx, cz, y0, data, sky, block, known };
+
+  // 每列群系气候（温度 / 湿度 各 8 位）：mesher 把它打进植被顶点的 aClimate。
+  // 生成器没有 columnInfo 能力（自定义生成器）时保持 null，由 mesher 回退中性气候。
+  const columnInfo = world.generator.columnInfo ? world.generator.columnInfo.bind(world.generator) : null;
+  let climate: Uint8Array | null = null;
+  if (columnInfo) {
+    climate = reuse?.climate ?? new Uint8Array(W * W * 2);
+    for (let lz = -1; lz <= CS; lz++) {
+      for (let lx = -1; lx <= CS; lx++) {
+        const info = columnInfo(cx * CS + lx, cz * CS + lz);
+        const t = Math.min(1, Math.max(0, info.temperature));
+        const h = Math.min(1, Math.max(0, info.humidity));
+        const i = ((lz + 1) * W + (lx + 1)) * 2;
+        climate[i] = Math.round(t * 255);
+        climate[i + 1] = Math.round(h * 255);
+      }
+    }
+  }
+  return { cx, cz, y0, data, sky, block, known, climate };
 }
 
 /** 主线程同步路径（Worker 不可用时的降级，也用于基准对照） */
@@ -248,6 +270,15 @@ export class WorldMeshSource implements MeshSource {
 
   getBlockLight(lx: number, y: number, lz: number): number {
     return this.world.getBlockLight(this.x0 + lx, y, this.z0 + lz);
+  }
+
+  /**
+   * 群系气候直接问生成器的 columnInfo（与快照路径同一真源）；
+   * 自定义生成器无此能力时返回 null，mesher 回退中性气候。
+   */
+  getClimate(lx: number, _y: number, lz: number): readonly [number, number] | null {
+    const info = this.world.generator.columnInfo?.(this.x0 + lx, this.z0 + lz);
+    return info ? [info.temperature, info.humidity] : null;
   }
 
   /**

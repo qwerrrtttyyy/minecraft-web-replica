@@ -121,8 +121,8 @@ const checks = [
     missingTestRefs.length === 0,
     `文档指向不存在的测试脚本：${missingTestRefs.map(([d, p]) => `${d} → ${p}`).join('；')}`,
   ],
-  ['README 写明内置方块 341 种', /\*\*341\*\*|341 种|共 341/.test(readme), 'README 应写明内置方块 341 种'],
-  ['README 写明最大方块 id 377', /最大 id 377/.test(readme), 'README 应写明最大 id 377'],
+  ['README 写明内置方块 343 种', /\*\*343\*\*|343 种|共 343/.test(readme), 'README 应写明内置方块 343 种'],
+  ['README 写明最大方块 id 379', /最大 id 379/.test(readme), 'README 应写明最大 id 379'],
   ['README 已登记 test:wind', readme.includes('test:wind'), 'README 测试表应包含 test:wind'],
   ['README 已登记 test:bee', readme.includes('test:bee'), 'README 测试表应包含 test:bee'],
   ['README 已登记 test:ocean', readme.includes('test:ocean'), 'README 测试表应包含 test:ocean'],
@@ -132,7 +132,7 @@ const checks = [
   ['AGENTS 写明 28 种植物', /28 种/.test(agents), 'AGENTS 应写明 28 种植物'],
   ['AGENTS 写明新花卉 id 190~197', /190~197/.test(agents), 'AGENTS 应写明新花卉 id 190~197'],
   ['AGENTS 写明深邃之海段 id 201~229', /201~229/.test(agents), 'AGENTS 应写明深邃之海 id 段'],
-  ['AGENTS 写明下一个内置 id 从 378 起', /从 378 起|从 \*\*378\*\* 起/.test(agents), 'AGENTS 应写明新内置从 378 起'],
+  ['AGENTS 写明下一个内置 id 从 380 起', /从 380 起|从 \*\*380\*\* 起/.test(agents), 'AGENTS 应写明新内置从 380 起'],
   ['AGENTS 写明内置插件段 id 307~314', /307~314/.test(agents), 'AGENTS 应写明飘摇的植物 id 段 307~314'],
   ['AGENTS 写明荒芜的大陆段 id 256~280', /256~280/.test(agents), 'AGENTS 应写明荒芜的大陆 id 段'],
   ['AGENTS 写明沙漠与绿洲段 id 281~290', /281~290/.test(agents), 'AGENTS 应写明沙漠与绿洲 id 段'],
@@ -142,7 +142,7 @@ const checks = [
   ['AGENTS 写明村民职业与工作站段 id 359~364', /359~364/.test(agents), 'AGENTS 应写明村民职业与工作站 id 段 359~364'],
   ['AGENTS 写明动态海洋段 id 365~376', /365~376/.test(agents), 'AGENTS 应写明动态海洋 id 段 365~376'],
   ['AGENTS 写明基础体验箱子 id 377', /377/.test(agents), 'AGENTS 应写明箱子 id 377'],
-  ['AGENTS 写明 mod 起点顺延到 378', /378/.test(agents), 'AGENTS 应写明 mod 起点顺延到 378'],
+  ['AGENTS 写明 mod 起点顺延到 380', /380/.test(agents), 'AGENTS 应写明 mod 起点顺延到 380'],
   ['AGENTS 写明农夫乐事段 id 333~348', /333~348/.test(agents), 'AGENTS 应写明农夫乐事 id 段 333~348'],
   [
     'README 已登记 test:farmers-delight',
@@ -281,6 +281,19 @@ const checks = [
     ['test:tide', 'test:current', 'test:islands'].every((s) => readme.includes(s) && testing.includes(s)),
     'README.md 与 docs/TESTING.md 测试表均应包含 test:tide / test:current / test:islands',
   ],
+  // P5-3「附魔台与铁砧」：测试四处登记缺一即红。
+  [
+    'verify 与 verify:node 均包含 test:enchanting',
+    pkg.scripts.verify.includes('test:enchanting') && pkg.scripts['verify:node'].includes('test:enchanting'),
+    '两条 verify 链均应包含 test:enchanting',
+  ],
+  ['测试清单包含 enchanting', /id:\s*'enchanting'/.test(suites), 'scripts/test-suites.mjs 应登记 enchanting'],
+  [
+    'README / TESTING 已登记 test:enchanting',
+    readme.includes('test:enchanting') && testing.includes('test:enchanting'),
+    'README.md 与 docs/TESTING.md 测试表均应包含 test:enchanting',
+  ],
+  ['CHANGELOG 已记录附魔台与铁砧', changelog.includes('附魔台与铁砧'), 'CHANGELOG 应记录「附魔台与铁砧」'],
 ];
 
 /* ===== 文档体系守卫（2026-12 文档重构新增） ===== */

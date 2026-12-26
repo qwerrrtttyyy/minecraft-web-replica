@@ -266,9 +266,9 @@ export class SurvivalState {
   spawn: Vec3Like = { x: 0.5, y: 40, z: 0.5 };
   /**
    * 实验性玩法「死亡保留物品」（对应 /gamerule keepInventory）。
-   * 默认 true 保持项目原有的友好行为；关闭后死亡会清空背包（原版默认行为）。
+   * 默认 false 对齐原版；开启后死亡保留背包，关闭时背包内容物掉落到死亡点。
    */
-  keepInventory = true;
+  keepInventory = false;
 
   /** 重生点写入唯一入口（世界出生点与床共用），避免外部直接改字段绕过存档标脏 */
   setSpawn(pos: Vec3Like) {
@@ -331,6 +331,29 @@ export class SurvivalState {
       leveledUp: after > before,
     });
     return after > before;
+  }
+
+  /**
+   * 消费经验等级（附魔台 / 铁砧）。仅生存模式、未死亡、且当前等级足够时生效。
+   * 与 addXp 同口径：只改总经验真源，等级与进度实时派生；gained 记负值，
+   * 反馈层据此区分「入账」与「消费」（粒子 / 升级提示不触发）。
+   */
+  spendLevels(levels: number): boolean {
+    if (!this.isSurvival || this.dead || !Number.isFinite(levels)) return false;
+    const n = Math.floor(levels);
+    if (n <= 0) return false;
+    const current = this.level;
+    if (current < n) return false;
+    const before = this.xp;
+    this.xp = totalXpForLevel(current - n);
+    this.events.emit('experience:change', {
+      xp: this.xp,
+      level: this.level,
+      progress: this.levelProgress,
+      gained: this.xp - before,
+      leveledUp: false,
+    });
+    return true;
   }
 
   // ---------- 背包 ----------

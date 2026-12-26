@@ -40,7 +40,8 @@ export const armorPlugin: PluginDefinition = {
   },
   setup(ctx: PluginContext) {
     const d = ctx.services.require(TOKENS.BuiltinDeps);
-    const equipment = new EquipmentState(ctx.events);
+    // P5-3：与保护附魔共用同一实例，否则读不到已穿甲的附魔；旧测试未注入时自建兜底
+    const equipment = d.armorEquipment ?? new EquipmentState(ctx.events);
 
     // ---- 背包变动：盔甲类物品进背包时初始化耐久（幂等，已有则不覆盖） ----
     ctx.events.on('inventory:change', ({ key, count }) => {

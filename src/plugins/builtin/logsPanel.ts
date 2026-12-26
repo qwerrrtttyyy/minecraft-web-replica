@@ -26,6 +26,7 @@ export function createLogsPanel(log: LogService): { root: HTMLElement; refresh: 
   toolbar.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap';
 
   const levelSelect = document.createElement('select');
+  levelSelect.className = 'logs-select';
   for (const [value, label] of [
     ['all', '全部级别'],
     ['info', '信息以上'],
@@ -43,6 +44,7 @@ export function createLogsPanel(log: LogService): { root: HTMLElement; refresh: 
   };
 
   const scopeInput = document.createElement('input');
+  scopeInput.className = 'logs-scope';
   scopeInput.placeholder = '作用域过滤，如 net / plugin:';
   scopeInput.style.cssText = 'flex:1;min-width:120px';
   scopeInput.oninput = () => {
@@ -51,6 +53,7 @@ export function createLogsPanel(log: LogService): { root: HTMLElement; refresh: 
   };
 
   const copyBtn = document.createElement('button');
+  copyBtn.className = 'logs-btn';
   copyBtn.textContent = '复制';
   copyBtn.onclick = () => {
     const text = visibleEntries()
@@ -60,12 +63,14 @@ export function createLogsPanel(log: LogService): { root: HTMLElement; refresh: 
   };
 
   const clearBtn = document.createElement('button');
+  clearBtn.className = 'logs-btn';
   clearBtn.textContent = '清空';
   clearBtn.onclick = () => log.clear();
 
   toolbar.append(levelSelect, scopeInput, copyBtn, clearBtn);
 
   const list = document.createElement('div');
+  list.className = 'logs-list';
   list.style.cssText =
     'flex:1;overflow:auto;min-height:120px;background:#0d1117;color:#d7e0ea;border-radius:6px;padding:6px 8px;font-family:ui-monospace,monospace;line-height:1.5';
 
