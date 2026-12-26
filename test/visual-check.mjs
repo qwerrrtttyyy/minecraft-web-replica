@@ -154,8 +154,10 @@ try {
   });
   await sleep(900);
   const day = await sample(page, 608, 300, 64, 64);
+  const skyDay = await page.evaluate(() => window.__mc.sky.visualState());
   await page.screenshot({ path: path.join(OUT, 'visual-day.png') });
   ok('白天画面非纯色', day.colors > 12, `distinct=${day.colors} lum=${day.lum.toFixed(1)}`);
+  ok('大气模型为 refined 路径', skyDay.atmosphere === 'refined', `atmosphere=${skyDay.atmosphere}`);
 
   // ---------- 黄昏 ----------
   await page.evaluate(() => {
@@ -168,6 +170,13 @@ try {
     '黄昏地平线大气放大生效',
     duskSky.sunScale > 1.2 && duskSky.moonScale > 1.1,
     `sun=${duskSky.sunScale.toFixed(2)} moon=${duskSky.moonScale.toFixed(2)}`,
+  );
+  // 暖度 = 红 - 蓝：黄昏地平线应显著暖于正午，否则等于没做昼夜分色
+  const warmth = (hex) => ((hex >> 16) & 0xff) - (hex & 0xff);
+  ok(
+    '黄昏地平线显著暖于正午',
+    warmth(duskSky.skyHorizon) > warmth(skyDay.skyHorizon) + 25,
+    `day=${warmth(skyDay.skyHorizon)} dusk=${warmth(duskSky.skyHorizon)}`,
   );
 
   // ---------- 夜 ----------
@@ -194,6 +203,17 @@ try {
     '雾区间有效且地平线过渡早于远裁剪',
     skyNight.fogNear > 0 && skyNight.fogNear < skyNight.fogFar,
     `fog=${skyNight.fogNear.toFixed(1)}..${skyNight.fogFar.toFixed(1)}`,
+  );
+  ok(
+    '夜间月光接替日照（太阳降到环境底噪）',
+    skyNight.moonIntensity > 0.15 && skyNight.sunIntensityBase <= 0.2,
+    `moon=${skyNight.moonIntensity.toFixed(2)} sunBase=${skyNight.sunIntensityBase.toFixed(2)}`,
+  );
+  const fogLum = (hex) => 0.2126 * ((hex >> 16) & 0xff) + 0.7152 * ((hex >> 8) & 0xff) + 0.0722 * (hex & 0xff);
+  ok(
+    '夜间雾色压暗（与天穹衔接，不出现亮雾带）',
+    fogLum(skyNight.fogColor) < fogLum(skyDay.fogColor) * 0.5,
+    `day=${fogLum(skyDay.fogColor).toFixed(1)} night=${fogLum(skyNight.fogColor).toFixed(1)}`,
   );
 
   // ---------- 火光 ----------

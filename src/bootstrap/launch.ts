@@ -40,6 +40,11 @@ export interface LaunchState {
   settings: Options;
   /** ?water=legacy 强制旧水面（对照用） */
   legacyWater: boolean;
+  /**
+   * 高度场光线追踪太阳阴影：`auto` = 桌面且非软件光栅器时开启、移动端关闭；
+   * `?rt=off` / `?rt=on` 双向强制（对照与截图用）。
+   */
+  sunShadows: 'auto' | 'on' | 'off';
   /** ?lighting=float2 关闭打包光照 */
   packedLighting: boolean;
   /** ?atmos=legacy 强制旧大气模式（不启用现代雾/光效） */
@@ -205,8 +210,11 @@ export async function resolveLaunch(input: LaunchInput): Promise<LaunchState> {
   const packedLighting = qs.get('lighting') !== 'float2';
   // ?atmos=legacy 强制旧大气模式（不启用现代雾/光效）
   const legacyAtmosphere = qs.get('atmos') === 'legacy';
-  // ?rt=off 关闭 ray tracing / 渲染后处理暖色门控
-  const rayTracingOff = qs.get('rt') === 'off';
+  // 光线追踪太阳阴影：每像素 6 次高度图取样，移动端 / 软件光栅器默认关（fill-rate 敏感），
+  // ?rt=on / ?rt=off 可双向强制（对照与截图用）；?rt=off 同时关闭夜间暖色 tint
+  const rtParam = qs.get('rt');
+  const sunShadows: 'auto' | 'on' | 'off' = rtParam === 'off' ? 'off' : rtParam === 'on' ? 'on' : 'auto';
+  const rayTracingOff = sunShadows === 'off';
 
   // v1.7 地形生成更新：世界类型 / 地形生成方式随世界创建页选择，并写入存档；
   // 旧档缺省「默认世界 + 经典高度场」，实验性密度开关只作为未指定时的默认值。
@@ -267,6 +275,7 @@ export async function resolveLaunch(input: LaunchInput): Promise<LaunchState> {
     settings,
     legacyWater,
     packedLighting,
+    sunShadows,
     legacyAtmosphere,
     rayTracingOff,
     urlPostFxOverride,

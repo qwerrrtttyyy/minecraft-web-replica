@@ -201,8 +201,8 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
         intensity: weather.current.intensity,
         darkness: weather.current.darkness,
         // 从实际写入值反推因子，真正验证两处都没有漏乘天气
-        chunkDarkness: chunks.lightUniform.value / Math.max(1e-6, 0.16 + 0.84 * sky.daylight),
-        entityDarkness: sky.sunLight.intensity / Math.max(1e-6, 0.18 + sky.daylight * 1.0),
+        chunkDarkness: chunks.lightUniform.value / Math.max(1e-6, sky.lightBase),
+        entityDarkness: sky.sunLight.intensity / Math.max(1e-6, sky.sunIntensityBase),
         flash: weather.current.flash,
         rainLevel: weather.current.form === 'rain' ? weather.current.intensity : 0,
       },

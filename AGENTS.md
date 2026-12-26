@@ -70,7 +70,7 @@ src/
 ├── api/               CraftAPI 门面（薄适配层，兼容旧 22 项 + plugins / events 命名空间）
 ├── world/             体素世界：world / chunkManager / generator / terrainTypes / mesher / light /
 │                     botany / plantTraits / workerPool / drops / ecology / geology
-├── gfx/               渲染：atlas（程序化像素纹理）/ sky / particles / highlight
+├── gfx/               渲染：atlas（程序化像素纹理）/ atmosphere（天空·雾·光比纯模型）/ sky / particles / highlight
 ├── player/            玩家：player / physics / survival / crafting / smelting / jei
 ├── entity/            实体：entity / models / tnt / droppedItem / breeding
 ├── ai/                实体 AI 五层：Perception / Memory / Pathfind / Goals / BehaviorTree
@@ -164,15 +164,16 @@ mod 自动分配器 `MOD_BLOCK_ID_START = 378`、容量 **65158**（378~65535）
 
 ## 5. 扩展点速查
 
-| 想做什么          | 入口                                                                  |
-| ----------------- | --------------------------------------------------------------------- |
-| 加方块 / 纹理     | `src/world/blocks.ts` 的 `registerBuiltinBlocks` + `src/gfx/atlas.ts` |
-| 加地形 / 群系装饰 | `src/world/terrainTypes.ts` 的 `BIOME_PROFILES`                       |
-| 加植物与生态规则  | `src/world/plantTraits.ts`（能量特性）+ `src/world/botany.ts`         |
-| 加实体            | `src/entity/`                                                         |
-| 加玩法            | `src/player/survival.ts`                                              |
-| 写插件            | `src/plugins/example/welcome.ts` 是完整契约示例                       |
-| 加运行时检查      | `src/diagnostics/RuntimeDiagnostics.ts`                               |
+| 想做什么          | 入口                                                                    |
+| ----------------- | ----------------------------------------------------------------------- |
+| 加方块 / 纹理     | `src/world/blocks.ts` 的 `registerBuiltinBlocks` + `src/gfx/atlas.ts`   |
+| 加地形 / 群系装饰 | `src/world/terrainTypes.ts` 的 `BIOME_PROFILES`                         |
+| 加植物与生态规则  | `src/world/plantTraits.ts`（能量特性）+ `src/world/botany.ts`           |
+| 加实体            | `src/entity/`                                                           |
+| 加玩法            | `src/player/survival.ts`                                                |
+| 写插件            | `src/plugins/example/welcome.ts` 是完整契约示例                         |
+| 加运行时检查      | `src/diagnostics/RuntimeDiagnostics.ts`                                 |
+| 改太阳投影阴影    | `src/world/sunShadows.ts`（高度场）+ `chunkManager.ts` 的 `injectLight` |
 
 插件契约要点：`manifest.id`（建议 `作者:名称`）、`dependencies`、`permissions`
 （`world:write` / `player:write` / `save:write` / `api:emit` / `blocks:register`

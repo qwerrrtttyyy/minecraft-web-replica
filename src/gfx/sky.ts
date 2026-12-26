@@ -3,6 +3,19 @@ import { clamp, lerp, mulberry32, SEA_LEVEL, type System, smoothstep } from '../
 import type { EventService } from '../services/events';
 import { Noise } from '../world/noise';
 import { type WeatherSnapshot, weatherFactor } from '../world/weather';
+import {
+  altitudeFactor,
+  dawnWeight,
+  fogRange,
+  lightPlan,
+  MOON_TINT,
+  skyColors,
+  skyLightBase,
+  starVisibility,
+  sunHeightFactor,
+  sunTintHex,
+  weatherMist,
+} from './atmosphere';
 import { oceanFxLevel } from './qualityGovernor';
 
 /** 水下环境色：天穹整体压向这一色相，与 HUD 的水下叠层共同构成水下氛围 */
@@ -33,6 +46,17 @@ export class Sky implements System {
    * 0 时天空表现与改造前逐位一致；1 时提升天穹饱和、太阳光晕与云层对比。
    */
   cinematicBlend = 0;
+  /**
+   * 光影模型版本：true = 关键帧大气模型（默认），false = 改造前曲线。
+   * 仅作受控实验对照（`?atmos=legacy` / `sky.refined = false`），默认路径不受影响。
+   */
+  refined = true;
+  /** 太阳方向光强度基值（未乘天气因子）：诊断据此反推两套光照通道的天气因子是否一致 */
+  sunIntensityBase = 1;
+  /** 区块天空光基值（未乘天气因子）：与实体光同源，低太阳高度时一起压暗 */
+  lightBase = 1;
+  /** 太阳高度光强 0~1（正午 1、地平线 0）：云层染色与光比共用 */
+  sunHeight = 1;
 
   /** 累计游戏日（从 0 开始）；季节 / 天气历法由此推导 */
   get dayCount(): number {
@@ -71,6 +95,8 @@ export class Sky implements System {
   private cloudDrift = 0;
   private readonly cloudNoise = new Noise(777);
   readonly sunLight: THREE.DirectionalLight;
+  /** 夜间月光：与太阳反向的冷色方向光，夜里提供立体感（白天强度为 0） */
+  readonly moonLight: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
   /** 当前太阳颜色（日出/日落偏暖），区块 shader 用它给天空光染色 */
   readonly sunTint = new THREE.Color(0xffffff);
@@ -101,6 +127,8 @@ export class Sky implements System {
   private cWhite = new THREE.Color(0xffffff);
   private cWarm = new THREE.Color(0xffb066);
   private cUnderFog = new THREE.Color(UNDERWATER_FOG);
+  /** 夜色云层染色：与月光同色，避免灰云块浮在蓝夜空上 */
+  private cMoonTint = new THREE.Color(MOON_TINT);
   private cUnderDeep = new THREE.Color(UNDERWATER_FOG_DEEP);
 
   constructor(
@@ -147,7 +175,9 @@ export class Sky implements System {
           float h = clamp(dir.y, 0.0, 1.0);
           // smootherstep 曲线：比 pow(h, 0.58) 更连续，地平线附近保留更多雾色衔接
           float t = h * h * h * (h * (h * 6.0 - 15.0) + 10.0);
-          vec3 col = mix(uHorizon, uTop, t * 0.92 + h * 0.08);
+          // 天顶色上提：只按 smootherstep 走时，视平线以上 30° 仍被地平线色主导，
+          // 白天容易发白、黄昏整片糊成一块暖色，看不到天空层次
+          vec3 col = mix(uHorizon, uTop, pow(t, 0.68) * 0.96 + h * 0.04);
           vec3 sd = normalize(uSunDir);
           float d = max(dot(dir, sd), 0.0);
           float vis = smoothstep(-0.12, 0.05, sd.y);
@@ -252,8 +282,9 @@ export class Sky implements System {
 
     // 实体光照
     this.sunLight = new THREE.DirectionalLight(0xffffff, 1);
+    this.moonLight = new THREE.DirectionalLight(MOON_TINT, 0);
     this.hemi = new THREE.HemisphereLight(0xbfd9ff, 0x8a7f6a, 0.6);
-    scene.add(this.sunLight, this.sunLight.target, this.hemi);
+    scene.add(this.sunLight, this.sunLight.target, this.moonLight, this.moonLight.target, this.hemi);
   }
 
   /**
@@ -377,7 +408,18 @@ export class Sky implements System {
       cloudOpacity: (this.clouds.material as THREE.MeshBasicMaterial).opacity,
       fogNear: this.fog.near,
       fogFar: this.fog.far,
+      fogColor: this.fog.color.getHex(),
       daylight: this.daylight,
+      /** 大气模型版本（refined / legacy）：受控实验与回归断言据此区分路径 */
+      atmosphere: this.refined ? 'refined' : 'legacy',
+      skyTop: this.tmpTop.getHex(),
+      skyHorizon: this.tmpHorizon.getHex(),
+      sunTint: this.sunTint.getHex(),
+      sunIntensityBase: this.sunIntensityBase,
+      sunHeight: this.sunHeight,
+      lightBase: this.lightBase,
+      moonIntensity: this.moonLight.intensity,
+      hemiIntensity: this.hemi.intensity,
       weatherKind: this.weather?.kind ?? 'clear',
       weatherDarkness: this.weather ? weatherFactor(this.weather.kind, this.weather.flash) : 1,
       weatherFlash: this.weather?.flash ?? 0,
@@ -393,6 +435,8 @@ export class Sky implements System {
     const sunDir = this.sunDirection(this.tmpSunDir);
     const elev = sunDir.y;
     this.daylight = smoothstep(-0.14, 0.16, elev);
+    // 太阳高度光强：dusk / dawn 时天已变色，但地面必须一起暗下来，否则像贴滤镜
+    this.sunHeight = this.refined ? sunHeightFactor(elev) : this.daylight;
     const dusk = clamp(1 - Math.abs(elev) / 0.32, 0, 1);
     // 水下强度：指数趋近目标值，约 0.2s 完成过渡，避免入/出水瞬间硬切
     const subTarget = this.submerged ? 1 : 0;
@@ -403,10 +447,20 @@ export class Sky implements System {
     // 必须乘同一个纯函数结果，否则会出现"地块暗、实体亮"。
     const wf = this.weather ? weatherFactor(this.weather.kind, this.weather.flash) : 1;
 
-    this.tmpTop.copy(this.cNightTop).lerp(this.cDayTop, this.daylight);
-    this.tmpHorizon.copy(this.cNightHorizon).lerp(this.cDayHorizon, this.daylight);
-    this.tmpHorizon.lerp(this.cDusk, dusk * 0.42);
-    this.tmpTop.lerp(this.cDuskTop, dusk * 0.18);
+    // ---- 调色：refined 走关键帧大气模型；legacy 保留改造前的两条插值曲线（受控实验对照）----
+    if (this.refined) {
+      const dawn = dawnWeight(this.dayTime);
+      const sky = skyColors(elev, dawn);
+      this.tmpTop.setHex(sky.top);
+      this.tmpHorizon.setHex(sky.horizon);
+      this.tmpSun.setHex(sunTintHex(elev, dawn));
+    } else {
+      this.tmpTop.copy(this.cNightTop).lerp(this.cDayTop, this.daylight);
+      this.tmpHorizon.copy(this.cNightHorizon).lerp(this.cDayHorizon, this.daylight);
+      this.tmpHorizon.lerp(this.cDusk, dusk * 0.42);
+      this.tmpTop.lerp(this.cDuskTop, dusk * 0.18);
+      this.tmpSun.set(0xfff2c0).lerp(this.cSunset, dusk);
+    }
     // 电影级天空增强：天穹提饱和 + 暮光更艳。以亮度灰为锚向外插值，cinematicBlend=0 时完全跳过
     if (this.cinematicBlend > 0.001) {
       const sat = 1 + 0.22 * this.cinematicBlend;
@@ -425,7 +479,6 @@ export class Sky implements System {
     (u.uSunDir.value as THREE.Vector3).copy(sunDir);
     u.uDaylight.value = this.daylight;
     u.uSub.value = sub * 0.85;
-    this.tmpSun.set(0xfff2c0).lerp(this.cSunset, dusk);
     (u.uSunColor.value as THREE.Color).copy(this.tmpSun).multiplyScalar(1 + 0.55 * this.cinematicBlend);
     this.sunTint.copy(this.tmpSun);
     // 水面反射取「地平线为主、混入天顶」的代表色；与天穹 shader 共用同一份天气因子
@@ -451,7 +504,7 @@ export class Sky implements System {
       moonMat.needsUpdate = true;
     }
     // 两组星以不同相位缓慢闪烁；用 pow 门控，黄昏余晖尚在时不提前冒出
-    const starVis = (1 - this.daylight) ** 2.2 * (0.9 + 0.35 * this.cinematicBlend);
+    const starVis = starVisibility(this.daylight, this.cinematicBlend);
     this.starMat.opacity = starVis * (0.84 + 0.16 * Math.sin(elapsed * 1.7));
     this.starMatB.opacity = starVis * (0.84 + 0.16 * Math.sin(elapsed * 2.3 + 1.9));
     this.stars.rotation.y = elapsed * 0.004;
@@ -475,13 +528,15 @@ export class Sky implements System {
       this.cloudOriginZ - this.group.position.z,
     );
     const cloudMat = this.clouds.material as THREE.MeshBasicMaterial;
-    // 日落/日出时把云染向霞光色，夜里压暗；水下淡出以免穿帮
-    // 原版云：白天接近纯白、夜间压暗，且不过度跟随天色偏蓝
-    cloudMat.color.copy(this.tmpHorizon).lerp(this.cWhite, 0.5 + this.daylight * 0.5);
-    cloudMat.color.lerp(this.tmpSun, dusk * 0.15);
-    // 夜间云压到接近天穹底色，避免纯灰横条漂浮感
-    cloudMat.color.multiplyScalar((0.28 + this.daylight * 0.72) * wf);
-    cloudMat.opacity = (0.28 + this.daylight * 0.6) * (1 - sub * 0.9);
+    // 云层跟随太阳高度：正午偏纯白、低太阳染成暖奶油色、夜里压暗偏冷
+    // （原先只看 daylight，黄昏时太阳已贴地平线，云却仍是刺眼纯白，像剪纸贴在橙色天上）
+    const s = this.refined ? this.sunHeight : this.daylight;
+    cloudMat.color.copy(this.tmpHorizon).lerp(this.cWhite, 0.35 + 0.45 * s);
+    cloudMat.color.lerp(this.tmpSun, (1 - s) * 0.6);
+    // 入夜后向月光冷色靠拢，灰云不会像补丁一样浮在深蓝夜空上
+    cloudMat.color.lerp(this.cMoonTint, clamp((0.2 - s) / 0.2, 0, 1) * 0.5);
+    cloudMat.color.multiplyScalar((0.28 + 0.72 * s) * wf);
+    cloudMat.opacity = (0.18 + 0.7 * s) * (1 - sub * 0.9);
     this.clouds.visible = this.showClouds && sub < 0.99;
 
     // 雾：水下切换为近距蓝雾；世界亮度由区块 shader 的天空光 / 方块光分别处理
@@ -489,9 +544,24 @@ export class Sky implements System {
     this.fog.color.copy(this.tmpHorizon).lerp(this.cUnderFog, sub);
     this.fog.color.lerp(this.tmpSun, dusk * 0.045 * (1 - sub));
     this.fog.color.multiplyScalar(lerp(wf, 1, sub));
-    // 远景更早雾化，海面与天穹之间不再硬切
-    this.fog.near = lerp(R * 0.42, 2, sub);
-    this.fog.far = lerp(R * 0.92, R * 0.42, sub);
+    if (this.refined) {
+      // 能见度：降水压短、高海拔拉长；入水切近距蓝雾。雾色仍取地平线色，和天穹衔接
+      const mist = this.weather
+        ? weatherMist(this.weather.form, this.weather.intensity, this.weather.kind === 'thunder')
+        : 0;
+      const range = fogRange({
+        renderDistance: R,
+        altitude: altitudeFactor(cam.y, SEA_LEVEL),
+        mist,
+        underwater: sub,
+      });
+      this.fog.near = range.near;
+      this.fog.far = range.far;
+    } else {
+      // 远景更早雾化，海面与天穹之间不再硬切
+      this.fog.near = lerp(R * 0.42, 2, sub);
+      this.fog.far = lerp(R * 0.92, R * 0.42, sub);
+    }
     // A5 深度雾：越深越暗越蓝、雾越浓。?perf=off / governor 低档时 fx=0，
     // 完全保留上面这条历史基线（水下可读性曾专门调过，绝不回退）。
     const oceanFx = oceanFxLevel();
@@ -504,12 +574,29 @@ export class Sky implements System {
     }
 
     // 实体光照
+    const plan = this.refined ? lightPlan(this.daylight, this.sunHeight) : null;
+    this.sunIntensityBase = plan ? plan.sun : 0.18 + this.daylight;
+    this.lightBase = this.refined ? skyLightBase(this.daylight, this.sunHeight) : 0.16 + 0.84 * this.daylight;
     this.sunLight.position.copy(cam).addScaledVector(sunDir, 120);
     this.sunLight.target.position.copy(cam);
-    this.sunLight.intensity = (0.18 + this.daylight * 1.0) * wf;
-    this.sunLight.color.set(0xffffff).lerp(this.cWarm, dusk * 0.5);
-    this.hemi.intensity = (0.32 + this.daylight * 0.5) * wf;
-    this.hemi.color.copy(this.tmpTop).lerp(this.cWhite, 0.4);
+    this.sunLight.intensity = this.sunIntensityBase * wf;
+    // 半球光取天顶与地平线的混合色：黎明 / 黄昏是暖色天光，否则阴影会被冷色天顶压成死黑剪影
+    this.hemi.color.copy(this.tmpTop).lerp(this.tmpHorizon, 0.55).lerp(this.cWhite, 0.25);
+    if (plan) {
+      // 月光与太阳反向：白天强度收敛到 0，入夜后接替太阳给世界打光（冷色、弱于日照）
+      this.sunLight.color.copy(this.tmpSun);
+      this.moonLight.position.copy(cam).addScaledVector(sunDir, -120);
+      this.moonLight.target.position.copy(cam);
+      this.moonLight.intensity = plan.moon * wf;
+      this.moonLight.color.setHex(MOON_TINT);
+      this.hemi.intensity = plan.hemi * wf;
+      this.hemi.groundColor.setHex(plan.hemiGround);
+    } else {
+      this.sunLight.color.set(0xffffff).lerp(this.cWarm, dusk * 0.5);
+      this.moonLight.intensity = 0;
+      this.hemi.intensity = (0.32 + this.daylight * 0.5) * wf;
+      this.hemi.groundColor.setHex(0x8a7f6a);
+    }
 
     this.emitAcc += dt;
     if (this.emitAcc > 0.5) {
