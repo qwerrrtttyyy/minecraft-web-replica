@@ -183,6 +183,8 @@ const NAMESPACE_CLASSES = {
       'fov',
       'sound',
       'volume',
+      'music',
+      'musicVolume',
       'invertY',
       'quality',
       'particles',

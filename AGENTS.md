@@ -155,7 +155,7 @@ mod 自动分配器 `MOD_BLOCK_ID_START = 378`、容量 **65158**（378~65535）
 
 1. 先读 [docs/agent/rules/README.md](docs/agent/rules/README.md)，按主题打开相关分册。
 2. 改之前跑 `npm run typecheck` 与 `npm run lint`，确认基线干净。
-3. 改完后：相关 `test:*` → `npm run verify` 全绿（无 GPU 用 `verify:node`）。
+3. 改完后：相关 `test:*` → `npm run check` → `npm run verify` 全绿（无 GPU 用 `npm run verify:node`，必须整链退出码 0；禁止只跑 `lint` / 单组就把门禁留给 CI；仅浏览器组可留 CI 且需如实说明）。新增 CraftAPI 方法同步权限表三处，见 [WF-003](docs/agent/rules/workflow.md)。
 4. 提交信息写清「修了什么 / 为什么」，不要只写 `update`。
 
 **不要提交**：`dist/`、`test/artifacts/`、`coverage/`。CJS 快照目录与脚本已随 #54 删除。

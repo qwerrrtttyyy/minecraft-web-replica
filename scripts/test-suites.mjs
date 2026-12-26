@@ -109,6 +109,12 @@ export const SUITES = [
   { id: 'services', group: 'engine', cmd: 'npm run test:services', label: '容器 / 事件 / 插件 / 存档校验' },
   { id: 'diagnostics', group: 'engine', cmd: 'npm run test:diagnostics', label: '运行时诊断注入回归' },
   { id: 'weather', group: 'engine', cmd: 'npm run test:weather', label: '天候 / 季节 / 冻伤' },
+  {
+    id: 'atmosphere',
+    group: 'engine',
+    cmd: 'npm run test:atmosphere',
+    label: '氛围快照：季相权重 / 湿气 / 雾 / 彩虹 / 海岸探针',
+  },
   { id: 'cold-wave', group: 'engine', cmd: 'npm run test:cold-wave', label: '极寒寒潮 / 事件 / 冻伤加剧' },
   { id: 'worker-pool', group: 'engine', cmd: 'npm run test:worker-pool', label: 'Worker 池退回与配置同步' },
   { id: 'unstuck', group: 'engine', cmd: 'npm run test:unstuck', label: 'AABB 脱困' },
@@ -216,6 +222,18 @@ export const SUITES = [
   { id: 'botany-rules', group: 'gameplay', cmd: 'npm run test:botany-rules', label: '生态扩展点' },
   { id: 'litter', group: 'gameplay', cmd: 'npm run test:litter', label: '凋落物沉积 / 分解 / 回田闭环' },
   { id: 'wind', group: 'gameplay', cmd: 'npm run test:wind', label: '风场 / 授粉 / 花卉标记' },
+  {
+    id: 'soundscape',
+    group: 'gameplay',
+    cmd: 'npm run test:soundscape',
+    label: '环境声景：风 / 海浪 / 鸟虫 / 室内与水下闷音',
+  },
+  {
+    id: 'music',
+    group: 'gameplay',
+    cmd: 'npm run test:music',
+    label: '留白流 BGM：情绪映射 / 曲式规划 / 静默区间',
+  },
   { id: 'bee', group: 'gameplay', cmd: 'npm run test:bee', label: '蜜蜂模型 / 飞行 / 访花 / 种群' },
   { id: 'ocean', group: 'gameplay', cmd: 'npm run test:ocean', label: '深邃之海：群系 / 方块段 / 鱼群 / 食物链' },
   {

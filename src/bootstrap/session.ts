@@ -212,6 +212,7 @@ export class GameSession {
       hud: () => this.hud,
       particles: base.particles,
       flowerParticles: systemParts.flowerParticles,
+      leafParticles: systemParts.leafParticles,
       player: entityParts.player,
       touch: () => this.panels.touch,
       qualityGovernor: base.qualityGovernor,
@@ -1374,6 +1375,20 @@ export class GameSession {
         sound.setVolume(settings.volume);
         persistOptions(settings);
       },
+      setMusic: (v) => {
+        settings.music = v;
+        sound.setMusicEnabled(v);
+        persistOptions(settings);
+      },
+      setMusicVolume: (v) => {
+        settings.musicVolume = clamp(v, 0, 100);
+        sound.setMusicVolume(settings.musicVolume);
+        persistOptions(settings);
+      },
+      getAtmosphere: () => {
+        const s = this.systemParts.atmosphere.current;
+        return { ...s, seasonMix: { ...s.seasonMix }, wind: { ...s.wind } };
+      },
       setInvertY: (v) => {
         settings.invertY = v;
         input.invertY = v;
@@ -1912,7 +1927,7 @@ export class GameSession {
     const { player } = this.entityParts;
     const { survival } = this.survivalParts;
     const { entities, falling } = this.entityParts;
-    const { botany, fire, weather, coldWave, heatWave, dustStorm, sandStorm, geology, flowerParticles } =
+    const { botany, fire, weather, coldWave, heatWave, dustStorm, sandStorm, geology, flowerParticles, leafParticles } =
       this.systemParts;
 
     engine.camera.fov = settings.fov;
@@ -1921,9 +1936,12 @@ export class GameSession {
     input.invertY = settings.invertY;
     sound.setEnabled(settings.sound);
     sound.setVolume(settings.volume);
+    sound.setMusicEnabled(settings.music);
+    sound.setMusicVolume(settings.musicVolume);
     chunks.setRenderDistance(settings.renderDistance);
     particles.enabled = settings.particles;
     flowerParticles.enabled = settings.particles;
+    leafParticles.enabled = settings.particles;
     player.viewBob = settings.viewBob;
     player.autoJump = settings.autoJump;
     this.hudBundle.applyQuality(settings.quality);

@@ -28,6 +28,10 @@ export interface Options {
   sound: boolean;
   /** 音量 0~100 */
   volume: number;
+  /** 背景音乐开关（留白流 BGM） */
+  music: boolean;
+  /** 音乐音量 0~100 */
+  musicVolume: number;
   /** 渲染距离 2~8 区块 */
   renderDistance: number;
   /** 视角灵敏度 0.4~2 */
@@ -136,6 +140,8 @@ export const OPTIONS_KEY = 'minecraft-ts-options-v1';
 export const DEFAULT_OPTIONS: Options = {
   sound: true,
   volume: 50,
+  music: true,
+  musicVolume: 60,
   renderDistance: 5,
   sensitivity: 1,
   fov: 72,
@@ -236,6 +242,8 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
     return {
       sound: bool(o.sound, base.sound),
       volume: num(o.volume, base.volume, 0, 100),
+      music: bool(o.music, base.music),
+      musicVolume: Math.round(num(o.musicVolume, base.musicVolume, 0, 100)),
       renderDistance: Math.round(num(o.renderDistance, base.renderDistance, 2, 8)),
       sensitivity: num(o.sensitivity, base.sensitivity, 0.4, 2),
       fov: Math.round(num(o.fov, base.fov, 60, 95)),
@@ -299,6 +307,8 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
   return {
     sound: bool(base.sound, merged.sound),
     volume: Math.round(num(base.volume, merged.volume, 0, 100)),
+    music: bool(base.music, merged.music),
+    musicVolume: Math.round(num(base.musicVolume, merged.musicVolume, 0, 100)),
     renderDistance: Math.round(num(base.renderDistance, merged.renderDistance, 2, 8)),
     sensitivity: num(base.sensitivity, merged.sensitivity, 0.4, 2),
     fov: Math.round(num(base.fov, merged.fov, 60, 95)),
@@ -339,6 +349,5 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
     genThreads: pick(base.genThreads, GEN_THREAD_OPTIONS, merged.genThreads),
     vanillaUI: bool(base.vanillaUI, merged.vanillaUI),
     densityTerrain: bool(base.densityTerrain, merged.densityTerrain),
-    difficulty: pick(base.difficulty, DIFFICULTIES, merged.difficulty),
-  };
+    difficulty: pick(base.difficulty, DIFFICULTIES, merged.difficulty),  };
 }

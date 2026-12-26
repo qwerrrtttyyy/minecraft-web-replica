@@ -70,6 +70,12 @@ export interface BlockDefinition {
    * 区块 shader 按世界坐标噪声乘群系色（chunkManager.injectLight）。
    */
   tint?: boolean;
+  /**
+   * 季相落叶树（橡树 / 白桦等温带阔叶）：需同时 tint=true。
+   * 区块 shader 按季相权重对其树冠上色（春嫩绿 / 秋橙金 / 冬灰白挂雪），
+   * 云杉 / 棕榈 / 樱花 / 枯叶不标此标志，保持常青或本色。
+   */
+  seasonal?: boolean;
   /** 受重力下落（沙子 / 沙砾）：失去支撑时转为下落实体（FallingSystem） */
   falling?: boolean;
 }
@@ -310,6 +316,7 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
       sound: 'plant',
       hardness: 0.2,
       tint: true,
+      seasonal: true,
       drops: [
         { name: 'oak_sapling', chance: 0.08 },
         { name: 'oak_leaves', chance: 0.5 },
@@ -712,6 +719,7 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
       sound: 'plant',
       hardness: 0.2,
       tint: true,
+      seasonal: true,
       drops: [
         { name: 'birch_sapling', chance: 0.08 },
         { name: 'birch_leaves', chance: 0.5 },

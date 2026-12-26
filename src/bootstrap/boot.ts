@@ -121,6 +121,7 @@ export async function boot(): Promise<void> {
     qualityGovernor: base.qualityGovernor,
     particles: base.particles,
     flowerParticles: systemParts.flowerParticles,
+    leafParticles: systemParts.leafParticles,
     paintingIcons: systemParts.paintingIcons,
     chunks: worldParts.chunks,
     sky: worldParts.sky,

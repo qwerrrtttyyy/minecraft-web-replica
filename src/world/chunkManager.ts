@@ -299,9 +299,11 @@ function injectLight(
   packed: boolean,
   refined?: { uRefined: { value: number }; uSunDir: { value: THREE.Vector3 } } | null,
   shadows: SunShadowUniforms | null = null,
+  season?: { value: THREE.Vector4 } | null,
 ) {
   shader.uniforms.uDaylight = daylight;
   shader.uniforms.uSunTint = sunTint;
+  if (season) shader.uniforms.uSeasonMix = season;
   // 细腻着色（水面 / 自发光对照路径除外）：逐像素太阳方向调制
   if (refined) {
     shader.uniforms.uRefined = refined.uRefined;
@@ -341,7 +343,7 @@ function injectLight(
       `#include <begin_vertex>\n\t${assign}\n\tvTint = aTint;\n\tvShade = aShade;\n\tvSway = 0.0;\n\tvFolPos = (modelMatrix * vec4(position, 1.0)).xyz;`,
     );
   shader.fragmentShader =
-    `varying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\n` +
+    `varying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\nuniform vec4 uSeasonMix;\n` +
     refinedDecl +
     FOLIAGE_GLSL +
     (shadows ? SUN_SHADOW_GLSL : '') +
@@ -375,7 +377,43 @@ ${shadowLit}${refinedBlock}    // 自发光不参与光照，但保留面定向 
     // 两层噪声（8 次 hash + 插值）。同批像素的 folMask 高度一致，分支命中率高。
     if (folMask > 0.001) {
       vec3 folTint = foliageTint(vFolPos.xz);
+      // 季相（感官沉浸层）：只在非夏季激活；夏相（uSeasonMix = (0,1,0,0)）严格跳过，逐像素不变。
+      // 季相落叶树（vTint ≈ 1.25）吃满季相色；其余染色矮植被（vTint ≈ 1）只轻微偏移（0.26 权重）。
+      float seasonalLeaf = step(1.1, vTint);
+      float seasonW = uSeasonMix.x + uSeasonMix.z + uSeasonMix.w;
+      if (seasonW > 0.001) {
+        vec3 seasonTint = folTint;
+        if (uSeasonMix.x > 0.001) {
+          vec3 springTint = vec3(0.80, 1.46, 0.46);
+          seasonTint = mix(seasonTint, springTint, uSeasonMix.x);
+        }
+        if (uSeasonMix.z > 0.001) {
+          float goldN = foliageNoise(vFolPos.xz * 0.09 + 5.1);
+          vec3 autumnOrange = vec3(1.55, 0.70, 0.24);
+          vec3 autumnGold = vec3(1.62, 1.26, 0.38);
+          vec3 autumnTint = mix(autumnOrange, autumnGold, smoothstep(0.35, 0.68, goldN));
+          seasonTint = mix(seasonTint, autumnTint, uSeasonMix.z);
+        }
+        if (uSeasonMix.w > 0.001) {
+          vec3 winterTint = vec3(0.94, 1.00, 0.90);
+          seasonTint = mix(seasonTint, winterTint, uSeasonMix.w);
+        }
+        float seasonBlend = clamp(seasonW * mix(0.26, 1.0, seasonalLeaf), 0.0, 1.0);
+        folTint = mix(folTint, seasonTint, seasonBlend);
+      }
       diffuseColor.rgb *= mix(vec3(1.0), folTint, folMask);
+      // 冬雪顶：仅朝上的露天染色面（树冠顶 / 草顶 / 针叶林）积雪；建材 aTint=0 天然豁免
+      if (uSeasonMix.w > 0.001) {
+        vec3 nSnow = normalize(cross(dFdx(vFolPos), dFdy(vFolPos)));
+        float upFace = smoothstep(0.45, 0.82, nSnow.y);
+        float openSky = smoothstep(0.04, 0.4, vLight.x);
+        float snowNoise = 0.78 + 0.22 * foliageNoise(vFolPos.xz * 0.21 + 3.7);
+        float snowAmt = clamp(uSeasonMix.w * upFace * openSky * snowNoise * 0.92, 0.0, 0.92);
+        if (snowAmt > 0.001) {
+          vec3 snowLit = vec3(0.85, 0.90, 0.95) * vShade * (0.07 + 0.93 * lit) * lightTint;
+          diffuseColor.rgb = mix(diffuseColor.rgb, snowLit, snowAmt);
+        }
+      }
     }`,
     );
 }
@@ -594,6 +632,8 @@ export class ChunkManager implements System {
   readonly lightUniform = { value: 1 };
   /** 太阳颜色，日出/日落时给天空光染色 */
   readonly sunTint = { value: new THREE.Color(1, 1, 1) };
+  /** 季相权重（春, 夏, 秋, 冬）：默认纯夏 = 中性，季相着色分支完全跳过 */
+  readonly seasonMix = { value: new THREE.Vector4(0, 1, 0, 0) };
   /** 细腻着色：uRefined 开关（0=关）与太阳方向（由 Sky 真源每帧写入） */
   readonly refinedUniforms = {
     uRefined: { value: 0 },
@@ -791,6 +831,7 @@ export class ChunkManager implements System {
           this.packedLightingOption,
           this.refinedUniforms,
           this.sunShadowUniforms,
+          this.seasonMix,
         );
       mat.customProgramCacheKey = () =>
         `light-${this.packedLightingOption ? 'packed8' : 'float2'}${this.sunShadowUniforms ? '-sunshadow' : ''}`;
@@ -799,7 +840,7 @@ export class ChunkManager implements System {
     this.materials.water.customProgramCacheKey = () =>
       `light-${this.packedLightingOption ? 'packed8' : 'float2'}-vivid${this.sunShadowUniforms ? '-sunshadow' : ''}`;
     this.materials.water.onBeforeCompile = (shader) => {
-      injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption, null, this.sunShadowUniforms);
+      injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption, null, this.sunShadowUniforms, this.seasonMix);
     };
     // 对照路径的旧 emissive 通道：只乘面明暗，不参与光照
     if (!this.mergeEmissiveOption) {
@@ -1741,6 +1782,16 @@ export class ChunkManager implements System {
     this.windDir.value.set(sample.dx / len, sample.dz / len);
     this.windStrength.value = Math.max(0, Math.min(1, sample.strength));
     this.windGust.value = Math.max(0, Math.min(1, sample.gust));
+  }
+
+  /** 写入季相权重（春, 夏, 秋, 冬）：只改共享 uniform，不重建任何区块网格 / 不通知 Worker */
+  setSeason(mix: { spring: number; summer: number; autumn: number; winter: number }): void {
+    this.seasonMix.value.set(
+      Math.max(0, Math.min(1, mix.spring)),
+      Math.max(0, Math.min(1, mix.summer)),
+      Math.max(0, Math.min(1, mix.autumn)),
+      Math.max(0, Math.min(1, mix.winter)),
+    );
   }
 
   /**

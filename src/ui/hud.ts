@@ -55,6 +55,10 @@ export interface HUDOptions {
   onSensitivity: (v: number) => void;
   onFov: (v: number) => void;
   onVolume: (v: number) => void;
+  /** 背景音乐开关 */
+  onMusicToggle: () => void;
+  /** 音乐音量 0~100 */
+  onMusicVolume: (v: number) => void;
   onInvertY: (v: boolean) => void;
   onResetOptions: () => void;
   onOptionsOpen: (from: 'game' | 'menu' | 'title') => void;
@@ -327,6 +331,9 @@ export class HUD {
   private fovVal!: HTMLElement;
   private volumeVal!: HTMLElement;
   private soundRow!: HTMLButtonElement;
+  private musicRow!: HTMLButtonElement;
+  private musicVolumeSlider!: HTMLInputElement;
+  private musicVolumeVal!: HTMLElement;
   private invertRow!: HTMLButtonElement;
   private touchSensSlider!: HTMLInputElement;
   private touchSensVal!: HTMLElement;
@@ -1502,6 +1509,23 @@ export class HUD {
     audio.appendChild(vol.row);
     this.volumeSlider = vol.input;
     this.volumeVal = vol.val;
+    this.musicRow = this.optionRow('音乐', () => {
+      this.opts.onMusicToggle();
+      this.syncOptions(this.opts.getOptions());
+    });
+    audio.appendChild(this.musicRow);
+    const musicVol = this.sliderRow(
+      '音乐音量',
+      0,
+      100,
+      5,
+      o.musicVolume,
+      (v) => `${v}%`,
+      (v) => this.opts.onMusicVolume(v),
+    );
+    audio.appendChild(musicVol.row);
+    this.musicVolumeSlider = musicVol.input;
+    this.musicVolumeVal = musicVol.val;
 
     // ---- 视频 ----
     const video = group('视频', 'basic');
@@ -1922,6 +1946,9 @@ export class HUD {
     this.fovVal.textContent = `${o.fov}°`;
     this.volumeSlider.value = String(o.volume);
     this.volumeVal.textContent = `${o.volume}%`;
+    this.musicVolumeSlider.value = String(o.musicVolume);
+    this.musicVolumeVal.textContent = `${o.musicVolume}%`;
+    this.setRowVal(this.musicRow, o.music ? '开' : '关', !o.music);
     if (this.touchSensSlider) {
       this.touchSensSlider.value = String(Math.round(o.touchSensitivity * 100));
       this.touchSensVal.textContent = `${Math.round(o.touchSensitivity * 100)}%`;
