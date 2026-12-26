@@ -14,6 +14,7 @@ import {
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { EventService } from '../services/events';
+import { installBorderAdjacency } from './borderAdjacency';
 import { resolveResidencyPolicy, selectEvictions } from './chunkRetention';
 import { currentAt } from './current';
 import { foliageTintGlsl } from './foliageColormap';
@@ -178,6 +179,11 @@ const buildGeo = (p: PackedGeo, packedLighting: boolean): THREE.BufferGeometry =
   g.setAttribute('aClimate', new THREE.BufferAttribute(p.climate, 1));
   // 每个顶点的风摆权重（0~1）：底部 0 / 顶部随植物高度，只对十字面植物生效
   g.setAttribute('aSway', new THREE.BufferAttribute(p.sways, 1));
+  // 每顶点 1 字节邻接掩码：长度必须与顶点数一致（packMesh 已逐顶点展开），
+  // 老几何 / 缺通道时跳过声明，shader 侧按默认属性值 0 处理。
+  if (p.adj.length === p.positions.length / 3) {
+    g.setAttribute('aAdj', new THREE.BufferAttribute(p.adj, 1));
+  }
   g.setIndex(new THREE.BufferAttribute(p.indices, 1));
   // 解析包围球（局部坐标）：替代逐顶点 computeBoundingSphere，移动场景每次重网格都省一次 O(顶点数) 扫描
   g.boundingSphere = new THREE.Sphere(
@@ -615,6 +621,9 @@ export class ChunkManager implements System {
     // 各通道统一安装图集平铺（会串联 water 已有的 onBeforeCompile）
     // tile UV 尺寸取自本张图集实例：GRID 换档后 shader 必须跟着换，不能写死常量
     for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch], this.atlas.tileUvSize);
+    // 玻璃边框条：只装在透明通道。aAdj 在所有几何里都有（非玻璃为 0），
+    // 草侧 overlay 接入时在对应通道另装族语义，不复用这里的像素规则。
+    installBorderAdjacency(this.materials.transparent);
     // 水面波浪顶点注入：在图集注入之后再串一层
     {
       const prev = this.materials.water.onBeforeCompile;

@@ -240,8 +240,9 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   内存与扫码识别仍需真机复测。
 - **test:mesher-hotspot**（`npm run test:mesher-hotspot`，已挂入 `verify`）：生产路径输出护栏。
   脚本用 seed 2026 的 24 区块（`SnapshotMeshSource` + Greedy 默认配置）打包四通道几何，
-  硬断言是**逐通道顶点总数**（`opaque 133020 / emissive 0 / transparent 552 / water 7832`）——
+  硬断言是**逐通道顶点总数**（`opaque 134812 / emissive 0 / transparent 552 / water 7832`）——
   顶点总数跨机器稳定，任何 quad 顺序或面覆盖变化都会 FAIL，同时打印 8 轮预热后的 ms/区块供性能对照。
+  P4-E 的邻接位不改变 quad / 顶点总数，只让 fixture wire 格式多一条 `adj` 字节通道（hash 基线会变）。
   SHA-256 只打印、不参与判定：hash 依赖 `Float32Array` 未初始化位，跨机器 / 预热状态会漂移，
   同一分支在两台机器上实测 hash 不同而顶点总数逐项相同。
   `--record` 只在故意修改 fixture 时重记基线，不可用于让优化「过门禁」。
@@ -253,6 +254,12 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
 - **test:mesh-typed-arrays**（`npm run test:mesh-typed-arrays`，**不挂 `verify`**）：`packMesh`
   对预分配 typed array 只打包 `GeoArrays.used` 标出的前缀，尾部容量不入几何，且与 `number[]`
   版本逐字节一致；防止几何输出护栏被 typed-array 化破坏。
+- **test:mesher-adjacency**（`npm run test:mesher-adjacency`，已挂入 `test:vitest`）：P4-E 邻接位纯逻辑回归。
+  独立构造单格 / 双格 / L 形 / 真实 World seed 2026 快照，逐面断言 `U0/U1/V0/V1` 位、
+  同 quad 四顶点同位、非玻璃与水的掩码全零、packMesh 字节往返与 transfer 保留、同种子两次输出哈希一致。
+- **test:glass-adjacency**（`npm run test:glass-adjacency`，浏览器冒烟，未挂 `verify`）：生产构建里
+  放石头平台 + 相邻玻璃 + 孤立玻璃，等 dirty=0 后遍历场景几何，断言 `aAdj` 存在、非零顶点、值 ⊆ [0,15]，
+  且无 pageerror / console.error（着色器编译链路）。
 - **services-check**：服务容器、事件服务、插件生命周期、权限裁剪（emit 门禁 / 通道归属 /
   manifest 防篡改）、级联停用、存档校验。
 - **diagnostics-check**：健康快照 + 注入异常后对应 `issue.id` 必须出现（含

@@ -102,6 +102,32 @@
   无全局色偏或闪烁。
 - **文档**：ARCHITECTURE §8.3.2 / §8.4 同步 12 float / 48 B 布局与色图说明。
 
+### P4-E：邻接位通道与玻璃去边框
+
+> vanilla-max 第四阶段渲染块，单 PR 范围：新增顶点邻接位通道并用于相邻玻璃不画边框；
+> 不动游戏机制 / 联机协议 / 方块 id / 后处理 / 透明排序，不引入随机源，不新增依赖。
+> 草侧 overlay 属下一阶段，本阶段只预留族位接口（低 4 位通用、高 4 位保留 ≥1）。
+
+- **邻接位布局**：`aAdj` 每顶点 1 字节，低 4 位对应所在面四边的同类邻居
+  （`U0/U1/V0/V1`，与 tile 局部 UV 对齐），高 4 位为族选择子（0 = 通用边邻接，
+  `1..15` 预留给草侧 overlay 等后续族）。只查面内切向邻居，跨 section 由快照 1 格 halo 保证，
+  越界按空气处理（保守保留边框）。仅 `needsAdjacency(def)`（当前仅玻璃）参与计算，
+  冷路径少量 `getId`，不进入 Greedy 热循环。
+- **通道贯穿**：`mesher` 逐顶点写（同 quad 四顶点同值）→ `GeoArrays.adj` /
+  `PackedGeo.adj: Uint8Array` → `packMesh` transfer → Worker 原样回传 → `buildGeo`
+  声明 `aAdj` → shader `attribute float aAdj`；WebGL 无符号字节属性收到 0..255。
+  顶点带宽 52 B → 53 B（+1.9%），quad 数与顶点总数不变。
+- **玻璃去边框**：选 shader 方案——透明材质在 `fract(vMapUv)` 的 tile 局部坐标里把
+  对应边 1px 边框像素 alpha 清零（`borderAdjacency.ts`）；相比「多画无边框变体 + 邻接选 tile」
+  不多占图集 / 不需要第二套 tile 起点选择，且玻璃不合并、排序 / `depthWrite:false` /
+  DoubleSide 行为完全不变；内部玻璃-玻璃面仍由既有 `faceVisible` 剔除，互不重复。
+- **测试**：新增 `test/mesher-adjacency.test.ts`（35 项断言，含真实 seed 2026 两次哈希一致）
+  与浏览器冒烟 `test/glass-adjacency-smoke.mjs`（`aAdj` 到达几何、非零位、值域、
+  无运行时报错）；`mesher-hotspot` 顶点基线 134812 / 0 / 552 / 7832 不变（仅 wire 格式加 `adj`）。
+- **画质 / 性能**：三帧 meanLum 与改动前备份相邻（详见验收记录），仅玻璃区域差异，
+  无全局色偏；bench p95 对照未显著劣化。
+- **文档**：ARCHITECTURE §8.3.2 / §8.4 补邻接通道与玻璃去边框取舍；TESTING 更新 hotspot 口径并登记两项新测试。
+
 ### P5：keepInventory 默认值回归原版（死亡掉落口径）
 
 > vanilla-max 第五阶段（P5-1），仍不动联机协议 / 方块 id / 数值契约，不新增依赖。

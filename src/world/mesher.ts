@@ -1,4 +1,5 @@
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../core/types';
+import { computeFaceEdgeMask, needsAdjacency } from './adjacency';
 import { AO_LEVELS, FACES, type FaceDef } from './faces';
 import { NEUTRAL_PACKED_CLIMATE, packClimate } from './foliageColormap';
 import {
@@ -45,6 +46,7 @@ const newGeo = (): MutableGeoArrays => ({
   tints: [],
   climate: [],
   sways: [],
+  adj: [],
   indices: [],
 });
 
@@ -405,6 +407,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     lightBlock: Float32Array,
     flags: number,
     climate: number,
+    adj = 0,
   ) => {
     const base = g.positions.length / 3;
     // tile 尺寸全图集一致，走 shader uniform；顶点只带 tile 起点
@@ -418,6 +421,10 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     const N = g.tints;
     const C = g.climate;
     const SW = g.sways;
+    // 邻接掩码逐顶点存储（与其余属性同布局，shader 直接按顶点读取）：
+    // 同一 quad 的 4 个顶点共用一份掩码；阶段一只有玻璃写非零值。
+    const A = g.adj;
+    if (A) A.push(adj, adj, adj, adj);
     for (let i = 0; i < 4; i++) {
       P.push(qx[i], qy[i], qz[i]);
       U.push(qu[i], qv[i]);
@@ -485,6 +492,8 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     }
     const flip = ao[0] + ao[2] < ao[1] + ao[3];
     const flags = flagsFor(def);
+    // 玻璃边框条：只查面内切向的同类邻居（法向内部面已被 faceVisible 剔除）。
+    const adj = needsAdjacency(def) ? computeFaceEdgeMask(src, bx, by, bz, def, face) : 0;
     pushQuad(
       g,
       tile,
@@ -493,6 +502,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       quadBlock,
       flags,
       flags === FLAG_FOLIAGE ? packedClimateAt(src, bx, by, bz) : NEUTRAL_PACKED_CLIMATE,
+      adj,
     );
   };
 

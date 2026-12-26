@@ -131,12 +131,14 @@ export interface MeshSnapshot {
 /**
  * 收集期的几何数组：普通 number[]（逐面收集）或预分配 typed array（去 GC 路径）。
  * 两者都能被 packMesh 直接消费；typed array 的多余容量由 GeoArrays.used 标出。
+ * adj 是唯一例外：掩码只有 8 位有效信息，直接按字节收集 / 打包。
  */
-export type GeoArray = number[] | Float32Array | Uint32Array;
+export type GeoArray = number[] | Float32Array | Uint32Array | Uint8Array;
 
 /**
- * 收集期的动态数组几何（顶点打包后的布局，每顶点 12 个 float）：
- * position(3) + uv(2) + shade(1) + light(2) + tile(2) + flags(1) + climate(1) = 48 字节。
+ * 收集期的动态数组几何（顶点打包后的布局，每顶点 13 个 float + 1 字节邻接掩码）：
+ * position(3) + uv(2) + shade(1) + light(2) + tile(2) + flags(1) + climate(1) + sway(1)
+ * = 52 字节，另加 1 字节邻接掩码（低 4 位四边同类相邻，高 4 位族选择子）。
  * 旧布局每顶点 15 个 float（60 字节），其中 color 三分量同值、tile 的 du/dv 全图集一致，
  * 纯冗余 —— 详见 docs/EXPERIMENTS.md 实验 E1。
  */
@@ -159,6 +161,11 @@ export interface GeoArrays {
   climate: GeoArray;
   /** 每顶点风摆权重（0~1）：普通方块为 0，十字面植物由底部 0 渐变到顶部（= 植物高度） */
   sways: GeoArray;
+  /**
+   * 每顶点邻接掩码（可选，缺省视为全 0）：低 4 位 = 所在面四边的同类邻居位，
+   * 高 4 位 = 族选择子（0 通用边邻接，见 adjacency.ts）。阶段一只有玻璃写非零值。
+   */
+  adj?: GeoArray;
   indices: number[] | Uint32Array;
   /**
    * 预分配 typed array 时各分量的「已写入元素数」。
@@ -175,6 +182,7 @@ export interface GeoArrays {
     tints?: number;
     climate?: number;
     sways?: number;
+    adj?: number;
     indices?: number;
   };
 }
@@ -210,6 +218,8 @@ export interface PackedGeo {
   tints: Float32Array;
   climate: Float32Array;
   sways: Float32Array;
+  /** 每顶点 1 字节邻接掩码；无邻接信息的通道为空数组（不参与 transfer） */
+  adj: Uint8Array;
   indices: Uint32Array;
 }
 
@@ -237,7 +247,10 @@ export type MeshChannel = keyof PackedMesh;
 export const MESH_CHANNELS: MeshChannel[] = ['opaque', 'emissive', 'transparent', 'water'];
 
 /** typed array 类型守卫：避免 any，同时保留 subarray 方法 */
-const isTypedArray = (a: GeoArray): a is Float32Array | Uint32Array => ArrayBuffer.isView(a);
+const isTypedArray = (a: GeoArray): a is Float32Array | Uint32Array | Uint8Array => ArrayBuffer.isView(a);
+
+/** 无邻接信息时的共享空缓冲：只读语义，不参与 transfer，绝不写入 */
+const EMPTY_ADJ = new Uint8Array(0);
 
 /**
  * 取「已写入前缀」：typed array 按 used 做 subarray（未声明则取整数组），
@@ -263,9 +276,25 @@ export function packMesh(d: ChunkMeshData): { mesh: PackedMesh; transfer: ArrayB
     const tn = new Float32Array(geoView(g.tints, g.used?.tints));
     const cl = new Float32Array(geoView(g.climate, g.used?.climate));
     const sw = new Float32Array(geoView(g.sways, g.used?.sways));
+    // 邻接掩码按字节打包：普通 number[] 逐值截断到低 8 位，typed array 先取 used 前缀
+    const aSrc = g.adj ? geoView(g.adj, g.used?.adj) : null;
+    const a = aSrc && aSrc.length > 0 ? new Uint8Array(aSrc.length) : EMPTY_ADJ;
+    if (aSrc) for (let k = 0; k < aSrc.length; k++) a[k] = aSrc[k] & 255;
     const i = new Uint32Array(geoView(g.indices, g.used?.indices));
     transfer.push(p.buffer, u.buffer, s.buffer, l.buffer, t.buffer, tn.buffer, cl.buffer, sw.buffer, i.buffer);
-    return { positions: p, uvs: u, shade: s, lights: l, tile: t, tints: tn, climate: cl, sways: sw, indices: i };
+    if (a !== EMPTY_ADJ) transfer.push(a.buffer);
+    return {
+      positions: p,
+      uvs: u,
+      shade: s,
+      lights: l,
+      tile: t,
+      tints: tn,
+      climate: cl,
+      sways: sw,
+      adj: a,
+      indices: i,
+    };
   };
   return {
     mesh: {
