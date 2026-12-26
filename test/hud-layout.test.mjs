@@ -114,6 +114,8 @@ const snapshot = (page) =>
       iconsDisplay: icons ? getComputedStyle(icons).display : null,
       joy: r(q('.joy-zone')),
       jump: r(q('.tbtn-jump')),
+      // P4-C：动作按钮簇（含 fly/block/down/break/place/jump），横屏净空压测用
+      tbtns: [...document.querySelectorAll('.touch-ui .tbtn')].map((el) => r(el)),
       ch: r(q('.crosshair')),
       vanilla: !!q('#ui.vanilla-ui'),
     };
@@ -263,6 +265,18 @@ try {
       '横屏快捷栏在视口内',
       s.hotbar.left >= 0 && s.hotbar.right <= s.innerWidth + 1,
       `${s.hotbar.left.toFixed(0)}..${s.hotbar.right.toFixed(0)}`,
+    );
+    // P4-C 触屏 landscape 压测：hearts / hunger 与摇杆、动作按钮之间保留最小净空
+    const btnLeft = Math.min(...s.tbtns.map((b) => b.left));
+    ok(
+      '横屏 hearts 与摇杆水平净空 ≥40px',
+      s.hearts && s.joy && s.hearts.left - s.joy.right >= 40,
+      `净空=${(s.hearts?.left - s.joy?.right).toFixed(1)}px`,
+    );
+    ok(
+      '横屏 hunger 与动作按钮簇左缘净空 ≥6px',
+      s.hunger && s.tbtns.length > 0 && btnLeft - s.hunger.right >= 6,
+      `净空=${(btnLeft - s.hunger?.right).toFixed(1)}px`,
     );
     ok('横屏布局无运行时错误', errors.length === 0, errors.slice(0, 2).join(' | '));
     await page.screenshot({ path: path.join(OUT, 'hud-layout-mobile-landscape.png') });

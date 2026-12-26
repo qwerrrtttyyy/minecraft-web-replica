@@ -8,6 +8,7 @@
 import type { BlockId } from '../core/types';
 import type { GeneratorVersionId } from './generatorVersion';
 import type { WorldDescriptor } from './planet';
+import type { StructureLootKind } from './structureLoot';
 import type { VillageLayout } from './structures';
 import type { TreeSpecies } from './trees';
 import type { TerrainMode, WorldType } from './worldTypes';
@@ -40,6 +41,11 @@ export interface IWorldGenerator {
   columnInfo?(x: number, z: number): ColumnInfo;
   /** 候选格是否成村（实体侧复用同一判定，保证村民与地形一致）；可选能力 */
   villageAt?(gx: number, gz: number): VillageLayout | null;
+  /**
+   * P5-4：查询某坐标是否为本生成器放置的结构箱锚点（用于初始战利品池路由）；
+   * 可选能力，自定义生成器不提供即不播种结构战利品。
+   */
+  structureChestKindAt?(x: number, y: number, z: number): StructureLootKind | null;
 }
 
 export type BiomeId =

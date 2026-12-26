@@ -838,7 +838,8 @@ try {
       midProgress = st.progress;
       if (!sawMid) {
         sawMid = true;
-        barVisible = await page.$eval('.mining-bar', (el) => el.style.display !== 'none');
+        // P4-C 起 HUD 辅助绿条已移除：断言元素不存在，挖掘反馈只由 3D 裂痕承担。
+        barVisible = (await page.$('.mining-bar')) === null;
         await page.screenshot({ path: path.join(OUT, 'desktop-mining.png') });
       }
     }
@@ -864,7 +865,7 @@ try {
   await page.mouse.up({ button: 'left' });
   await sleep(250);
   ok('挖掘进度累积（非瞬间破坏）', sawMid, `progress=${midProgress}`);
-  ok('挖掘进度条可见', barVisible);
+  ok('挖掘辅助条已移除（仅保留 3D 裂痕反馈）', barVisible);
   if (brokenId !== 0) brokenId = await page.evaluate((c) => window.__mc.world.getBlock(c.x, c.y, c.z), mineCell);
   ok('生存模式按住可破坏方块', brokenId === 0, `block=${brokenId}`);
   // 可见掉落物有 1.2 格拾取半径与 0.4s 游戏时间的拾取延迟；石头在正前方 3 格，

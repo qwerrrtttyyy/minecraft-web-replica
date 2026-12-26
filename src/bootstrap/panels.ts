@@ -51,6 +51,7 @@ import type { ChunkManager } from '../world/chunkManager';
 import { type PaintingStore, paintingIdOf, paintingItemName } from '../world/paintings';
 import type { WeatherSystem } from '../world/weatherSystem';
 import type { World } from '../world/world';
+import { type StructureChestSeedSource, seedStructureChestAt, seedStructureChestsInChunk } from './structureChests';
 
 export interface PanelHooks {
   /** 只在 playing 时切到暂停态；返回是否真的切换 */
@@ -316,8 +317,23 @@ export function buildPanels(deps: PanelDeps): PanelParts {
   );
   uiRoot.appendChild(chestPanel.root);
 
+  /**
+   * P5-4：结构箱播种的世界视图。
+   * kindAt 走生成器的锚点查询（自定义生成器没实现即不播种），编辑差分用于拦住「挖了重放」。
+   */
+  const chestSeedSource: StructureChestSeedSource = {
+    get seed() {
+      return world.generator.seed;
+    },
+    blockIdAt: (x, y, z) => world.getBlock(x, y, z),
+    hasEdit: (x, y, z) => world.edits.has(world.canonicalBlockKey(x, y, z)),
+    kindAt: (x, y, z) => world.generator.structureChestKindAt?.(x, y, z) ?? null,
+  };
+
   function openChest(p: { x: number; y: number; z: number }) {
     if (!survival.isSurvival) return;
+    // P5-4：开箱兜底补种（常规路径是 chunk:generated 时已播过，幂等）
+    seedStructureChestAt(chestSeedSource, chests, p.x, p.y, p.z, registry.byNameGet('chest')?.id);
     chestTarget = p;
     hooks.pauseForPanel();
     hud.showMenu(false);
@@ -791,6 +807,12 @@ export function buildPanels(deps: PanelDeps): PanelParts {
   // ---- 事件 → 面板开合（方块 / 实体交互由世界层发事件，核心不直接弹 UI）----
   events.on('furnace:open', (p) => openFurnace(p as { x: number; y: number; z: number }));
   events.on('chest:open', (p) => openChest(p as { x: number; y: number; z: number }));
+  // P5-4：结构箱初始战利品——新区块落地后扫描其中真正落地的箱子并播种（确定性、幂等）
+  events.on('chunk:generated', ({ cx, cz }) => {
+    const chunk = world.getChunk(cx, cz);
+    if (!chunk) return;
+    seedStructureChestsInChunk(chestSeedSource, chests, cx, cz, chunk, registry.byNameGet('chest')?.id);
+  });
   // 钓鱼提示：咬钩 / 上钩 / 跑掉都由面板层的 toast 呈现（玩家层只发事件）
   events.on('fishing:bite', () => {
     hooks.toast('有鱼咬钩了！再点一次收竿');

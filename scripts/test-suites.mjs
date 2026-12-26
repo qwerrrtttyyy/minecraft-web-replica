@@ -193,6 +193,7 @@ export const SUITES = [
   // ---- 5. 内容 / 摄影 / 3D 实验 ----
   { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },
   { id: 'structure', group: 'content', cmd: 'npm run test:structure', label: '静态结构 21 项' },
+  { id: 'structure-loot', group: 'content', cmd: 'npm run test:structure-loot', label: '结构战利品箱 10 项' },
   { id: 'photo', group: 'content', cmd: 'npm run test:photo', label: '摄影模式 50 项' },
 
   // ---- 6. 玩法系统 ----

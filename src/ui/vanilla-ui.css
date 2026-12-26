@@ -331,8 +331,11 @@
   width: 100%;
   height: 100%;
 }
+/* 空甲占位：深填充 + 浅色描边，浅底 / 夜空两种背景下都能看出轮廓（P4-A 遗留修复） */
 .vanilla-ui .armor-icon .armor-empty {
-  fill: rgba(0, 0, 0, 0.55);
+  fill: #363c45;
+  stroke: #c3ccd6;
+  stroke-width: 1.5px;
 }
 .vanilla-ui .armor-icon .armor-fill {
   position: absolute;
@@ -410,21 +413,6 @@
 }
 .vanilla-ui .warmth-bar {
   width: 72px;
-}
-
-/* ---------- 挖掘进度（N3）：弱化辅助条，主反馈交给方块裂痕覆盖层 ---------- */
-.vanilla-ui .mining-bar {
-  height: 7px;
-  width: 64px;
-  top: calc(50% + 30px);
-  background: #1a1a1a;
-  border: 1px solid #000;
-  box-shadow: 0 0 0 1px #5a5a5a;
-  opacity: 0.55;
-}
-.vanilla-ui .mining-fill {
-  background: linear-gradient(#a8e06a, #6a9e2e);
-  transition: none;
 }
 
 /* ---------- 加载屏 ---------- */
@@ -646,4 +634,413 @@
   .vanilla-ui .opt-row {
     word-break: break-all;
   }
+}
+
+/* ============================================================
+ * P4-C 扩面：剩余面板纳入原版主题
+ * ------------------------------------------------------------
+ * 方块库 palette-*、JEI jei-*、联机 mp-*、护甲插件面板、交易 trade-*、
+ * 运行日志、营火提示、房间二维码与横屏引导。全部规则带 .vanilla-ui
+ * 前缀（横屏引导为 body 级元素，由其自身携带 .vanilla 类），现代主题零改动。
+ * 复用既有变量：--mc-gui-face / --mc-gui-hi / --mc-gui-lo / --mc-gui-sel /
+ * --mc-slot-bg，槽位边框语言 #373737/#b4b4b4 + 内阴影。
+ * ============================================================ */
+
+/* ---------- 方块库：槽位格 + 像素标签 ---------- */
+.vanilla-ui .palette-grid {
+  gap: 6px;
+}
+.vanilla-ui .palette-cell {
+  background: var(--mc-slot-bg);
+  border-color: #373737 #b4b4b4 #b4b4b4 #373737;
+  box-shadow:
+    inset 2px 2px 0 #5a5a5a,
+    inset -2px -2px 0 #b0b0b0;
+  color: #262626;
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 9px;
+}
+.vanilla-ui .palette-cell:hover {
+  background: #9d9d9d;
+  border-color: #fff;
+}
+.vanilla-ui .palette-count {
+  font-family: "MC Pixel", monospace;
+  color: #fff;
+  text-shadow: 2px 2px 0 #000;
+}
+.vanilla-ui .palette-empty {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 10px;
+  color: #f0f0f0;
+  text-shadow: 2px 2px 0 #1a1a1a;
+}
+
+/* ---------- JEI 物品管理器：凹槽托盘 + 槽位物品格 ---------- */
+.vanilla-ui .jei-search {
+  padding: 8px 10px;
+  background: #000;
+  border: 2px solid;
+  border-color: var(--mc-gui-lo) var(--mc-gui-hi) var(--mc-gui-hi) var(--mc-gui-lo);
+  box-shadow: inset 2px 2px 0 #0a0a0a;
+  color: #e8e8e8;
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 10px;
+}
+.vanilla-ui .jei-list,
+.vanilla-ui .jei-detail {
+  background: #2b2b2b;
+  border: 2px solid;
+  border-color: var(--mc-gui-lo) var(--mc-gui-hi) var(--mc-gui-hi) var(--mc-gui-lo);
+  box-shadow: inset 2px 2px 0 #141414;
+}
+.vanilla-ui .jei-item {
+  width: 52px;
+  height: 52px;
+  background: var(--mc-slot-bg);
+  border: 2px solid;
+  border-color: #373737 #b4b4b4 #b4b4b4 #373737;
+  box-shadow:
+    inset 2px 2px 0 #5a5a5a,
+    inset -2px -2px 0 #b0b0b0;
+}
+.vanilla-ui .jei-item.sel {
+  background: #9a9a9a;
+  border-color: #fff;
+  box-shadow:
+    0 0 0 2px #000,
+    inset 0 0 0 1px #fff;
+}
+.vanilla-ui .jei-recipe {
+  background: #333;
+  border: 2px solid #262626;
+  box-shadow: inset 0 0 0 1px #484848;
+}
+.vanilla-ui .jei-recipe-title {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 10px;
+  color: var(--mc-gui-sel);
+  text-shadow: 2px 2px 0 #000;
+}
+.vanilla-ui .jei-name {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 11px;
+  color: #fff;
+  text-shadow: 2px 2px 0 #000;
+}
+.vanilla-ui .jei-flow {
+  gap: 6px;
+}
+.vanilla-ui .jei-slot {
+  background: var(--mc-slot-bg);
+  border: 2px solid;
+  border-color: #373737 #b4b4b4 #b4b4b4 #373737;
+  box-shadow:
+    inset 1px 1px 0 #5a5a5a,
+    inset -1px -1px 0 #b0b0b0;
+}
+.vanilla-ui .jei-slot span {
+  color: #fff;
+  text-shadow: 1px 1px 0 #000;
+}
+.vanilla-ui .jei-arrow {
+  color: var(--mc-gui-sel);
+  text-shadow: 1px 1px 0 #000;
+}
+.vanilla-ui .jei-empty {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 10px;
+  color: #e8e8e8;
+}
+
+/* ---------- 联机面板：信令框凹陷 + 像素状态行 ---------- */
+.vanilla-ui .mp-actions {
+  flex-wrap: wrap;
+}
+.vanilla-ui .mp-label {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 10px;
+  color: #fff;
+  text-shadow: 2px 2px 0 #202020;
+}
+.vanilla-ui .mp-cap {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 10px;
+  color: #e8e8e8;
+}
+.vanilla-ui .mp-code {
+  background: #000;
+  border: 2px solid;
+  border-color: var(--mc-gui-lo) var(--mc-gui-hi) var(--mc-gui-hi) var(--mc-gui-lo);
+  box-shadow: inset 2px 2px 0 #0a0a0a;
+  color: #d8d8d8;
+  font-family: "MC Pixel", "Courier New", monospace;
+  font-size: 9px;
+}
+.vanilla-ui .mp-code[readonly] {
+  opacity: 1;
+}
+.vanilla-ui .mp-log {
+  max-height: 120px;
+  overflow: auto;
+  font-family: "MC Pixel", "Courier New", monospace;
+  font-size: 8px;
+  line-height: 1.7;
+  color: #d0d0d0;
+  white-space: pre-wrap;
+  text-shadow: 1px 1px 0 #000;
+}
+.vanilla-ui .mp-peer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 9px;
+  color: #e8e8e8;
+  text-shadow: 1px 1px 0 #000;
+}
+.vanilla-ui .mp-peer-stats {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 8px;
+  color: #ffe27a;
+  text-shadow: 1px 1px 0 #000;
+}
+.vanilla-ui .mp-btn {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 9px;
+  padding: 6px 10px;
+  color: #3f3f3f;
+  background: var(--mc-gui-face);
+  border: 2px solid;
+  border-color: var(--mc-gui-hi) var(--mc-gui-lo) var(--mc-gui-lo) var(--mc-gui-hi);
+  box-shadow:
+    inset -2px -2px 0 #8b8b8b,
+    inset 2px 2px 0 #e0e0e0;
+  cursor: pointer;
+}
+.vanilla-ui .mp-btn:hover {
+  background: var(--mc-gui-hover);
+  color: #1a1a2e;
+}
+.vanilla-ui .mp-btn:active {
+  border-color: var(--mc-gui-lo) var(--mc-gui-hi) var(--mc-gui-hi) var(--mc-gui-lo);
+  box-shadow: inset 2px 2px 0 #8b8b8b;
+}
+/* 房间二维码：灰色静区托底，白描边画布在 GUI 灰面上依旧可扫 */
+.vanilla-ui .mp-qr {
+  align-self: center;
+  padding: 6px;
+  background: var(--mc-slot-bg);
+  border: 2px solid;
+  border-color: #373737 #b4b4b4 #b4b4b4 #373737;
+  box-shadow:
+    inset 2px 2px 0 #5a5a5a,
+    inset -2px -2px 0 #b0b0b0;
+  line-height: 0;
+}
+
+/* ---------- 通用说明文字（联机 / 交易 / 营火共用的 cooking-note） ---------- */
+.vanilla-ui .cooking-note {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 9px;
+  line-height: 1.8;
+  color: #e0e0e0;
+  text-shadow: 2px 2px 0 #1a1a1a;
+}
+.vanilla-ui .cooking-hint {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 10px;
+  color: var(--mc-gui-sel);
+  text-align: center;
+  text-shadow: 2px 2px 0 #1a1a1a;
+}
+
+/* ---------- 护甲插件面板：GUI 列表行（甲槽名 / 物品 / 耐久） ---------- */
+.vanilla-ui .armor-panel .armor-row {
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 2px solid;
+  border-color: var(--mc-gui-lo) var(--mc-gui-hi) var(--mc-gui-hi) var(--mc-gui-lo);
+  box-shadow: inset 1px 1px 0 #141414;
+}
+.vanilla-ui .armor-panel .armor-row:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.vanilla-ui .armor-slot-name {
+  flex: 0 0 40px;
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 10px;
+  color: #ffe27a;
+  text-shadow: 1px 1px 0 #000;
+}
+.vanilla-ui .armor-slot-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 10px;
+  color: #fff;
+  text-shadow: 1px 1px 0 #000;
+}
+.vanilla-ui .armor-slot-meta {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 8px;
+  color: #c8c8c8;
+  text-align: right;
+}
+
+/* ---------- 交易面板：槽位行 + 像素徽标文字 ---------- */
+.vanilla-ui .trade-group {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 10px;
+  color: var(--mc-gui-sel);
+  text-shadow: 2px 2px 0 #000;
+}
+.vanilla-ui .trade-row {
+  background: var(--mc-slot-bg);
+  border: 2px solid;
+  border-color: #373737 #b4b4b4 #b4b4b4 #373737;
+  box-shadow:
+    inset 2px 2px 0 #5a5a5a,
+    inset -2px -2px 0 #b0b0b0;
+  color: #262626;
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 9px;
+}
+.vanilla-ui .trade-row:hover {
+  background: #9d9d9d;
+  border-color: #fff;
+}
+.vanilla-ui .trade-label {
+  color: #262626;
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 9px;
+}
+.vanilla-ui .trade-count {
+  color: #fff;
+  text-shadow: 2px 2px 0 #000;
+}
+.vanilla-ui .trade-hint {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 9px;
+  color: var(--mc-gui-sel);
+  text-shadow: 2px 2px 0 #1a1a1a;
+}
+.vanilla-ui .crafting-chip {
+  background: var(--mc-slot-bg);
+  border-color: #373737 #b4b4b4 #b4b4b4 #373737;
+  box-shadow:
+    inset 2px 2px 0 #5a5a5a,
+    inset -2px -2px 0 #b0b0b0;
+}
+.vanilla-ui .crafting-chip:hover {
+  border-color: #fff;
+}
+/* 背包展示格不可点：保留槽位边框语言，不切换 hover 高亮（后写以压过通用 chip hover） */
+.vanilla-ui .trade-chip {
+  cursor: default;
+}
+.vanilla-ui .trade-chip:hover {
+  background: var(--mc-slot-bg);
+  border-color: #373737 #b4b4b4 #b4b4b4 #373737;
+}
+.vanilla-ui .crafting-bag-title {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  color: var(--mc-gui-sel);
+  text-shadow: 2px 2px 0 #000;
+}
+.vanilla-ui .crafting-bag-empty {
+  color: #f0f0f0;
+  text-shadow: 1px 1px 0 #000;
+}
+
+/* ---------- 运行日志面板（plugins/builtin/logsPanel，元素类名由该文件提供） ---------- */
+.vanilla-ui .logs-select,
+.vanilla-ui .logs-scope {
+  padding: 6px 8px;
+  background: #000;
+  border: 2px solid;
+  border-color: var(--mc-gui-lo) var(--mc-gui-hi) var(--mc-gui-hi) var(--mc-gui-lo);
+  box-shadow: inset 2px 2px 0 #0a0a0a;
+  color: #e8e8e8;
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 9px;
+}
+.vanilla-ui .logs-btn {
+  padding: 6px 10px;
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 9px;
+  color: #3f3f3f;
+  background: var(--mc-gui-face);
+  border: 2px solid;
+  border-color: var(--mc-gui-hi) var(--mc-gui-lo) var(--mc-gui-lo) var(--mc-gui-hi);
+  box-shadow:
+    inset -2px -2px 0 #8b8b8b,
+    inset 2px 2px 0 #e0e0e0;
+  cursor: pointer;
+}
+.vanilla-ui .logs-btn:hover {
+  background: var(--mc-gui-hover);
+  color: #1a1a2e;
+}
+.vanilla-ui .logs-btn:active {
+  border-color: var(--mc-gui-lo) var(--mc-gui-hi) var(--mc-gui-hi) var(--mc-gui-lo);
+  box-shadow: inset 2px 2px 0 #8b8b8b;
+}
+.vanilla-ui .logs-list {
+  background: #101010;
+  border: 2px solid;
+  border-color: var(--mc-gui-lo) var(--mc-gui-hi) var(--mc-gui-hi) var(--mc-gui-lo);
+  box-shadow: inset 2px 2px 0 #000;
+  font-family: "MC Pixel", "Courier New", monospace;
+  font-size: 8px;
+  line-height: 1.7;
+  color: #e0e0e0;
+}
+
+/* ---------- 横屏引导（body 级 #rotate-gate，主题类由 orientationGate 同步） ---------- */
+#rotate-gate.vanilla {
+  /* body 级元素拿不到 .vanilla-ui 作用域变量，这里自带一份 */
+  --mc-gui-face: #c6c6c6;
+  --mc-gui-hi: #ffffff;
+  --mc-gui-lo: #555555;
+  --mc-gui-hover: #9ca9e0;
+  --mc-gui-sel: #ffffa0;
+  --mc-slot-bg: #8b8b8b;
+  background: rgba(8, 8, 8, 0.96);
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+}
+#rotate-gate.vanilla .rotate-gate-title {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  color: #fff;
+  text-shadow: 2px 2px 0 #000;
+}
+#rotate-gate.vanilla .rotate-gate-desc {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 9px;
+  line-height: 1.9;
+  color: #d0d0d0;
+  text-shadow: 1px 1px 0 #000;
+}
+#rotate-gate.vanilla .rotate-gate-play {
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 11px;
+  color: #3f3f3f;
+  background: var(--mc-gui-face);
+  border: 2px solid;
+  border-color: var(--mc-gui-hi) var(--mc-gui-lo) var(--mc-gui-lo) var(--mc-gui-hi);
+  box-shadow:
+    inset -2px -2px 0 #8b8b8b,
+    inset 2px 2px 0 #e0e0e0;
+}
+#rotate-gate.vanilla .rotate-gate-play:hover {
+  background: var(--mc-gui-hover);
+  color: #1a1a2e;
+}
+#rotate-gate.vanilla .rotate-gate-play:active {
+  border-color: var(--mc-gui-lo) var(--mc-gui-hi) var(--mc-gui-hi) var(--mc-gui-lo);
+  box-shadow: inset 2px 2px 0 #8b8b8b;
 }

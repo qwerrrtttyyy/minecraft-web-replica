@@ -98,8 +98,6 @@ export class GameSession {
   private journeyAcc = 0;
   private wasUnderwater = false;
   private hudStatsAcc = 0;
-  private hudMiningAcc = 0;
-  private lastMiningStage = -1;
   private lastCrackKey = '';
   private paletteReturn: 'game' | 'menu' = 'game';
   private craftingReturn: 'game' | 'menu' = 'game';
@@ -115,7 +113,6 @@ export class GameSession {
   rustV2Registered = false;
 
   private readonly hudStatsInterval: number;
-  private readonly hudMiningInterval: number;
 
   constructor(deps: SessionDeps) {
     const {
@@ -150,7 +147,6 @@ export class GameSession {
     this.gameMode = launch.gameMode;
     this.loadWarning = launch.loadWarning;
     this.hudStatsInterval = base.perfProfile === 'off' ? 0 : 1 / 15;
-    this.hudMiningInterval = base.perfProfile === 'off' ? 0 : 1 / 20;
 
     const { services } = base;
     services.log.addSink(consoleSink('debug'));
@@ -1778,26 +1774,13 @@ export class GameSession {
               targetKey: blockKey(hlTarget?.x ?? 0, hlTarget?.y ?? 0, hlTarget?.z ?? 0),
             }
           : null;
-      // 挖掘 HUD：阶段切换 / 目标变化立即更新（不能延迟），其余按 20Hz 节流
-      const miningStage = mining?.stage ?? -1;
-      this.hudMiningAcc += dt;
-      if (
-        this.hudMiningInterval === 0 ||
-        miningStage !== this.lastMiningStage ||
-        this.hudMiningAcc >= this.hudMiningInterval
-      ) {
-        this.hudMiningAcc = 0;
-        this.lastMiningStage = miningStage;
-        hud.setMining(mining);
-      }
-      // 裂纹贴片：只在「无→有 / 阶段变化 / 有→无」时重设，同阶段内不重复
+      // 挖掘反馈：HUD 辅助绿条已移除（P4-C），只保留 3D 裂痕贴片的阶段/目标更新
       const crackKey = mining && hlTarget ? `${mining.targetKey}:${mining.stage}` : '';
-      if (crackKey !== this.lastCrackKey || this.hudMiningInterval === 0) {
+      if (crackKey !== this.lastCrackKey) {
         this.lastCrackKey = crackKey;
         crack.set(mining && hlTarget ? hlTarget : null, mining?.stage ?? 0);
       }
     } else {
-      this.lastMiningStage = -1;
       this.lastCrackKey = '';
       crack.set(null, 0);
     }

@@ -121,7 +121,7 @@ npm run verify:list   # 打印当前清单（唯一权威顺序）
 玩法与内容专项回归（均在 `npm run verify` 链中，详情见 [docs/TESTING.md](docs/TESTING.md)）：
 `test:wind` / `test:bee` / `test:ocean` / `test:tide` / `test:current` / `test:islands` /
 `test:wasteland` / `test:desert` / `test:desert-perf` / `test:farmers-delight` /
-`test:painting` / `test:profession` / `test:experience` / `test:enchanting` / `test:chest` / `test:fishing`。
+`test:painting` / `test:profession` / `test:experience` / `test:enchanting` / `test:chest` / `test:structure-loot` / `test:fishing`。
 
 完整测试矩阵、各测试组职责与断言数见 [docs/TESTING.md](docs/TESTING.md)。
 

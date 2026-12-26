@@ -435,16 +435,15 @@ try {
     `height=${noteLayout ? noteLayout.height.toFixed(1) : 'n/a'}px`,
   );
 
-  const miningStyle = await page.evaluate(() => {
-    const bar = document.querySelector('.mining-bar');
-    if (!bar) return null;
-    const s = getComputedStyle(bar);
-    return { width: parseFloat(s.width), opacity: parseFloat(s.opacity) };
-  });
+  // P4-C：挖掘辅助绿条已从 HUD 移除（N3 语义变更：主反馈只剩 3D 裂痕 / 音效 / 粒子）
+  const miningGone = await page.evaluate(() => ({
+    bar: !!document.querySelector('.mining-bar'),
+    fill: !!document.querySelector('.mining-fill'),
+  }));
   ok(
-    'N3 绿条已弱化为辅助反馈',
-    !!miningStyle && miningStyle.width <= 96 && miningStyle.opacity <= 0.6,
-    JSON.stringify(miningStyle),
+    'N3 挖掘辅助绿条已从 HUD 移除（仅保留 3D 裂痕反馈）',
+    !miningGone.bar && !miningGone.fill,
+    JSON.stringify(miningGone),
   );
 
   ok('图形测试无运行时错误', errors.length === 0, errors.slice(0, 3).join(' | '));

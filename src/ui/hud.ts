@@ -3,7 +3,7 @@ import { COLD, type Difficulty, WARMTH } from '../core/tuning';
 import { type BlockId, clamp, type GameMode } from '../core/types';
 import { ENGINE_NAME, PLUGIN_API_VERSION, RELEASE, VERSION } from '../core/version';
 import type { TextureAtlas } from '../gfx/atlas';
-import type { HotbarState, MiningState } from '../player/player';
+import type { HotbarState } from '../player/player';
 import { ITEMS, itemDef, MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack } from '../player/survival';
 import type { HudAnchor, SlotDecorator } from '../services/ui/PanelHost';
 import type { BlockRegistry } from '../world/blocks';
@@ -257,8 +257,6 @@ export class HUD {
   private warmthFill!: HTMLElement;
   private warmthGlow!: HTMLElement;
   private coldWaveBanner!: HTMLElement;
-  private miningBar!: HTMLElement;
-  private miningFill!: HTMLElement;
   private menuOverlay!: HTMLElement;
   private optionsOverlay!: HTMLElement;
   /** 设置页现代化：分类导航 / 搜索 / 分组折叠 */
@@ -758,13 +756,6 @@ export class HUD {
     }
     this.gameHud.appendChild(this.crosshair);
 
-    // 挖掘进度条（准星下方）
-    this.miningBar = h('div', 'mining-bar');
-    this.miningFill = h('div', 'mining-fill');
-    this.miningBar.appendChild(this.miningFill);
-    this.miningBar.style.display = 'none';
-    this.gameHud.appendChild(this.miningBar);
-
     this.underwater = h('div', 'underwater');
     this.gameHud.appendChild(this.underwater);
     this.flashEl = h('div', 'flash');
@@ -1202,17 +1193,6 @@ export class HUD {
     const p = Math.max(0, Math.min(1, progress));
     this.chargeFill.style.width = `${p * 100}%`;
     this.chargeFill.style.background = p >= 1 ? '#f2e394' : '#8a8f98';
-  }
-
-  setMining(state: MiningState | null) {
-    // N3：裂痕阶段与目标键由 main 帧循环交给 CrackOverlay，HUD 只维护弱化后的辅助绿条
-    if (!state) {
-      this.miningBar.style.display = 'none';
-      return;
-    }
-    this.miningBar.style.display = '';
-    this.miningFill.style.width = `${Math.round(state.progress * 100)}%`;
-    this.miningFill.style.background = state.block.hardness >= 1.5 ? '#d8b45a' : '#8bd45a';
   }
 
   // ---------- 暂停菜单 ----------
