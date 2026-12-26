@@ -806,6 +806,35 @@ export const WARMTH = {
 } as const;
 
 /**
+ * 薄雪层融化数值中心（P5-12b）：
+ * - tempThreshold：群系温度（0~1）高于该值才可能融化，对齐原版 0.15 量级；
+ * - minSkyLight：天空光（0~15）低于该值视为地下 / 浓阴，不融化（避免误杀阴影处薄雪）；
+ * - sunSkyLight：达到该值且白天算「直射」，概率乘以 sunBoost；否则按 shadeFactor 衰减；
+ * - baseChance / fullChance：温度刚过阈值 / 达到 1 时的每拍融化概率（线性插值）；
+ * - heatRadius：热源（火 / 营火 / 灶台 / 灯笼 / 蜡烛）切比雪夫半径，命中即必化；
+ * - interval：融化节拍（秒），tickIndex 驱动确定性哈希重掷；
+ * - scanRadiusChunks / chunksPerTick：每拍扫描的区块环半径与轮换块数；
+ * - maxEvalPerTick / maxMeltsPerTick：每拍评估 / 融化格数上限（分帧预算）。
+ *
+ * 纯环境行为：融化写 air 走 record=false，不进玩家编辑差分。
+ */
+export const SNOW_MELT = {
+  tempThreshold: 0.15,
+  minSkyLight: 9,
+  sunSkyLight: 14,
+  sunBoost: 1.6,
+  shadeFactor: 0.55,
+  baseChance: 0.1,
+  fullChance: 0.9,
+  heatRadius: 1,
+  interval: 0.5,
+  scanRadiusChunks: 2,
+  chunksPerTick: 6,
+  maxEvalPerTick: 256,
+  maxMeltsPerTick: 64,
+} as const;
+
+/**
  * 天候系统数值中心（四季与天候内容更新）：
  * - snowTemperature：温度低于该值（0~1）时降水转为雪；
  * - thunderChance：雨天转为雷暴的概率；

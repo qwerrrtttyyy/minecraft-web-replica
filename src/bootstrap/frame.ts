@@ -61,6 +61,7 @@ export function registerFrameSystems(deps: FrameDeps): void {
     wind,
     atmosphere,
     botany,
+    snowMelt,
     flowerParticles,
     leafParticles,
     paintingRenderer,
@@ -336,6 +337,16 @@ export function registerFrameSystems(deps: FrameDeps): void {
           weather: weatherAt(launch.seed, sky.dayCount),
         });
       }
+    },
+  });
+  scheduler.add({
+    name: 'snowMelt',
+    phase: 'simulate',
+    priority: 6,
+    update: (dt) => {
+      // 暂停 / 死亡 / 加载时不推进薄雪融化；联机访客由宿主同步结果
+      if (session.mode !== 'playing') return;
+      if (worldSimulationPolicy.simulateWorldSystems) snowMelt.update(dt, player.pos);
     },
   });
   scheduler.add({

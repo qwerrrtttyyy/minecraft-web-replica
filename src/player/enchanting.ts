@@ -440,6 +440,36 @@ export function unbreakingSkip(
   return unbreakingSkips(level, unbreakingRoll(seed, UNBREAKING_PLAYER_KEY, itemKey, rolls));
 }
 
+/** 手持装备耐久容器的最小接口（EquipmentState 结构子集，纯逻辑层不耦合具体实现） */
+export interface DurabilityLossTarget {
+  /** 首次获得 / 损坏后重新获得时初始化耐久 */
+  initDurability(key: string, id: string): number;
+  /** 扣耐久；返回 true 表示本次扣损后损坏 */
+  damageHeld(key: string, amount?: number): boolean;
+}
+
+/**
+ * 统一「按次扣耐久」结算入口（P5-12a）：供核心层损耗点（盾牌格挡、弓射击等）复用，
+ * 与工具 used-tool / 护甲受击同口径——先走 `unbreakingSkip`（L/(L+1)，rolls 连续持久化），
+ * 命中则本次不扣；无附魔（ench 为 null 或等级 0）时直接扣除，行为与接入前一致。
+ *
+ * @param itemId 装备 id（背包键统一为 `i:<id>`）
+ * @param amount 本次扣除量（盾牌 / 弓均为 1）
+ * @returns true 表示装备在本次扣损后损坏（调用方按既有破损路径清理）
+ */
+export function settleDurabilityLoss(
+  target: DurabilityLossTarget,
+  ench: { enchantMap(key: string): EnchantMap; bumpRolls(key: string): number } | null,
+  seed: number,
+  itemId: string,
+  amount: number,
+): boolean {
+  const key = enchantMapKeyOf(itemId);
+  target.initDurability(key, itemId);
+  if (ench && unbreakingSkip(ench, seed, key)) return false;
+  return target.damageHeld(key, amount);
+}
+
 // ---------------------------------------------------------------- 状态存取
 
 export interface EnchantRecord {

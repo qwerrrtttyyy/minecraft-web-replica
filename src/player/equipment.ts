@@ -236,7 +236,7 @@ function buildEquipment(): Record<string, EquipmentDef> {
   };
   // 弓（P5-8）：远程武器，为「力量」附魔提供承载实体（原先只是普通物品）。
   // 耐久 384 取自 wiki「Bow」；material 记为木只为复用铁砧修理材料表（木→木棍），
-  // 不代表材质档位。射箭不消耗耐久（维持现状，见 P5-8 报告偏离说明）。
+  // 不代表材质档位。P5-12a 起发射一箭扣 1 点耐久（见 rangedRules.settleBowShotDamage）。
   out.bow = {
     id: 'bow',
     label: '弓',

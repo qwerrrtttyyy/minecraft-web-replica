@@ -46,8 +46,8 @@ import { FISHING_ROD, FISHING_XP, Fishing } from './fishing';
 import { resolveJump, tickCoyote } from './jumpFeel';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
 import { heldToolId, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
-import { arrowDamageAt, arrowSpeedAt, drawScale } from './rangedRules';
-import { isAxeId, isShieldId, SHIELD_BLOCK_COST, SHIELD_ID } from './shieldRules';
+import { arrowDamageAt, arrowSpeedAt, drawScale, settleBowShotDamage } from './rangedRules';
+import { isAxeId, isShieldId, SHIELD_ID, settleShieldBlockDamage } from './shieldRules';
 import { itemDef, MAX_HUNGER, type Stack, type SurvivalState } from './survival';
 import { isStuck, resolvePenetration, type SolidPredicate } from './unstuck';
 
@@ -1186,6 +1186,12 @@ export class Player implements System, PhysicsBody {
     // P5-8：「力量」按弓的附魔等级乘算（effectTierOf 统一口径；未注入附魔状态 = 无附魔）
     const power = this.enchanting ? effectTierOf(this.enchanting, 'i:bow', 'power') : 0;
     this.arrowManager.shoot(this.tmpEye, this.tmpDir, arrowDamageAt(scale, power), { speed: arrowSpeedAt(scale) });
+    // P5-12a：发射一箭扣 1 点弓耐久（wiki 口径）；耗尽复用 equipment:broken 破损路径。
+    // 耐久在松开扳机时结算，与「力量」命中解耦（伤害随箭矢落地才结算）。
+    if (this.equipment && settleBowShotDamage(this.equipment, this.enchanting, this.world.generator.seed)) {
+      // 与自然损坏同路径：生存移除快捷栏同 id 栈；创造 consume 恒 true 不删物（无限弓）
+      this.survival.consume({ kind: 'item', id: 'bow' }, 1);
+    }
     this.swing();
     this.sound.click(880);
     this.survival.exhaust(RANGED.bowExhaust);
@@ -1558,14 +1564,16 @@ export class Player implements System, PhysicsBody {
     return this.survival.damage(res.amount, cause, true, kind);
   }
 
-  /** 一次成功格挡扣 1 点耐久；耗尽时破损并从背包移除一个（HUD 经 inventory:change 清格） */
+  /**
+   * 一次成功格挡扣 1 点耐久；耗尽时破损并从背包移除一个（HUD 经 inventory:change 清格）。
+   * P5-12a：本次扣除先走统一「耐久」豁免入口，与工具 / 护甲同口径、rolls 连续；
+   * 无附魔时不消耗计数也不改变原有扣除序列。
+   */
   private damageShieldOnBlock(): void {
     const eq = this.equipment;
     if (!eq) return;
-    const key = `i:${SHIELD_ID}`;
-    eq.initDurability(key, SHIELD_ID);
-    if (!eq.damageHeld(key, SHIELD_BLOCK_COST)) return;
-    // 创造模式 consume 恒 true，与自然损坏不同；但仍清掉快捷栏同 id 栈，避免「隐形盾牌」
+    if (!settleShieldBlockDamage(eq, this.enchanting, this.world.generator.seed)) return;
+    // 创造模式 consume 恒 true 不删物，下次格挡重新初始化耐久（无限盾）；生存模式移除 1 面
     this.survival.consume({ kind: 'item', id: SHIELD_ID }, 1);
   }
 

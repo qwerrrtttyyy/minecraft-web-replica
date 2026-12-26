@@ -31,6 +31,7 @@ import { GeologySystem } from '../world/geology';
 import { HeatSystem } from '../world/heat';
 import { HeatWaveSystem } from '../world/heatWave';
 import { SandStormSystem } from '../world/sandStorm';
+import { SnowMeltSystem } from '../world/snowMelt';
 import { WarmthSystem } from '../world/warmth';
 import { WeatherSystem } from '../world/weatherSystem';
 import { WindSystem } from '../world/wind';
@@ -61,6 +62,7 @@ export interface SystemParts {
   /** 氛围快照系统（感官沉浸层）：季相 / 湿气 / 雾 / 彩虹 / 声景 / BGM 的唯一真源 */
   atmosphere: AtmosphereSystem;
   botany: Botany;
+  snowMelt: SnowMeltSystem;
   flowerParticles: FlowerParticles;
   /** 秋风落叶粒子（只在秋相权重 > 0.05 时活跃） */
   leafParticles: LeafParticles;
@@ -307,6 +309,17 @@ export function buildSystems(
   for (const rule of DESERT_PLANT_RULES) botany.registerRule(rule);
   botany.setWindProvider(() => wind.current);
 
+  // 薄雪层融化（P5-12b）：环境行为，只扫玩家周围已生成区块；
+  // 总闸随「天气与季节」，与寒冷 / 中暑同口径。
+  const snowMelt = new SnowMeltSystem({
+    world,
+    registry,
+    seed,
+    temperatureAt: (x, z) => generator.columnInfo?.(x, z)?.temperature ?? 0.5,
+    daylight: () => skyDaylight(),
+    isEnabled: () => settings.weather,
+  });
+
   // 花粉 / 花瓣粒子：只读 Botany 的花卉标记 + 图集平均色，不参与生态逻辑
   const flowerParticles = new FlowerParticles({
     scene: base.engine.scene,
@@ -382,6 +395,7 @@ export function buildSystems(
     wind,
     atmosphere,
     botany,
+    snowMelt,
     flowerParticles,
     leafParticles,
     paintingRenderer,

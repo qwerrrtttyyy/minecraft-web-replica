@@ -7,9 +7,12 @@
  */
 
 import { RANGED } from '../core/tuning';
-import { powerMultiplier } from './enchanting';
+import { type EnchantState, powerMultiplier, settleDurabilityLoss } from './enchanting';
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+
+/** 弓的装备 id（EQUIPMENT 注册，P5-8） */
+export const BOW_ID = 'bow';
 
 /** 拉弦秒数 → 蓄力系数 0~1（曲线次幂 1.5：0.25s 约 12%，半秒约 35%，1s 满蓄） */
 export function drawScale(seconds: number): number {
@@ -33,4 +36,21 @@ export function arrowDamageAt(scale: number, powerLevel = 0): number {
   return (
     RANGED.arrowDamage * (RANGED.bowMinDamageScale + (1 - RANGED.bowMinDamageScale) * s) * powerMultiplier(powerLevel)
   );
+}
+
+/** 弓射击结算依赖的耐久容器（EquipmentState 结构子集） */
+export interface BowDurabilityTarget {
+  initDurability(key: string, id: string): number;
+  damageHeld(key: string, amount?: number): boolean;
+}
+
+/**
+ * 一次发射的弓耐久结算（P5-12a）：wiki 口径每箭固定扣 1 点，耗尽返回 true。
+ * 走统一「耐久」豁免入口（与工具 / 护甲同口径）；当前附魔池只允许弓附带「力量」，
+ * 故正常游玩中不会触发豁免，但铁砧合并等路径写入的 unbreaking 也会被一致处理。
+ *
+ * @returns true 表示本次发射后弓损坏（调用方按既有破损路径清背包栈）
+ */
+export function settleBowShotDamage(eq: BowDurabilityTarget, ench: EnchantState | null, seed: number): boolean {
+  return settleDurabilityLoss(eq, ench, seed, BOW_ID, 1);
 }
