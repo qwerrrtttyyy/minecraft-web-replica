@@ -6352,6 +6352,52 @@ export class TextureAtlas {
       rect(p, 0, 1, TILE, 1, 0xc6d0dc);
       shadeEdges(p, 0.92);
     });
+    // 盾牌（P5-5）：木面 + 铁包边 + 中央铁凸台，末位追加的自绘 tile。
+    // 形状取经典 16×16 盾形：上宽下尖；不做复杂建模，手持复用既有物品平面渲染。
+    this.painters.set('shield', (p, rng) => {
+      p.clear();
+      const rows: [number, number, number][] = [
+        [0, 5, 10],
+        [1, 3, 12],
+        [2, 2, 13],
+        [3, 2, 13],
+        [4, 2, 13],
+        [5, 2, 13],
+        [6, 2, 13],
+        [7, 2, 13],
+        [8, 2, 13],
+        [9, 2, 13],
+        [10, 3, 12],
+        [11, 4, 11],
+        [12, 5, 10],
+        [13, 6, 9],
+        [14, 7, 8],
+      ];
+      for (const [y, x0, x1] of rows) {
+        for (let x = x0 + 1; x < x1; x++) {
+          // 竖向木板 + 板缝，横向明暗交错出一点手工感
+          const seam = x % 4 === 2;
+          const base = seam ? 0x6e451f : y % 3 === 1 ? 0x96642f : 0x8a5a2b;
+          p.set(x, y, jitter(base, rng, 6));
+        }
+        // 左右铁包边
+        p.set(x0, y, jitter(0xb9c0cc, rng, 8));
+        p.set(x1, y, jitter(0x9aa2ae, rng, 8));
+      }
+      // 顶边与底尖封口
+      rect(p, 5, 0, 6, 1, 0xb9c0cc);
+      p.set(7, 14, 0x9aa2ae);
+      p.set(8, 14, 0xb9c0cc);
+      // 中央铁凸台：外圈深色、芯部亮色
+      for (let y = 5; y <= 9; y++) {
+        const xs = y === 5 || y === 9 ? [7, 8] : [6, 7, 8, 9];
+        for (const x of xs) {
+          const core = y >= 6 && y <= 8 && (x === 7 || x === 8);
+          p.set(x, y, jitter(core ? 0xe6ebf2 : 0x8b939f, rng, 8));
+        }
+      }
+      shadeEdges(p, 0.94);
+    });
 
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);

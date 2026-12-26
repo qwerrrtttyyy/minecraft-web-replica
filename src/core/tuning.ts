@@ -1251,17 +1251,21 @@ export const COMBAT = {
   sweepVertical: 1.5,
   sweepArcCos: 0,
   /**
-   * 盾牌格挡（P5-2 基础动作，无盾牌物品也能举盾）。
+   * 盾牌格挡（P5-2 基础动作；P5-5 收紧为必须持盾，并补耐久消耗与斧破防）。
    * - raiseTime 0.25s：策划案 PR-2「手持右键举盾（约 0.25s 抬起）」；
    * - reduction 1.0：wiki 盾牌「完全抵挡来自正面的近战与弹射物」，此处全额削减；
-   *   斧破防 / 耐久 / 盾牌物品留作独立小项，不在本批；
    * - arcCos 0：正面 ±90° 半球，背击 / 侧后方绕过举盾；
-   * - moveScale 0.5：wiki 举盾时移动减速。
+   * - moveScale 0.5：wiki 举盾时移动减速；
+   * - durability 336 / blockCost 1：wiki 盾牌耐久 336，每次成功格挡固定扣 1 点；
+   * - disableTime 5：wiki 斧（含下界合金斧）命中举盾者会使其盾牌失效 5 秒。
    */
   blockRaiseTime: 0.25,
   blockReduction: 1.0,
   blockArcCos: 0,
   blockMoveScale: 0.5,
+  blockDurability: 336,
+  blockCost: 1,
+  blockDisableTime: 5,
 } as const;
 
 /**

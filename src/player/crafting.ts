@@ -628,6 +628,14 @@ export const CRAFTING_RECIPES: Recipe[] = [
     key: { I: 'item:iron_ingot' },
     result: { material: 'anvil', count: 1 },
   },
+  // 盾牌（P5-5）：对齐原版「6 木板 + 1 铁锭」，木板走 #planks 材料组。
+  {
+    id: 'shield',
+    label: '盾牌',
+    pattern: ['PPP', 'PIP', ' P '],
+    key: { P: '#planks', I: 'item:iron_ingot' },
+    result: { material: 'item:shield', count: 1 },
+  },
 ]; /** 合成格里的一个材料：方块名或 'item:xxx' */
 export type GridMaterial = MaterialId;
 

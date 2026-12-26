@@ -38,17 +38,17 @@
 
 ## 当前能力速览
 
-| 能力       | 现状                                                                                                             | 详见                                                           |
-| ---------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| 世界与地形 | 39 个群系（含环礁与动态海洋岛屿），默认 / 超平坦两种世界类型，经典高度场 / 3D 密度场两种生成方式，五阶段生成管线 | [地形与群系](docs/features/terrain-and-biomes.md)              |
-| 方块与美术 | 内置方块 343 种、最大 id 379，全部程序化像素纹理                                                                 | [方块与美术](docs/features/blocks-and-art.md)                  |
-| 生存与合成 | 生命 / 饥饿 / 呼吸 / 挖掘 / 掉落 / 背包 / 经验与等级 / 附魔台与铁砧 / 箱子储物 / 钓鱼 + 3×3 合成与熔炉烧炼       | [生存与合成](docs/features/survival-and-crafting.md)           |
-| 光照       | 天空光 / 方块光双通道，烘焙进顶点色，昼夜与火把不增加 draw call                                                  | [光照与天空](docs/features/lighting-and-sky.md)                |
-| 生态       | 内置 28 种植物（id 92~119）、28 种花卉（id 120~147）；插件 22 种植物、16 条规则                                  | [生态扩展点](docs/features/ecosystem-and-content.md)           |
-| 实体 AI    | 感知 v2 / 记忆 / A* 寻路 / 目标效用 / 战斗五层 + 四档难度                                                        | [扩展 API](docs/features/extension-api.md)                     |
-| 联机       | 多访客房间，宿主权威同步编辑、位置、实体与玩家状态                                                               | [多人联机](docs/features/multiplayer.md)                       |
-| 扩展       | CraftAPI 门面 + 插件 / 事件服务 + WASM 载体                                                                      | [扩展 API](docs/features/extension-api.md)                     |
-| 移动端     | 帧预算调度、触控适配、真机基准                                                                                   | [实验性内容与移动端](docs/features/experimental-and-mobile.md) |
+| 能力       | 现状                                                                                                                    | 详见                                                           |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 世界与地形 | 39 个群系（含环礁与动态海洋岛屿），默认 / 超平坦两种世界类型，经典高度场 / 3D 密度场两种生成方式，五阶段生成管线        | [地形与群系](docs/features/terrain-and-biomes.md)              |
+| 方块与美术 | 内置方块 343 种、最大 id 379，全部程序化像素纹理                                                                        | [方块与美术](docs/features/blocks-and-art.md)                  |
+| 生存与合成 | 生命 / 饥饿 / 呼吸 / 挖掘 / 掉落 / 背包 / 经验与等级 / 附魔台与铁砧 / 盾牌与格挡 / 箱子储物 / 钓鱼 + 3×3 合成与熔炉烧炼 | [生存与合成](docs/features/survival-and-crafting.md)           |
+| 光照       | 天空光 / 方块光双通道，烘焙进顶点色，昼夜与火把不增加 draw call                                                         | [光照与天空](docs/features/lighting-and-sky.md)                |
+| 生态       | 内置 28 种植物（id 92~119）、28 种花卉（id 120~147）；插件 22 种植物、16 条规则                                         | [生态扩展点](docs/features/ecosystem-and-content.md)           |
+| 实体 AI    | 感知 v2 / 记忆 / A* 寻路 / 目标效用 / 战斗五层 + 四档难度                                                               | [扩展 API](docs/features/extension-api.md)                     |
+| 联机       | 多访客房间，宿主权威同步编辑、位置、实体与玩家状态                                                                      | [多人联机](docs/features/multiplayer.md)                       |
+| 扩展       | CraftAPI 门面 + 插件 / 事件服务 + WASM 载体                                                                             | [扩展 API](docs/features/extension-api.md)                     |
+| 移动端     | 帧预算调度、触控适配、真机基准                                                                                          | [实验性内容与移动端](docs/features/experimental-and-mobile.md) |
 
 > 完整的特性清单见 [docs/features/](docs/features/)；版本沿革见 [CHANGELOG.md](CHANGELOG.md)。
 

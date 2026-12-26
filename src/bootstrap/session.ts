@@ -647,12 +647,14 @@ export class GameSession {
     );
   }
 
-  /** 移动端「放置」键的语义跟随手持物 */
+  /** 移动端「放置」键的语义跟随手持物；格挡键仅在持盾时可用（P5-5） */
   syncUseMode = (): void => {
-    const s = this.entityParts.player.selectedStack();
+    const { player } = this.entityParts;
+    const s = player.selectedStack();
     this.panels.touch?.setUseMode(
       !s ? 'none' : s.kind === 'item' && s.id === 'basketball' ? 'throw' : s.kind === 'item' ? 'item' : 'block',
     );
+    this.panels.touch?.setBlockEnabled(player.hasHeldShield());
   };
 
   private cycleCamera = (): void => {

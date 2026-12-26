@@ -12,14 +12,16 @@
  *  - 不做改名。
  *
  * 确定性红线：一切抽取走 `villageHash`（world seed + 台坐标 + 玩家 key + 尝试次数），
- * 绝不使用 Math.random；同一世界、同一座台、同一玩家、同一尝试序号永远同一结果。
+ * 绝不使用运行时随机源；同一世界、同一座台、同一玩家、同一尝试序号永远同一结果。
  */
 import { hashText, villageHash } from '../core/village';
 import { type EquipKind, type EquipmentDef, equipmentDef } from './equipment';
 
 // ---------------------------------------------------------------- 附魔定义
 
-export type EnchantmentId = 'sharpness' | 'efficiency' | 'protection' | 'unbreaking';
+// 横扫之刃（P5-5 末位追加）：id / 键名沿用原版口径 `sweeping_edge`，
+// 读取入口为 EnchantState.enchantMap('i:' + 剑 id)['sweeping_edge']
+export type EnchantmentId = 'sharpness' | 'efficiency' | 'protection' | 'unbreaking' | 'sweeping_edge';
 
 export interface EnchantmentDef {
   id: EnchantmentId;
@@ -39,8 +41,11 @@ export const ENCHANTMENTS: readonly EnchantmentDef[] = [
     id: 'unbreaking',
     label: '耐久',
     maxLevel: 3,
-    targets: ['sword', 'pickaxe', 'axe', 'shovel', 'helmet', 'chestplate', 'leggings', 'boots'],
+    // 盾牌（P5-5）也是可损坏装备，纳入耐久适用范围
+    targets: ['sword', 'pickaxe', 'axe', 'shovel', 'shield', 'helmet', 'chestplate', 'leggings', 'boots'],
   },
+  // 横扫之刃（P5-5 末位追加，不改动既有四项的展示与抽取顺序）
+  { id: 'sweeping_edge', label: '横扫之刃', maxLevel: 3, targets: ['sword'] },
 ];
 
 export function enchantmentDef(id: EnchantmentId): EnchantmentDef | undefined {
@@ -61,6 +66,63 @@ export function eligibleEnchantments(itemId: string): EnchantmentDef[] {
   const def = equipmentDef(itemId);
   if (!def) return [];
   return ENCHANTMENTS.filter((e) => e.targets.includes(def.kind));
+}
+
+// ---------------------------------------------------------------- 效果读取接口
+
+/**
+ * 效果读取统一入口（P5-6）：结算路径与其他插件（如 P5-5 横扫之刃）只认
+ * 「附魔 id → 等级」这一口径，不直接翻内部记录。
+ *
+ * 约定：
+ *  - 字段名即 `EnchantMap` 的键（`sharpness` / `efficiency` / `protection` / `unbreaking`，
+ *    后续新增附魔只需扩展 `EnchantmentId` 联合类型）；
+ *  - 状态读接口是 `EnchantState.enchantMap(key)`，key 为背包键 `i:<itemId>`
+ *    （经 `enchantMapKeyOf` 生成）；
+ *  - 本函数只做「存在且为正整数等级」的归一化，不校验 targets（适用性由调用方按
+ *    装备类别 / 方块匹配判断），非法 / 缺失一律返回 0（无附魔 = 原值）。
+ */
+export type EffectId = EnchantmentId | (string & {});
+
+export function effectLevel(map: EnchantMap | null | undefined, id: EffectId): number {
+  if (!map) return 0;
+  const value = (map as Record<string, unknown>)[id];
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 0;
+  return Math.floor(value);
+}
+
+/** 从任意持有 `enchantMap(key)` 的来源（EnchantState / 只读视图）读取某件装备的效果等级 */
+export function effectTierOf(source: { enchantMap(key: string): EnchantMap }, itemKey: string, id: EffectId): number {
+  return effectLevel(source.enchantMap(itemKey), id);
+}
+
+// ---------------------------------------------------------------- 数值公式（wiki 锚点）
+
+/** 锋利额外近战伤害：Java 版 `0.5 × (level + 1)`，I~V = 1 / 1.5 / 2 / 2.5 / 3（wiki「Sharpness」） */
+export function sharpnessBonus(level: number): number {
+  const l = Math.floor(level);
+  return l <= 0 ? 0 : 0.5 * (l + 1);
+}
+
+/**
+ * 效率附加挖掘效率：wiki「Efficiency」——对口工具增加 `1 + level²` mining_efficiency，
+ * I~V = 2 / 5 / 10 / 17 / 26。最终速度 = 工具基础倍率 + 该附加值。
+ */
+export function efficiencyAddedSpeed(level: number): number {
+  const l = Math.floor(level);
+  return l <= 0 ? 0 : 1 + l * l;
+}
+
+/** 保护减伤比例：EPF 每级 4%、总 EPF 上限 20（80%）（wiki「Protection」；EPF 为各甲片等级之和） */
+export function protectionReduction(epf: number): number {
+  if (!Number.isFinite(epf) || epf <= 0) return 0;
+  return Math.min(0.8, Math.floor(epf) * 0.04);
+}
+
+/** 耐久豁免概率：工具 / 武器口径 `level / (level+1)`（wiki「Unbreaking」） */
+export function unbreakingSkipChance(level: number): number {
+  const l = Math.floor(level);
+  return l <= 0 ? 0 : l / (l + 1);
 }
 
 // ---------------------------------------------------------------- 选项生成
@@ -338,8 +400,7 @@ export function unbreakingRoll(seed: number, playerKey: string, itemKey: string,
 
 /** 耐久附魔的豁免判定：等级 L 每次受损有 L/(L+1) 概率不扣耐久 */
 export function unbreakingSkips(level: number, hash: number): boolean {
-  if (level <= 0) return false;
-  return hash < level / (level + 1);
+  return hash < unbreakingSkipChance(level);
 }
 
 // ---------------------------------------------------------------- 状态存取

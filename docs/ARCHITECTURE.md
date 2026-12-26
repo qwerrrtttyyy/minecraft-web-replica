@@ -876,6 +876,14 @@ id 字典序），`list()` 暴露 priority。内置扩展包现含 16 条生态�
 四个扩展点接线；附魔状态、铁砧次数与豁免掷点计数经 `save:collect` / `save:restore`
 写入 `SaveData.plugins['core:enchanting']`，面板装配在 `src/bootstrap/panels.ts`。
 
+**效果读取口径**（P5-6）：结算路径与其他插件统一经
+`effectLevel(map, id)` / `effectTierOf(source, itemKey, id)` 读取，字段名即附魔 id
+（`sharpness` / `efficiency` / `protection` / `unbreaking`，新增附魔只需扩展
+`EnchantmentId`），状态经 `EnchantState.enchantMap('i:<itemId>')` 读取，缺失 / 非法归一为 0。
+数值公式集中在 `src/player/enchanting.ts` 并注明 wiki 出处：锋利 `0.5×(L+1)`（仅剑）、
+效率 `+(1+L²)` 附加挖掘效率（仅工具类别与方块匹配时）、保护 EPF 每点 4% / 总上限 20（80%）、
+耐久 `L/(L+1)` 豁免。箭矢伤害目前没有附魔路径（弓不是 `EQUIPMENT`、无 Power 附魔），待拍板。
+
 **联机插件**（`core:multiplayer`，v1.7.1-alpha.1 起）：经 `PanelHost.register` 挂暂停菜单
 「联机」面板，协议与会话在 `src/services/replay/`（传输 / 信令 / 会话 / 宿主聚合 /
 出站预算 / 房间码），渲染镜像在 `src/entity/remoteEntities.ts` / `remotePlayers.ts`。面板不新增核心接口，只经

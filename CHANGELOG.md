@@ -144,6 +144,60 @@
   确定性 / 空池兜底 / 播种守卫与读档防刷 / 固定 seed 生成枚举复跑一致），
   登记进 test-suites、verify 链与 CI 阶段 5；features 生存篇「箱子储物」与 TESTING / README 同步。
 
+### P5-5：盾牌物品与格挡门槛收紧
+
+> vanilla-max 第五阶段第五块：实装可制作 / 可修复的盾牌，并把格挡从「任意手持物均可」
+> 收紧为「必须持盾」。不动联机协议与既有方块 id；新**物品**沿用既有 `item:shield`
+> 字符串账本（EQUIPMENT 追加，自动注册进 ITEMS / 创造模式 / 手持渲染），不占数字方块 id；
+> 不新增依赖，全程无 `Math.random`。
+
+- **物品与贴图**：`EQUIPMENT.shield` 末位追加（kind `shield`、材质 iron、耐久 336），
+  经既有 `EQUIP_ITEMS` 自动注册为物品并进创造模式物品栏；自绘 1 张 16×16 tile
+  （木板面 + 铁边 + 中央圆凸），图集内置 507→508。
+- **配方与修复**：追加原版造型配方（`PPP/PIP/ ␣␣␣P`，P = 任一种木板，I = 铁锭）；
+  铁砧按既有「铁→铁锭」材料表可修，耐久随存档序列化（`i:shield`）。
+- **格挡收紧**：`BlockGuard` 仅在持盾且未被破防时有效（新增 `setShieldEquipped` /
+  `disable` / `disabledRemainingTime`）；Player 每帧用主手栈判定，移动端按钮同步置灰。
+- **耐久消耗**：成功格挡扣 1 点（`COMBAT.blockCost`），耗尽走既有 `equipment:broken`
+  → 生存模式移除 1 面盾并 toast「盾牌已损坏」+ 震动反馈；创造模式不消耗（等同无限盾）；
+  每次格挡保留既有叮声 / 粒子 / 屏幕震动。
+- **斧类破防**：持斧攻击触发 5 秒无法格挡（`COMBAT.blockDisableTime`）；联机仅宿主侧生效
+  （DAMAGE 帧无 toolId，协议不改，访客被破防由宿主仲裁呈现）。
+- **横扫之刃接口**：`sweepDamage` 新增 `resolveSweepLevel(base, enchant)`，Player 经 P5-6 统一口径
+  `effectTierOf(state, 'i:<toolId>', 'sweeping_edge')` 读取；附魔行以末位追加方式写入，不回退对方改动。
+- **测试与文档**：新增 `test/shield.test.ts`（物品注册 / 配方匹配 / 持盾才可格挡 /
+  破防计时 / 耐久耗尽移除 / 横扫等级归一）；`crafting.test` 装备配方数 50→51；
+  `bronze-age`/`farmers-delight`/`profession` 的 `tileCount` 507→508；MOD-SYSTEM /
+  mod-schema 基线 543→544（内置 508 + 插件植物 36）。
+
+### P5-6：附魔效果接入结算（wiki 数值锚点收口）
+
+> vanilla-max 第五阶段第六块：P5-3 已把四个扩展点注册好，本块核实生效路径并把数值校准到
+> Minecraft Wiki，补齐读取接口与边界用例。不动联机协议 / 既有方块与物品 id / 数值契约结构；
+> 不新增依赖；新增数值一律走确定性哈希口径（无新增随机源）。
+
+- **效果读取接口**：`src/player/enchanting.ts` 新增统一口径——`effectLevel(map, id)` /
+  `effectTierOf(source, itemKey, id)`。字段名即 `EnchantMap` 的键（现有 `sharpness` /
+  `efficiency` / `protection` / `unbreaking`，P5-5 的 `sweeping_edge` 直接沿用），状态经
+  `EnchantState.enchantMap('i:<itemId>')` 读取，缺失 / 非法 / 非正数一律归一到 0
+  （无附魔 = 原值）。供结算路径与其他插件复用。
+- **锋利**：仅剑生效，额外近战伤害 `0.5×(L+1)`（wiki「Sharpness」Java 式：I~V = 1 / 1.5 /
+  2 / 2.5 / 3）；错工具 / 徒手无加成。
+- **效率**：替换 P5-3 的 `time/(1+L)` 线性简化为 wiki「Efficiency」口径——仅当工具类别与
+  方块材质匹配（`blockToolRule`）时生效，有效挖掘速度 = 工具基础倍率 + `(1+L²)`
+  （附加 2 / 5 / 10 / 17 / 26）；错工具 / 徒手方块保持原耗时。
+- **保护**：四甲片保护等级求和为 EPF，每点减伤 4%、总 EPF 上限 20（80%）（wiki「Protection」），
+  在 core:armor 护甲点数减伤之后再乘算；仍只对 attack / explosion 生效（沿用项目白名单）。
+- **耐久**：沿用 P5-3 确定性掷点（`unbreakingRoll(seed, playerKey, key, rolls)`，rolls 随存档
+  持久化），豁免概率统一为 `L/(L+1)`（wiki「Unbreaking」工具 / 武器口径）；core:tools 据
+  `skipDurability` 跳过本次扣除。
+- **未完成（待拍板）**：箭矢伤害加成。wiki 中 Sharpness 不作用于弓，远程伤害附魔是 Power；
+  本项目弓是普通物品（不在 EQUIPMENT）、没有可附魔的远程武器，接入需新增 Power / 把弓纳入
+  装备表，触及物品 / 图鉴 / 配方与附魔池，成本超出本批范围，已在 features / ARCHITECTURE 标注。
+- **测试与文档**：新增 `test/enchanting-effects.test.ts`（18 项）：四条公式边界、效果读取接口、
+  锋利 / 效率 / 保护 / 耐久的管道用例（含无附魔 = 原值、错工具不加速、EPF 叠加、确定性豁免
+  逐次核对与存档往返）；features 生存篇 / ARCHITECTURE / MOD-SYSTEM 同步读取口径与公式出处。
+
 ## [1.6.10-beta.2] 动态海洋 · 基础体验 · 联机 QoS · 文档重构（本轮最终版） - 2026-12-20
 
 > 里程碑集成版：把 1.6.10-alpha.2 之后并行推进的五条线合并进主线——联机 MP-NG（#115）、

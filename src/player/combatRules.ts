@@ -52,6 +52,24 @@ export function sweepMultiplier(level: number): number {
 }
 
 /**
+ * 合并「装备基础横扫等级」与「横扫之刃附魔等级」（P5-5）。
+ *
+ * 与 P5-6（附魔接入伤害结算）的接口约定：
+ * - 本函数只认一个非负整数入参，来源由调用方决定；
+ * - Player 从 `EnchantState.enchantMap('i:' + toolId)['sweeping_edge']` 读取等级，缺省按 0；
+ * - 两者取较大值（原版装备自带横扫时附魔为覆盖而非叠加；当前装备基础值均为 0）。
+ * 非法 / 负数 / NaN 一律按 0 处理。
+ */
+export function resolveSweepLevel(
+  baseLevel: number | null | undefined,
+  enchantLevel: number | null | undefined,
+): number {
+  const base = Number.isFinite(baseLevel) ? Math.max(0, Math.floor(baseLevel as number)) : 0;
+  const enchant = Number.isFinite(enchantLevel) ? Math.max(0, Math.floor(enchantLevel as number)) : 0;
+  return Math.max(base, enchant);
+}
+
+/**
  * 一次攻击的横扫结算（P5-2）：把主目标周围的候选按「距离 + 竖直 + 面向」过滤，
  * 再按 `sweepMultiplier` 比例扣血。
  *

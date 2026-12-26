@@ -72,7 +72,7 @@ export function buildEntities(
   const { engine, services } = ctx;
   const { atlas, isMobile, sound, particles } = base;
   const { world, registry } = worldParts;
-  const { survival, hotbar } = survivalParts;
+  const { survival, hotbar, enchanting, toolEquipment } = survivalParts;
   const { events } = services;
   const { seed, saved, gameMode } = launch;
   const { settings } = ctx;
@@ -166,6 +166,9 @@ export function buildEntities(
     isMobile,
   );
   player.paintings = paintings;
+  // P5-5：格挡扣盾牌耐久 / 读「横扫之刃」附魔等级，与 core:tools / 附魔台共用状态实例
+  player.equipment = toolEquipment;
+  player.enchanting = enchanting;
 
   // 可见掉落物：拾取回写生存背包；几何与材质由 DropManager 内部共享缓存
   const drops = new DropManager({

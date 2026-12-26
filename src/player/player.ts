@@ -28,14 +28,25 @@ import {
 import type { RayHit, World } from '../world/world';
 import { BED_BLOCK } from './bedRules';
 import { BlockGuard } from './blockRules';
-import { attackTimeOf, isCritical, knockbackOf, sweepDamage, sweepProbesOf, sweepTargets } from './combatRules';
+import {
+  attackTimeOf,
+  isCritical,
+  knockbackOf,
+  resolveSweepLevel,
+  sweepDamage,
+  sweepProbesOf,
+  sweepTargets,
+} from './combatRules';
 import { INTERACTIVE_BLOCK, PAINTING_TABLE_BLOCK } from './crafting';
+import { type EnchantState, effectTierOf } from './enchanting';
 import { equipmentDef } from './equipment';
+import type { EquipmentState } from './equipmentState';
 import { blockXp } from './experience';
 import { FISHING_ROD, FISHING_XP, Fishing } from './fishing';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
 import { heldToolId, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
 import { arrowDamageAt, arrowSpeedAt, drawScale } from './rangedRules';
+import { isAxeId, isShieldId, SHIELD_BLOCK_COST, SHIELD_ID } from './shieldRules';
 import { itemDef, MAX_HUNGER, type Stack, type SurvivalState } from './survival';
 import { isStuck, resolvePenetration, type SolidPredicate } from './unstuck';
 
@@ -175,8 +186,12 @@ export class Player implements System, PhysicsBody {
   daylight = 1;
   /** 基础体验还原工程 第二轮：钓鱼状态机（纯逻辑见 fishing.ts） */
   readonly fishing = new Fishing();
-  /** 盾牌格挡状态机（纯逻辑见 blockRules.ts）：按住抬起、松手收盾，正面来袭按系数削减 */
+  /** 盾牌格挡状态机（纯逻辑见 blockRules.ts）：持盾才能按住抬起，正面来袭按系数削减 */
   readonly guard = new BlockGuard();
+  /** P5-5：手持耐久状态（与 core:tools / 铁砧共用同一实例），格挡消耗用；未注入时跳过扣耐久 */
+  equipment: EquipmentState | null = null;
+  /** P5-5：附魔状态（与附魔台 / 铁砧共用），读「横扫之刃」等级 */
+  enchanting: EnchantState | null = null;
   private fishingSeq = 0;
   private fishingPoint: { x: number; y: number; z: number } | null = null;
   /** 掉落管理器由组装根注入；未注入时 collectDrops 不生成可见掉落物 */
@@ -262,6 +277,12 @@ export class Player implements System, PhysicsBody {
   selectedItem() {
     const s = this.selectedStack();
     return s && s.kind === 'item' ? (itemDef(s.id as string) ?? null) : null;
+  }
+
+  /** 当前手持是否为盾牌（P5-5：只有持盾才允许格挡） */
+  hasHeldShield(): boolean {
+    const s = this.selectedStack();
+    return !!s && s.kind === 'item' && isShieldId(String(s.id));
   }
 
   setHeldStack(stack: Stack | null) {
@@ -446,7 +467,9 @@ export class Player implements System, PhysicsBody {
       this.guard.setHeld(false);
       return;
     }
-    // 格挡：每帧同步按住状态并推进抬起计时（纯逻辑在 BlockGuard，dt 积分、无随机）
+    // 格挡：先同步是否持盾（未持盾一律无法举起），再同步按住状态并推进抬起计时
+    // （纯逻辑在 BlockGuard，dt 积分、无随机）
+    this.guard.setShieldEquipped(this.hasHeldShield());
     this.guard.setHeld(this.input.block);
     this.guard.update(dt);
     // AABB 脱困优先于常规物理：被方块挤住时先平滑推出，避免 moveBody 反复钳制卡死
@@ -1464,11 +1487,25 @@ export class Player implements System, PhysicsBody {
 
   /**
    * 生物 / 箭矢对玩家的攻击统一入口（组装根注入 EntityContext.hurtPlayer 与箭矢命中）。
-   * 先过格挡：正面且抬起完成时按 COMBAT.blockReduction 削减并给反馈；其余原样走生存结算。
+   * 先过格挡：持盾、正面且抬起完成时按 COMBAT.blockReduction 削减并给反馈；
+   * 每次成功格挡固定扣 COMBAT.blockCost 点盾牌耐久（wiki 口径 1 点），耗尽即破损。
+   * `sourceToolId` 供联机斧类攻击判定破防（近战 PvP 传入；实体 / 箭矢没有工具信息时不触发）。
    */
-  receiveAttack(amount: number, cause: string, kind: 'attack' | undefined, fromX?: number, fromZ?: number): boolean {
+  receiveAttack(
+    amount: number,
+    cause: string,
+    kind: 'attack' | undefined,
+    fromX?: number,
+    fromZ?: number,
+    sourceToolId?: string | null,
+  ): boolean {
     const res = this.guard.resolve(amount, this.pos.x, this.pos.z, this.yaw, fromX, fromZ);
     if (res.blocked) {
+      this.damageShieldOnBlock();
+      // wiki：斧（含下界合金斧）命中举盾者使盾牌失效 5 秒；本次伤害仍按格挡结算
+      if (sourceToolId && isAxeId(sourceToolId)) {
+        this.guard.disable(COMBAT.blockDisableTime);
+      }
       // 格挡反馈：受击音换成清脆 ding，粒子拦在玩家正前方；小幅屏震提示被击中但不抢操作
       this.sound.ding();
       this.particles.burst(
@@ -1486,13 +1523,26 @@ export class Player implements System, PhysicsBody {
     return this.survival.damage(res.amount, cause, true, kind);
   }
 
+  /** 一次成功格挡扣 1 点耐久；耗尽时破损并从背包移除一个（HUD 经 inventory:change 清格） */
+  private damageShieldOnBlock(): void {
+    const eq = this.equipment;
+    if (!eq) return;
+    const key = `i:${SHIELD_ID}`;
+    eq.initDurability(key, SHIELD_ID);
+    if (!eq.damageHeld(key, SHIELD_BLOCK_COST)) return;
+    // 创造模式 consume 恒 true，与自然损坏不同；但仍清掉快捷栏同 id 栈，避免「隐形盾牌」
+    this.survival.consume({ kind: 'item', id: SHIELD_ID }, 1);
+  }
+
   /**
    * 横扫结算（P5-2）：主目标周围、玩家前半球内的其他实体受到主伤害 × sweepMultiplier 的伤害。
    * 仅剑类且 sweepLevel>0（基础剑为 0，由附魔解锁）；冷却复用本次攻击的 attackTimer 重置。
    */
   private applySweep(main: Entity, mainDamage: number, toolId: string | null): void {
     const def = toolId ? equipmentDef(toolId) : undefined;
-    const level = def?.kind === 'sword' ? (def.sweepLevel ?? 0) : 0;
+    // P5-5：基础横扫等级与「横扫之刃」取较大值；读取走 P5-6 统一口径 effectTierOf
+    const enchantLevel = toolId && this.enchanting ? effectTierOf(this.enchanting, `i:${toolId}`, 'sweeping_edge') : 0;
+    const level = def?.kind === 'sword' ? resolveSweepLevel(def.sweepLevel ?? 0, enchantLevel) : 0;
     const amount = sweepDamage(mainDamage, level);
     if (amount <= 0) return;
     const others = this.entities.entities.filter((e) => !e.dead && e !== main);

@@ -218,6 +218,7 @@ const LABELS: Record<EnchantmentId, string> = {
   efficiency: '效率',
   protection: '保护',
   unbreaking: '耐久',
+  sweeping_edge: '横扫之刃',
 };
 
 function enchantLabel(id: EnchantmentId): string {

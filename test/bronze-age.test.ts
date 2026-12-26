@@ -526,8 +526,9 @@ describe('铜矿工艺与青铜时代 · 图集 tile 动态核验', () => {
       }
       expect(nonZero, `tile ${name} 像素为空`).toBeGreaterThan(20);
     }
-    // 独立实例化的图集只含内置 painter：502（444 基线 + 原版体验还原工程 20 + 绘画台 4 + 工作站 13 + 徽标 6 + 动态海洋 12 + 基础体验还原工程 3；另 36 张来自
-    // 插件启动时 registerTile，合计 538 由 scripts/mod-schema.mjs 基线门禁单独守卫）
-    expect(atlas.tileCount).toBe(507);
+    // 独立实例化的图集只含内置 painter：502（444 基线 + 原版体验还原工程 20 + 绘画台 4 + 工作站 13 + 徽标 6 + 动态海洋 12 + 基础体验还原工程 3）
+    // + P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 = 508；另 36 张来自插件启动时 registerTile，
+    // 合计 544 由 scripts/mod-schema.mjs 基线门禁单独守卫
+    expect(atlas.tileCount).toBe(508);
   });
 });

@@ -1,12 +1,17 @@
 import {
   type EnchantMap,
   type EnchantmentId,
+  effectLevel,
+  efficiencyAddedSpeed,
   enchantMapKeyOf,
   enchantmentDef,
+  protectionReduction,
+  sharpnessBonus,
   unbreakingRoll,
   unbreakingSkips,
 } from '../../player/enchanting';
-import { equipmentDef } from '../../player/equipment';
+import { equipmentDef, toolKindOf } from '../../player/equipment';
+import { blockToolRule } from '../../player/toolRules';
 import { TOKENS } from '../../services';
 import type { PluginContext, PluginDefinition } from '../../services/plugins';
 import {
@@ -22,11 +27,14 @@ import {
  * 内置插件：附魔与铁砧（core:enchanting，P5-3）。
  *
  * 效果接线全部走扩展点，数值与抽取规则集中在 src/player/enchanting.ts：
- *  - player:attack（priority -10，晚于 core:tools）：锋利每级 +1 起、每级再 +0.5；
- *  - player:mining（-10，晚于 core:tools）：效率 L 级把耗时除以 (1 + L)；
- *  - combat:damage-incoming（-10，晚于 core:armor）：保护按已穿甲每点 4% 减伤，80% 封顶；
- *  - player:used-tool（+10，早于 core:tools 扣耐久）：耐久豁免用持久化的确定性计数掷点，
- *    命中则在载荷上置 skipDurability，core:tools 据此跳过本次耐久扣除。
+ *  - player:attack（priority -10，晚于 core:tools）：锋利只对剑生效，额外伤害 0.5×(L+1)
+ *    （wiki「Sharpness」Java 式：I~V = 1 / 1.5 / 2 / 2.5 / 3）；
+ *  - player:mining（-10，晚于 core:tools）：效率只对「工具类别与方块匹配」的场合生效，
+ *    有效挖掘速度 = 工具基础倍率 + (1+L²)（wiki「Efficiency」：I~V 附加 2/5/10/17/26）；
+ *  - combat:damage-incoming（-10，晚于 core:armor）：保护 EPF 取四甲片等级之和，每点 4%，
+ *    总 EPF 上限 20（80%）（wiki「Protection」）；
+ *  - player:used-tool（+10，早于 core:tools 扣耐久）：耐久豁免 L/(L+1)（wiki「Unbreaking」），
+ *    用持久化的确定性计数掷点，命中则在载荷上置 skipDurability，core:tools 据此跳过本次扣除。
  *
  * 玩家 key：当前版本没有全局联机玩家 id，统一取 'local'（维度仍完整保留在哈希里，
  * 将来接入链路 selfId 时只需替换这一个常量）。
@@ -36,9 +44,6 @@ import {
  */
 const BAG_KEY = 'core:enchanting';
 const PLAYER_KEY = 'local';
-/** 锋利每级额外伤害：1 级 +1，之后每级 +0.5（wiki 口径的简化线性式） */
-const SHARPNESS_BASE = 1;
-const SHARPNESS_STEP = 0.5;
 
 export const enchantingPlugin: PluginDefinition = {
   manifest: {
@@ -53,26 +58,35 @@ export const enchantingPlugin: PluginDefinition = {
     const armor = d.armorEquipment ?? null;
     const keyOf = enchantMapKeyOf;
 
-    // ---- 锋利：近战加伤（在工具档位基础值之上叠加） ----
+    // ---- 锋利：近战加伤（仅剑；在 core:tools 的档位基础值之上叠加） ----
     ctx.extensions.register<AttackPayload>(
       EXTENSION_POINTS.PLAYER_ATTACK,
       'core:enchanting',
       (payload) => {
-        const level = payload.toolId ? (ench.enchantMap(keyOf(payload.toolId)).sharpness ?? 0) : 0;
+        const def = payload.toolId ? equipmentDef(payload.toolId) : undefined;
+        if (def?.kind !== 'sword') return undefined;
+        const level = effectLevel(ench.enchantMap(keyOf(def.id)), 'sharpness');
         if (level <= 0) return undefined;
-        return { amount: payload.amount + (SHARPNESS_BASE + SHARPNESS_STEP * (level - 1)) };
+        return { amount: payload.amount + sharpnessBonus(level) };
       },
       -10,
     );
 
-    // ---- 效率：采集提速（在工具倍率之上再除，乘法叠加） ----
+    // ---- 效率：仅对口工具提速（wiki：错工具 / 徒手无加速） ----
     ctx.extensions.register<MiningPayload>(
       EXTENSION_POINTS.PLAYER_MINING,
       'core:enchanting',
       (payload) => {
-        const level = payload.toolId ? (ench.enchantMap(keyOf(payload.toolId)).efficiency ?? 0) : 0;
+        const level = payload.toolId ? effectLevel(ench.enchantMap(keyOf(payload.toolId)), 'efficiency') : 0;
         if (level <= 0 || !(payload.time > 0)) return undefined;
-        return { time: payload.time / (1 + level) };
+        const def = payload.toolId ? equipmentDef(payload.toolId) : undefined;
+        const kind = def ? toolKindOf(def.kind) : null;
+        // 工具类别必须与方块材质匹配（blockToolRule）；不匹配时一律保持原耗时
+        if (!def || !kind || blockToolRule(payload.block, payload.sound).tool !== kind) return undefined;
+        // core:tools 已把时间除以工具基础倍率；乘回基础倍率再除以 wiki 有效速度，
+        // 保证本处理器单独存在时也得到同一结果（不依赖注册顺序）。
+        const base = def.miningSpeed ?? 1;
+        return { time: (payload.time * base) / (base + efficiencyAddedSpeed(level)) };
       },
       -10,
     );
@@ -84,14 +98,14 @@ export const enchantingPlugin: PluginDefinition = {
       (payload) => {
         if (payload.kind !== 'attack' && payload.kind !== 'explosion') return undefined;
         if (!armor) return undefined;
-        let points = 0;
+        let epf = 0;
         for (const slot of ['head', 'chest', 'legs', 'feet'] as const) {
           const eq = armor.slots[slot];
           if (!eq) continue;
-          points += ench.enchantMap(keyOf(eq.id)).protection ?? 0;
+          epf += effectLevel(ench.enchantMap(keyOf(eq.id)), 'protection');
         }
-        if (points <= 0) return undefined;
-        return { amount: payload.amount * (1 - Math.min(0.8, points * 0.04)) };
+        if (epf <= 0) return undefined;
+        return { amount: payload.amount * (1 - protectionReduction(epf)) };
       },
       -10,
     );
@@ -101,8 +115,7 @@ export const enchantingPlugin: PluginDefinition = {
       EXTENSION_POINTS.PLAYER_USED_TOOL,
       'core:enchanting',
       (payload) => {
-        const map = ench.enchantMap(payload.key);
-        const level = map.unbreaking ?? 0;
+        const level = effectLevel(ench.enchantMap(payload.key), 'unbreaking');
         if (level <= 0) return;
         const rolls = ench.bumpRolls(payload.key);
         if (unbreakingSkips(level, unbreakingRoll(d.seed, PLAYER_KEY, payload.key, rolls))) {

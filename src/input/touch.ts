@@ -225,6 +225,17 @@ export class TouchControls {
     this.root.style.display = v ? '' : 'none';
   }
 
+  /**
+   * 格挡键可用性（P5-5）：只有手持盾牌才能格挡；未持盾时置灰并标记 aria-disabled。
+   * 输入本身仍由 Player + BlockGuard 每帧校验，这里只负责按钮状态。
+   */
+  setBlockEnabled(v: boolean) {
+    const btn = this.root.querySelector('[data-role="block"]') as HTMLElement;
+    btn.classList.toggle('disabled', !v);
+    btn.style.opacity = v ? '' : '0.35';
+    btn.setAttribute('aria-disabled', String(!v));
+  }
+
   /** 放置键的语义：手持方块=放置，手持食物=进食，手持篮球=投掷，空手=禁用 */
   setUseMode(mode: 'block' | 'item' | 'throw' | 'none') {
     const btn = this.root.querySelector('[data-role="place"]') as HTMLElement;

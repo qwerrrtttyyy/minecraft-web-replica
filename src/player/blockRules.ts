@@ -1,13 +1,14 @@
 import { COMBAT } from '../core/tuning';
 
 /**
- * 盾牌格挡基础规则（P5-2，纯逻辑层）。
+ * 盾牌格挡基础规则（P5-2；P5-5 收紧为需持盾并补斧破防）。
  *
- * 本批只做「格挡动作」闭环，不新增盾牌物品：
  * - BlockGuard 管理按住 → 抬起 → 松手收盾的状态与时间（dt 积分，无随机）；
+ * - 只有玩家确实手持盾牌时才能举起（空手 / 持其他物品一律无效）；
+ * - 斧类攻击命中举盾者时调用 disable()，盾牌失效 COMBAT.blockDisableTime 秒；
  * - 正面来袭伤害按 `blockReduction` 削减，背面 / 侧后方绕开举盾；
  * - 系数与抬起时长取自 COMBAT（wiki 盾牌正面免伤 + 策划案 PR-2「约 0.25s 抬起」）。
- * 正式盾牌物品（耐久 / 斧破防 / 配方）作为独立小项，不在本文件。
+ * 盾牌耐久由 Player + EquipmentState 负责，不在本文件。
  */
 
 /** 攻击来源是否位于玩家面向的前半球（水平面判定；点积 ≥ arcCos 为正面） */
@@ -52,11 +53,31 @@ export class BlockGuard {
   private held = false;
   /** 已抬起秒数（封顶到 raiseTime） */
   private raised = 0;
+  /**
+   * 是否装备了可用盾牌。默认 true 保持 P5-2 纯逻辑测试的旧行为；
+   * 生产环境 Player 每帧用 hasHeldShield() 同步。
+   */
+  private shieldEquipped = true;
+  /** 斧破防剩余秒数（> 0 期间无法举盾） */
+  private disabledRemaining = 0;
 
   constructor(opts: BlockGuardOptions = {}) {
     this.raiseTime = Math.max(0, opts.raiseTime ?? COMBAT.blockRaiseTime);
     this.reduction = Math.min(1, Math.max(0, opts.reduction ?? COMBAT.blockReduction));
     this.arcCos = opts.arcCos ?? COMBAT.blockArcCos;
+  }
+
+  /**
+   * 同步「当前是否持盾」。未持盾时清空举起进度——盾牌不在手上不能格挡；
+   * 再次持盾需要重新抬起，避免切物品的瞬间白嫖一次满额格挡。
+   */
+  setShieldEquipped(v: boolean): void {
+    this.shieldEquipped = v;
+    if (!v) this.raised = 0;
+  }
+
+  get isShieldEquipped(): boolean {
+    return this.shieldEquipped;
   }
 
   /** 按住 / 松开；松开立即收盾（再次按下需重新抬起） */
@@ -69,14 +90,34 @@ export class BlockGuard {
     return this.held;
   }
 
-  /** 只有抬起完成才参与格挡结算 */
-  get isActive(): boolean {
-    return this.held && this.raised >= this.raiseTime - 1e-9;
+  /** 斧类攻击造成的破防：立即收盾并禁用数秒（取较大值，不叠加刷新） */
+  disable(seconds: number): void {
+    const s = Math.max(0, seconds);
+    this.disabledRemaining = Math.max(this.disabledRemaining, s);
+    this.raised = 0;
   }
 
-  /** 每帧推进抬起进度；由 Player.update 调用 */
+  get isDisabled(): boolean {
+    return this.disabledRemaining > 0;
+  }
+
+  /** 破防剩余秒数（表现层可显示冷却） */
+  get disabledRemainingTime(): number {
+    return this.disabledRemaining;
+  }
+
+  /** 持盾、未破防且抬起完成时才参与格挡结算 */
+  get isActive(): boolean {
+    return this.shieldEquipped && this.held && !this.isDisabled && this.raised >= this.raiseTime - 1e-9;
+  }
+
+  /** 每帧推进抬起进度与破防计时；由 Player.update 调用 */
   update(dt: number): void {
-    if (!this.held) {
+    if (this.disabledRemaining > 0) {
+      this.disabledRemaining = Math.max(0, this.disabledRemaining - Math.max(0, dt));
+      if (this.disabledRemaining === 0) this.raised = 0;
+    }
+    if (!this.held || !this.shieldEquipped || this.isDisabled) {
       this.raised = 0;
       return;
     }
