@@ -1,4 +1,5 @@
 import type { Disposable } from '../ServiceContainer';
+import { type Quantiles, selectQuantiles } from './quantiles';
 
 /**
  * 性能监控服务（高性能服务体系 · 观测层）。
@@ -77,8 +78,9 @@ export class PerfService implements Disposable {
   private frameCount = 0;
   private overBudget = 0;
   private budgetMs = 0;
-  /** 复用排序缓冲，避免每次 report 重新分配 */
+  /** 复用选择缓冲与结果对象，热路径零分配（见 quantiles.ts） */
   private readonly scratch = new Float32Array(WINDOW);
+  private readonly quantiles: Quantiles = { p50: 0, p95: 0, max: 0 };
   /** 关闭后 record/endFrame 立即空转（发布版可整体关闭观测开销） */
   enabled = true;
 
@@ -201,17 +203,8 @@ export class PerfService implements Disposable {
     this.enabled = false;
   }
 
-  /** 拷贝环形窗口的有效前缀到 scratch 后排序，一次得到 p50 / p95 / max */
-  private summarize(ring: Float32Array, filled: number): { p50: number; p95: number; max: number } {
-    if (filled === 0) return { p50: 0, p95: 0, max: 0 };
-    const s = this.scratch;
-    for (let i = 0; i < filled; i++) s[i] = ring[i];
-    const view = s.subarray(0, filled);
-    view.sort();
-    return {
-      p50: view[Math.min(filled - 1, Math.floor(filled * 0.5))],
-      p95: view[Math.min(filled - 1, Math.floor(filled * 0.95))],
-      max: view[filled - 1],
-    };
+  /** 快速选择求 p50 / p95 / max：零分配、平均 O(n)，与旧排序路径数值等价 */
+  private summarize(ring: Float32Array, filled: number): Quantiles {
+    return selectQuantiles(ring, filled, this.scratch, this.quantiles);
   }
 }

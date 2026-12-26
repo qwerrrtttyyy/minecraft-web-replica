@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "backend": "WebGPUBackend",
+  "rejected": "遮光表跳过上传：同场收益 0~1.4ms 抖动、不稳定，已回退",
+  "scales": [
+    {
+      "chunks": 1,
+      "size": 65536,
+      "columns": 256,
+      "cpuMs": 0.5,
+      "legacyMs": 23.299999999813735,
+      "currentMs": 3.2000000001862645,
+      "dispatchMs": 0,
+      "legacyMismatches": 0,
+      "currentMismatches": 0,
+      "reuseSpeedup": 7.281249999517968,
+      "vsOriginal": 6.400000000372529,
+      "readbackShare": 1,
+      "nonzero": 27120
+    },
+    {
+      "chunks": 4,
+      "size": 262144,
+      "columns": 1024,
+      "cpuMs": 1.5,
+      "legacyMs": 29,
+      "currentMs": 3.5,
+      "dispatchMs": 0,
+      "legacyMismatches": 0,
+      "currentMismatches": 0,
+      "reuseSpeedup": 8.285714285714286,
+      "vsOriginal": 2.3333333333333335,
+      "readbackShare": 1,
+      "nonzero": 107992
+    },
+    {
+      "chunks": 8,
+      "size": 524288,
+      "columns": 2048,
+      "cpuMs": 2.599999999627471,
+      "legacyMs": 41.200000000186265,
+      "currentMs": 5.2999999998137355,
+      "dispatchMs": 0.09999999962747097,
+      "legacyMismatches": 0,
+      "currentMismatches": 0,
+      "reuseSpeedup": 7.773584905968718,
+      "vsOriginal": 2.03846153868197,
+      "readbackShare": 0.9811320755413235,
+      "nonzero": 216036
+    }
+  ],
+  "attempt": 1,
+  "generatedAt": "2026-12-26T10:18:21.158Z"
+}

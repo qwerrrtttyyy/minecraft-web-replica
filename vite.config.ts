@@ -26,9 +26,43 @@ const htmlRevision = () => {
  *   首屏可并行加载、命中长缓存；Pages / 静态托管用这一份更划算。
  */
 const multiFile = process.env.WEB_MULTI === '1';
+/**
+ * WebGPU 实验构建轨道（技术更新 · 阶段 0）。
+ * 默认构建把 'three/webgpu' 别名到极小的 stub，WebGPU 渲染器代码不进入单文件产物；
+ * WEBGPU=1 时不设别名，走 three 0.170 自带的 WebGPU 构建。
+ */
+const webgpuBuild = process.env.WEBGPU === '1';
+const webgpuStub = fileURLToPath(new URL('./src/gfx/webgpu/stub.ts', import.meta.url));
+/** 阶段 1：TSL 节点材质同样只在实验构建内联，默认构建换成极小的替身 */
+const tslMaterialsStub = fileURLToPath(new URL('./src/gfx/webgpu/tslMaterialsStub.ts', import.meta.url));
+/** 阶段 1 的虚拟模块 id：实验构建解析到真 TSL 实现，默认构建解析到替身 */
+const tslMaterialsReal = fileURLToPath(new URL('./src/gfx/webgpu/tslMaterials.ts', import.meta.url));
+/** 阶段 2：节点后处理链同样只在实验构建内联 */
+const tslPostFxStub = fileURLToPath(new URL('./src/gfx/webgpu/tslPostFxStub.ts', import.meta.url));
+const tslPostFxReal = fileURLToPath(new URL('./src/gfx/webgpu/tslPostFx.ts', import.meta.url));
+/** 阶段 3：TSL compute 内核同样只在实验构建内联 */
+const tslComputeStub = fileURLToPath(new URL('./src/gfx/webgpu/tslComputeStub.ts', import.meta.url));
+const tslComputeReal = fileURLToPath(new URL('./src/gfx/webgpu/tslCompute.ts', import.meta.url));
 
 export default defineConfig({
   base: './',
+  // 编译期轨道标志：默认构建（含 build:web）让决策层看不见 WebGPU 能力，恒走同步 WebGL
+  define: { __WEBGPU_BUILD__: JSON.stringify(webgpuBuild) },
+  // 'tsl-materials' 是虚拟 id：rendererFactory 只依赖契约，具体解析由构建轨道决定。
+  resolve: {
+    alias: webgpuBuild
+      ? [
+          { find: 'tsl-materials', replacement: tslMaterialsReal },
+          { find: 'tsl-post-fx', replacement: tslPostFxReal },
+          { find: 'tsl-compute', replacement: tslComputeReal },
+        ]
+      : [
+          { find: 'three/webgpu', replacement: webgpuStub },
+          { find: 'tsl-materials', replacement: tslMaterialsStub },
+          { find: 'tsl-post-fx', replacement: tslPostFxStub },
+          { find: 'tsl-compute', replacement: tslComputeStub },
+        ],
+  },
   plugins: [
     ...(multiFile ? [] : [viteSingleFile()]),
     VitePWA({

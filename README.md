@@ -122,6 +122,26 @@ npm run verify:list   # 打印当前清单（唯一权威顺序）
 
 完整测试矩阵、各测试组职责与断言数见 [docs/TESTING.md](docs/TESTING.md)。
 
+## WebGPU 实验轨道与基准
+
+WebGPU 是**实验性能力**：auto 档恒走 WebGL（与改造前一致），只有实验总闸开启 +
+显式 `?renderer=webgpu` 才启用；`?renderer=webgl` 或设备不支持时回退。默认单文件
+`dist/index.html` 与静态托管产物均不含 WebGPU 渲染器，逐位不变。
+
+- 实验产物：`npm run build:webgpu` → `dist-webgpu/index.html`（单文件）；
+  `test:visual:webgpu` / `test:visual:webgpu:post` / `test:webgpu:experimental` 做真机实拍与语义守卫。
+- 轨道契约：`test:webgpu` / `test:renderer-factory` / `test:tsl-materials` /
+  `test:tsl-post-fx` / `test:tsl-compute`；GPU compute 真机 A/B 见 `test:compute:webgpu`。
+- 基准与观测：`bench:check` / `test:bench-suite` / `test:perf-quantiles`；
+  `src/diagnostics/frameQuantiles.ts` 为零分配分位数选择实现，
+  `test:compute:ab` 做「原版 CPU / 优化前 / 当前 / 免读回」同场对照判定优化价值；
+  节点后处理只在 WebGPU 轨道接管渲染，WebGL 的 composer 公式不变。
+- 部署守卫：`test:deploy:web` 在带 WebGPU 能力的浏览器下确认默认产物不白屏。
+
+完整数据、价值判定与阶段路线见 [docs/BENCHMARKS.md](docs/BENCHMARKS.md)、
+设计规格 `docs/specs/2026-12-19-webgpu-backend-design.md` 与实施计划
+`docs/plans/2026-12-19-webgpu-backend.md`。
+
 ## 版本轨道
 
 - `vN`（如 `v1`、`v2`）是**正式里程碑**标签，只在里程碑发布时推进；

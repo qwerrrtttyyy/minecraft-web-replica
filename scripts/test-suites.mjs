@@ -51,6 +51,14 @@ export const SUITES = [
   { id: 'lint', group: 'gate', cmd: 'npm run lint', label: 'Biome lint' },
   { id: 'check', group: 'gate', cmd: 'npm run check', label: 'Biome lint + format + import' },
   { id: 'typecheck', group: 'gate', cmd: 'npm run typecheck', label: 'TypeScript strict' },
+  { id: 'tsl-materials', group: 'gate', cmd: 'npm run test:tsl-materials', label: 'TSL 节点材质契约 19 项' },
+  { id: 'tsl-post-fx', group: 'gate', cmd: 'npm run test:tsl-post-fx', label: 'TSL 节点后处理契约 18 项' },
+  {
+    id: 'tsl-compute',
+    group: 'gate',
+    cmd: 'npm run test:tsl-compute',
+    label: 'TSL GPU compute 契约 19 项（真源 oracle / 节点图 / 注册装卸载）',
+  },
 
   // ---- 2. 构建与快照（必须先于所有 require 快照的纯逻辑用例）----
   { id: 'build', group: 'build', cmd: 'npm run build', label: '类型检查 + 单文件 dist/index.html' },
@@ -58,6 +66,18 @@ export const SUITES = [
 
   // ---- 3. WASM / 插件 / 性能 ----
   { id: 'perf', group: 'kernel', cmd: 'npm run test:perf', label: '火焰系统每拍成本守卫' },
+  {
+    id: 'bench-suite',
+    group: 'kernel',
+    cmd: 'npm run bench:check',
+    label: '统一微基准套件（9 个热点 · 基线对比 + quickselect 内部对照）',
+  },
+  {
+    id: 'bench-manifest',
+    group: 'kernel',
+    cmd: 'npm run test:bench-suite',
+    label: '基准用例清单 ↔ 基线档案一致性守卫',
+  },
   { id: 'drop', group: 'kernel', cmd: 'npm run test:drop', label: '掉落物纯逻辑' },
   { id: 'ai-vitest', group: 'kernel', cmd: 'npm run test:ai:vitest', label: '实体 AI Vitest' },
   { id: 'ai-cjs', group: 'kernel', cmd: 'npm run test:ai', label: '旧 CJS AI 回归（对照）' },
@@ -108,6 +128,19 @@ export const SUITES = [
   { id: 'section', group: 'engine', cmd: 'npm run test:section', label: '16³ section 调度' },
   { id: 'services', group: 'engine', cmd: 'npm run test:services', label: '容器 / 事件 / 插件 / 存档校验' },
   { id: 'diagnostics', group: 'engine', cmd: 'npm run test:diagnostics', label: '运行时诊断注入回归' },
+  { id: 'webgpu-backend', group: 'engine', cmd: 'npm run test:webgpu', label: 'WebGPU 后端决策 / 回退原因' },
+  {
+    id: 'renderer-factory',
+    group: 'engine',
+    cmd: 'npm run test:renderer-factory',
+    label: '渲染后端工厂 / 材料门控 / 启动接线 12 项',
+  },
+  {
+    id: 'perf-quantiles',
+    group: 'kernel',
+    cmd: 'npm run test:perf-quantiles',
+    label: '分位数快速选择逐位等价 / 耗时守卫',
+  },
   { id: 'weather', group: 'engine', cmd: 'npm run test:weather', label: '天候 / 季节 / 冻伤' },
   { id: 'cold-wave', group: 'engine', cmd: 'npm run test:cold-wave', label: '极寒寒潮 / 事件 / 冻伤加剧' },
   { id: 'worker-pool', group: 'engine', cmd: 'npm run test:worker-pool', label: 'Worker 池退回与配置同步' },
@@ -352,6 +385,42 @@ export const SUITES = [
   { id: 'options-closure', group: 'browser', cmd: 'npm run test:options-closure', label: '设置项持久化闭环' },
   { id: 'mobile', group: 'browser', cmd: 'npm run test:mobile', label: '移动端组合回归' },
   { id: 'visual', group: 'browser', cmd: 'npm run test:visual', label: '像素级视觉回归' },
+  {
+    id: 'visual-webgpu',
+    group: 'browser',
+    cmd: 'npm run test:visual:webgpu',
+    label: 'WebGPU 实验构建出画面（Xvfb + 重试/环境跳过）',
+  },
+  {
+    id: 'visual-webgpu-post',
+    group: 'browser',
+    cmd: 'npm run test:visual:webgpu:post',
+    label: '阶段 2：WebGPU vivid 档节点后处理接管渲染（Xvfb 实拍）',
+  },
+  {
+    id: 'deploy-web',
+    group: 'browser',
+    cmd: 'npm run test:deploy:web',
+    label: '实际部署产物冒烟：dist-web 在带 WebGPU 能力的浏览器下恒走 WebGL、不白屏',
+  },
+  {
+    id: 'compute-ab',
+    group: 'browser',
+    cmd: 'npm run test:compute:ab',
+    label: '同场 A/B：原版 CPU / 优化前形状 / 当前形状 / 免读回，判定优化价值（Xvfb 真机）',
+  },
+  {
+    id: 'webgpu-experimental',
+    group: 'browser',
+    cmd: 'npm run test:webgpu:experimental',
+    label: 'WebGPU 实验性：auto 恒 WebGL、仅显式请求启用、总闸关闭回退（Xvfb 真机）',
+  },
+  {
+    id: 'compute-webgpu',
+    group: 'browser',
+    cmd: 'npm run test:compute:webgpu',
+    label: '阶段 3：GPU compute 天空光列逐字节等价 + 批量 A/B（Xvfb 真机）',
+  },
 ];
 
 /** profile = 分组子集；`--group` 可覆盖。 */
@@ -376,6 +445,8 @@ export const MANUAL = {
   'test:experiments3d': 'Vitest 直吃 TS 源码；verify / CI / 清单同一入口',
   'test:experiment-perf': '同页 A/B/A′ 受控实验，非回归断言，不挂 verify',
   'test:smoke:xvfb': 'Xvfb 变体；CI 由 browser 组外层 xvfb-run 提供',
+  'build:web': '实际部署多文件构建（非测试套件）：CI 阶段 7 在 test:deploy:web 前现场生成',
+  'build:webgpu': '实验构建轨道（非测试套件）：CI 阶段 7 在 test:visual:webgpu 前现场生成，产物不入版本控制',
 };
 
 /** 非测试入口：fixture / 探针 / 基准 / 数据文件（不参与孤儿检查）。 */

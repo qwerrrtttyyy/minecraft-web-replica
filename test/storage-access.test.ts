@@ -226,7 +226,9 @@ describe('存储访问器守卫', () => {
     const onDisk = listTsFiles(SRC).length;
     expect(scanned.length).toBe(onDisk);
     expect(scanned.length).toBeGreaterThan(100);
-  }, 120_000);
+    // 全量 ts.Program 要解析整个 src（含 lib/类型声明），慢磁盘 / CI 负载下可能超过 2 分钟；
+    // 断言强度不变，只给足环境预算，避免把「分析慢」误报成「代码违规」
+  }, 240_000);
 
   it('检测器本身有效：六种绕过写法逐个报出，访问器 / 注释 / 非 Chunk 不误报', () => {
     const program = programOfVirtualFiles({

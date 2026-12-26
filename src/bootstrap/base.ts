@@ -13,6 +13,7 @@ import { TextureAtlas } from '../gfx/atlas';
 import { Particles } from '../gfx/particles';
 import { PostFX } from '../gfx/postFx';
 import { QualityGovernor } from '../gfx/qualityGovernor';
+import { installWebGPUMaterialBackend, selectRenderer } from '../gfx/rendererFactory';
 import { WeatherParticles } from '../gfx/weatherParticles';
 import { Input } from '../input/input';
 import { createServices, TOKENS } from '../services';
@@ -41,7 +42,7 @@ export interface BaseParts {
 /**
  * 构造渲染与基础服务。返回 null 表示 WebGL 不可用（已在 uiRoot 内渲染降级文案）。
  */
-export function buildBase(app: HTMLElement): BaseParts | null {
+export function buildBase(app: HTMLElement, experimental = false): BaseParts | null {
   const uiRoot = document.createElement('div');
   uiRoot.id = 'ui';
   document.body.appendChild(uiRoot);
@@ -56,16 +57,35 @@ export function buildBase(app: HTMLElement): BaseParts | null {
   const benchMode = qs.get('bench') === '1';
   const aaParam = qs.get('aa');
 
+  // WebGPU 技术更新 · 阶段 0：后端决策的真源在 gfx/rendererFactory。
+  // experimental 由 boot 在 resolveLaunch 之前用 loadOptions() 预读（该字段只来自
+  // localStorage，与 launch 的 settings.experimental 同源）；材料门控未解除前恒为 WebGL，
+  // Engine 路径与改造前逐位一致，阶段 1 解除门控后这根接线即刻生效。
+  const selection = selectRenderer(location.search, experimental);
+  // 阶段 1：只有真的选中 WebGPU 才装 TSL 材质工厂；必须在 ChunkManager / Sky 构造之前
+  if (selection.resolution.kind === 'webgpu') installWebGPUMaterialBackend();
+
+  /** 同步构造失败与异步 init 失败共用同一块降级文案 */
+  const showRendererFallback = (detail: string) => {
+    uiRoot.innerHTML = `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e8e8e8;font-size:15px;background:#1a1a22;padding:24px;text-align:center">${detail}</div>`;
+  };
+  const webglFallback =
+    '当前浏览器不支持 WebGL，无法运行本演示。请更换现代浏览器（Chrome / Edge / Safari / Firefox）。';
+
   let engine: Engine;
   try {
     engine = new Engine(app, {
       aa: aaParam === 'msaa' || aaParam === 'ssaa' ? aaParam : 'off',
       // ?perf=off 恢复移动端旧的 DPR 1.5 上限做真机 A/B
       maxPixelRatio: perfProfile === 'off' ? 1.5 : undefined,
+      backendKind: selection.resolution.kind,
+      rendererResolution: selection.resolution,
+      createRenderer: selection.createRenderer ?? undefined,
+      initRenderer: selection.initRenderer ?? undefined,
+      onRendererError: () => showRendererFallback('渲染器初始化失败，请刷新重试或用 ?renderer=webgl 回退。'),
     });
   } catch {
-    uiRoot.innerHTML =
-      '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e8e8e8;font-size:15px;background:#1a1a22;padding:24px;text-align:center">当前浏览器不支持 WebGL，无法运行本演示。请更换现代浏览器（Chrome / Edge / Safari / Firefox）。</div>';
+    showRendererFallback(webglFallback);
     return null;
   }
 
@@ -75,7 +95,16 @@ export function buildBase(app: HTMLElement): BaseParts | null {
   const sound = new SoundEngine();
   // ---- 后处理链：默认 off，引擎直出；启用后接管渲染 ----
   // 惰性初始化：preset=off 时不分配任何渲染目标，切档才构建 composer。
-  const postFx = new PostFX(engine.renderer, engine.scene, engine.camera, engine.aaMode === 'msaa' ? 4 : 0);
+  // 阶段 2：WebGPU 后端没有 WebGLRenderer，但已注册 TSL 节点后处理工厂，
+  // 把 engine.renderer 作为第五参数传入，PostFX 会构造节点管线接管渲染；
+  // 默认 WebGL 构建下注册处为空，第五参数为 null，构造与逐帧行为逐位不变。
+  const postFx = new PostFX(
+    engine.webglRenderer,
+    engine.scene,
+    engine.camera,
+    engine.aaMode === 'msaa' ? 4 : 0,
+    engine.webglRenderer ? null : engine.renderer,
+  );
   engine.setPostFx(postFx);
 
   // ---- 高性能服务体系：软帧预算调度（?sched=ms 覆盖，0 = 关闭裁剪，回到逐帧等价）----

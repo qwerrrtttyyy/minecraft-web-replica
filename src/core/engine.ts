@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RendererKind, RendererResolution } from '../gfx/renderBackend';
 import { clamp, type System } from './types';
 
 /**
@@ -34,6 +35,38 @@ export interface EngineOptions {
   aa?: AAMode;
   /** 基础像素比上限覆盖（?perf=off 用 1.5 恢复移动端旧行为） */
   maxPixelRatio?: number;
+  /**
+   * 渲染后端工厂（WebGPU 技术更新 · 阶段 0）。
+   * 缺省时构造 THREE.WebGLRenderer，路径与改造前逐位一致。
+   * 实验后端由构建轨道注入，见 src/gfx/webgpu/。
+   */
+  createRenderer?: (aa: AAMode) => EngineRenderer;
+  /** WebGPU 后端的异步初始化（await renderer.init()）；WebGL 路径不提供 */
+  initRenderer?: (renderer: EngineRenderer) => Promise<void>;
+  /** 当前后端标识，供能力门控 / F3 诊断使用 */
+  backendKind?: RendererKind;
+  /** 后端决策快照，供 F3 / 启动日志说明「为什么走这个后端」 */
+  rendererResolution?: RendererResolution;
+  /** 异步渲染器 init 失败回调（WebGPURenderer 专有）；默认只打日志 */
+  onRendererError?: (error: unknown) => void;
+}
+
+/**
+ * 引擎真正依赖的渲染器能力（结构接口）。
+ * THREE.WebGLRenderer 天然满足；WebGPU 后端由薄适配层补齐，见设计规格 §4。
+ * 只列引擎 / 后处理 / 诊断 / 摄影模式实际用到的成员，避免把 WebGL 类型扩散到业务层。
+ */
+export interface EngineRenderer {
+  readonly domElement: HTMLCanvasElement;
+  /** @types/three 0.170 的 WebGLRenderer 该字段声明为 string，故接口取较宽的 string */
+  outputColorSpace: string;
+  info: THREE.WebGLRenderer['info'];
+  setPixelRatio(value: number): void;
+  getPixelRatio(): number;
+  setSize(width: number, height: number, updateStyle?: boolean): void;
+  getDrawingBufferSize(target: THREE.Vector2): THREE.Vector2;
+  render(scene: THREE.Scene, camera: THREE.Camera): void | Promise<void>;
+  dispose(): void;
 }
 
 /**
@@ -51,7 +84,11 @@ export interface RenderPipeline {
 }
 
 export class Engine {
-  readonly renderer: THREE.WebGLRenderer;
+  readonly renderer: EngineRenderer;
+  /** WebGPU 技术更新：当前后端标识（默认 webgl） */
+  readonly backendKind: RendererKind;
+  /** 后端决策快照；null = 未经决策的默认路径 */
+  readonly rendererResolution: RendererResolution | null;
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   readonly systems: System[] = [];
@@ -70,6 +107,9 @@ export class Engine {
   private clock = new THREE.Clock();
   private raf = 0;
   private disposed = false;
+  /** WebGPU 后端的异步初始化门闩；null = 同步 WebGL 路径（首帧时序不变） */
+  private rendererReady: Promise<void> | null = null;
+  private readonly onRendererError: (error: unknown) => void;
   private fpsAcc = 0;
   private fpsCount = 0;
   /** 每帧原始（未钳制）帧耗时回调：供动态分辨率等观察者使用，不受 50ms 上限影响 */
@@ -96,10 +136,15 @@ export class Engine {
       matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && matchMedia('(hover: none)').matches);
     // MSAA 只能在创建上下文时决定，运行期改不了 —— 因此档位由启动参数选定
     this.aaMode = AA_MODES.includes(options.aa as AAMode) ? (options.aa as AAMode) : 'off';
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: this.aaMode === 'msaa',
-      powerPreference: 'high-performance',
-    });
+    this.backendKind = options.backendKind ?? 'webgl';
+    this.rendererResolution = options.rendererResolution ?? null;
+    this.onRendererError = options.onRendererError ?? ((error) => console.error('[engine] 渲染器初始化失败', error));
+    this.renderer = options.createRenderer
+      ? options.createRenderer(this.aaMode)
+      : new THREE.WebGLRenderer({
+          antialias: this.aaMode === 'msaa',
+          powerPreference: 'high-performance',
+        });
     this.container = container;
     this.basePixelRatio = Math.min(
       devicePixelRatio || 1,
@@ -130,12 +175,27 @@ export class Engine {
     };
     addEventListener('resize', this.onWindowResize);
     addEventListener('orientationchange', this.onOrientation);
-    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
-    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
+    // WebGPU 没有 webglcontextlost / restored：设备丢失由阶段 1 的 device lost 钩子接管
+    if (this.backendKind === 'webgl') {
+      this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+      this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
+    }
     // 移动端地址栏收放会改变可视区域，需要同步画布尺寸
     if (this.isMobile && window.visualViewport) {
       window.visualViewport.addEventListener('resize', this.onVisualResize);
     }
+    // 异步后端（WebGPURenderer.init()）先立门闩，start() 等它 resolve 后再进 rAF
+    if (options.initRenderer) this.rendererReady = options.initRenderer(this.renderer);
+  }
+
+  /** 仅 WebGL 后端非空：PostFX / EffectComposer 仍强依赖 WebGLRenderer 具体类型 */
+  get webglRenderer(): THREE.WebGLRenderer | null {
+    return this.backendKind === 'webgl' ? (this.renderer as THREE.WebGLRenderer) : null;
+  }
+
+  /** 渲染器就绪门闩；WebGL 路径直接返回已 resolve 的 Promise，不改变首帧时序 */
+  whenReady(): Promise<void> {
+    return this.rendererReady ?? Promise.resolve();
   }
 
   /** 动态分辨率：FPS 不足时降低渲染像素倍率（桌面 / 移动端共用同一 governor 驱动） */
@@ -198,6 +258,21 @@ export class Engine {
   }
 
   start() {
+    // 异步后端（WebGPU）等 init 完成再进 rAF；同步 WebGL 路径与改造前一致，立即启动
+    if (this.rendererReady) {
+      // 必须处理 rejection：WebGPU 适配器 / device 失败时不能留一个未捕获的 Promise 异常
+      void this.rendererReady.then(
+        () => {
+          if (!this.disposed) this.startLoop();
+        },
+        (error) => this.onRendererError(error),
+      );
+    } else {
+      this.startLoop();
+    }
+  }
+
+  private startLoop() {
     this.clock.start();
     const loop = () => {
       if (this.disposed) return;
@@ -218,7 +293,7 @@ export class Engine {
       }
       if (this.contextLost) return; // 上下文丢失：不渲染，恢复后自动继续
       if (this.post?.active) this.post.render(dt);
-      else this.renderer.render(this.scene, this.camera);
+      else void this.renderer.render(this.scene, this.camera);
       this.onAfterRender?.(); // 截图必须在渲染之后的同一帧、同一次 rAF 内取画面
     };
     loop();
@@ -231,8 +306,10 @@ export class Engine {
     clearTimeout(this.orientationTimer);
     removeEventListener('resize', this.onWindowResize);
     removeEventListener('orientationchange', this.onOrientation);
-    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
-    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
+    if (this.backendKind === 'webgl') {
+      this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+      this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
+    }
     if (this.isMobile && window.visualViewport) {
       window.visualViewport.removeEventListener('resize', this.onVisualResize);
     }

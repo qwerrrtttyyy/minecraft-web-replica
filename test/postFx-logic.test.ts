@@ -89,3 +89,93 @@ describe('PostFX mood smoothing', () => {
     expect(fx.getMood().daylight).toBe(1); // mood 未被投影输入污染
   });
 });
+
+// ---------------------------------------------------------------- 阶段 2：帧参数单一真源
+
+import { POST_FX_PRESET_PARAMS as PRESETS } from '../src/gfx/postFx';
+import {
+  computePostFxFrame,
+  getPostFxNodeFactory,
+  resetPostFxNodeFactory,
+  type SmoothedMood,
+  setPostFxNodeFactory,
+} from '../src/gfx/postFxBackend';
+
+const cl = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
+
+/** 阶段 2 之前 PostFX.render() 里的 WebGL 公式，逐位对照 oracle */
+function legacyFrame(mood: SmoothedMood, p: typeof PRESETS.vanilla, preset: string, uw: number) {
+  const { daylight, darkness, flash, lowSun } = mood;
+  const rich = preset === 'vivid';
+  const night = 1 - daylight;
+  const storm = cl(1 - darkness, 0, 0.6);
+  const saturation = cl(
+    p.saturation * (1 - 0.18 * night - 0.25 * storm + 0.05 * lowSun + 0.15 * (rich ? flash : 0)),
+    0.5,
+    1.6,
+  );
+  const tint = { r: 1, g: 1, b: 1 };
+  if (rich) {
+    tint.r += 0.06 * lowSun + 0.02 * flash;
+    tint.g += 0.01 * lowSun;
+    tint.b += 0.05 * night + 0.02 * flash;
+    tint.r -= 0.03 * night;
+    tint.b += 0.02 * storm;
+    const bright = 1 + flash * 0.6;
+    tint.r *= bright;
+    tint.g *= bright;
+    tint.b *= bright;
+  }
+  return { saturation, tint, underwater: rich ? uw : 0, flash: rich ? flash : 0 };
+}
+
+describe('阶段 2：computePostFxFrame 与旧 WebGL 公式逐位等价', () => {
+  it('600 组 mood / 档位 / 时间 / 入水组合全字段一致', () => {
+    let seed = 20261220;
+    const rnd = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let i = 0; i < 600; i++) {
+      const preset = i % 3 === 0 ? 'off' : i % 3 === 1 ? 'vanilla' : 'vivid';
+      const params = preset === 'vivid' ? PRESETS.vivid : PRESETS.vanilla;
+      const mood: SmoothedMood = {
+        daylight: rnd(),
+        darkness: rnd() * 1.2,
+        flash: rnd(),
+        lowSun: rnd(),
+      };
+      const time = rnd() * 300;
+      const uw = rnd();
+      const f = computePostFxFrame(mood, params, preset as 'off', time, uw, rnd(), rnd(), rnd(), rnd());
+      const old = legacyFrame(mood, params, preset, uw);
+      expect(f.saturation, `sat ${i}`).toBe(old.saturation);
+      expect(f.tintR, `r ${i}`).toBe(old.tint.r);
+      expect(f.tintG, `g ${i}`).toBe(old.tint.g);
+      expect(f.tintB, `b ${i}`).toBe(old.tint.b);
+      expect(f.underwater, `uw ${i}`).toBe(old.underwater);
+      expect(f.flash, `flash ${i}`).toBe(old.flash);
+      expect(f.time, `time ${i}`).toBe(time);
+      expect(f.contrast, `contrast ${i}`).toBe(params.contrast);
+      expect(f.vignette, `vignette ${i}`).toBe(params.vignette);
+    }
+  });
+
+  it('默认构建注册处为空；工厂装 / 卸闭环', () => {
+    resetPostFxNodeFactory();
+    expect(getPostFxNodeFactory()).toBeNull();
+    const noop = () => ({
+      setPreset: () => {},
+      setFrame: () => {},
+      setSize: () => {},
+      render: () => {},
+      dispose: () => {},
+    });
+    setPostFxNodeFactory(noop as never);
+    expect(getPostFxNodeFactory()).toBe(noop);
+    resetPostFxNodeFactory();
+    expect(getPostFxNodeFactory()).toBeNull();
+  });
+});

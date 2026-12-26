@@ -281,6 +281,302 @@ const checks = [
     ['test:tide', 'test:current', 'test:islands'].every((s) => readme.includes(s) && testing.includes(s)),
     'README.md 与 docs/TESTING.md 测试表均应包含 test:tide / test:current / test:islands',
   ],
+  ['README 已登记 test:webgpu', readme.includes('test:webgpu'), 'README 测试表应包含 test:webgpu'],
+  [
+    'README 已登记 test:perf-quantiles',
+    readme.includes('test:perf-quantiles'),
+    'README 测试表应包含 test:perf-quantiles',
+  ],
+  ['TESTING 已登记 test:webgpu', testing.includes('test:webgpu'), 'docs/TESTING.md 应包含 test:webgpu'],
+  [
+    'TESTING 已登记 test:perf-quantiles',
+    testing.includes('test:perf-quantiles'),
+    'docs/TESTING.md 应包含 test:perf-quantiles',
+  ],
+  [
+    'CHANGELOG 已记录 WebGPU 后端骨架',
+    changelog.includes('WebGPU 渲染后端（阶段 0'),
+    'CHANGELOG 应记录 WebGPU 技术更新',
+  ],
+  ['CHANGELOG 已记录观测层提速', changelog.includes('观测层分位数选择零分配化'), 'CHANGELOG 应记录性能更新'],
+  [
+    'verify 与 verify:node 均包含 test:webgpu / test:perf-quantiles',
+    ['test:webgpu', 'test:renderer-factory', 'test:perf-quantiles'].every(
+      (s) => pkg.scripts.verify.includes(s) && pkg.scripts['verify:node'].includes(s),
+    ),
+    '两条 verify 链均应包含 test:webgpu / test:renderer-factory / test:perf-quantiles',
+  ],
+  [
+    '测试清单包含 webgpu-backend / perf-quantiles',
+    suites.includes("id: 'webgpu-backend'") && suites.includes("id: 'perf-quantiles'"),
+    'scripts/test-suites.mjs 应登记 webgpu-backend 与 perf-quantiles',
+  ],
+  ['README 已登记 bench:check', readme.includes('bench:check'), 'README 测试表应包含 bench:check'],
+  ['README 已登记 test:bench-suite', readme.includes('test:bench-suite'), 'README 测试表应包含 test:bench-suite'],
+  ['TESTING 已登记 bench:check', testing.includes('bench:check'), 'docs/TESTING.md 应包含 bench:check'],
+  ['TESTING 已登记 test:bench-suite', testing.includes('test:bench-suite'), 'docs/TESTING.md 应包含 test:bench-suite'],
+  ['CHANGELOG 已记录基准体系', changelog.includes('基准体系：四层索引'), 'CHANGELOG 应记录基准体系'],
+  [
+    'verify 与 verify:node 均包含 bench:check / test:bench-suite',
+    ['bench:check', 'test:bench-suite'].every(
+      (s) => pkg.scripts.verify.includes(s) && pkg.scripts['verify:node'].includes(s),
+    ),
+    '两条 verify 链均应包含 bench:check 与 test:bench-suite',
+  ],
+  [
+    '测试清单包含 bench-suite / bench-manifest',
+    suites.includes("id: 'bench-suite'") && suites.includes("id: 'bench-manifest'"),
+    'scripts/test-suites.mjs 应登记 bench-suite 与 bench-manifest',
+  ],
+  [
+    'docs/README.md 索引登记 BENCHMARKS',
+    read('docs/README.md').includes('BENCHMARKS.md'),
+    'docs/README.md 应登记 BENCHMARKS.md',
+  ],
+  [
+    'README 已登记 test:renderer-factory',
+    readme.includes('test:renderer-factory'),
+    'README 测试表应包含 test:renderer-factory',
+  ],
+  [
+    'TESTING 已登记 test:renderer-factory',
+    testing.includes('test:renderer-factory'),
+    'docs/TESTING.md 应包含 test:renderer-factory',
+  ],
+  ['CHANGELOG 已记录工厂接线回归', changelog.includes('工厂接线回归'), 'CHANGELOG 应记录工厂接线回归'],
+  [
+    '测试清单包含 renderer-factory',
+    suites.includes("id: 'renderer-factory'"),
+    'scripts/test-suites.mjs 应登记 renderer-factory',
+  ],
+  [
+    'vitest 配置了 three/webgpu stub 别名',
+    read('vitest.config.ts').includes('webgpu/stub.ts'),
+    'vitest.config.ts 应把 three/webgpu 别名到 stub',
+  ],
+  ['README 已登记 test:tsl-materials', readme.includes('test:tsl-materials'), 'README 测试表应包含 test:tsl-materials'],
+  ['README 已登记 test:visual:webgpu', readme.includes('test:visual:webgpu'), 'README 测试表应包含 test:visual:webgpu'],
+  [
+    'TESTING 已登记 test:tsl-materials',
+    testing.includes('test:tsl-materials'),
+    'docs/TESTING.md 应包含 test:tsl-materials',
+  ],
+  [
+    'TESTING 已登记 test:visual:webgpu',
+    testing.includes('test:visual:webgpu'),
+    'docs/TESTING.md 应包含 test:visual:webgpu',
+  ],
+  ['CHANGELOG 已记录阶段 1 出画面', changelog.includes('阶段 1'), 'CHANGELOG 应记录阶段 1'],
+  [
+    'verify 与 verify:node 均包含 test:tsl-materials',
+    ['test:tsl-materials'].every((t) => pkg.scripts.verify.includes(t) && pkg.scripts['verify:node'].includes(t)),
+    '两条 verify 链均应包含 test:tsl-materials',
+  ],
+  [
+    '测试清单包含 tsl-materials / visual-webgpu',
+    suites.includes("id: 'tsl-materials'") && suites.includes("id: 'visual-webgpu'"),
+    'scripts/test-suites.mjs 应登记两个新用例',
+  ],
+  [
+    'CI 浏览器阶段包含 build:webgpu 与 test:visual:webgpu',
+    read('.github/workflows/verify.yml').includes('npm run build:webgpu && npm run test:visual:webgpu'),
+    'CI 阶段 7 应先构建实验产物再跑 WebGPU 视觉回归',
+  ],
+  [
+    'vite 配置虚拟 id tsl-materials',
+    read('vite.config.ts').includes("find: 'tsl-materials'"),
+    'vite.config.ts 应用虚拟 id 决定 TSL 实现解析轨道',
+  ],
+  [
+    'vitest 配置了 tsl-materials 替身别名',
+    read('vitest.config.ts').includes("find: 'tsl-materials'"),
+    'vitest.config.ts 应把 tsl-materials 别名到替身',
+  ],
+  [
+    'TSL 自检脚本与视觉脚本存在',
+    read('scripts/check-tsl-materials.mjs').includes('TSL 节点材质契约') &&
+      read('test/webgpu-visual-check.mjs').includes('WebGPU 视觉回归'),
+    '两个新脚本应存在且带说明',
+  ],
+  ['CHANGELOG 已记录统计层性能调优', changelog.includes('帧统计层零分配选择'), 'CHANGELOG 应记录本轮性能调优'],
+  ['README 已登记 frameQuantiles', readme.includes('frameQuantiles.ts'), 'README 应说明新的统计选择实现'],
+  ['TESTING 已登记 10 个基准 case', testing.includes('10 个 CPU 热点'), 'docs/TESTING.md 应同步用例数量'],
+  [
+    'BENCHMARKS 已登记 frames-sort 对照与容差',
+    read('docs/BENCHMARKS.md').includes('benchStats/frames-sort') &&
+      read('docs/BENCHMARKS.md').includes('1 µs 绝对容差'),
+    'docs/BENCHMARKS.md 应登记新增对照与 ns 级容差',
+  ],
+  [
+    '基准清单含 frames-sort 且对照为 2 组',
+    read('scripts/bench-cases.ts').includes("id: 'benchStats/frames-sort'") &&
+      (read('scripts/bench-cases.ts').match(/maxRatio:/g) || []).length === 2,
+    'scripts/bench-cases.ts 应有 2 组内部对照',
+  ],
+  [
+    'oracle 守卫登记 600 组随机分布',
+    read('test/bench-stats.test.ts').includes('600') &&
+      read('test/bench-stats.test.ts').includes('summarizeFramesSorted'),
+    'test/bench-stats.test.ts 应保留旧排序 oracle 与 600 组等价对照',
+  ],
+  [
+    '基线档案已含新 case',
+    JSON.parse(read('bench/baseline.json')).cases['benchStats/frames-sort'] !== undefined,
+    'bench/baseline.json 应重采含 frames-sort',
+  ],
+  ['README 已登记 test:tsl-post-fx', readme.includes('test:tsl-post-fx'), 'README 测试表应包含 test:tsl-post-fx'],
+  ['TESTING 已登记 test:tsl-post-fx', testing.includes('test:tsl-post-fx'), 'docs/TESTING.md 应包含 test:tsl-post-fx'],
+  ['CHANGELOG 已记录阶段 2 节点后处理', changelog.includes('阶段 2 第一步'), 'CHANGELOG 应记录阶段 2 第一步'],
+  [
+    'verify 与 verify:node 均包含 test:tsl-post-fx',
+    ['test:tsl-post-fx'].every((t) => pkg.scripts.verify.includes(t) && pkg.scripts['verify:node'].includes(t)),
+    '两条 verify 链均应包含 test:tsl-post-fx',
+  ],
+  [
+    '测试清单包含 tsl-post-fx / visual-webgpu-post',
+    suites.includes("id: 'tsl-post-fx'") && suites.includes("id: 'visual-webgpu-post'"),
+    'scripts/test-suites.mjs 应登记两个新用例',
+  ],
+  [
+    'CI 阶段 7 包含 test:visual:webgpu:post',
+    read('.github/workflows/verify.yml').includes('npm run test:visual:webgpu:post'),
+    'CI 浏览器阶段应跑节点后处理实拍',
+  ],
+  [
+    'BENCHMARKS / README 已说明阶段 2 边界',
+    read('docs/BENCHMARKS.md').includes('阶段 2') && readme.includes('节点后处理'),
+    '文档应说明阶段 2 的已做与未做',
+  ],
+  ['README 已登记 test:tsl-compute', readme.includes('test:tsl-compute'), 'README 测试表应包含 test:tsl-compute'],
+  [
+    'TESTING 已登记 test:compute:webgpu',
+    testing.includes('test:compute:webgpu'),
+    'docs/TESTING.md 应包含真机 compute 入口',
+  ],
+  ['CHANGELOG 已记录阶段 3 GPU compute', changelog.includes('GPU compute 首次落地'), 'CHANGELOG 应记录阶段 3 首次落地'],
+  [
+    'verify 与 verify:node 均包含 test:tsl-compute',
+    ['test:tsl-compute'].every((t) => pkg.scripts.verify.includes(t) && pkg.scripts['verify:node'].includes(t)),
+    '两条 verify 链均应包含 test:tsl-compute',
+  ],
+  [
+    '测试清单包含 tsl-compute / compute-webgpu',
+    suites.includes("id: 'tsl-compute'") && suites.includes("id: 'compute-webgpu'"),
+    'scripts/test-suites.mjs 应登记两个 compute 用例',
+  ],
+  [
+    'CI 阶段 7 包含 test:compute:webgpu',
+    read('.github/workflows/verify.yml').includes('npm run test:compute:webgpu'),
+    'CI 浏览器阶段应跑 GPU compute 真机验证',
+  ],
+  [
+    'BENCHMARKS 已登记 compute A/B 结论',
+    read('docs/BENCHMARKS.md').includes('GPU compute'),
+    'docs/BENCHMARKS.md 应记录阶段 3 A/B',
+  ],
+  [
+    'compute-report 归档存在且逐字节等价',
+    (() => {
+      const r = JSON.parse(read('bench/compute-report.json'));
+      return r.ok === true && r.scales.length === 3 && r.scales.every((x) => x.mismatches === 0);
+    })(),
+    'bench/compute-report.json 应为三档全等价的真机报告',
+  ],
+  ['README 已登记 test:deploy:web', readme.includes('test:deploy:web'), 'README 测试表应包含部署产物冒烟'],
+  ['TESTING 已登记 test:deploy:web', testing.includes('test:deploy:web'), 'docs/TESTING.md 应登记部署产物冒烟'],
+  ['CHANGELOG 已记录默认构建可运行性修复', changelog.includes('默认构建可运行性修复'), 'CHANGELOG 应记录该修复'],
+  [
+    'vite define 注入 __WEBGPU_BUILD__ 且 vitest 按实验轨道定义',
+    read('vite.config.ts').includes('__WEBGPU_BUILD__') && read('vitest.config.ts').includes('__WEBGPU_BUILD__'),
+    '两条 vite 配置都应定义构建轨道标志',
+  ],
+  [
+    'rendererFactory 在非实验轨道不报告 navigator.gpu',
+    /if \(!WEBGPU_BUILD\) return \{ secureContext \}/.test(read('src/gfx/rendererFactory.ts')),
+    '默认构建的能力快照应屏蔽 WebGPU 能力',
+  ],
+  [
+    '测试清单包含 deploy-web 且 CI 阶段 7 包含 build:web / test:deploy:web',
+    suites.includes("id: 'deploy-web'") && read('.github/workflows/verify.yml').includes('npm run test:deploy:web'),
+    '部署产物冒烟应登记进清单与 CI',
+  ],
+  [
+    'README 已登记 test:webgpu:experimental',
+    readme.includes('test:webgpu:experimental'),
+    'README 应登记 WebGPU 实验性检查',
+  ],
+  ['TESTING 已登记 test:webgpu:experimental', testing.includes('test:webgpu:experimental'), 'TESTING 应登记实验性检查'],
+  [
+    'CHANGELOG 已记录 compute 管线复用性能更新',
+    changelog.includes('compute 管线复用性能更新'),
+    'CHANGELOG 应记录性能更新',
+  ],
+  [
+    'BENCHMARKS 含新旧 GPU 对照表',
+    read('docs/BENCHMARKS.md').includes('新 GPU ms（复用管线）') && read('docs/BENCHMARKS.md').includes('读回占比'),
+    'BENCHMARKS 应记录复用管线前后对照',
+  ],
+  [
+    'compute 归档含免读回档且三档逐字节等价',
+    (() => {
+      const r = JSON.parse(read('bench/compute-report.json'));
+      return (
+        r.ok === true &&
+        r.scales.length === 3 &&
+        r.scales.every((x) => x.mismatches === 0 && typeof x.dispatchMs === 'number')
+      );
+    })(),
+    'bench/compute-report.json 应含 dispatchMs 且三档等价',
+  ],
+  [
+    '测试清单含 webgpu-experimental 且 CI 阶段 7 已执行',
+    suites.includes("id: 'webgpu-experimental'") &&
+      read('.github/workflows/verify.yml').includes('npm run test:webgpu:experimental'),
+    '实验性检查应进清单与 CI',
+  ],
+  [
+    '后端决策：auto 档恒 WebGL（WebGPU 确定保持实验性）',
+    /if \(request === 'auto'\) \{\s*return \{ kind: 'webgl', reason: 'auto-webgl', fellBack: false \};/.test(
+      read('src/gfx/renderBackend.ts'),
+    ),
+    '实验性能力不得在 auto 档自动启用',
+  ],
+  [
+    'README / TESTING / 清单 / CI 都登记 test:compute:ab',
+    ['README.md', 'docs/TESTING.md'].every((f) => read(f).includes('test:compute:ab')) &&
+      suites.includes("id: 'compute-ab'") &&
+      read('.github/workflows/verify.yml').includes('npm run test:compute:ab'),
+    '同场 A/B 应登记进文档、清单与 CI',
+  ],
+  [
+    '同场 A/B 归档含四路与等价 / 提速结论',
+    (() => {
+      const r = JSON.parse(read('bench/compute-ab-report.json'));
+      return (
+        r.ok === true &&
+        r.scales.length === 3 &&
+        r.scales.every(
+          (x) =>
+            x.legacyMismatches === 0 &&
+            x.currentMismatches === 0 &&
+            x.reuseSpeedup > 1.5 &&
+            typeof x.vsOriginal === 'number',
+        ) &&
+        typeof r.rejected === 'string'
+      );
+    })(),
+    'bench/compute-ab-report.json 应证明复用提速且逐字节等价',
+  ],
+  [
+    'BENCHMARKS 已记录同场 A/B 与价值判定',
+    read('docs/BENCHMARKS.md').includes('同场 A/B') && read('docs/BENCHMARKS.md').includes('已淘汰'),
+    'BENCHMARKS 应写明哪些优化有价值、哪些被淘汰',
+  ],
+  [
+    'CHANGELOG 已记录实验性语义回退与同场 A/B',
+    changelog.includes('实验性语义回退') && changelog.includes('同场 A/B'),
+    'CHANGELOG 应记录本轮结论',
+  ],
 ];
 
 /* ===== 文档体系守卫（2026-12 文档重构新增） ===== */

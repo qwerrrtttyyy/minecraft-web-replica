@@ -1,6 +1,26 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
+const root = path.dirname(fileURLToPath(import.meta.url));
+
 export default defineConfig({
+  // 决策纯函数测试按实验轨道语义覆盖（能力齐备 → auto 选 WebGPU）
+  define: { __WEBGPU_BUILD__: 'true' },
+  // 与 vite.config.ts 的默认构建同构：Node 侧把 three/webgpu 指向 stub。
+  // three 0.170 的 webgpu 构建在模块顶层读 `self`，Node 下会直接抛
+  // ReferenceError；纯逻辑测试只需工厂决策，不需要真实渲染器。
+  resolve: {
+    alias: [
+      { find: 'three/webgpu', replacement: path.resolve(root, 'src/gfx/webgpu/stub.ts') },
+      // 与默认 vite 构建同构：TSL 节点材质只在实验构建内联
+      { find: 'tsl-materials', replacement: path.resolve(root, 'src/gfx/webgpu/tslMaterialsStub.ts') },
+      // 阶段 2 与默认 vite 构建同构：节点后处理只在实验构建内联
+      { find: 'tsl-post-fx', replacement: path.resolve(root, 'src/gfx/webgpu/tslPostFxStub.ts') },
+      // 阶段 3 与默认 vite 构建同构：compute 内核只在实验构建内联
+      { find: 'tsl-compute', replacement: path.resolve(root, 'src/gfx/webgpu/tslComputeStub.ts') },
+    ],
+  },
   test: {
     // 只收 test/**/*.test.ts；其余 CJS 断言脚本由 scripts/test-suites.mjs 统一编排
     include: ['test/**/*.test.ts'],

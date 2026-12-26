@@ -13,6 +13,7 @@ import {
   sectionKey,
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
+import { getMaterialFactories } from '../gfx/materialBackend';
 import { oceanFxLevel } from '../gfx/qualityGovernor';
 import type { EventService } from '../services/events';
 import { resolveResidencyPolicy, selectEvictions } from './chunkRetention';
@@ -159,6 +160,18 @@ export interface ChunkManagerOptions {
  */
 const SECTION_BOUND_RADIUS = Math.hypot(CHUNK_SIZE / 2, SECTION_HEIGHT / 2, CHUNK_SIZE / 2);
 
+/**
+ * WebGPU 顶点格式表不支持 itemSize=1 的 uint8（THREE.WebGPUAttributeUtils
+ * 的 typeArraysToVertexFormatPrefixForItemSize1 只列了 int32/uint32/uint16/float32），
+ * 而 packed8 光照在 WebGL 侧一直用 Uint8Array。TSL 路径转成**数值完全相同**的
+ * Float32Array（shader 里 floor(aLight+0.5) / 16 / mod 16 的推导不变）；
+ * 默认 WebGL 路径仍返回原 Uint8Array，逐位不变。
+ */
+const packedLightAttribute = (lights: ArrayLike<number>): THREE.BufferAttribute => {
+  const packed = packVertexLights(lights);
+  return new THREE.BufferAttribute(getMaterialFactories() ? Float32Array.from(packed) : packed, 1);
+};
+
 const buildGeo = (p: PackedGeo, packedLighting: boolean): THREE.BufferGeometry => {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(p.positions, 3));
@@ -166,10 +179,7 @@ const buildGeo = (p: PackedGeo, packedLighting: boolean): THREE.BufferGeometry =
   // 每顶点明暗（面定向 × AO）：RGB 三通道同值，单分量即可
   g.setAttribute('aShade', new THREE.BufferAttribute(p.shade, 1));
   // 每顶点天空光 / 方块光，shader 与昼夜系数、太阳色一起决定最终亮度
-  g.setAttribute(
-    'aLight',
-    packedLighting ? new THREE.BufferAttribute(packVertexLights(p.lights), 1) : new THREE.BufferAttribute(p.lights, 2),
-  );
+  g.setAttribute('aLight', packedLighting ? packedLightAttribute(p.lights) : new THREE.BufferAttribute(p.lights, 2));
   // 每个顶点的图集 tile 起点，shader 用 fract(局部UV) × uTileSize 平铺
   g.setAttribute('aTileOrigin', new THREE.BufferAttribute(p.tile, 2));
   // 每个顶点的开关：0 普通 / 1 群系染色 / 2 自发光（不受光照与染色影响）
@@ -689,75 +699,97 @@ export class ChunkManager implements System {
     this.applyBudgetMs = options.applyBudgetMs ?? (this.mobileMode ? APPLY_BUDGET_MOBILE_MS : APPLY_BUDGET_DESKTOP_MS);
     this.sortIntervalSec = options.transparentSortIntervalSec ?? 0.25;
     this.camera = options.camera ?? null;
-    this.materials = {
-      // 明暗走 aShade 单分量，不再需要 vertexColors
-      opaque: new THREE.MeshBasicMaterial({ map: atlas.texture, alphaTest: 0.5 }),
-      // 仅在对照路径（?emerge=0）下被使用；默认路径不自发光几何，不会编译出 program
-      emissive: new THREE.MeshBasicMaterial({ map: atlas.texture, alphaTest: 0.5 }),
-      transparent: new THREE.MeshBasicMaterial({
-        map: atlas.texture,
-        transparent: true,
-        opacity: 0.8,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
-      water: new THREE.MeshBasicMaterial({
-        map: atlas.texture,
-        transparent: true,
-        opacity: 0.78,
-        // N4：显式声明深度测试；保持 depthWrite:false / DoubleSide 以维持水下可读性
-        depthTest: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
-    };
-    // 不透明 / 半透明通道：烘焙光照 + 昼夜天空光
-    for (const mat of [this.materials.opaque, this.materials.transparent]) {
-      mat.onBeforeCompile = (shader) =>
-        injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption, this.refinedUniforms);
-      mat.customProgramCacheKey = () => `light-${this.packedLightingOption ? 'packed8' : 'float2'}`;
-    }
-    // 水面：先注入光照；多频浪 / 潮汐 / 泡沫 / 焦散由 injectWaterVivid 统一注入（见下方串联）
-    this.materials.water.customProgramCacheKey = () =>
-      `light-${this.packedLightingOption ? 'packed8' : 'float2'}-vivid`;
-    this.materials.water.onBeforeCompile = (shader) => {
-      injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption);
-    };
-    // 对照路径的旧 emissive 通道：只乘面明暗，不参与光照
-    if (!this.mergeEmissiveOption) {
-      this.materials.emissive.onBeforeCompile = (shader) => injectLegacyEmissive(shader);
-    }
-    // 植物风摆：不透明 / 半透明通道（v1.5.1 起自发光已并入不透明，无需单独注入）；
-    // 水面另有波动，不叠加
-    for (const ch of ['opaque', 'transparent'] as const) {
-      const prev = this.materials[ch].onBeforeCompile;
-      this.materials[ch].onBeforeCompile = (shader, renderer) => {
-        prev?.call(this.materials[ch], shader, renderer);
-        injectSway(shader, this.waterTime, this.windDir, this.windStrength, this.windGust);
+    // 阶段 1：WebGPU 后端由 TSL 工厂提供 4 个通道的节点材质；
+    // 未注册（默认 WebGL）时保持原有 MeshBasicMaterial + onBeforeCompile 注入，逐位不变。
+    const factories = getMaterialFactories();
+    if (factories) {
+      this.materials = factories.chunkMaterials({
+        texture: atlas.texture,
+        tileUvSize: atlas.tileUvSize,
+        light: this.lightUniform,
+        sunTint: this.sunTint,
+        packedLighting: this.packedLightingOption,
+        waterTime: this.waterTime,
+        windDir: this.windDir,
+        windStrength: this.windStrength,
+        windGust: this.windGust,
+        vivid: this.waterUniforms.uVivid,
+        sunDir: this.waterUniforms.uSunDir,
+        sunColor: this.waterUniforms.uSunColor,
+        skyColor: this.waterUniforms.uSkyColor,
+        mergeEmissive: this.mergeEmissiveOption,
+      }) as typeof this.materials;
+    } else {
+      this.materials = {
+        // 明暗走 aShade 单分量，不再需要 vertexColors
+        opaque: new THREE.MeshBasicMaterial({ map: atlas.texture, alphaTest: 0.5 }),
+        // 仅在对照路径（?emerge=0）下被使用；默认路径不自发光几何，不会编译出 program
+        emissive: new THREE.MeshBasicMaterial({ map: atlas.texture, alphaTest: 0.5 }),
+        transparent: new THREE.MeshBasicMaterial({
+          map: atlas.texture,
+          transparent: true,
+          opacity: 0.8,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+        water: new THREE.MeshBasicMaterial({
+          map: atlas.texture,
+          transparent: true,
+          opacity: 0.78,
+          // N4：显式声明深度测试；保持 depthWrite:false / DoubleSide 以维持水下可读性
+          depthTest: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
       };
-    }
-    // 各通道统一安装图集平铺（会串联 water 已有的 onBeforeCompile）
-    // tile UV 尺寸取自本张图集实例：GRID 换档后 shader 必须跟着换，不能写死常量
-    for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch], this.atlas.tileUvSize);
-    // 灵动视效水面：在图集注入之后再串一层，最后改写出 outgoingLight
-    {
-      const prev = this.materials.water.onBeforeCompile;
-      this.materials.water.onBeforeCompile = (shader, renderer) => {
-        prev?.call(this.materials.water, shader, renderer);
-        injectWaterVivid(shader, {
-          vivid: this.waterUniforms.uVivid,
-          time: this.waterTime,
-          tide: this.waterUniforms.uTide,
-          waveAmp: this.waterUniforms.uWaveAmp,
-          windDir: this.windDir,
-          currentDir: this.waterUniforms.uCurrentDir,
-          foamWidth: this.waterUniforms.uFoamWidth,
-          quality: this.waterUniforms.uOceanQuality,
-          sunDir: this.waterUniforms.uSunDir,
-          sunColor: this.waterUniforms.uSunColor,
-          skyColor: this.waterUniforms.uSkyColor,
-        });
+      // 不透明 / 半透明通道：烘焙光照 + 昼夜天空光
+      for (const mat of [this.materials.opaque, this.materials.transparent]) {
+        mat.onBeforeCompile = (shader) =>
+          injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption, this.refinedUniforms);
+        mat.customProgramCacheKey = () => `light-${this.packedLightingOption ? 'packed8' : 'float2'}`;
+      }
+      // 水面：先注入光照；多频浪 / 潮汐 / 泡沫 / 焦散由 injectWaterVivid 统一注入（见下方串联）
+      this.materials.water.customProgramCacheKey = () =>
+        `light-${this.packedLightingOption ? 'packed8' : 'float2'}-vivid`;
+      this.materials.water.onBeforeCompile = (shader) => {
+        injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption);
       };
+      // 对照路径的旧 emissive 通道：只乘面明暗，不参与光照
+      if (!this.mergeEmissiveOption) {
+        this.materials.emissive.onBeforeCompile = (shader) => injectLegacyEmissive(shader);
+      }
+      // 植物风摆：不透明 / 半透明通道（v1.5.1 起自发光已并入不透明，无需单独注入）；
+      // 水面另有波动，不叠加
+      for (const ch of ['opaque', 'transparent'] as const) {
+        const prev = this.materials[ch].onBeforeCompile;
+        this.materials[ch].onBeforeCompile = (shader, renderer) => {
+          prev?.call(this.materials[ch], shader, renderer);
+          injectSway(shader, this.waterTime, this.windDir, this.windStrength, this.windGust);
+        };
+      }
+      // 各通道统一安装图集平铺（会串联 water 已有的 onBeforeCompile）
+      // tile UV 尺寸取自本张图集实例：GRID 换档后 shader 必须跟着换，不能写死常量
+      for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch], this.atlas.tileUvSize);
+      // 灵动视效水面：在图集注入之后再串一层，最后改写出 outgoingLight
+      {
+        const prev = this.materials.water.onBeforeCompile;
+        this.materials.water.onBeforeCompile = (shader, renderer) => {
+          prev?.call(this.materials.water, shader, renderer);
+          injectWaterVivid(shader, {
+            vivid: this.waterUniforms.uVivid,
+            time: this.waterTime,
+            tide: this.waterUniforms.uTide,
+            waveAmp: this.waterUniforms.uWaveAmp,
+            windDir: this.windDir,
+            currentDir: this.waterUniforms.uCurrentDir,
+            foamWidth: this.waterUniforms.uFoamWidth,
+            quality: this.waterUniforms.uOceanQuality,
+            sunDir: this.waterUniforms.uSunDir,
+            sunColor: this.waterUniforms.uSunColor,
+            skyColor: this.waterUniforms.uSkyColor,
+          });
+        };
+      }
     }
 
     if (options.forceMainThread) {
@@ -971,7 +1003,7 @@ export class ChunkManager implements System {
         if (!attr) continue;
         if (v && attr.itemSize === 2) {
           const lights = attr.array as ArrayLike<number>;
-          mesh.geometry.setAttribute('aLight', new THREE.BufferAttribute(packVertexLights(lights), 1));
+          mesh.geometry.setAttribute('aLight', packedLightAttribute(lights));
         } else if (!v && attr.itemSize === 1) {
           const packed = attr.array as ArrayLike<number>;
           mesh.geometry.setAttribute('aLight', new THREE.BufferAttribute(unpackVertexLights(packed), 2));
