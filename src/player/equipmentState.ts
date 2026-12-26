@@ -112,12 +112,18 @@ export class EquipmentState {
     return eq;
   }
 
-  /** 受击：每个已穿甲槽扣耐久，返回本次损坏的装备 id */
-  damageArmor(amount = 1): string[] {
+  /**
+   * 受击：每个已穿甲槽扣耐久，返回本次损坏的装备 id。
+   *
+   * `shouldSkip`（P5-9 耐久豁免）：按槽位 + 装备 id 判定本次是否跳过扣除；
+   * 命中时该槽不扣耐久也不派发 change（状态未变），坏损 / 耗尽语义与无附魔时一致。
+   */
+  damageArmor(amount = 1, shouldSkip?: (slot: EquipSlot, id: string) => boolean): string[] {
     const broken: string[] = [];
     for (const slot of SLOTS) {
       const eq = this.slots[slot];
       if (!eq) continue;
+      if (shouldSkip?.(slot, eq.id)) continue;
       const next = Math.max(0, eq.durability - amount);
       if (next <= 0) {
         this.slots[slot] = null;

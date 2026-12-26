@@ -2,14 +2,14 @@ import type { BlockId } from '../core/types';
 
 /** 方块音效材质（扩展点：新方块可声明自己的音效类别） */
 export type SoundMaterial = 'stone' | 'dirt' | 'wood' | 'sand' | 'glass' | 'cloth' | 'liquid' | 'plant';
-export type BlockShape = 'cube' | 'cross' | 'slab' | 'candle';
+export type BlockShape = 'cube' | 'cross' | 'slab' | 'candle' | 'layer';
 
 /** 合法形状集合：register 校验用 */
-const BLOCK_SHAPES: ReadonlySet<BlockShape> = new Set(['cube', 'cross', 'slab', 'candle']);
+const BLOCK_SHAPES: ReadonlySet<BlockShape> = new Set(['cube', 'cross', 'slab', 'candle', 'layer']);
 
 /** 需要下方实心支撑的形状：失支撑时随之清除 / 掉落（与放置校验同口径） */
 export function needsSupport(shape: BlockShape): boolean {
-  return shape === 'cross' || shape === 'slab' || shape === 'candle';
+  return shape === 'cross' || shape === 'slab' || shape === 'candle' || shape === 'layer';
 }
 
 /**
@@ -78,12 +78,20 @@ export interface BlockDefinition {
   seasonal?: boolean;
   /** 受重力下落（沙子 / 沙砾）：失去支撑时转为下落实体（FallingSystem） */
   falling?: boolean;
+  /**
+   * 光照直通（等同空气：不遮挡也不衰减天空光 / 方块光）。
+   * 用于薄雪层这类「非实心覆盖物」——原版雪片层不降低光照；
+   * 缺省 false（透明但会衰减 1 级，如树叶 / 玻璃）。
+   */
+  lightPass?: boolean;
 }
 
 /**
  * 注册入参。两种路径按 `name` 是否含 `:` 分流：
  * - 内置方块（裸名 `stone`）：可显式传 `id`，不传则用注册表自增位；
  * - mod 方块（`<modid>:<name>`）：**禁止传 `id`**，由注册表从 MOD_BLOCK_ID_START 起按调用顺序分配。
+ *
+ * P4-G「薄雪层」在内置段末位追加 snow_layer（id 380），mod 起点随之顺延到 381。
  */
 export type BlockInput = Omit<BlockDefinition, 'id' | 'drops'> & {
   id?: BlockId;
@@ -106,16 +114,16 @@ export const AIR: BlockId = 0;
  * （`wet_sand` 365 … `seashell` 376；原清单 `driftwood` 已在热带风光段注册，跳过，由 `seashell` 补齐），
  * 377 为「基础体验还原工程」的箱子 `chest`，378~379 为「附魔台与铁砧」的
  * `enchanting_table` / `anvil` ——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 380（容量 65156）。
+ * 因此 mod 起点顺延到 380（容量 65156）；P4-G 薄雪层占 380 后再次顺延到 381（容量 65155）。
  */
-export const MOD_BLOCK_ID_START = 380;
+export const MOD_BLOCK_ID_START = 381;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（380~65535，共 65156 个） */
+/** mod 方块槽位总数（381~65535，共 65155 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -223,7 +231,7 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 380）起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 381）起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
@@ -1761,4 +1769,25 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
       drops: [{ name: 'self' }],
     },
   );
+
+  // ---- 薄雪层（P4-G，id 380 末位追加；mod 起点随后顺延到 381）----
+  // 原版雪片层的地表薄覆盖：几何是贴在地表上的 1/8 高开口薄壳（LAYER_BOUNDS），
+  // 非实心、不参与碰撞（避免整格抬升玩家），不遮光；失支撑随 FallingSystem 连带掉落。
+  reg.register({
+    id: 380,
+    name: 'snow_layer',
+    label: '薄雪',
+    shape: 'layer',
+    solid: false,
+    opaque: false,
+    cullSame: true,
+    liquid: false,
+    transparentPass: false,
+    lightEmission: 0,
+    hardness: 0.2,
+    sound: 'cloth',
+    lightPass: true,
+    tiles: { top: 'snow_layer', bottom: 'snow_layer', side: 'snow_layer' },
+    drops: [{ name: 'self' }],
+  });
 }

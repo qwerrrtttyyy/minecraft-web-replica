@@ -18,7 +18,7 @@ export type UVRect = [number, number, number, number];
 export interface MeshBlockDef {
   id: BlockId;
   name: string;
-  shape: 'cube' | 'cross' | 'slab' | 'candle';
+  shape: 'cube' | 'cross' | 'slab' | 'candle' | 'layer';
   opaque: boolean;
   cullSame: boolean;
   liquid: boolean;

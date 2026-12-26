@@ -1437,6 +1437,16 @@ function builtinPainters(): Record<string, Painter> {
       fillNoise(p, rng, 0xf2fafa, 3);
       blob(p, rng, 0xe4efef, 6, 2);
     },
+    // 薄雪层（P4-G）：比雪块略亮、颗粒更细，让 1/8 薄壳在雪原上仍能读出「一层」
+    snow_layer: (p, rng) => {
+      fillNoise(p, rng, 0xf7fcfd, 2);
+      blob(p, rng, 0xeaf4f6, 4, 2);
+      for (let i = 0; i < 10; i++) {
+        const x = (rng() * TILE) | 0;
+        const y = (rng() * TILE) | 0;
+        p.set(x, y, jitter(0xffffff, rng, 4));
+      }
+    },
     tnt_side: (p, rng) => {
       redTnt(p, rng);
       rect(p, 0, 3, TILE, 7, 0xe5dcc8);
@@ -6598,6 +6608,9 @@ export class TextureAtlas {
     } else if (def.shape === 'candle') {
       // 细柱：窄盒，略微下移让整体居中
       drawIsoBox(ctx, top, side, 0.375, 0.375, 0.5, cx, y0 + u * 0.5, u);
+    } else if (def.shape === 'layer') {
+      // 薄雪层：贴地的 1/8 高薄片，图标直接画在地平线上
+      drawIsoBox(ctx, top, side, 1, 1, 0.125, cx, y0 + u * 0.875, u);
     } else {
       drawIsoBox(ctx, top, side, 1, 1, 1, cx, y0, u);
     }
@@ -6698,9 +6711,14 @@ export class TextureAtlas {
           idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
         }
       }
-    } else if (def.shape === 'slab' || def.shape === 'candle') {
+    } else if (def.shape === 'slab' || def.shape === 'candle' || def.shape === 'layer') {
       // 子盒几何：按 bounds 缩放六个面，再整体居中（与 cube 的手持朝向一致）
-      const b = def.shape === 'slab' ? [0, 0, 0, 1, 0.5, 1] : [0.3125, 0, 0.3125, 0.6875, 0.5, 0.6875];
+      const b =
+        def.shape === 'slab'
+          ? [0, 0, 0, 1, 0.5, 1]
+          : def.shape === 'layer'
+            ? [0, 0, 0, 1, 0.125, 1]
+            : [0.3125, 0, 0.3125, 0.6875, 0.5, 0.6875];
       const ctr = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
       for (const face of FACES) {
         const tileName = face.axis === 1 ? (face.sign > 0 ? def.tiles.top : def.tiles.bottom) : def.tiles.side;

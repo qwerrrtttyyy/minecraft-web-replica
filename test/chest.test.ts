@@ -25,17 +25,17 @@ const registry = () => {
 };
 
 describe('箱子方块与账本', () => {
-  it('箱子末位追加在 id 377（附魔台 378 / 铁砧 379 收尾于其后），mod 分配器顺延到 380', () => {
+  it('箱子末位追加在 id 377（附魔台 378 / 铁砧 379 / 薄雪层 380 收尾于其后），mod 分配器顺延到 381', () => {
     const reg = registry();
     const chest = reg.byNameGet('chest');
     expect(chest?.id).toBe(377);
     expect(chest?.label).toBe('箱子');
     expect(chest?.shape).toBe('cube');
     expect(chest?.sound).toBe('wood');
-    expect(reg.all().length).toBe(343);
-    expect(Math.max(...reg.all().map((b) => b.id))).toBe(379);
-    expect(MOD_BLOCK_ID_START).toBe(380);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 380 + 1);
+    expect(reg.all().length).toBe(344);
+    expect(Math.max(...reg.all().map((b) => b.id))).toBe(380);
+    expect(MOD_BLOCK_ID_START).toBe(381);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 381 + 1);
     expect(MAX_BLOCK_ID).toBe(65535);
   });
 

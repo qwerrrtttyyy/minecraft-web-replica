@@ -19,6 +19,8 @@ export interface TickContext {
     type: { id: string };
     /** 朝向（弧度）：有朝向时感知层才做 FOV 限制，缺省视为全向可见 */
     yaw?: number;
+    /** 是否幼体：幼崽跟随等年龄相关行为的自我判定 */
+    baby?: boolean;
   }>;
   world: Readonly<{
     getBlock(x: number, y: number, z: number): number;

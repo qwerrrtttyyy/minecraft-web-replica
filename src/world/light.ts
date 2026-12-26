@@ -312,14 +312,18 @@ export class LightEngine {
       if (cached !== 255) return cached;
     }
     const def = this.world.registry.get(id);
+    // BFS 的 cost 是「每格距离衰减」，任何非实心格（含薄雪层）都按 1 计；
+    // 竖直天空光列的「材质吸收」另由 columnCost 处理。
     const cost = def.opaque ? 16 : def.liquid ? 2 : 1;
     if (id >= 0 && id < 256) this.costCache[id] = cost;
     return cost;
   }
 
-  /** 天空光直射列的衰减：空气不衰减，水和树叶衰减 */
+  /** 天空光直射列的衰减：空气不衰减，光照直通（薄雪层）不吸收，水和树叶衰减 */
   private columnCost(id: BlockId): number {
-    return id === AIR ? 0 : this.opacity(id);
+    if (id === AIR) return 0;
+    if (this.world.registry.get(id).lightPass) return 0;
+    return this.opacity(id);
   }
 
   /** 方块 id → lightEmission；与 opacity 同理走 256 项缓存，避免逐格查注册表 */

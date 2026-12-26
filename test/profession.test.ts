@@ -44,8 +44,8 @@ describe('村民职业与工作站 · 职业表与方块账本', () => {
     }
     // 绘画台收尾于 358：新段紧接其后，账本同步顺延
     expect(reg.byNameGet('painting_table')?.id).toBe(358);
-    expect(reg.all().length).toBe(343);
-    expect(MOD_BLOCK_ID_START).toBe(380);
+    expect(reg.all().length).toBe(344);
+    expect(MOD_BLOCK_ID_START).toBe(381);
   });
 
   it('铁砧 / 熏肉炉带炉火余温，其余工作站不发光', () => {
@@ -287,8 +287,8 @@ describe('村民职业与工作站 · 表现层', () => {
       expect(nonZero, `tile ${name} 像素为空`).toBeGreaterThan(20);
     }
     // 内置 painter 总数：绘画台段 468 + 工作站 13 张（6 顶 + 6 侧 + 1 共用底）+ 职业徽标 6 张 + 动态海洋 12 张
-    // + 基础体验还原工程 3 张 = 502；P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 + P4-F 草侧 overlay 1 = 509
-    expect(atlas.tileCount).toBe(509);
+    // + 基础体验还原工程 3 张 = 502；P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 + P4-F 草侧 overlay 1 = 509；P4-G 薄雪层 +1 = 510
+    expect(atlas.tileCount).toBe(510);
   });
 });
 

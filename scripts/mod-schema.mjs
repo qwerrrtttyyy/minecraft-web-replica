@@ -40,7 +40,7 @@ export const MOD_ID_RE = /^[a-z0-9][a-z0-9._:-]{1,63}$/;
 /** 可覆盖字段（镜像 `MOD_OVERRIDE_FIELDS`） */
 export const OVERRIDE_FIELDS = ['food_value', 'flammable', 'fuel', 'smelt', 'recipe'];
 
-export const BLOCK_SHAPES = ['cube', 'cross', 'slab', 'candle'];
+export const BLOCK_SHAPES = ['cube', 'cross', 'slab', 'candle', 'layer'];
 export const SOUND_MATERIALS = ['stone', 'dirt', 'wood', 'sand', 'glass', 'cloth', 'liquid', 'plant'];
 
 /** 图集容量（镜像 `ATLAS_CAPACITY` = DEFAULT_GRID²，64×64） */
@@ -61,9 +61,10 @@ export const ATLAS_MIN_FREE_TILES = 1024;
  * vanilla-max P5-3「附魔台与铁砧」追加 5 张（附魔台顶 / 侧 + 铁砧底 / 侧 / 顶）涨到 507；
  * vanilla-max P5-5「盾牌」追加 1 张自绘 tile 涨到 508；
  * vanilla-max P4-F「草侧 overlay」追加 1 张（grass_side_overlay）涨到 509；
- * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 545）。
+ * vanilla-max P4-G「薄雪层」追加 1 张（snow_layer）涨到 510；
+ * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 546）。
  */
-export const ATLAS_USED_TILES_BASELINE = 545;
+export const ATLAS_USED_TILES_BASELINE = 546;
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;

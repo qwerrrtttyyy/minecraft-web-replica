@@ -219,6 +219,14 @@
 - **文档**：ARCHITECTURE §8.3.2 补 P4-F 段落（族语义表 / 合并约束 / 兜底）；
   TESTING 登记两项新测试；MOD-SYSTEM 图集占用 545。
 
+#### P4-G · 雪面薄层（真实方块 snow_layer）
+
+> vanilla-max 收尾批：新增 `snow_layer`（id 380 末位追加，形状 `layer`）：贴地 1/8 高开口薄壳，
+> 底面被支撑剔除；Greedy 全六面按子盒 bounds 缩放合并。生成限寒冷群系（`SNOW_COVER_BIOMES`）、
+> 海平面以上、地表实心非冰雪、上方为空且不在结构足迹，纯确定性；旧档无数据即无薄雪。
+> 踩踏留痕 / 融化 / 多层堆叠未做；非实心（行走高度不变，脚部没入 1/8）；雪层不吸收天空光但
+> BFS 仍按格衰减（新增 lightPass 机制的偏离）。内置 tile 509→510、mod 起点 380→381。
+
 ### HUD 与 UI
 
 #### P4-A · HUD 原版布局（hearts 居左 / 鸡腿居右夹快捷栏 / 护甲图标排）
@@ -344,9 +352,8 @@
 - **耐久**：沿用 P5-3 确定性掷点（`unbreakingRoll(seed, playerKey, key, rolls)`，rolls 随存档
   持久化），豁免概率统一为 `L/(L+1)`（wiki「Unbreaking」工具 / 武器口径）；core:tools 据
   `skipDurability` 跳过本次扣除。
-- **未完成（待拍板）**：箭矢伤害加成。wiki 中 Sharpness 不作用于弓，远程伤害附魔是 Power；
-  本项目弓是普通物品（不在 EQUIPMENT）、没有可附魔的远程武器，接入需新增 Power / 把弓纳入
-  装备表，触及物品 / 图鉴 / 配方与附魔池，成本超出本批范围，已在 features / ARCHITECTURE 标注。
+- **未完成（已于同版本 P5-8 收口）**：箭矢伤害加成。wiki 中 Sharpness 不作用于弓，远程伤害附魔是 Power；
+  本项目弓原为普通物品（不在 EQUIPMENT）、无可附魔的远程武器——P5-8 已将弓纳入装备并接入 Power。
 - **测试与文档**：新增 `test/enchanting-effects.test.ts`（18 项）：四条公式边界、效果读取接口、
   锋利 / 效率 / 保护 / 耐久的管道用例（含无附魔 = 原值、错工具不加速、EPF 叠加、确定性豁免
   逐次核对与存档往返）；features 生存篇 / ARCHITECTURE / MOD-SYSTEM 同步读取口径与公式出处。
@@ -393,6 +400,31 @@ randomSelector(Wander, EatGrass)]」，速度沿用 `core/tuning.ts`；走停与
   运行逐帧序列一致（确定性）、受击逃开 / 狐怕人 / 啄食语义、回落兼容与改动文件无 `Math.random`；
   mob / ai / feel / ranged 等既有套件全绿；ARCHITECTURE §8.15 同步行为树清单与要点。
 
+#### P5-8 · 弓与力量 Power（远程附魔路径打通）
+
+> vanilla-max 收尾批：弓注册入 `EQUIPMENT`（新 kind `bow`、耐久 384，wiki「Bow」口径），
+> 复用 `eligibleEnchantments` / `effectTierOf` 通路；附魔表末位追加 `power`（仅弓、V 级），
+> `arrowDamageAt(scale, L)` 乘算：倍率 = 1 + 0.25×(L+1)（wiki「Power」每级 +25%×(L+1)，
+> I~V = +50%~+150%；半心向上取整按项目浮点口径省略）。满蓄 5 → 7.5/8.75/10/11.25/12.5，
+> 低蓄力同乘。弓获得耐久上限与铁砧修理/合并能力但不消耗耐久（拉弦不扣）。
+
+#### P5-9 · 护甲耐久与 Unbreaking
+
+> vanilla-max 收尾批：确认耐久系统存在（EquipmentState 管 4 甲槽 + 背包耐久，护甲受击走
+> `survival:damage`→`damageArmor`，不经 used-tool）。新增统一入口 `unbreakingSkip` +
+> `UNBREAKING_PLAYER_KEY`（used-tool 一并复用，跨路径共用 roll 序列），四甲片独立判定
+> `L/(L+1)` 豁免。盾牌格挡损耗（blockCost）按分工未接，建议后续复用同一入口。
+
+#### P5-10 · 幼崽跟随（FollowKin 原语）
+
+> vanilla-max 收尾批：新增 action `FollowKin`（注册于 BehaviorTree），只读 `ctx.sensors.nearby`
+> 既有 4-tick 节流快照（半径 8），内部 recheckSec=0.5s 低频重选，其余帧朝缓存点写移动意图；
+> 只认同类成体，无同类/全幼崽/超半径/超时返回 Failure 并清零移动，追上 stopDist 站定；
+> 参数在 `tuning.ts BREED.follow`（JSON 可覆盖）。接入牛/鸡/兔/猪/羊五物种（BREED_FOODS），
+> 每份 JSON 加 `goals.follow = selector[FollowKin, Wander回落]`，scoreGoals 为 baby 追加 follow(40)。
+> 简化：无亲子数据，母兽≈最近成年同类；脱离 8 格即放弃跟随。实测 60 实体（半幼崽）同屏
+> 单帧 ≈0.23 ms（min-of-5，约 3.8µs/实体/tick）。
+
 ### 性能账本
 
 > 口径：以下为各阶段提交记录的实测值，P6 末次采集见下。bench p95 在 SwiftShader 软件渲染下跨采集波动较大，
@@ -405,6 +437,8 @@ randomSelector(Wander, EatGrass)]」，速度沿用 `core/tuning.ts`；走停与
 | 草侧 overlay | P4-F 族位复用   | 顶点布局仍 53 B；极端 16×16 纯草平台 mesher 0.95 → 1.05 ms/段（+8.4%）、顶点 24 → 264；混合 hotspot 不变 |
 | bench p95    | P4-F 相邻对照   | warmup 183.3 → 166.6、idle 199.9 → 166.7、walk 200 → 200、look 300 → 300.1 ms                            |
 | AI 开销      | P5-7            | 60 个新被动树实体同屏 ≈ 0.1 ms/帧（min-of-5，约 1.7 µs / 实体 / tick，预算 2 ms）                        |
+| 雪面生成     | P4-G            | hotspot opaque 顶点 134812→137244（+1.8%），透明/水通道不变；合成满覆雪段 6→11 quads                     |
+| 幼崽跟随     | P5-10           | 60 实体（半幼崽）同屏 ≈ 0.23 ms/帧（min-of-5，约 3.8 µs / 实体 / tick）                                  |
 
 **P6 末次帧指纹**（2026-12-26T08:15:59Z，seed 2026，SwiftShader）：三帧整帧 meanLum
 day 88.576 / dusk 65.562 / night 16.557；bench p95 warmup / idle / walk / look =
@@ -424,9 +458,9 @@ maxΔ 11.37 / 8.32 / 13.66；P0 长间隔为 76 / 92 / 61 格、maxΔ 21.46 / 22
 - **铁砧（P5-3）**：合并 / 修理成本为项目内近似公式；单次超过 39 级显示「过于昂贵」。
 - **结构战利品（P5-4）**：六种固定结构各 1 箱；池按 wiki 近似裁剪，未复刻原版幸运 / 附魔 / 稀有特殊条目。
 - **盾牌 / 格挡（P5-5）**：联机斧类破防仅宿主侧生效（DAMAGE 帧无 toolId，协议不改）；创造模式不消耗耐久。
-- **附魔效果（P5-6）**：弓不在 EQUIPMENT、无可附魔远程武器，Power / 箭矢加成未接入；保护仍只对 attack /
-  explosion 生效（沿用项目白名单）。
+- **附魔效果（P5-6）**：保护仍只对 attack / explosion 生效（沿用项目白名单）；弓的 Power 接入与护甲 Unbreaking 已由 P5-8/P5-9 收口（见上），盾牌格挡损耗尚未纳入 Unbreaking 豁免。
 - **被动 AI（P5-7）**：未接目标层（避免粘滞）；受击逃开为距离界守卫而非计时器；未挂 AI 的实体保留实体层硬编码漫步兜底。
+- **雪面薄层（P4-G）**：踩踏留痕 / 融化 / 多层堆叠未做；非实心（行走高度不变，脚部没入 1/8）；不吸收天空光但 BFS 仍按格衰减。
 - **性能兜底（P2）**：撤销动态分辨率后未补 governor 类运行时降档，性能靠内部优化；本期未做新的兜底机制。
 - **全局**：所有新增内容不使用 `Math.random`，随机性一律来自既有确定性哈希 / 种子口径。
 

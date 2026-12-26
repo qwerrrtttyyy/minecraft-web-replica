@@ -6,6 +6,14 @@
 import { describe, expect, it } from 'vitest';
 import { RANGED } from '../src/core/tuning';
 import { matchRecipe, recipeFits } from '../src/player/crafting';
+import {
+  EnchantState,
+  effectTierOf,
+  eligibleEnchantments,
+  enchantOptions,
+  powerMultiplier,
+} from '../src/player/enchanting';
+import { equipmentDef } from '../src/player/equipment';
 import { arrowDamageAt, arrowSpeedAt, drawScale } from '../src/player/rangedRules';
 import { ITEMS } from '../src/player/survival';
 
@@ -51,6 +59,85 @@ describe('蓄力 → 初速 / 伤害映射', () => {
     expect(arrowSpeedAt(9)).toBe(arrowSpeedAt(1));
     expect(arrowDamageAt(-3)).toBe(arrowDamageAt(0));
     expect(arrowDamageAt(9)).toBe(arrowDamageAt(1));
+  });
+});
+
+describe('力量（Power）接入箭矢伤害（P5-8）', () => {
+  it('弓已注册为可附魔装备，且附魔池只含力量（不改既有装备的抽取顺序）', () => {
+    const bow = equipmentDef('bow');
+    expect(bow?.kind).toBe('bow');
+    expect(bow?.durability).toBe(384); // wiki「Bow」
+    const ids = eligibleEnchantments('bow').map((e) => e.id);
+    expect(ids).toEqual(['power']);
+    // 既有条目末位追加，剑 / 工具池长度与顺序不变（回归保护）
+    expect(eligibleEnchantments('iron_sword').map((e) => e.id)).toEqual(['sharpness', 'unbreaking', 'sweeping_edge']);
+    expect(eligibleEnchantments('iron_pickaxe').map((e) => e.id)).toEqual(['efficiency', 'unbreaking']);
+  });
+
+  it('倍率公式 1+0.25×(L+1)：0 级为 1，I~V = 1.5 / 1.75 / 2 / 2.25 / 2.5', () => {
+    expect([0, 1, 2, 3, 4, 5].map(powerMultiplier)).toEqual([1, 1.5, 1.75, 2, 2.25, 2.5]);
+    expect(powerMultiplier(-2)).toBe(1);
+    expect(powerMultiplier(2.9)).toBe(powerMultiplier(2)); // 取整后再代入
+  });
+
+  it('无附魔 = 原值：arrowDamageAt 单参调用与旧口径逐点一致', () => {
+    for (const s of [0, 0.25, 0.5, 0.75, 1]) {
+      const base = RANGED.arrowDamage * (RANGED.bowMinDamageScale + (1 - RANGED.bowMinDamageScale) * s);
+      expect(arrowDamageAt(s)).toBeCloseTo(base, 10);
+      expect(arrowDamageAt(s, 0)).toBeCloseTo(base, 10);
+    }
+  });
+
+  it('满蓄力 I~V：5 × 倍率 = 7.5 / 8.75 / 10 / 11.25 / 12.5', () => {
+    const expected = [7.5, 8.75, 10, 11.25, 12.5];
+    for (const [i, level] of [1, 2, 3, 4, 5].entries()) {
+      expect(arrowDamageAt(1, level)).toBeCloseTo(expected[i], 10);
+    }
+  });
+
+  it('低蓄力同样乘算：0 蓄力保底伤害 × 倍率（未蓄力也有加成）', () => {
+    const min = RANGED.arrowDamage * RANGED.bowMinDamageScale;
+    expect(arrowDamageAt(0, 1)).toBeCloseTo(min * 1.5, 10);
+    expect(arrowDamageAt(0, 5)).toBeCloseTo(min * 2.5, 10);
+  });
+
+  it('非法等级归一（负 / NaN / 小数），越界蓄力仍截断到 [0,1]', () => {
+    expect(arrowDamageAt(1, -5)).toBe(arrowDamageAt(1));
+    expect(arrowDamageAt(1, Number.NaN)).toBe(arrowDamageAt(1));
+    expect(arrowDamageAt(1, 2.9)).toBe(arrowDamageAt(1, 2));
+    expect(arrowDamageAt(9, 5)).toBe(arrowDamageAt(1, 5));
+    expect(arrowDamageAt(-3, 5)).toBe(arrowDamageAt(0, 5));
+  });
+
+  it('管道读取：effectTierOf(state, i:bow, power) → 最终伤害，与 Player.fireBow 同口径', () => {
+    const state = new EnchantState();
+    expect(effectTierOf(state, 'i:bow', 'power')).toBe(0); // 未注入附魔状态等价于无附魔
+    state.applyEnchant('i:bow', 'power', 3);
+    const tier = effectTierOf(state, 'i:bow', 'power');
+    expect(tier).toBe(3);
+    expect(arrowDamageAt(drawScale(RANGED.bowDrawTime), tier)).toBeCloseTo(10, 10);
+    expect(arrowDamageAt(drawScale(0), tier)).toBeCloseTo(2, 10);
+  });
+
+  it('附魔台对弓只出力量、确定性：同输入两次选项一致', () => {
+    const base = {
+      seed: 20260707,
+      x: 12,
+      y: 64,
+      z: -8,
+      itemId: 'bow',
+      attempt: 3,
+      playerKey: 'local',
+    };
+    const a = enchantOptions(base);
+    const b = enchantOptions(base);
+    expect(a).toEqual(b);
+    for (const opt of a) {
+      expect(opt).not.toBeNull();
+      expect(opt!.enchant).toBe('power');
+      expect(opt!.level).toBeGreaterThanOrEqual(1);
+      expect(opt!.level).toBeLessThanOrEqual(5);
+    }
   });
 });
 

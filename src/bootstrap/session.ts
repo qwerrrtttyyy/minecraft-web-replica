@@ -1834,7 +1834,8 @@ export class GameSession {
       player.target &&
       hlShape !== 'cross' &&
       hlShape !== 'slab' &&
-      hlShape !== 'candle'
+      hlShape !== 'candle' &&
+      hlShape !== 'layer'
         ? player.target
         : null;
 

@@ -38,6 +38,7 @@ const LABELS: Record<EnchantmentId, string> = {
   protection: '保护',
   unbreaking: '耐久',
   sweeping_edge: '横扫之刃',
+  power: '力量',
 };
 
 function enchantText(map: EnchantMap): string {

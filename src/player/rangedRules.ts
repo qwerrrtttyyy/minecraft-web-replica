@@ -7,6 +7,7 @@
  */
 
 import { RANGED } from '../core/tuning';
+import { powerMultiplier } from './enchanting';
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 
@@ -22,8 +23,14 @@ export function arrowSpeedAt(scale: number): number {
   return RANGED.arrowSpeed * (RANGED.bowMinSpeedScale + (1 - RANGED.bowMinSpeedScale) * s);
 }
 
-/** 蓄力系数 → 箭矢伤害：保底 20%（对齐近战蓄力下限），满蓄等于原满伤 */
-export function arrowDamageAt(scale: number): number {
+/**
+ * 蓄力系数 → 箭矢伤害：保底 20%（对齐近战蓄力下限），满蓄等于原满伤。
+ * P5-8：「力量」乘算叠加在蓄力映射之上（wiki「Power」每级 +25%×(L+1)），
+ * 无附魔 / 非法等级按 1 倍，保持既有调用方与原值不变。
+ */
+export function arrowDamageAt(scale: number, powerLevel = 0): number {
   const s = clamp01(scale);
-  return RANGED.arrowDamage * (RANGED.bowMinDamageScale + (1 - RANGED.bowMinDamageScale) * s);
+  return (
+    RANGED.arrowDamage * (RANGED.bowMinDamageScale + (1 - RANGED.bowMinDamageScale) * s) * powerMultiplier(powerLevel)
+  );
 }

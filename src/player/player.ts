@@ -190,7 +190,7 @@ export class Player implements System, PhysicsBody {
   readonly guard = new BlockGuard();
   /** P5-5：手持耐久状态（与 core:tools / 铁砧共用同一实例），格挡消耗用；未注入时跳过扣耐久 */
   equipment: EquipmentState | null = null;
-  /** P5-5：附魔状态（与附魔台 / 铁砧共用），读「横扫之刃」等级 */
+  /** 附魔状态（与附魔台 / 铁砧共用）：读「横扫之刃」/「力量」等级 */
   enchanting: EnchantState | null = null;
   private fishingSeq = 0;
   private fishingPoint: { x: number; y: number; z: number } | null = null;
@@ -1150,7 +1150,9 @@ export class Player implements System, PhysicsBody {
     this.bowTimer = RANGED.bowCooldown;
     this.eyePosition(this.tmpEye);
     this.viewDirection(this.tmpDir);
-    this.arrowManager.shoot(this.tmpEye, this.tmpDir, arrowDamageAt(scale), { speed: arrowSpeedAt(scale) });
+    // P5-8：「力量」按弓的附魔等级乘算（effectTierOf 统一口径；未注入附魔状态 = 无附魔）
+    const power = this.enchanting ? effectTierOf(this.enchanting, 'i:bow', 'power') : 0;
+    this.arrowManager.shoot(this.tmpEye, this.tmpDir, arrowDamageAt(scale, power), { speed: arrowSpeedAt(scale) });
     this.swing();
     this.sound.click(880);
     this.survival.exhaust(RANGED.bowExhaust);

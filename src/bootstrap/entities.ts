@@ -116,6 +116,7 @@ export function buildEntities(
         hp: e.hp,
         maxHp: e.maxHp,
         onGround: e.onGround,
+        baby: e.baby,
       })),
   });
   entities.setAIService(aiService);

@@ -95,6 +95,14 @@ export const BREED = {
   babyScale: 0.55,
   mateRadius: 8,
   feedReach: 4.2, // 复用 player.ts 的 ENTITY_REACH
+  /** 幼崽跟随：只认这个半径内的成年同类；单次跟随最长秒数；重选目标节流 */
+  follow: {
+    radius: 8,
+    stopDist: 1.4,
+    duration: 6,
+    recheckSec: 0.5,
+    speed: 1.4,
+  },
 } as const;
 
 export const DROPS = {

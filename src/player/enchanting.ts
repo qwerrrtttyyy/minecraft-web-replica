@@ -21,14 +21,15 @@ import { type EquipKind, type EquipmentDef, equipmentDef } from './equipment';
 
 // 横扫之刃（P5-5 末位追加）：id / 键名沿用原版口径 `sweeping_edge`，
 // 读取入口为 EnchantState.enchantMap('i:' + 剑 id)['sweeping_edge']
-export type EnchantmentId = 'sharpness' | 'efficiency' | 'protection' | 'unbreaking' | 'sweeping_edge';
+// 力量（P5-8 末位追加）：远程伤害附魔，读取入口为 enchantMap('i:bow')['power']
+export type EnchantmentId = 'sharpness' | 'efficiency' | 'protection' | 'unbreaking' | 'sweeping_edge' | 'power';
 
 export interface EnchantmentDef {
   id: EnchantmentId;
   label: string;
   /** 最高等级（wiki 锚点） */
   maxLevel: number;
-  /** 可附魔的装备类别（命名规则：锋利=剑，效率=采集工具，保护=盔甲，耐久=全部装备） */
+  /** 可附魔的装备类别（命名规则：锋利=剑，效率=采集工具，保护=盔甲，耐久=全部装备，力量=弓） */
   targets: readonly EquipKind[];
 }
 
@@ -46,6 +47,8 @@ export const ENCHANTMENTS: readonly EnchantmentDef[] = [
   },
   // 横扫之刃（P5-5 末位追加，不改动既有四项的展示与抽取顺序）
   { id: 'sweeping_edge', label: '横扫之刃', maxLevel: 3, targets: ['sword'] },
+  // 力量（P5-8 末位追加）：wiki「Power」仅弓（弩需指令 / 创造铁砧）；弓已注册为装备
+  { id: 'power', label: '力量', maxLevel: 5, targets: ['bow'] },
 ];
 
 export function enchantmentDef(id: EnchantmentId): EnchantmentDef | undefined {
@@ -123,6 +126,17 @@ export function protectionReduction(epf: number): number {
 export function unbreakingSkipChance(level: number): number {
   const l = Math.floor(level);
   return l <= 0 ? 0 : l / (l + 1);
+}
+
+/**
+ * 力量箭矢伤害倍率：wiki「Power」——每级增加基础伤害的 `25% × (level + 1)`
+ * （I~V = +50% / +75% / +100% / +125% / +150%）。wiki 另注「向上取整到半心」，
+ * 项目内伤害为浮点、不做半心取整（与 P5-6 其余公式一致），即 `1 + 0.25 × (L+1)`。
+ */
+export function powerMultiplier(level: number): number {
+  const l = Math.floor(level);
+  // 与 effectLevel 同口径：缺失 / NaN / 负数一律按无附魔（1 倍）
+  return !Number.isFinite(l) || l <= 0 ? 1 : 1 + 0.25 * (l + 1);
 }
 
 // ---------------------------------------------------------------- 选项生成
@@ -391,6 +405,12 @@ export function isRepairMaterial(itemId: string): boolean {
 const UNBREAKING_SALT = 0x7b1d;
 
 /**
+ * 耐久豁免的玩家标识：当前版本没有全局联机玩家 id，统一 'local'（维度仍完整保留在哈希里，
+ * 将来接入链路 selfId 时只需替换这一处）。所有损耗路径共用，保证同一件装备跨路径 roll 序列一致。
+ */
+export const UNBREAKING_PLAYER_KEY = 'local';
+
+/**
  * 耐久豁免的确定性掷点：同一 (seed, 玩家, 物品, 第 N 次使用) 永远同一结果。
  * 计数 `rolls` 随存档持久化，因此跨会话与联机两端一致可复现。
  */
@@ -401,6 +421,23 @@ export function unbreakingRoll(seed: number, playerKey: string, itemKey: string,
 /** 耐久附魔的豁免判定：等级 L 每次受损有 L/(L+1) 概率不扣耐久 */
 export function unbreakingSkips(level: number, hash: number): boolean {
   return hash < unbreakingSkipChance(level);
+}
+
+/**
+ * 耐久豁免统一结算入口（P5-9）：读「耐久」等级、消耗一次持久化掷点计数并判定是否跳过本次扣除。
+ *
+ * 无附魔直接返回 false 且不消耗计数；供 used-tool（工具 / 武器）与护甲受击等全部损耗点复用，
+ * 同一件装备跨路径共用同一 roll 序列（与 P5-6 的 used-tool 口径完全一致）。
+ */
+export function unbreakingSkip(
+  state: { enchantMap(key: string): EnchantMap; bumpRolls(key: string): number },
+  seed: number,
+  itemKey: string,
+): boolean {
+  const level = effectLevel(state.enchantMap(itemKey), 'unbreaking');
+  if (level <= 0) return false;
+  const rolls = state.bumpRolls(itemKey);
+  return unbreakingSkips(level, unbreakingRoll(seed, UNBREAKING_PLAYER_KEY, itemKey, rolls));
 }
 
 // ---------------------------------------------------------------- 状态存取

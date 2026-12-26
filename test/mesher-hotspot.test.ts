@@ -74,9 +74,12 @@ describe('mesher-hotspot', () => {
      * 实测 133908（+88）；透明 / 水通道不变，几何与 mesher 算法未动，属内容批次正常漂移。
      * 1.6.11 P4-D 群系色图：aClimate 参与 Greedy 合并相等判定，相邻但气候不同的植被面
      * 不再合并（避免合并 quad 上出现半冷半暖的错误渐变），opaque 133908 → 134812（+904）。
+     * P4-G 薄雪层：寒冷群系地表新增 1/8 高薄壳（天空光列免吸收，BFS 仍按格衰减），
+     * 合并后仍多出雪被边界侧沿与地表顶面；实测 opaque 134812 → 137244（+2432，约 +1.8%）；
+     * 透明 / 水通道不变。
      */
     const EXPECTED_VERTICES: Record<string, number> = {
-      opaque: 134812,
+      opaque: 137244,
       emissive: 0,
       transparent: 552,
       water: 7832,

@@ -126,7 +126,7 @@ export class EnchantingPanel {
     this.rerollEl.disabled = !item;
     this.metaEl.textContent = item
       ? `背包青金石：${this.host.lapis()}　当前等级：${this.host.level()}`
-      : `需要可附魔的装备（剑 / 工具 / 盔甲）`;
+      : `需要可附魔的装备（剑 / 工具 / 盔甲 / 弓）`;
     this.renderBag();
   }
 
@@ -219,6 +219,7 @@ const LABELS: Record<EnchantmentId, string> = {
   protection: '保护',
   unbreaking: '耐久',
   sweeping_edge: '横扫之刃',
+  power: '力量',
 };
 
 function enchantLabel(id: EnchantmentId): string {

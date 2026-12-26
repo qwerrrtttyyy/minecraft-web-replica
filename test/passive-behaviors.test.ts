@@ -2,7 +2,7 @@
  * P5-7 被动生物行为树回归。
  *
  * 覆盖 8 份新增配置（牛 / 鸡 / 兔 / 马 / 羊驼 / 狐狸 / 麋鹿 / 野牛）：
- * 1. JSON 可编译，且只使用内置 action / condition 原语（不新增原语）；
+ * 1. JSON 可编译，且只使用内置 action / condition 原语（P5-10 起白名单含 FollowKin）；
  * 2. 同种子两次运行的逐帧行为序列完全一致（确定性，无隐藏随机源）；
  * 3. 受击逃开、狐狸怕人远离、食草/啄食按预期触发；
  * 4. 未挂 AI 的实体保留旧硬编码漫步兜底（回落兼容）；
@@ -65,6 +65,7 @@ const BUILTIN_ACTIONS = new Set([
   'TrackPlayer',
   'ShootArrow',
   'FleeFrom',
+  'FollowKin',
   'AttackPlayer',
   'Wander',
   'VillageWander',
