@@ -188,6 +188,11 @@ describe('LogService（v3 日志工具）', () => {
     expect(safe.self).toBe('[Circular]');
     expect(safe.big).toBe('10');
     expect(String(safe.fn)).toContain('[Function');
+    // 兄弟分支共享同一引用不是循环引用，应各自完整输出
+    const shared = { x: 1 };
+    const dag = safeJson({ a: shared, b: shared }) as { a: { x: number }; b: { x: number } };
+    expect(dag.a.x).toBe(1);
+    expect(dag.b.x).toBe(1);
   });
 });
 
@@ -330,13 +335,25 @@ describe('全局错误 / 控制台捕获', () => {
       expect(log.query({ scope: 'console' })).toHaveLength(consoleCountBefore);
       expect(seen.length).toBeGreaterThan(seenAfter);
 
-      // 自定义 sink 内直接调用 console.error：桥接只转发一层，不会无限递归
+      // 自定义 sink 内直接调用 console.error：日志派发期间桥接直接走原始方法，不递归也不重复入日志
+      const seenBeforeSinkCall = seen.length;
       log.addSink((entry) => {
         if (entry.scope === 'loop2') console.error('from sink');
       });
       log.error('loop2', 'once');
       expect(log.query({ scope: 'loop2' })).toHaveLength(1);
-      expect(log.query({ scope: 'console', search: 'from sink' })).toHaveLength(1);
+      expect(log.query({ scope: 'console', search: 'from sink' })).toHaveLength(0);
+      expect(seen.length).toBeGreaterThan(seenBeforeSinkCall);
+
+      // sink 抛错时内部 console.error 同样不能再次触发派发（否则无限递归）
+      const seenBeforeThrow = seen.length;
+      log.addSink((entry) => {
+        if (entry.scope === 'bad') throw new Error('sink boom');
+      });
+      expect(() => log.error('bad', 'boom')).not.toThrow();
+      expect(log.query({ scope: 'bad' })).toHaveLength(1);
+      expect(log.query({ scope: 'console', search: 'sink 异常' })).toHaveLength(0);
+      expect(seen.length).toBeGreaterThan(seenBeforeThrow);
     } finally {
       dispose();
       console.error = origError;

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vitest } from 'vitest';
 import type { EventService } from '../services/events';
 import type { FrameScheduler } from '../services/perf/FrameScheduler';
 import type { PluginRecord, PluginService } from '../services/plugins';
@@ -14,6 +14,7 @@ import {
 } from '../src/bootstrap/devtools';
 import { VERSION } from '../src/core/version';
 import { type DiagnosticSnapshot, DiagnosticsRunner } from '../src/diagnostics/RuntimeDiagnostics';
+import { createLogsPanel } from '../src/plugins/builtin/logsPanel';
 import { ErrorReporter } from '../src/services/logging/ErrorReporter';
 import { LogService } from '../src/services/logging/LogService';
 import { PerfService } from '../src/services/perf/PerfService';
@@ -202,6 +203,33 @@ describe('DevToolsPanel', () => {
     expect(panel.root.innerHTML).toContain('全部正常');
   });
 
+  it('运行日志面板显示时间戳，复制包含绝对时间与 detail 的可读文本', () => {
+    const log = new LogService({ capacity: 32 });
+    log.info('net', '房间已创建');
+    log.write('error', 'chunks', ['网格失败'], { cx: 1 });
+    const panel = createLogsPanel(log);
+    document.body.appendChild(panel.root);
+    const hadClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vitest.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    try {
+      expect(panel.root.textContent).toContain('房间已创建');
+      expect(panel.root.textContent).toContain('网格失败');
+      const copyBtn = [...panel.root.querySelectorAll('button')].find((b) => b.textContent === '复制');
+      (copyBtn as HTMLButtonElement).click();
+      expect(writeText).toHaveBeenCalledTimes(1);
+      const text = writeText.mock.calls[0][0] as string;
+      expect(text).toContain('[INFO] net: 房间已创建');
+      expect(text).toContain('[ERROR] chunks: 网格失败');
+      expect(text).toContain('"cx": 1');
+      expect(text).not.toContain('1970-');
+    } finally {
+      panel.dispose();
+      if (hadClipboard) Object.defineProperty(navigator, 'clipboard', hadClipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
   it('错误报告 Tab：空态 / 错误列表 / 去重次数 / 堆栈', () => {
     const errors = new ErrorReporter();
     const deps = makeDeps({ services: { errors } });
@@ -224,6 +252,10 @@ describe('DevToolsPanel', () => {
     expect(html).toContain('上下文');
     expect(html).toContain('>2<');
     expect(html).not.toContain('未捕获到错误');
+    // 缺省构建器路径：复制按钮即时拼装报告，不应抛错
+    const copyBtn = [...panel.root.querySelectorAll('button')].find((b) => b.textContent === '复制错误报告');
+    expect(copyBtn).toBeTruthy();
+    expect(() => (copyBtn as HTMLButtonElement).click()).not.toThrow();
   });
 
   it('错误报告 Tab：构建报告回调提供完整数据', () => {
@@ -260,6 +292,13 @@ describe('DevToolsPanel', () => {
     expect(panel.root.innerHTML).toContain('复制错误报告');
     expect(panel.root.innerHTML).toContain('下载错误报告');
     expect(called).toBe(0);
+
+    const buttons = [...panel.root.querySelectorAll('button')];
+    (buttons.find((b) => b.textContent === '复制错误报告') as HTMLButtonElement).click();
+    expect(called).toBe(1);
+    (buttons.find((b) => b.textContent === '清空错误') as HTMLButtonElement).click();
+    expect(errors.list()).toHaveLength(0);
+    expect(panel.root.innerHTML).toContain('未捕获到错误');
   });
 });
 

@@ -339,7 +339,9 @@ export function installConsoleCapture(deps: ConsoleCaptureDeps): () => void {
     const original = (raw[CONSOLE_ORIGINAL] ?? raw).bind(console);
     originals[level] = raw;
     const patched = (...args: unknown[]): void => {
-      if (depth > 0) {
+      // depth：桥自身派发期间的重入；isDispatching：日志派发（sink / listener）期间
+      // 调用 console 时直接走原始方法，避免「sink 抛错 → console.error → 再派发」递归。
+      if (depth > 0 || deps.log.isDispatching()) {
         original(...args);
         return;
       }

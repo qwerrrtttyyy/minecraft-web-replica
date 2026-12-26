@@ -399,6 +399,13 @@ export class DevToolsPanel {
   private buildReport(): ErrorReportBundle {
     if (this.deps.errorReport) return this.deps.errorReport();
     const { log, errors, perf, scheduler } = this.deps.services;
+    const safe = (fn: () => unknown): unknown => {
+      try {
+        return fn();
+      } catch {
+        return null;
+      }
+    };
     return buildErrorReport({
       version: VERSION,
       log,
@@ -408,8 +415,8 @@ export class DevToolsPanel {
         snapshot: this.deps.diagnostics.snapshot(),
       },
       perf: {
-        stats: typeof perf?.stats === 'function' ? perf.stats() : null,
-        scheduler: typeof scheduler?.stats === 'function' ? scheduler.stats() : null,
+        stats: safe(() => perf.stats()),
+        scheduler: safe(() => scheduler.stats()),
       },
       environment: collectEnvironment(),
     });

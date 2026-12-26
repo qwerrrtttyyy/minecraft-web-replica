@@ -49,15 +49,19 @@ const safeCall = (fn: () => unknown): unknown => {
 /** 组装当前会话的完整错误报告（环境 + 错误库 + 诊断 + 性能 + 日志） */
 export function buildSessionErrorReport(source: ErrorReportSource): ErrorReportBundle {
   const { services, diagnostics } = source;
+  // 首次自动采样前 last 为空：显式生成报告时补跑一次，避免报告缺少诊断与快照
+  let report = diagnostics.runner.last;
+  let snapshot = diagnostics.runner.lastSnapshot;
+  if (!report || !snapshot) {
+    report = diagnostics.runner.run();
+    snapshot = diagnostics.runner.lastSnapshot;
+  }
   return buildErrorReport({
     version: VERSION,
     release: RELEASE,
     log: services.log,
     errors: services.errors,
-    diagnostics: {
-      report: diagnostics.runner.last,
-      snapshot: diagnostics.runner.lastSnapshot,
-    },
+    diagnostics: { report, snapshot },
     perf: {
       stats: safeCall(() => services.perf.stats()),
       scheduler: safeCall(() => services.scheduler.stats()),

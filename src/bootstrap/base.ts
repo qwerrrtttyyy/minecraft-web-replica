@@ -93,7 +93,10 @@ export function buildBase(app: HTMLElement): BaseParts | null {
       );
     }
     disposers.push(installConsoleCapture({ log: services.log, errors: services.errors }));
+    let disposed = false;
     return () => {
+      if (disposed) return;
+      disposed = true;
       for (const dispose of disposers.reverse()) dispose();
     };
   })();

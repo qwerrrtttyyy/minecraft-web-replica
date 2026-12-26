@@ -153,13 +153,18 @@ export function safeJson(value: unknown, depth = 0, seen: WeakSet<object> = new 
   if (typeof value === 'object') {
     if (seen.has(value)) return '[Circular]';
     seen.add(value);
-    if (Array.isArray(value)) return value.map((v) => safeJson(v, depth + 1, seen));
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      const converted = safeJson(v, depth + 1, seen);
-      if (converted !== undefined) out[k] = converted;
+    try {
+      if (Array.isArray(value)) return value.map((v) => safeJson(v, depth + 1, seen));
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        const converted = safeJson(v, depth + 1, seen);
+        if (converted !== undefined) out[k] = converted;
+      }
+      return out;
+    } finally {
+      // 只把祖先链算作循环引用：同一对象在兄弟分支重复出现时仍完整输出
+      seen.delete(value);
     }
-    return out;
   }
   return String(value);
 }
@@ -196,6 +201,7 @@ export class LogService {
   private seq = 0;
   private written = 0;
   private dropped = 0;
+  private dispatching = 0;
 
   constructor(options: LogServiceOptions = {}) {
     this.capacity = Math.max(16, options.capacity ?? 500);
@@ -253,21 +259,31 @@ export class LogService {
       this.buffer.splice(0, remove);
       this.dropped += remove;
     }
-    for (const sink of [...this.sinks]) {
-      try {
-        sink(entry);
-      } catch (e) {
-        // sink 抛错不能影响调用方（例如某面板渲染炸了）
-        console.error('[logs] sink 异常', e);
+    this.dispatching++;
+    try {
+      for (const sink of [...this.sinks]) {
+        try {
+          sink(entry);
+        } catch (e) {
+          // sink 抛错不能影响调用方（例如某面板渲染炸了）
+          console.error('[logs] sink 异常', e);
+        }
       }
-    }
-    for (const listener of [...this.listeners]) {
-      try {
-        listener(this.buffer);
-      } catch (e) {
-        console.error('[logs] listener 异常', e);
+      for (const listener of [...this.listeners]) {
+        try {
+          listener(this.buffer);
+        } catch (e) {
+          console.error('[logs] listener 异常', e);
+        }
       }
+    } finally {
+      this.dispatching--;
     }
+  }
+
+  /** 是否正在向 sink / listener 派发（console 捕获桥据此避免重入递归） */
+  isDispatching(): boolean {
+    return this.dispatching > 0;
   }
 
   /** 当前环形缓冲快照（按时间升序） */
