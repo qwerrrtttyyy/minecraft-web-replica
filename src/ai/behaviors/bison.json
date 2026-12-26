@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "root": {
+    "type": "randomSelector",
+    "name": "bison_root",
+    "children": [
+      {
+        "type": "action",
+        "name": "wander",
+        "nodeType": "Wander",
+        "speed": 0.85,
+        "idleMin": 2.5,
+        "idleMax": 5,
+        "walkMin": 2,
+        "walkMax": 4
+      },
+      {
+        "type": "action",
+        "name": "graze",
+        "nodeType": "EatGrass",
+        "duration": 4
+      }
+    ]
+  }
+}

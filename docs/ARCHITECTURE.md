@@ -693,7 +693,7 @@ Worker 都确认当前 `revision` 后才为 true。运行时注册方块 / 纹�
 | `src/ai/conditions.ts` / `actions.ts` / `Perception.ts` | 条件 / 动作节点库 + 只读感知视图                                                                                 | 节点只依赖 `TickContext` 接口，不 import three / World / DOM；副作用经 `ctx.events` / `ctx.api` 发送                                                 |
 | `src/ai/BehaviorTree.ts` / `registry.ts`                | `BehaviorTree.fromJSON` / `NodeRegistry`                                                                         | JSON 编译器与节点注册表，支持热重载                                                                                                                  |
 | `src/ai/AIService.ts` / `AIComponent.ts`                | `registerType` / `attach` / `update` / `enable` / `disable` / `reloadConfig`                                     | 每帧批量更新、分帧预算，实体 spawn/despawn 时 attach/detach                                                                                          |
-| `src/ai/behaviors.ts` + `behaviors/*.json`              | 4 种内置生物行为树配置                                                                                           | 猪/羊 wander、僵尸/骷髅 chase+attack+wander，与 v1.4.9 行为等价                                                                                      |
+| `src/ai/behaviors.ts` + `behaviors/*.json`              | 25 份内置行为树 JSON（`registerType` 注册 29 种实体类型）                                                        | schemaVersion 2 双形态；P5-7 起被动生物全部有树（走停 / 觅食 / 受击逃开 / 狐怕人），未挂树的实体仍走实体层硬编码漫步兜底                             |
 
 新增动物（牛 / 鸡 / 兔）与猪 / 羊一起进入 `ANIMALS` 加权生成表，权重与掉落走
 `dropHash(seed, 'spawn:'+serial, 0)` 抽取；五种被动动物均可喂食繁殖。`ITEMS` 追加
@@ -855,6 +855,24 @@ P2 起恒定完整波形、无低档回退分支（原 `uOceanQuality` 门控已
 **行为配置形态**：`src/ai/behaviors/*.json` 为唯一真源，schemaVersion 2 采用双形态 —— `root` 是 v1 行为树
 （逐字保留既有配置），`goals` 是与 `root` 平级的目标分组；编译成 goalSelector 时以 `root` 作 fallback，
 因此未接目标层的调用方（模组、旧断言）拿到的仍是与升级前一致的行为。
+
+**被动生物行为树（P5-7）**：`cow / chicken / rabbit / horse / alpaca / fox / elk / bison` 八份新增 JSON
+（schemaVersion 2，纯 `root` 树、不接目标层），只用内置原语，统一骨架为
+`selector(recheck) → [sequence(HealthPctLt(pct<90%) + DistanceLt(player, 近) → FleeFrom(minDist)),
+randomSelector(Wander, EatGrass)]`。要点：
+
+- 走停与觅食用 `randomSelector` 每 tick 重排（随机走 `ctx.rng('randomSelector')`），不接目标层——
+  实测目标层存在粘滞（选择迟滞 1.15× 且当前目标分数不随时间刷新），白天无法稳定切进觅食；
+  纯 root 树保证行为混合、逐帧可复现。
+- 「受击后逃开」实现为**距离界守卫**（受伤且玩家在近距内才触发，拉开到 `minDist` 自动失效），
+  而非计时器；不为它新增原语。
+- 狐狸是反向特例：`DistanceLt(7) → FleeFrom(minDist 11)`，人靠近即远离，人不在则游走。
+- 麋鹿 / 野牛只有走停 + 觅食；受击逃跑与愤怒反击仍由实体层既有 `fleeTimer` / `angerTimer` 接管，
+  避免实体层与 AI 双头决策。
+- 速度沿用数值真源 `core/tuning.ts`（牛 / 羊驼 0.9、鸡 1.1、兔 1.4、马 1.6、狐 1.3、麋 1.25、野牛 0.85）。
+- 实测 60 个新被动树实体同屏单帧 ≈ 0.1 ms（min-of-5），约 1.7 µs / 实体 / tick，远低于 2 ms 预算。
+- 未挂 AI 的实体（模组、旧路径）保留实体层硬编码漫步兜底；`test/passive-behaviors.test.ts`
+  锁定加载、确定性（同种子逐帧序列一致）、行为语义与无 `Math.random`。
 
 **边界铁律**
 

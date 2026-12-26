@@ -9,13 +9,21 @@
 import * as THREE from 'three';
 import { AIService } from '../ai/AIService';
 import {
+  alpacaBehavior,
   beeBehavior,
+  bisonBehavior,
+  chickenBehavior,
+  cowBehavior,
   crabBehavior,
   creeperBehavior,
+  elkBehavior,
   fishBehavior,
+  foxBehavior,
   goldenEagleBehavior,
+  horseBehavior,
   parrotBehavior,
   pigBehavior,
+  rabbitBehavior,
   scorpionBehavior,
   seagullBehavior,
   sheepBehavior,
@@ -146,6 +154,16 @@ export function buildEntities(
   aiService.registerType('villager', villagerBehavior);
   // 1.6.3 流浪商人：只在到访落点附近徘徊
   aiService.registerType('trader', traderBehavior);
+  // P5-7 被动生物行为树：牛 / 鸡 / 兔 / 马 / 羊驼（走停 + 觅食 + 受击逃开）、
+  // 狐狸（怕人远离）、麋鹿 / 野牛（走停 + 觅食；受击与愤怒仍由实体层既有计时接管）
+  aiService.registerType('cow', cowBehavior);
+  aiService.registerType('chicken', chickenBehavior);
+  aiService.registerType('rabbit', rabbitBehavior);
+  aiService.registerType('horse', horseBehavior);
+  aiService.registerType('alpaca', alpacaBehavior);
+  aiService.registerType('fox', foxBehavior);
+  aiService.registerType('elk', elkBehavior);
+  aiService.registerType('bison', bisonBehavior);
 
   // 画仓库：1.6.9 绘画台与画系统
   const paintings = new PaintingStore();

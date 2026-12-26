@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 2,
+  "root": {
+    "type": "selector",
+    "name": "rabbit_root",
+    "recheck": true,
+    "children": [
+      {
+        "type": "sequence",
+        "name": "hurt_flee",
+        "children": [
+          {
+            "type": "condition",
+            "name": "was_hurt",
+            "nodeType": "HealthPctLt",
+            "pct": 0.9
+          },
+          {
+            "type": "condition",
+            "name": "player_close",
+            "nodeType": "DistanceLt",
+            "target": "player",
+            "dist": 6,
+            "horizontal": true
+          },
+          {
+            "type": "action",
+            "name": "flee",
+            "nodeType": "FleeFrom",
+            "target": "player",
+            "speed": 1.7,
+            "minDist": 9
+          }
+        ]
+      },
+      {
+        "type": "randomSelector",
+        "name": "graze_or_wander",
+        "children": [
+          {
+            "type": "action",
+            "name": "wander",
+            "nodeType": "Wander",
+            "speed": 1.4,
+            "idleMin": 0.8,
+            "idleMax": 2,
+            "walkMin": 1.5,
+            "walkMax": 3
+          },
+          {
+            "type": "action",
+            "name": "graze",
+            "nodeType": "EatGrass",
+            "duration": 1.5
+          }
+        ]
+      }
+    ]
+  }
+}

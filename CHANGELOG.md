@@ -287,6 +287,24 @@
   锋利 / 效率 / 保护 / 耐久的管道用例（含无附魔 = 原值、错工具不加速、EPF 叠加、确定性豁免
   逐次核对与存档往返）；features 生存篇 / ARCHITECTURE / MOD-SYSTEM 同步读取口径与公式出处。
 
+### P5-7：被动生物行为树补齐（牛 / 鸡 / 兔 / 马 / 羊驼 / 狐狸 / 麋鹿 / 野牛）
+
+> vanilla-max 第五阶段第七块：为仅剩硬编码漫步的 8 种被动生物补行为树，只用现有 action /
+> condition 原语，不新增依赖、不动联机协议 / 方块与物品 id / 数值契约表。
+
+- **树设计**：八份新增 JSON（schemaVersion 2，纯 root 树）统一骨架为
+  「selector(recheck) → [受击逃开守卫（HealthPctLt + DistanceLt(player) → FleeFrom）、
+randomSelector(Wander, EatGrass)]」，速度沿用 `core/tuning.ts`；走停与觅食每 tick 经
+  `ctx.rng('randomSelector')` 重排，不接目标层（目标层存在粘滞，白天切不进觅食，详见 ARCHITECTURE §8.15）。
+- **行为差异**：狐狸反向——玩家靠近即 `FleeFrom` 远离、否则游走；麋鹿 / 野牛只有走停 + 觅食，
+  受击逃跑与愤怒反击仍由实体层既有 `fleeTimer` / `angerTimer` 接管；「受击后逃开」是距离界守卫
+  （拉开到 minDist 自动失效），非计时器，未新增原语。
+- **兼容与性能**：未挂 AI 的实体保留实体层硬编码漫步兜底；实测 60 个新被动树实体同屏单帧
+  ≈ 0.1 ms（min-of-5），约 1.7 µs / 实体 / tick，远低于 2 ms AI 预算。
+- **测试与文档**：新增 `test/passive-behaviors.test.ts`（17 项）：加载与原语白名单、同种子两次
+  运行逐帧序列一致（确定性）、受击逃开 / 狐怕人 / 啄食语义、回落兼容与改动文件无 `Math.random`；
+  mob / ai / feel / ranged 等既有套件全绿；ARCHITECTURE §8.15 同步行为树清单与要点。
+
 ## [1.6.10-beta.2] 动态海洋 · 基础体验 · 联机 QoS · 文档重构（本轮最终版） - 2026-12-20
 
 > 里程碑集成版：把 1.6.10-alpha.2 之后并行推进的五条线合并进主线——联机 MP-NG（#115）、
