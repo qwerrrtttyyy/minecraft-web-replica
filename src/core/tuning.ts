@@ -1362,3 +1362,18 @@ export type Difficulty = keyof typeof AI_DIFFICULTY;
 
 /** 生物跳跃初速（格 / 秒）：与玩家跳跃量级一致，够跨 1 格高差。 */
 export const AI_JUMP_VELOCITY = 8.4;
+
+/**
+ * 手感参数（P5-11 跳跃缓冲 / 土狼时间）。
+ *
+ * Minecraft Java 原版没有这两个机制，属社区通行改进；只影响「何时允许起跳」，
+ * 不改变起跳速度 / 重力 / 疾跑跳距离等数值契约（见 player.ts 的 JUMP_VEL / GRAVITY）。
+ * 主循环按帧 dt 积分（60fps 下 1 帧 ≈ 16.7ms），窗口按秒存储：
+ * 120ms ≈ 7 帧、100ms ≈ 6 帧，均落在常见的 80~120ms 量级。两值置 0 即关闭对应机制。
+ */
+export const FEEL = {
+  /** 跳跃缓冲（秒）：落地前该窗口内按下跳跃键，落地瞬间自动起跳 */
+  jumpBufferSeconds: 0.12,
+  /** 土狼时间（秒）：离开可站立面后该窗口内仍允许起跳 */
+  coyoteSeconds: 0.1,
+} as const;

@@ -425,6 +425,17 @@ randomSelector(Wander, EatGrass)]」，速度沿用 `core/tuning.ts`；走停与
 > 简化：无亲子数据，母兽≈最近成年同类；脱离 8 格即放弃跟随。实测 60 实体（半幼崽）同屏
 > 单帧 ≈0.23 ms（min-of-5，约 3.8µs/实体/tick）。
 
+#### P5-11 · 跳跃手感优化（缓冲 / 土狼时间）与起跳落地反馈
+
+> vanilla-max 续批：微创新两块——Minecraft Java 原版没有跳跃缓冲与土狼时间，属社区通行手感改进；
+> 只改「何时允许起跳」，不动 JUMP_VEL / GRAVITY / 跳跃距离等数值。新增 `src/player/jumpFeel.ts`
+> （resolveJump / tickCoyote / jumpBufferActive），参数入 `tuning.ts FEEL`：`jumpBufferSeconds=0.12`、
+> `coyoteSeconds=0.10`（置 0 即关闭）；土狼着地回满、离地衰减、起跳清零。飞行与入水清空缓冲，
+> 项目无梯子 / 骑乘，无击退浮空态（receiveAttack 仅伤害 / 格挡）。
+> 反馈表现（轻量、尊重既有粒子 / 音效 / viewBob 开关）：起跳脚下尘土 + 地面材质短促音 +
+> 0.025 屏震；落地尘土随冲击增量 + 既有落地音增益 0.35~0.8 + 下沉 ≤0.05 格；粒子散布改用
+> mulberry32 确定源（视觉姿态，不进存档）。移动端同路径生效。
+
 ### 性能账本
 
 > 口径：以下为各阶段提交记录的实测值，P6 末次采集见下。bench p95 在 SwiftShader 软件渲染下跨采集波动较大，

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { SoundEngine } from '../audio/sound';
-import { COMBAT, RANGED } from '../core/tuning';
+import { COMBAT, FEEL, RANGED } from '../core/tuning';
 import { type BlockId, clamp, lerp, mulberry32, SEA_LEVEL, type System, WORLD_HEIGHT } from '../core/types';
 import { hashText } from '../core/village';
 import { BALL } from '../entity/basketball';
@@ -43,6 +43,7 @@ import { equipmentDef } from './equipment';
 import type { EquipmentState } from './equipmentState';
 import { blockXp } from './experience';
 import { FISHING_ROD, FISHING_XP, Fishing } from './fishing';
+import { resolveJump, tickCoyote } from './jumpFeel';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
 import { heldToolId, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
 import { arrowDamageAt, arrowSpeedAt, drawScale } from './rangedRules';
@@ -74,6 +75,11 @@ const ENTITY_REACH = 4.2;
 /** 屏震：幅度上限 + 时长，连击不叠加（见 shake） */
 const SHAKE_MAX = 0.24;
 const SHAKE_TIME = 0.32;
+/** 起跳反馈尘土 / 落地尘土的基色（纯表现，随粒子池确定性散布） */
+const DUST_COLOR: [number, number, number] = [0.66, 0.58, 0.45];
+/** 落地相机下沉（格）：按落地冲击缩放、上限克制；仅 viewBob 开启时生效 */
+const LAND_DIP_MAX = 0.05;
+const LAND_DIP_SCALE = 0.004;
 
 /**
  * 玩家控制器：物理、第一/第三人称相机、挖掘/放置/进食/攻击、手持物品动画。
@@ -174,6 +180,15 @@ export class Player implements System, PhysicsBody {
   private wasGround = false;
   private shakeAmp = 0;
   private shakeT = 0;
+  /** 土狼时间剩余（秒）：着地回满、离地衰减，起跳成功清零 */
+  private coyote = 0;
+  /** 落地相机下沉（格），viewBob 关闭时不生效 */
+  private landDip = 0;
+  /** 纯表现随机源（气泡柱 / 屏震）：mulberry32 固定流，不用 Math.random */
+  private fxRng = mulberry32(0x5eed00d1);
+  private fxRand(): number {
+    return this.fxRng();
+  }
   private moveEmitAcc = 0;
   private lastEmitX = 0;
   private lastEmitY = 0;
@@ -505,6 +520,9 @@ export class Player implements System, PhysicsBody {
     this.inBubbleColumn = feetDef.name === 'bubble_column' || eyeDef.name === 'bubble_column';
     // 入水即视为安全落地：否则高台跳水后游上岸，旧 fallVy 会在岸边结算伤害
     if (this.inWater) this.fallVy = 0;
+    // 飞行 / 水（含气泡柱、水草格）不是可站立面：清空提前跳跃缓冲，
+    // 避免跨状态把入水前的按键带进上岸后的第一次起跳
+    if ((this.fly || this.inWater) && jumpBuffered) input.consumeJumpBuffer();
 
     // 期望方向
     const s = Math.sin(this.yaw);
@@ -538,7 +556,7 @@ export class Player implements System, PhysicsBody {
         this.vel.y += 16 * dt;
         this.vel.y = Math.min(this.vel.y, 4.2);
         // 气泡反馈：随上升流散出细小气泡
-        if (Math.random() < dt * 14) {
+        if (this.fxRand() < dt * 14) {
           this.particles.burst(this.pos.x, this.pos.y + 0.6, this.pos.z, [0.72, 0.87, 1], 2, 0.22, 1.2, 0.7);
         }
       }
@@ -547,28 +565,42 @@ export class Player implements System, PhysicsBody {
     } else {
       this.vel.y -= GRAVITY * dt;
       this.vel.y = Math.max(this.vel.y, -46);
-      if (jumpBuffered && this.onGround) {
+      // 起跳许可（P5-11）：地面或土狼窗口内、输入有效才起跳；
+      // 飞行 / 水（含气泡柱、水草格）由 suspended 排除。不改变 JUMP_VEL 数值。
+      const resolved = resolveJump({
+        onGround: this.onGround,
+        coyote: this.coyote,
+        jumpSampled: jumpBuffered,
+        suspended: this.fly || this.inWater,
+      });
+      if (resolved.jump) {
         this.vel.y = JUMP_VEL;
         this.onGround = false;
+        this.coyote = resolved.coyote;
         input.consumeJumpBuffer();
         this.survival.exhaust(0.12);
+        this.jumpFeedback();
       }
     }
 
     this.wasGround = this.onGround;
     const res = moveBody(this.world, this, dt);
+    this.coyote = tickCoyote(this.onGround, this.coyote, dt, FEEL.coyoteSeconds);
     if (this.pos.y > WORLD_HEIGHT) {
       this.pos.y = clampPlayerY(this.pos.y);
       this.vel.y = Math.min(0, this.vel.y);
       this.fallVy = 0;
     }
 
-    // 摔落伤害
+    // 摔落伤害与落地反馈
+    const impact = this.fallVy;
     if (this.onGround && !this.wasGround) {
       // 约 3 格起算：v = sqrt(2 * 27 * 3) ≈ 12.7，避免 2 格小跳也掉血
-      if (!this.inWater && this.fallVy > 12.7) {
-        this.survival.damage((this.fallVy - 12) * 0.75, '摔落', true, 'fall');
+      if (!this.inWater && impact > 12.7) {
+        this.survival.damage((impact - 12) * 0.75, '摔落', true, 'fall');
       }
+      // 水 / 飞行中落地无尘土与镜头缓冲（游泳上岸由水声通道负责）
+      if (!this.inWater && !this.fly) this.landFeedback(impact);
       this.fallVy = 0;
     } else if (!this.onGround && this.vel.y < 0) {
       this.fallVy = Math.max(this.fallVy, -this.vel.y);
@@ -601,7 +633,8 @@ export class Player implements System, PhysicsBody {
         this.sound.step(under.sound);
       }
     }
-    if (res.landed) this.sound.step('dirt', 0.5);
+    // 硬着陆（速度 < -8）保留既有通道，增益随冲击增强；轻着陆只出尘土
+    if (res.landed) this.sound.step('dirt', clamp(0.35 + impact * 0.03, 0.35, 0.8));
 
     // 准星目标
     this.eyePosition(this.tmpEye);
@@ -1638,10 +1671,40 @@ export class Player implements System, PhysicsBody {
     this.events.emit('hotbar:select', { index: this.hotbar.index, block: id });
   }
 
+  // ---------- 起跳 / 落地反馈（P5-11，纯表现不改数值） ----------
+
+  /**
+   * 蹬地反馈：脚下尘土 + 与地面材质一致的既有短促音效 + 一记很轻的屏震。
+   * 分别受「粒子效果 / 音效总开关 / 视角摇晃」既有设置约束；移动端同一路径。
+   */
+  private jumpFeedback(): void {
+    const under = this.registry.get(
+      this.world.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y - 0.05), Math.floor(this.pos.z)),
+    );
+    this.sound.step(under.sound, 0.2);
+    this.particles.burst(this.pos.x, this.pos.y + 0.08, this.pos.z, DUST_COLOR, 4, 0.3, 1.4, 0.25);
+    if (this.viewBob) this.shake(0.025);
+  }
+
+  /**
+   * 落地反馈：确定性尘土（粒子数随落点冲击缩放，无随机源）+ 克制相机下沉。
+   * 硬着陆另有增强后的既有落地音（见下方 res.landed）；水中 / 飞行排除。
+   */
+  private landFeedback(impact: number): void {
+    const n = Math.min(10, 3 + Math.floor(Math.max(0, impact)));
+    this.particles.burst(this.pos.x, this.pos.y + 0.05, this.pos.z, DUST_COLOR, n, 0.4, 1.6, 0.3);
+    this.landDip = Math.min(LAND_DIP_MAX, Math.max(0, impact) * LAND_DIP_SCALE);
+    if (this.viewBob) this.shake(Math.min(0.1, Math.max(0.03, impact * 0.006)));
+  }
+
   // ---------- 相机 ----------
 
   private updateCamera(dt: number, hSpeed: number) {
     this.swingT = Math.min(1, this.swingT + dt / 0.26);
+    // 落地下沉：指数衰减（约 0.3s 内收尾）；视角摇晃关闭时不生效
+    if (!this.viewBob) this.landDip = 0;
+    this.landDip *= Math.exp(-9 * dt);
+    if (this.landDip < 0.001) this.landDip = 0;
     // 视角摇晃关闭期间清掉残留震动，避免重新开启时突然抖一下
     if (!this.viewBob && this.shakeT > 0) {
       this.shakeT = 0;
@@ -1653,8 +1716,8 @@ export class Player implements System, PhysicsBody {
     }
     // 快速收尾包络（outCubic）：起手干脆、衰减平滑，静止时幅度严格归零
     const env = this.shakeT > 0 ? (this.shakeT / SHAKE_TIME) ** 1.4 : 0;
-    const shakeX = this.viewBob ? this.shakeAmp * (Math.random() * 2 - 1) * env : 0;
-    const shakeY = this.viewBob ? this.shakeAmp * (Math.random() * 2 - 1) * env : 0;
+    const shakeX = this.viewBob ? this.shakeAmp * (this.fxRand() * 2 - 1) * env : 0;
+    const shakeY = this.viewBob ? this.shakeAmp * (this.fxRand() * 2 - 1) * env : 0;
 
     this.eyePosition(this.tmpEye);
     this.viewDirection(this.tmpDir);
@@ -1666,7 +1729,7 @@ export class Player implements System, PhysicsBody {
     if (this.cameraMode === 0) {
       this.camera.position.set(
         this.tmpEye.x + Math.cos(this.yaw) * bobX + shakeX,
-        this.tmpEye.y + bobY + shakeY,
+        this.tmpEye.y + bobY + shakeY - this.landDip,
         this.tmpEye.z - Math.sin(this.yaw) * bobX,
       );
       this.camera.rotation.order = 'YXZ';
@@ -1679,7 +1742,7 @@ export class Player implements System, PhysicsBody {
       if (hit) dist = Math.max(0.8, hit.dist - 0.25);
       this.camera.position.copy(this.tmpEye).addScaledVector(this.tmpV, dist);
       this.camera.position.x += shakeX;
-      this.camera.position.y += shakeY;
+      this.camera.position.y += shakeY - this.landDip;
       if (this.cameraMode === 1) {
         this.camera.lookAt(
           this.tmpEye.x + this.tmpDir.x * 6,

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { System } from '../core/types';
+import { mulberry32, type System } from '../core/types';
 
 /**
  * 轻量粒子池：单个 Points 对象，方块碎屑 / 爆炸火花。
@@ -9,6 +9,13 @@ export class Particles implements System {
   readonly name = 'particles';
   /** 设置页「粒子效果」开关：关闭时不再产生新粒子，已有粒子立即清空 */
   enabled = true;
+  /**
+   * 散布的确定性来源（mulberry32 单实例流）：同种子 + 同调用序 → 同偏移。
+   * 粒子是纯表现，不进存档、不影响判定；用固定源取代 Math.random 后，
+   * 同一输入序列两次构建的粒子姿态完全一致。
+   */
+  private rng = mulberry32(0x5eed00a1);
+  private rand: () => number = () => this.rng();
   private capacity: number;
   private count = 0;
   private positions: Float32Array;
@@ -61,17 +68,18 @@ export class Particles implements System {
       if (this.count >= this.capacity) return;
       const idx = this.count++;
       const i3 = idx * 3;
-      this.positions[i3] = x + (Math.random() - 0.5) * spread * 2;
-      this.positions[i3 + 1] = y + (Math.random() - 0.5) * spread * 2;
-      this.positions[i3 + 2] = z + (Math.random() - 0.5) * spread * 2;
-      this.vels[i3] = (Math.random() - 0.5) * speed;
-      this.vels[i3 + 1] = Math.random() * speed * 0.9 + 0.6;
-      this.vels[i3 + 2] = (Math.random() - 0.5) * speed;
-      const shade = 0.7 + Math.random() * 0.5;
+      const r = this.rand;
+      this.positions[i3] = x + (r() - 0.5) * spread * 2;
+      this.positions[i3 + 1] = y + (r() - 0.5) * spread * 2;
+      this.positions[i3 + 2] = z + (r() - 0.5) * spread * 2;
+      this.vels[i3] = (r() - 0.5) * speed;
+      this.vels[i3 + 1] = r() * speed * 0.9 + 0.6;
+      this.vels[i3 + 2] = (r() - 0.5) * speed;
+      const shade = 0.7 + r() * 0.5;
       this.colors[i3] = Math.min(1, color[0] * shade);
       this.colors[i3 + 1] = Math.min(1, color[1] * shade);
       this.colors[i3 + 2] = Math.min(1, color[2] * shade);
-      this.maxLife[idx] = this.life[idx] = life ?? 0.45 + Math.random() * 0.5;
+      this.maxLife[idx] = this.life[idx] = life ?? 0.45 + r() * 0.5;
     }
   }
 
