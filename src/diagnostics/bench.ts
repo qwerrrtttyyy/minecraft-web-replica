@@ -181,7 +181,7 @@ export function createBench(deps: BenchDeps): BenchController {
       innerWidth: typeof innerWidth !== 'undefined' ? innerWidth : 0,
       innerHeight: typeof innerHeight !== 'undefined' ? innerHeight : 0,
       basePixelRatio: engine.basePixelRatio,
-      qualityScale: engine.qualityScale,
+      qualityScale: engine.basePixelRatio,
       pixelRatio: engine.renderer.getPixelRatio(),
       phases: {
         warmup: summary('warmup'),

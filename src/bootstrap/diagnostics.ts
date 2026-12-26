@@ -292,7 +292,7 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
     const qstats = qualityGovernor.stats();
     return [
       `Minecraft TS ${RELEASE} (${VERSION}) · three.js r170`,
-      `FPS: ${engine.fps}  DrawCalls: ${info.calls}  三角形: ${(info.triangles / 1000).toFixed(1)}k  分辨率: ${Math.round(engine.qualityScale * 100)}%` +
+      `FPS: ${engine.fps}  DrawCalls: ${info.calls}  三角形: ${(info.triangles / 1000).toFixed(1)}k  分辨率: ${Math.round(engine.basePixelRatio * 100)}%` +
         (settings.quality === 'auto'
           ? `  动态: ${Math.round(qstats.scale * 100)}%/${qstats.effectiveTargetFps}fps 目标 (p75 ${qstats.p75.toFixed(1)}ms, 屏幕${qstats.displayHz || '?'}Hz)`
           : ''),

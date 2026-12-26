@@ -59,9 +59,7 @@ export function buildBase(app: HTMLElement): BaseParts | null {
   let engine: Engine;
   try {
     engine = new Engine(app, {
-      aa: aaParam === 'msaa' || aaParam === 'ssaa' ? aaParam : 'off',
-      // ?perf=off 恢复移动端旧的 DPR 1.5 上限做真机 A/B
-      maxPixelRatio: perfProfile === 'off' ? 1.5 : undefined,
+      aa: aaParam === 'msaa' ? 'msaa' : 'off',
     });
   } catch {
     uiRoot.innerHTML =
