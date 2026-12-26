@@ -8,6 +8,8 @@
  */
 
 import * as THREE from 'three';
+import { musicMoodAt } from '../audio/music';
+import { soundscapeAt } from '../audio/soundscape';
 import { GEO } from '../core/tuning';
 import { professionDef } from '../core/village';
 import { canPickup } from '../entity/basketball';
@@ -58,8 +60,10 @@ export function registerFrameSystems(deps: FrameDeps): void {
     sandStorm,
     geology,
     wind,
+    atmosphere,
     botany,
     flowerParticles,
+    leafParticles,
     paintingRenderer,
     geoQueue,
     geoDamageAcc,
@@ -135,7 +139,6 @@ export function registerFrameSystems(deps: FrameDeps): void {
       // 天气以 0.4s 量级平滑变化，一帧延迟无感。
       sky.weather = weather.current;
       weatherParticles.setWeather(weather.current);
-      sound.setRainLevel(weather.current.form === 'rain' ? weather.current.intensity : 0);
       fire.rainTick(weather.current.form === 'rain' ? weather.current.intensity : 0);
     },
   });
@@ -295,9 +298,29 @@ export function registerFrameSystems(deps: FrameDeps): void {
       wind.update(dt);
       chunks.setWind(wind.current);
       flowerParticles.setWind(wind.current);
+      leafParticles.setWind(wind.current);
       weatherParticles.setWind(wind.current);
       flowerParticles.daylight = sky.daylight;
       flowerParticles.setFocus(player.pos.x, player.pos.y, player.pos.z);
+    },
+  });
+  scheduler.add({
+    name: 'atmosphere',
+    phase: 'simulate',
+    priority: 3,
+    update: (dt) => {
+      // 氛围快照：只在世界推进时采样（标题屏也采样，暂停 / 死亡 / 加载冻结）
+      if (session.mode === 'playing' || session.mode === 'title') {
+        atmosphere.update(dt);
+        const atmo = atmosphere.current;
+        chunks.setSeason(atmo.seasonMix);
+        sky.atmosphere = atmo;
+        sound.updateAmbience(soundscapeAt(atmo), dt);
+        leafParticles.setAutumn(atmo.seasonMix.autumn);
+        leafParticles.setFocus(player.pos.x, player.pos.y, player.pos.z);
+      }
+      // 留白流 BGM：暂停 / 死亡 / 加载时淡出并停排新音符，恢复后再淡入
+      sound.updateMusic(dt, musicMoodAt(atmosphere.current), session.mode === 'playing');
     },
   });
   scheduler.add({
@@ -341,6 +364,14 @@ export function registerFrameSystems(deps: FrameDeps): void {
     tier: 'background',
     maxDeferFrames: 2,
     update: (dt) => flowerParticles.update(dt),
+  });
+  scheduler.add({
+    name: 'leafParticles',
+    phase: 'simulate',
+    priority: 5,
+    tier: 'background',
+    maxDeferFrames: 2,
+    update: (dt) => leafParticles.update(dt),
   });
   scheduler.add({
     name: 'weatherParticles',

@@ -33,6 +33,7 @@ const toMeshDef = (d: {
   lightEmission: number;
   tiles: { top: string; bottom: string; side: string };
   tint?: boolean;
+  seasonal?: boolean;
   crossHeight?: number;
 }): MeshBlockDef => ({
   id: d.id,
@@ -45,6 +46,7 @@ const toMeshDef = (d: {
   lightEmission: d.lightEmission,
   tiles: { top: d.tiles.top, bottom: d.tiles.bottom, side: d.tiles.side },
   tint: d.tint ?? false,
+  seasonal: d.seasonal ?? false,
   crossHeight: d.crossHeight ?? 1,
 });
 

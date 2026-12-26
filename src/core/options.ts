@@ -28,6 +28,10 @@ export interface Options {
   sound: boolean;
   /** 音量 0~100 */
   volume: number;
+  /** 背景音乐开关（留白流 BGM） */
+  music: boolean;
+  /** 音乐音量 0~100 */
+  musicVolume: number;
   /** 渲染距离 2~8 区块 */
   renderDistance: number;
   /** 视角灵敏度 0.4~2 */
@@ -136,6 +140,8 @@ export const OPTIONS_KEY = 'minecraft-ts-options-v1';
 export const DEFAULT_OPTIONS: Options = {
   sound: true,
   volume: 50,
+  music: true,
+  musicVolume: 60,
   renderDistance: 5,
   sensitivity: 1,
   fov: 72,
@@ -236,6 +242,8 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
     return {
       sound: bool(o.sound, base.sound),
       volume: num(o.volume, base.volume, 0, 100),
+      music: bool(o.music, base.music),
+      musicVolume: Math.round(num(o.musicVolume, base.musicVolume, 0, 100)),
       renderDistance: Math.round(num(o.renderDistance, base.renderDistance, 2, 8)),
       sensitivity: num(o.sensitivity, base.sensitivity, 0.4, 2),
       fov: Math.round(num(o.fov, base.fov, 60, 95)),
@@ -298,6 +306,8 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
   return {
     sound: bool(base.sound, DEFAULT_OPTIONS.sound),
     volume: Math.round(num(base.volume, DEFAULT_OPTIONS.volume, 0, 100)),
+    music: bool(base.music, DEFAULT_OPTIONS.music),
+    musicVolume: Math.round(num(base.musicVolume, DEFAULT_OPTIONS.musicVolume, 0, 100)),
     renderDistance: Math.round(num(base.renderDistance, DEFAULT_OPTIONS.renderDistance, 2, 8)),
     sensitivity: num(base.sensitivity, DEFAULT_OPTIONS.sensitivity, 0.4, 2),
     fov: Math.round(num(base.fov, DEFAULT_OPTIONS.fov, 60, 95)),

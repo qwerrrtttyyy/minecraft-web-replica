@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, mulberry32, SEA_LEVEL, type System, smoothstep } from '../core/types';
 import type { EventService } from '../services/events';
+import { type AtmosphereSnapshot, fogAt, rainbowAt } from '../world/atmosphere';
 import { Noise } from '../world/noise';
 import { type WeatherSnapshot, weatherFactor } from '../world/weather';
 import { oceanFxLevel } from './qualityGovernor';
@@ -28,6 +29,8 @@ export class Sky implements System {
   showClouds = true;
   /** 当前天气快照（由 WeatherSystem 每帧写入）；天气变暗的唯一真源 */
   weather: WeatherSnapshot | null = null;
+  /** 氛围快照（由 AtmosphereSystem 每帧写入）：驱动大气雾与雨后彩虹 */
+  atmosphere: AtmosphereSnapshot | null = null;
   /**
    * 电影级天空增强混合 0~1（由 main 按画面档位平滑写入，vivid 灵动视效档为 1）。
    * 0 时天空表现与改造前逐位一致；1 时提升天穹饱和、太阳光晕与云层对比。
@@ -94,6 +97,7 @@ export class Sky implements System {
   private tmpTop = new THREE.Color();
   private tmpHorizon = new THREE.Color();
   private tmpSun = new THREE.Color();
+  private tmpTint = new THREE.Color(0xffffff);
   /** 每帧复用的临时对象：update() 不再分配 Vector3 / Color */
   private tmpSunDir = new THREE.Vector3();
   private cDuskTop = new THREE.Color(0x4a5a8a);
@@ -123,6 +127,7 @@ export class Sky implements System {
         uDaylight: { value: 1 },
         uWater: { value: new THREE.Color(UNDERWATER_SKY) },
         uSub: { value: 0 },
+        uRainbow: { value: 0 },
       },
       vertexShader: `
         varying vec3 vDir;
@@ -136,6 +141,7 @@ export class Sky implements System {
         uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uSunDir;
         uniform vec3 uSunColor; uniform float uDaylight;
         uniform vec3 uWater; uniform float uSub;
+        uniform float uRainbow;
         void main() {
           vec3 dir = normalize(vDir);
           float h = clamp(dir.y, 0.0, 1.0);
@@ -157,6 +163,18 @@ export class Sky implements System {
           }
           float md = max(dot(dir, -sd), 0.0);
           col += vec3(0.7, 0.8, 1.0) * pow(md, 120.0) * 0.22 * (1.0 - uDaylight);
+          // 雨后彩虹：以反日点为中心 40.5°~42.5° 弧（内紫蓝 → 外红），只在地平线以上可见
+          if (uRainbow > 0.001 && dir.y > 0.0) {
+            float ang = degrees(acos(clamp(dot(dir, -sd), -1.0, 1.0)));
+            float rbT = clamp((ang - 40.5) / 2.0, 0.0, 1.0);
+            float rbBand = smoothstep(40.3, 40.9, ang) * (1.0 - smoothstep(42.1, 42.7, ang));
+            vec3 rb = mix(vec3(0.55, 0.42, 1.0), vec3(0.35, 0.85, 0.95), smoothstep(0.0, 0.25, rbT));
+            rb = mix(rb, vec3(0.5, 0.95, 0.45), smoothstep(0.2, 0.45, rbT));
+            rb = mix(rb, vec3(1.0, 0.92, 0.4), smoothstep(0.4, 0.65, rbT));
+            rb = mix(rb, vec3(1.0, 0.52, 0.3), smoothstep(0.6, 0.85, rbT));
+            rb = mix(rb, vec3(0.95, 0.25, 0.22), smoothstep(0.82, 1.0, rbT));
+            col += rb * rbBand * uRainbow * 0.42 * smoothstep(0.0, 0.12, dir.y);
+          }
           col = mix(col, uWater, uSub);
           // 8bit 输出下的蓝噪声式抖动，消除大面积天穹渐变肉眼可见的色带
           float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
@@ -375,6 +393,7 @@ export class Sky implements System {
       weatherKind: this.weather?.kind ?? 'clear',
       weatherDarkness: this.weather ? weatherFactor(this.weather.kind, this.weather.flash) : 1,
       weatherFlash: this.weather?.flash ?? 0,
+      rainbow: this.domeMat.uniforms.uRainbow.value as number,
     };
   }
 
@@ -419,6 +438,7 @@ export class Sky implements System {
     (u.uSunDir.value as THREE.Vector3).copy(sunDir);
     u.uDaylight.value = this.daylight;
     u.uSub.value = sub * 0.85;
+    u.uRainbow.value = this.atmosphere ? rainbowAt(this.atmosphere) : 0;
     this.tmpSun.set(0xfff2c0).lerp(this.cSunset, dusk);
     (u.uSunColor.value as THREE.Color).copy(this.tmpSun).multiplyScalar(1 + 0.55 * this.cinematicBlend);
     this.sunTint.copy(this.tmpSun);
@@ -478,14 +498,24 @@ export class Sky implements System {
     cloudMat.opacity = (0.28 + this.daylight * 0.6) * (1 - sub * 0.9);
     this.clouds.visible = this.showClouds && sub < 0.99;
 
-    // 雾：水下切换为近距蓝雾；世界亮度由区块 shader 的天空光 / 方块光分别处理
+    // 雾：水下切换为近距蓝雾；世界亮度由区块 shader 的天空光 / 方块光分别处理。
+    // 大气雾（天气雾 / 晨雾 / 群系雾色）来自 Atmosphere 纯函数，仅在非水下基线之上叠加；
+    // 关闭「天气与季节」或未接入 Atmosphere 时严格回到旧基线（R*0.42 / R*0.92）。
     const R = this.getRenderDistance() * 16;
-    this.fog.color.copy(this.tmpHorizon).lerp(this.cUnderFog, sub);
+    const atmoFog = this.atmosphere ? fogAt(this.atmosphere, R) : null;
+    const baseNear = atmoFog ? atmoFog.near : R * 0.42;
+    const baseFar = atmoFog ? atmoFog.far : R * 0.92;
+    this.fog.color.copy(this.tmpHorizon);
+    if (atmoFog && atmoFog.tintAmount > 0.001 && sub < 0.999) {
+      this.tmpTint.setHex(atmoFog.tintColor);
+      this.fog.color.lerp(this.tmpTint, atmoFog.tintAmount * (1 - sub));
+    }
+    this.fog.color.lerp(this.cUnderFog, sub);
     this.fog.color.lerp(this.tmpSun, dusk * 0.045 * (1 - sub));
     this.fog.color.multiplyScalar(lerp(wf, 1, sub));
     // 远景更早雾化，海面与天穹之间不再硬切
-    this.fog.near = lerp(R * 0.42, 2, sub);
-    this.fog.far = lerp(R * 0.92, R * 0.42, sub);
+    this.fog.near = lerp(baseNear, 2, sub);
+    this.fog.far = lerp(baseFar, R * 0.42, sub);
     // A5 深度雾：越深越暗越蓝、雾越浓。?perf=off / governor 低档时 fx=0，
     // 完全保留上面这条历史基线（水下可读性曾专门调过，绝不回退）。
     const oceanFx = oceanFxLevel();

@@ -160,18 +160,19 @@ const CROSS_V = new Float64Array([0, 0, cu(1), cu(1)]);
 const CROSS_B = new Float64Array([0.95, 0.95, 1, 1]);
 
 /**
- * 顶点开关（aTint）：0 普通；1 群系染色；2 自发光。
+ * 顶点开关（aTint）：0 普通；1 群系染色；1.25 群系染色 + 季相落叶；2 自发光。
  * 自发光方块（萤石 / 南瓜灯 / 火把）默认复用不透明通道，shader 见到 2 就跳过
  * 光照与染色（保留面明暗），效果等价于原来的独立 emissive 材质。
  * 对照路径（mergeEmissive=false）下自发光走独立通道，此开关不再被读到。
  */
 const FLAG_NONE = 0;
 const FLAG_FOLIAGE = 1;
+const FLAG_FOLIAGE_SEASONAL = 1.25;
 const FLAG_UNLIT = 2;
 
-/** 顶点开关：自发光常亮，其次群系染色，其余普通 */
+/** 顶点开关：自发光常亮，其次群系染色（季相落叶树用专有值区分），其余普通 */
 const flagsFor = (def: MeshBlockDef): number =>
-  def.lightEmission > 0 ? FLAG_UNLIT : def.tint ? FLAG_FOLIAGE : FLAG_NONE;
+  def.lightEmission > 0 ? FLAG_UNLIT : def.tint ? (def.seasonal ? FLAG_FOLIAGE_SEASONAL : FLAG_FOLIAGE) : FLAG_NONE;
 
 // ---- 平滑光照 scratch（meshChunk 同步执行，不会重入）----
 /** 空气侧 3×3 补丁的天空光 / 方块光（0~15） */
