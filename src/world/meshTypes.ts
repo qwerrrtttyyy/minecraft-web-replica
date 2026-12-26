@@ -27,6 +27,8 @@ export interface MeshBlockDef {
   tiles: { top: string; bottom: string; side: string };
   /** 群系染色（草 / 叶 / 藤蔓）：灰度纹理，shader 按世界坐标噪声乘群系色 */
   tint: boolean;
+  /** 季相落叶树（仅 tint=true 时有意义）：shader 按季节权重上色 / 冬季挂雪 */
+  seasonal?: boolean;
   /** 十字面植物的可视高度（0~1，默认 1）：只影响几何，不改变碰撞 */
   crossHeight: number;
 }

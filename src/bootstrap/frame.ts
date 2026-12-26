@@ -8,6 +8,8 @@
  */
 
 import * as THREE from 'three';
+import { musicMoodAt } from '../audio/music';
+import { soundscapeAt } from '../audio/soundscape';
 import { GEO } from '../core/tuning';
 import { professionDef } from '../core/village';
 import { canPickup } from '../entity/basketball';
@@ -58,8 +60,10 @@ export function registerFrameSystems(deps: FrameDeps): void {
     sandStorm,
     geology,
     wind,
+    atmosphere,
     botany,
     flowerParticles,
+    leafParticles,
     paintingRenderer,
     geoQueue,
     geoDamageAcc,
@@ -135,7 +139,6 @@ export function registerFrameSystems(deps: FrameDeps): void {
       // 天气以 0.4s 量级平滑变化，一帧延迟无感。
       sky.weather = weather.current;
       weatherParticles.setWeather(weather.current);
-      sound.setRainLevel(weather.current.form === 'rain' ? weather.current.intensity : 0);
       fire.rainTick(weather.current.form === 'rain' ? weather.current.intensity : 0);
     },
   });
@@ -295,9 +298,32 @@ export function registerFrameSystems(deps: FrameDeps): void {
       wind.update(dt);
       chunks.setWind(wind.current);
       flowerParticles.setWind(wind.current);
+      leafParticles.setWind(wind.current);
       weatherParticles.setWind(wind.current);
       flowerParticles.daylight = sky.daylight;
       flowerParticles.setFocus(player.pos.x, player.pos.y, player.pos.z);
+    },
+  });
+  scheduler.add({
+    name: 'atmosphere',
+    phase: 'simulate',
+    priority: 3,
+    update: (dt) => {
+      const playing = session.mode === 'playing';
+      // 氛围快照：只在世界推进时采样（标题屏也采样，暂停 / 死亡 / 加载冻结）
+      if (playing || session.mode === 'title') {
+        atmosphere.update(dt);
+        const atmo = atmosphere.current;
+        chunks.setSeason(atmo.seasonMix);
+        sky.atmosphere = atmo;
+        leafParticles.setAutumn(atmo.seasonMix.autumn);
+        leafParticles.setDaylight(atmo.daylight);
+        leafParticles.setFocus(player.pos.x, player.pos.y, player.pos.z);
+      }
+      const atmo = atmosphere.current;
+      // 环境声景 / 留白流 BGM：只在游玩中发声，暂停 / 标题 / 死亡 / 加载统一淡出，恢复后淡入
+      sound.updateAmbience(soundscapeAt(atmo), dt, playing);
+      sound.updateMusic(dt, musicMoodAt(atmo), playing);
     },
   });
   scheduler.add({
@@ -341,6 +367,14 @@ export function registerFrameSystems(deps: FrameDeps): void {
     tier: 'background',
     maxDeferFrames: 2,
     update: (dt) => flowerParticles.update(dt),
+  });
+  scheduler.add({
+    name: 'leafParticles',
+    phase: 'simulate',
+    priority: 5,
+    tier: 'background',
+    maxDeferFrames: 2,
+    update: (dt) => leafParticles.update(dt),
   });
   scheduler.add({
     name: 'weatherParticles',
