@@ -5,27 +5,33 @@
  * 入口：设置页 `devTools` 开关 + F3 快捷键；URL `?devtools=1` 强制打开。
  * 样式：自包含 `<style>`，参考 `ui/jei.ts`，不侵入全局样式表。
  *
- * 六个 Tab（全部只读）：
+ * 七个 Tab（全部只读）：
  *  1. 日志        LogService 环形缓冲，按级别/作用域过滤，支持搜索 / 清空 / 导出 JSON
  *  2. 函数图      PerfService 逐系统耗时（p50/p95/max），柱状图定位热点
  *  3. 插件列表    PluginService 插件记录（id / state / duration / warnings / 依赖）
  *  4. JSON 概览   DiagnosticSnapshot 全量快照，可折叠展开、复制 / 下载
  *  5. 计算日志    FrameScheduler + PerfService 帧耗时、超预算、逐系统调度
  *  6. 运行时诊断  DiagnosticsRunner 检查项（ok / error / warn），逐项显示
+ *  7. 错误报告    ErrorReporter 错误库（去重计数 / 堆栈 / 上下文），可复制或下载完整报告
  */
 
 import type { Options } from '../core/options';
+import { VERSION } from '../core/version';
 import type { DiagnosticSnapshot, DiagnosticsRunner } from '../diagnostics/RuntimeDiagnostics';
 import type { EventService } from '../services/events';
-import type { LogLevel, LogService } from '../services/logging/LogService';
+import type { ErrorReportBundle, ErrorReporter } from '../services/logging/ErrorReporter';
+import { buildErrorReport, formatErrorReportText } from '../services/logging/ErrorReporter';
+import { type LogLevel, type LogService, safeJson } from '../services/logging/LogService';
 import type { FrameScheduler, SchedulerStats } from '../services/perf/FrameScheduler';
 import type { PerfService } from '../services/perf/PerfService';
 import type { PluginService } from '../services/plugins';
+import { collectEnvironment } from './observability';
 
 export interface DevToolsDeps {
   settings: Options;
   services: {
     log: LogService;
+    errors: ErrorReporter;
     perf: PerfService;
     plugins: PluginService;
     events: EventService;
@@ -35,6 +41,8 @@ export interface DevToolsDeps {
     runner: DiagnosticsRunner;
     snapshot: () => DiagnosticSnapshot | null;
   };
+  /** 完整错误报告构建器（装配根注入；缺省时用当前依赖即时拼装） */
+  errorReport?: () => ErrorReportBundle;
 }
 
 const PANEL_CSS = `
@@ -153,7 +161,7 @@ export function levelColor(level: LogLevel): string {
 export class DevToolsPanel {
   readonly root: HTMLElement;
   private readonly deps: DevToolsDeps;
-  private activeTab: 'log' | 'graph' | 'plugins' | 'json' | 'compute' | 'diagnostics' = 'log';
+  private activeTab: 'log' | 'graph' | 'plugins' | 'json' | 'compute' | 'diagnostics' | 'errors' = 'log';
   private logFilterLevel: LogLevel | null = null;
   private logFilterScope = '';
   private logSearch = '';
@@ -193,6 +201,7 @@ export class DevToolsPanel {
       json: 'JSON 概览',
       compute: '计算日志',
       diagnostics: '运行时诊断',
+      errors: '错误报告',
     };
     for (const [key, label] of Object.entries(tabs)) {
       const tab = this.mk('div', `tab ${key}`, label);
@@ -256,6 +265,9 @@ export class DevToolsPanel {
         break;
       case 'diagnostics':
         this.renderDiagnostics(body);
+        break;
+      case 'errors':
+        this.renderErrors(body);
         break;
     }
 
@@ -348,7 +360,7 @@ export class DevToolsPanel {
       const detail = e.detail !== undefined ? jsonHtml(e.detail) : '';
       tr.innerHTML = `
         <td class="v">${e.seq}</td>
-        <td class="v">${new Date(e.time).toLocaleTimeString('zh-CN', { hour12: false })}</td>
+        <td class="v">${new Date(e.wallTime || e.time).toLocaleTimeString('zh-CN', { hour12: false })}</td>
         <td><span class="level-badge ${levelColor(e.level)}">${e.level}</span></td>
         <td class="v" title="${escapeHtml(e.scope)}">${escapeHtml(e.scope)}</td>
         <td class="v" title="${escapeHtml(e.message)}">${escapeHtml(e.message)}</td>
@@ -365,15 +377,42 @@ export class DevToolsPanel {
 
   private exportLogs(): void {
     const entries = this.deps.services.log.entries();
-    const blob = new Blob([JSON.stringify(entries, null, 2)], { type: 'application/json' });
+    this.downloadText(
+      `mc-devtools-log-${Date.now()}.json`,
+      JSON.stringify(safeJson(entries), null, 2),
+      'application/json',
+    );
+  }
+
+  private downloadText(filename: string, text: string, type: string): void {
+    const blob = new Blob([text], { type });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `mc-devtools-log-${Date.now()}.json`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+  }
+
+  private buildReport(): ErrorReportBundle {
+    if (this.deps.errorReport) return this.deps.errorReport();
+    const { log, errors, perf, scheduler } = this.deps.services;
+    return buildErrorReport({
+      version: VERSION,
+      log,
+      errors,
+      diagnostics: {
+        report: this.deps.diagnostics.runner.last,
+        snapshot: this.deps.diagnostics.snapshot(),
+      },
+      perf: {
+        stats: typeof perf?.stats === 'function' ? perf.stats() : null,
+        scheduler: typeof scheduler?.stats === 'function' ? scheduler.stats() : null,
+      },
+      environment: collectEnvironment(),
+    });
   }
 
   // ============ Tab 2: 函数图（性能热点） ============
@@ -520,16 +559,8 @@ export class DevToolsPanel {
   }
 
   private downloadJson(): void {
-    const text = JSON.stringify(this.deps.diagnostics.snapshot(), null, 2);
-    const blob = new Blob([text], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mc-devtools-snapshot-${Date.now()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const text = JSON.stringify(safeJson(this.deps.diagnostics.snapshot()), null, 2);
+    this.downloadText(`mc-devtools-snapshot-${Date.now()}.json`, text, 'application/json');
   }
 
   // ============ Tab 5: 计算日志 ============
@@ -603,6 +634,93 @@ export class DevToolsPanel {
     }
 
     if (report.issues.length === 0) section.appendChild(this.mk('div', 'mc-devtools-empty', '未检测到异常'));
+    body.appendChild(section);
+  }
+
+  // ============ Tab 7: 错误报告 ============
+  private renderErrors(body: HTMLElement): void {
+    const section = this.mk('div', 'mc-devtools-section');
+    section.appendChild(this.mk('h2', undefined, '错误报告 — 未捕获异常 / 系统错误 / 控制台错误'));
+
+    const reporter = this.deps.services.errors;
+    const summary = reporter.summary();
+    const records = reporter.list();
+
+    const bar = this.mk('div', 'devtools-bar');
+    bar.innerHTML = `<span class="kv"><span class="k">唯一错误:</span><span class="v">${summary.unique}</span></span>
+      <span class="kv"><span class="k">总次数:</span><span class="v">${summary.total}</span></span>
+      <span class="kv"><span class="k">最近:</span><span class="v">${summary.lastTime ? new Date(summary.lastTime).toLocaleTimeString('zh-CN', { hour12: false }) : '—'}</span></span>`;
+
+    const copyBtn = this.mk('button', 'mc-devtools-btn', '复制错误报告') as HTMLButtonElement;
+    copyBtn.addEventListener('click', () => {
+      const text = formatErrorReportText(this.buildReport());
+      navigator.clipboard?.writeText(text).then(
+        () => {},
+        () => {},
+      );
+    });
+    const dlTextBtn = this.mk('button', 'mc-devtools-btn', '下载错误报告') as HTMLButtonElement;
+    dlTextBtn.addEventListener('click', () => {
+      this.downloadText(
+        `mc-error-report-${Date.now()}.txt`,
+        formatErrorReportText(this.buildReport()),
+        'text/plain;charset=utf-8',
+      );
+    });
+    const dlJsonBtn = this.mk('button', 'mc-devtools-btn', '下载 JSON') as HTMLButtonElement;
+    dlJsonBtn.addEventListener('click', () => {
+      this.downloadText(
+        `mc-error-report-${Date.now()}.json`,
+        JSON.stringify(this.buildReport(), null, 2),
+        'application/json',
+      );
+    });
+    const clearBtn = this.mk('button', 'mc-devtools-btn danger', '清空错误') as HTMLButtonElement;
+    clearBtn.addEventListener('click', () => {
+      reporter.clear();
+      this.renderBody();
+    });
+    bar.append(copyBtn, dlTextBtn, dlJsonBtn, clearBtn);
+    section.appendChild(bar);
+
+    if (records.length === 0) {
+      section.appendChild(this.mk('div', 'mc-devtools-empty', '未捕获到错误'));
+      body.appendChild(section);
+      return;
+    }
+
+    const table = this.mk('table', 'devtools');
+    const thead = document.createElement('thead');
+    thead.innerHTML =
+      '<tr><th>#</th><th>次数</th><th>最近</th><th>来源</th><th>作用域</th><th>错误</th><th>堆栈 / 上下文</th></tr>';
+    table.appendChild(thead);
+    const tbody = document.createElement('tbody');
+    for (const e of records.slice().reverse()) {
+      const tr = document.createElement('tr');
+      const loc =
+        e.filename !== undefined || e.line !== undefined
+          ? `<div style="font-size:11px;color:#8b949e">${escapeHtml(e.filename ?? '?')}:${e.line ?? '?'}:${e.column ?? '?'}</div>`
+          : '';
+      const stack = e.stack
+        ? `<details><summary>堆栈</summary><pre style="margin:4px 0 0;font-size:11px;white-space:pre-wrap">${escapeHtml(e.stack)}</pre></details>`
+        : '';
+      const ctx =
+        e.context !== undefined
+          ? `<details><summary>上下文</summary><pre style="margin:4px 0 0;font-size:11px;white-space:pre-wrap">${escapeHtml(JSON.stringify(e.context, null, 2))}</pre></details>`
+          : '';
+      tr.innerHTML = `
+        <td class="v">${e.id}</td>
+        <td class="v">${e.count}</td>
+        <td class="v">${new Date(e.lastTime).toLocaleTimeString('zh-CN', { hour12: false })}</td>
+        <td><span class="level-badge level-error">${escapeHtml(e.source)}</span></td>
+        <td class="v" title="${escapeHtml(e.scope)}">${escapeHtml(e.scope)}</td>
+        <td class="v" title="${escapeHtml(e.message)}">${escapeHtml(e.name)}: ${escapeHtml(e.message)}${loc}</td>
+        <td class="v">${stack}${ctx}${stack || ctx ? '' : '—'}</td>
+      `;
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    section.appendChild(table);
     body.appendChild(section);
   }
 }

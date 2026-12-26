@@ -250,10 +250,18 @@ CraftAPI.plugins.unload('demo:ore-notify');
 `ctx.services.require(TOKENS.BuiltinDeps)` 取用，不再依赖 main 的作用域。
 
 **统一日志（v3）**：`TOKENS.Log`（`services/logging/LogService.ts`）提供内存环形缓冲、
-级别 / 作用域过滤、订阅与多出口（`consoleSink()` / 面板）。插件的 `ctx.log(...)` 已接入
-（scope `plugin:<id>`），联机链路通知经 `MultiplayerLink.setLogSink()` 汇入（scope `net`）；
-内置插件 `core:logs` 在暂停菜单提供「运行日志」面板（筛选 / 复制 / 清空）。所有插件可直接
-`ctx.services.require(TOKENS.Log)` 读写。
+级别 / 作用域过滤、订阅与多出口（`consoleSink()` / 面板），条目同时记录 `performance.now()`
+相对时间与 `wallTime` 绝对时间，并支持 `query()` / `stats()` / `exportText()` / `captureError()`。
+插件的 `ctx.log(...)` 已接入（scope `plugin:<id>`），联机链路通知经 `MultiplayerLink.setLogSink()`
+汇入（scope `net`）；内置插件 `core:logs` 在暂停菜单提供「运行日志」面板（筛选 / 复制 / 清空）。
+所有插件可直接 `ctx.services.require(TOKENS.Log)` 读写。
+
+**错误报告（观测层）**：`TOKENS.Errors`（`services/logging/ErrorReporter.ts`）维护去重计数的
+错误库，汇聚以下来源：全局 `window.error` / `unhandledrejection`、`FrameScheduler` 隔离的系统
+异常、`EventService` 订阅者异常、`console.warn/error` 捕获桥（带重入保护）。`buildErrorReport()`
+把环境信息、错误库、运行时诊断 / 快照、性能统计与最近日志汇总为可复制 / 下载的报告；
+DevTools 新增「错误报告」Tab，`__mc.errorReport()` / `__mc.errorReportText()` 提供控制台入口。
+运行时诊断快照中的 `errors` 字段会报告捕获到的错误记录（`errors.captured`，warn 级）。
 
 ---
 
@@ -540,11 +548,12 @@ v1.3.0 已按 `navigator.hardwareConcurrency` 起 Worker 池（least-busy 派发
 | `CraftAPI.diagnostics.last()` | 最近一次自动采样结果                                                           |
 | F3 面板                       | 显示「运行时诊断」行                                                           |
 | `__mc.diagnostics`            | 控制台调试入口                                                                 |
+| `__mc.errorReportText()`      | 环境 + 错误库 + 诊断 + 性能 + 日志的完整文本报告                               |
 | 自动采样                      | 每 10 秒一次；异常集合变化时才 `console.groupCollapsed` 输出                   |
 
 覆盖的不变量：版本一致、玩家坐标/摔落值、playing 输入状态、暂停态残留按键、Worker 配置
 ACK、Worker 池大小、未初始化光照、幽灵网格、视距内缺网格、网格积压、插件 failed、事件
-订阅、生存数值与死亡状态一致、实体数量、存档脏标记老化。
+订阅、生存数值与死亡状态一致、实体数量、存档脏标记老化、观测层捕获的错误记录。
 
 Worker 现在对每条 `config` 消息回传 `config-ack`；`ChunkManager.configReady` 只有在所有
 Worker 都确认当前 `revision` 后才为 true。运行时注册方块 / 纹理后，`invalidateConfig()`

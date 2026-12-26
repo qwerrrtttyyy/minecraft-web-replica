@@ -218,6 +218,7 @@ export async function boot(): Promise<void> {
     settings,
     services: {
       log: base.services.log,
+      errors: base.services.errors,
       perf: base.services.perf,
       plugins: base.services.plugins,
       events: base.services.events,
@@ -227,6 +228,7 @@ export async function boot(): Promise<void> {
       runner: session.diagnostics.runner,
       snapshot: session.diagnostics.snapshot,
     },
+    errorReport: () => session.errorReport(),
   });
   base.uiRoot.appendChild(devtools.root);
   session.devTools = devtools;
@@ -301,6 +303,7 @@ export async function boot(): Promise<void> {
   // bfcache 恢复的页面仍需要这些资源，因此 persisted=true 的 pagehide 不释放。
   const teardown = () => {
     session.teardown();
+    base.disposeObservability();
     // 实体共享模型资源（geometry / material / texture）由 modelResources 缓存，
     // 页面卸载时统一释放，避免每个实例离场重复 dispose 共享引用。
     clearModelResourceCache();

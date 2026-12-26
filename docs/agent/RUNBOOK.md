@@ -92,7 +92,9 @@ xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop npm run t
 
 - `CraftAPI.diagnostics.run()`：手动执行全部检查，返回结构化报告
 - `CraftAPI.diagnostics.last()`：读取最近一次自动采样结果
-- F3 面板：查看「运行时诊断」行
+- F3 面板：查看「运行时诊断」行与「错误记录」行
+- DevTools →「错误报告」Tab：查看去重后的错误列表 / 堆栈 / 上下文，一键复制或下载完整报告
+- 控制台：`__mc.errorReport()` 返回结构化报告，`__mc.errorReportText()` 返回可读文本
 - 自动采样每 10 秒一次，仅当异常集合变化时输出 `console.groupCollapsed`
 
 新增检查项时，同时更新 `test/diagnostics.test.ts`，并在注入异常的快照上断言对应

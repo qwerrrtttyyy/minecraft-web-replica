@@ -14,6 +14,7 @@ import {
 } from '../src/bootstrap/devtools';
 import { VERSION } from '../src/core/version';
 import { type DiagnosticSnapshot, DiagnosticsRunner } from '../src/diagnostics/RuntimeDiagnostics';
+import { ErrorReporter } from '../src/services/logging/ErrorReporter';
 import { LogService } from '../src/services/logging/LogService';
 import { PerfService } from '../src/services/perf/PerfService';
 
@@ -57,6 +58,7 @@ function makeSnapshot(overrides: Partial<DiagnosticSnapshot> = {}): DiagnosticSn
 
 function makeDeps(overrides: Partial<DevToolsDeps> = {}): DevToolsDeps {
   const log = new LogService({ capacity: 64 });
+  const errors = new ErrorReporter();
   const perf = new PerfService();
   const plugins = {
     list: (): PluginRecord[] => [],
@@ -82,7 +84,7 @@ function makeDeps(overrides: Partial<DevToolsDeps> = {}): DevToolsDeps {
 
   const base = {
     settings: { devTools: false } as unknown as never,
-    services: { log, perf, plugins, events, scheduler },
+    services: { log, errors, perf, plugins, events, scheduler },
     diagnostics: { runner, snapshot: () => runner.lastSnapshot ?? null },
   };
   return {
@@ -198,6 +200,66 @@ describe('DevToolsPanel', () => {
     const panel = new DevToolsPanel(deps);
     panel.switchTab('diagnostics');
     expect(panel.root.innerHTML).toContain('全部正常');
+  });
+
+  it('错误报告 Tab：空态 / 错误列表 / 去重次数 / 堆栈', () => {
+    const errors = new ErrorReporter();
+    const deps = makeDeps({ services: { errors } });
+    const panel = new DevToolsPanel(deps);
+    panel.switchTab('errors');
+    expect(panel.root.innerHTML).toContain('错误报告');
+    expect(panel.root.innerHTML).toContain('未捕获到错误');
+
+    const err = new Error('渲染失败');
+    err.stack = 'Error: 渲染失败\n    at render (main.ts:10:2)';
+    errors.report(err, 'scheduler', 'render', { frame: 7 });
+    errors.report(err, 'scheduler', 'render');
+    panel.switchTab('errors');
+    const html = panel.root.innerHTML;
+    expect(html).toContain('渲染失败');
+    expect(html).toContain('scheduler');
+    expect(html).toContain('render');
+    expect(html).toContain('main.ts:10:2');
+    expect(html).toContain('堆栈');
+    expect(html).toContain('上下文');
+    expect(html).toContain('>2<');
+    expect(html).not.toContain('未捕获到错误');
+  });
+
+  it('错误报告 Tab：构建报告回调提供完整数据', () => {
+    const errors = new ErrorReporter();
+    errors.reportMessage('plain failure', 'console', 'console');
+    let called = 0;
+    const deps = makeDeps({
+      services: { errors },
+      errorReport: () => {
+        called++;
+        return {
+          generatedAt: '2026-01-01T00:00:00.000Z',
+          version: VERSION,
+          environment: {},
+          errorSummary: errors.summary(),
+          errors: errors.list(),
+          diagnostics: null,
+          perf: null,
+          logStats: {
+            total: 0,
+            written: 0,
+            dropped: 0,
+            capacity: 16,
+            byLevel: { debug: 0, info: 0, warn: 0, error: 0 },
+            scopes: [],
+          },
+          logs: [],
+        };
+      },
+    });
+    const panel = new DevToolsPanel(deps);
+    panel.switchTab('errors');
+    expect(panel.root.innerHTML).toContain('plain failure');
+    expect(panel.root.innerHTML).toContain('复制错误报告');
+    expect(panel.root.innerHTML).toContain('下载错误报告');
+    expect(called).toBe(0);
   });
 });
 
