@@ -6276,6 +6276,83 @@ export class TextureAtlas {
       shadeEdges(p, 0.9);
     });
 
+    // ---- 附魔台与铁砧（1.6.11-alpha.1 P5-3）：5 张，追加在全部既有纹理之后，tile 索引只追加 ----
+    // 附魔台顶面：黑曜石包边 + 红布台面 + 摊开的魔导书
+    this.painters.set('enchanting_table_top', (p, rng) => {
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          p.set(x, y, jitter(edge ? 0x241a2e : 0x8c2f39, rng, edge ? 8 : 10));
+        }
+      }
+      // 摊开的书：左右两页 + 书脊
+      rect(p, 4, 4, 4, 7, 0xf0e6cc);
+      rect(p, 9, 4, 4, 7, 0xe8dcbd);
+      rect(p, 7, 4, 2, 7, 0xb89b62);
+      for (let y = 6; y <= 9; y++) {
+        p.set(5, y, 0x8a7a58);
+        p.set(6, y, 0x9aa0ac);
+        p.set(10, y, 0x8a7a58);
+        p.set(11, y, 0x9aa0ac);
+      }
+      // 四角铆钉
+      for (const [x, y] of [
+        [2, 2],
+        [13, 2],
+        [2, 13],
+        [13, 13],
+      ] as const)
+        p.set(x, y, 0x6a5a8a);
+    });
+    // 附魔台侧面：黑曜石体 + 上部红布垂边 + 青色符文点
+    this.painters.set('enchanting_table_side', (p, rng) => {
+      fillNoise(p, rng, 0x2c2138, 9);
+      blob(p, rng, 0x1e1626, 8, 4);
+      rect(p, 0, 0, TILE, 3, 0x8c2f39);
+      for (let x = 0; x < TILE; x += 3) p.set(x, 2, 0x5c1f28);
+      for (const [x, y] of [
+        [3, 8],
+        [8, 6],
+        [12, 10],
+        [5, 12],
+      ] as const)
+        p.set(x, y, 0x6fd8e0);
+      shadeEdges(p, 0.92);
+    });
+    // 铁砧顶面：亮钢工作台 + 右侧尖角
+    this.painters.set('anvil_top', (p, rng) => {
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const horn = x >= 12 && y >= 4 && y <= 11;
+          const hex = horn ? 0x9aa2ae : x <= 1 || y <= 1 || x >= 14 || y >= 14 ? 0x565e6a : 0x8b95a2;
+          p.set(x, y, jitter(hex, rng, 7));
+        }
+      }
+      rect(p, 2, 2, 12, 12, 0xaab4c0);
+      rect(p, 2, 2, 12, 2, 0xc6d0dc);
+      shadeEdges(p, 0.9);
+    });
+    // 铁砧底座：梯形座 + 深色脚
+    this.painters.set('anvil_base', (p, rng) => {
+      fillNoise(p, rng, 0x6a727e, 8);
+      for (let y = 0; y < TILE; y++) {
+        const inset = y >= 6 ? (y >= 11 ? 3 : 1) : 0;
+        for (let x = inset; x < TILE - inset; x++) p.set(x, y, jitter(0x7d8592, rng, 7));
+      }
+      rect(p, 0, 14, TILE, 2, 0x4a515c);
+      shadeEdges(p, 0.9);
+    });
+    // 铁砧侧面：经典轮廓（顶板 / 收腰 / 底座）
+    this.painters.set('anvil_side', (p, rng) => {
+      fillNoise(p, rng, 0x565e6a, 8);
+      rect(p, 0, 1, TILE, 4, 0x9aa2ae);
+      rect(p, 4, 5, 8, 5, 0x7d8592);
+      rect(p, 2, 10, 12, 4, 0x6a727e);
+      rect(p, 1, 14, 14, 2, 0x4a515c);
+      rect(p, 0, 1, TILE, 1, 0xc6d0dc);
+      shadeEdges(p, 0.92);
+    });
+
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

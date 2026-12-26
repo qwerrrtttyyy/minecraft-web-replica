@@ -333,6 +333,12 @@ export const SUITES = [
     label: '基础体验还原 第二轮：经验曲线 / 等级进度 / 矿石与击杀经验 / 生存状态机 xp / 存档校验',
   },
   {
+    id: 'enchanting',
+    group: 'gameplay',
+    cmd: 'npm run test:enchanting',
+    label: '附魔台与铁砧：确定性三选一 / 等级与青金石消耗 / 修理合并成本递增 / 存档往返',
+  },
+  {
     id: 'chest',
     group: 'gameplay',
     cmd: 'npm run test:chest',
@@ -383,6 +389,7 @@ export const TOOLS = [
   'test/test.mjs',
   'test/tuning-baseline.mjs',
   'test/tuning-nodebench.mjs',
+  'test/quality-baseline.mjs',
   'test/mesher-fixture.ts',
 
   'test/experiment-post.mjs',

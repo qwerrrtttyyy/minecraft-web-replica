@@ -41,8 +41,8 @@
 | 能力       | 现状                                                                                                             | 详见                                                           |
 | ---------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | 世界与地形 | 39 个群系（含环礁与动态海洋岛屿），默认 / 超平坦两种世界类型，经典高度场 / 3D 密度场两种生成方式，五阶段生成管线 | [地形与群系](docs/features/terrain-and-biomes.md)              |
-| 方块与美术 | 内置方块 341 种、最大 id 377，全部程序化像素纹理                                                                 | [方块与美术](docs/features/blocks-and-art.md)                  |
-| 生存与合成 | 生命 / 饥饿 / 呼吸 / 挖掘 / 掉落 / 背包 / 经验与等级 / 箱子储物 / 钓鱼 + 3×3 合成与熔炉烧炼                      | [生存与合成](docs/features/survival-and-crafting.md)           |
+| 方块与美术 | 内置方块 343 种、最大 id 379，全部程序化像素纹理                                                                 | [方块与美术](docs/features/blocks-and-art.md)                  |
+| 生存与合成 | 生命 / 饥饿 / 呼吸 / 挖掘 / 掉落 / 背包 / 经验与等级 / 附魔台与铁砧 / 箱子储物 / 钓鱼 + 3×3 合成与熔炉烧炼       | [生存与合成](docs/features/survival-and-crafting.md)           |
 | 光照       | 天空光 / 方块光双通道，烘焙进顶点色，昼夜与火把不增加 draw call                                                  | [光照与天空](docs/features/lighting-and-sky.md)                |
 | 生态       | 内置 28 种植物（id 92~119）、28 种花卉（id 120~147）；插件 22 种植物、16 条规则                                  | [生态扩展点](docs/features/ecosystem-and-content.md)           |
 | 实体 AI    | 感知 v2 / 记忆 / A* 寻路 / 目标效用 / 战斗五层 + 四档难度                                                        | [扩展 API](docs/features/extension-api.md)                     |
@@ -121,7 +121,7 @@ npm run verify:list   # 打印当前清单（唯一权威顺序）
 玩法与内容专项回归（均在 `npm run verify` 链中，详情见 [docs/TESTING.md](docs/TESTING.md)）：
 `test:wind` / `test:bee` / `test:ocean` / `test:tide` / `test:current` / `test:islands` /
 `test:wasteland` / `test:desert` / `test:desert-perf` / `test:farmers-delight` /
-`test:painting` / `test:profession` / `test:experience` / `test:chest` / `test:fishing`。
+`test:painting` / `test:profession` / `test:experience` / `test:enchanting` / `test:chest` / `test:fishing`。
 
 完整测试矩阵、各测试组职责与断言数见 [docs/TESTING.md](docs/TESTING.md)。
 
@@ -177,7 +177,7 @@ npm run verify:list   # 打印当前清单（唯一权威顺序）
 
 - **激进改进阶段**：接口、存档格式与玩法仍在快速演进，破坏性变更是常态，
   请勿将本项目作为依赖或用于生产。
-- **已知限制**：方块 id 是 16 位（`Uint16Array`，上限 65535），mod 分配器起点 378；真正的天花板是纹理图集（4096 格）；
+- **已知限制**：方块 id 是 16 位（`Uint16Array`，上限 65535），mod 分配器起点 380；真正的天花板是纹理图集（4096 格）；
   JS 插件只做能力裁剪、没有沙箱（真正的隔离只在 WASM 载体）；浏览器软渲染（llvmpipe）
   帧率有限，真实 GPU 未做 profiling；部分子系统仅有 AI 编写的测试覆盖。
 - **最好的验证方式不是相信本文件，而是亲手跑 `npm run verify` 或打开

@@ -22,13 +22,25 @@ import type { TouchControls } from '../input/touch';
 import { PhotoMode } from '../photo/PhotoMode';
 import { CHEST_SLOTS, type ChestSlot, type ChestStore } from '../player/chest';
 import { type CookingPots, type KitchenHost, useCookingPot, useCuttingBoard } from '../player/cooking';
+import {
+  type AnvilPlan,
+  anvilPlan,
+  EnchantState,
+  enchantmentDef,
+  enchantOptions,
+  isRepairMaterial,
+} from '../player/enchanting';
+import { equipmentDef } from '../player/equipment';
+import type { EquipmentState } from '../player/equipmentState';
 import type { Player } from '../player/player';
 import type { Smelting } from '../player/smelting';
 import { itemDef, type Stack, type SurvivalState } from '../player/survival';
 import type { EventService } from '../services/events';
 import { PanelHost } from '../services/ui/PanelHost';
+import { AnvilPanel } from '../ui/anvil';
 import { ChestPanel } from '../ui/chest';
 import type { CraftingHost } from '../ui/crafting';
+import { EnchantingPanel, type PanelItem } from '../ui/enchanting';
 import { FurnacePanel } from '../ui/furnace';
 import type { HUD } from '../ui/hud';
 import { JeiPanel } from '../ui/jei';
@@ -70,6 +82,10 @@ export interface PanelDeps {
   cooking: CookingPots;
   /** 基础体验还原工程 第二轮：箱子方块实体 */
   chests: ChestStore;
+  /** P5-3：附魔 / 铁砧共用的附魔状态与两套装备耐久实例 */
+  enchanting: EnchantState;
+  toolEquipment: EquipmentState;
+  armorEquipment: EquipmentState;
   drops: DropManager;
   entities: EntityManager;
   paintings: PaintingStore;
@@ -107,6 +123,12 @@ export interface PanelParts {
   openCampfire: (x: number, y: number, z: number) => void;
   closeCampfire: () => void;
   isCampfireOpen: () => boolean;
+  openEnchanting: (p: { x: number; y: number; z: number }) => void;
+  closeEnchanting: () => void;
+  isEnchantingOpen: () => boolean;
+  openAnvil: (p: { x: number; y: number; z: number }) => void;
+  closeAnvil: () => void;
+  isAnvilOpen: () => boolean;
   openJei: () => void;
   closeJei: () => void;
   toggleJei: () => void;
@@ -131,6 +153,9 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     smelting,
     cooking,
     chests,
+    enchanting,
+    toolEquipment,
+    armorEquipment,
     drops,
     entities,
     paintings,
@@ -469,6 +494,264 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     hooks.markDirty();
   }
 
+  // ---- P5-3：附魔台与铁砧（暂停态，与熔炉 / 箱子同款）----
+  // 玩家 key 当前统一 'local'（无全局联机玩家 id）；维度保留在哈希里，将来接入
+  // 链路 selfId 时只需替换这一处。台面本身无持久槽位：关闭 / 死亡时退回背包。
+  const PLAYER_KEY = 'local';
+  const itemOfKey = (key: string): PanelItem | null => {
+    const id = key.startsWith('i:') ? key.slice(2) : '';
+    const def = equipmentDef(id);
+    if (!def) return null;
+    const durability = (def.slot ? armorEquipment : toolEquipment).durabilityOf(key) ?? def.durability;
+    return {
+      key,
+      id,
+      label: def.label,
+      tile: def.tile,
+      durability,
+      maxDurability: def.durability,
+      enchants: enchanting.enchantMap(key),
+    };
+  };
+  const consumeOne = (key: string): boolean => {
+    const id = key.startsWith('i:') ? key.slice(2) : '';
+    if (!id) return false;
+    return survival.consume({ kind: 'item', id }, 1);
+  };
+
+  // ---- 附魔台 ----
+  let enchantTarget: { x: number; y: number; z: number } | null = null;
+  let tableHeld: string | null = null;
+  const enchantTableKey = () =>
+    enchantTarget ? EnchantState.tableKey(enchantTarget.x, enchantTarget.y, enchantTarget.z) : '';
+  const enchantingPanel = new EnchantingPanel(
+    {
+      options: () => {
+        if (!enchantTarget || !tableHeld) return [null, null, null];
+        return enchantOptions({
+          seed,
+          x: enchantTarget.x,
+          y: enchantTarget.y,
+          z: enchantTarget.z,
+          itemId: tableHeld.slice(2),
+          attempt: enchanting.attemptOf(enchantTableKey()),
+          playerKey: PLAYER_KEY,
+        });
+      },
+      item: () => (tableHeld ? itemOfKey(tableHeld) : null),
+      lapis: () => survival.countKey('i:lapis'),
+      level: () => survival.level,
+      bag: () => {
+        const out: { material: string; count: number }[] = [];
+        for (const [key, count] of survival.inventory) {
+          if (count <= 0 || !key.startsWith('i:')) continue;
+          const id = key.slice(2);
+          if (equipmentDef(id)) out.push({ material: id, count });
+        }
+        return out;
+      },
+      putItem: (key) => {
+        if (!enchantTarget) return false;
+        if (!equipmentDef(key.startsWith('i:') ? key.slice(2) : '')) return false;
+        if (!tableHeld) {
+          if (!consumeOne(key)) return false;
+          tableHeld = key;
+          return true;
+        }
+        if (tableHeld === key) return false;
+        const previous = tableHeld;
+        if (!consumeOne(key)) return false;
+        survival.addItem(previous.slice(2), 1); // 旧件先退再收新件，不能吞物品
+        tableHeld = key;
+        return true;
+      },
+      takeItem: () => {
+        if (!tableHeld) return;
+        survival.addItem(tableHeld.slice(2), 1);
+        tableHeld = null;
+      },
+      reroll: () => {
+        if (enchantTarget && tableHeld) enchanting.bumpAttempt(enchantTableKey());
+      },
+      apply: (slot) => {
+        if (!enchantTarget || !tableHeld) return 'empty';
+        const opt = enchantOptions({
+          seed,
+          x: enchantTarget.x,
+          y: enchantTarget.y,
+          z: enchantTarget.z,
+          itemId: tableHeld.slice(2),
+          attempt: enchanting.attemptOf(enchantTableKey()),
+          playerKey: PLAYER_KEY,
+        })[slot];
+        if (!opt) return 'empty';
+        if (survival.countKey('i:lapis') < opt.lapis) {
+          hooks.toast(`青金石不足（需要 ${opt.lapis} 个）`);
+          return 'no-lapis';
+        }
+        if (survival.level < opt.costLevel) {
+          hooks.toast(`等级不足（需要 ${opt.costLevel} 级）`);
+          return 'no-level';
+        }
+        if (!survival.consume({ kind: 'item', id: 'lapis' }, opt.lapis)) return 'no-lapis';
+        if (!survival.spendLevels(opt.costLevel)) {
+          survival.addItem('lapis', opt.lapis); // 防御分支：经验不够时退还青金石
+          return 'no-level';
+        }
+        enchanting.applyEnchant(tableHeld, opt.enchant, opt.level);
+        enchanting.bumpAttempt(enchantTableKey()); // 附魔后选项必变（计数递增）
+        hooks.markDirty();
+        sound.click(880);
+        hooks.toast(`附魔完成：${enchantmentDef(opt.enchant)?.label ?? opt.enchant} ${opt.level}`);
+        return 'ok';
+      },
+      onClose: () => closeEnchanting(),
+    },
+    atlas,
+  );
+  uiRoot.appendChild(enchantingPanel.root);
+
+  function openEnchanting(p: { x: number; y: number; z: number }) {
+    if (!survival.isSurvival) return;
+    enchantTarget = p;
+    tableHeld = null;
+    hooks.pauseForPanel();
+    hud.showMenu(false);
+    enchantingPanel.show();
+    hooks.markDirty();
+  }
+
+  function closeEnchanting() {
+    if (!enchantingPanel.isOpen) return;
+    if (tableHeld) {
+      survival.addItem(tableHeld.slice(2), 1);
+      tableHeld = null;
+    }
+    enchantTarget = null;
+    enchantingPanel.hide();
+    hooks.resume();
+    hooks.markDirty();
+  }
+
+  // ---- 铁砧 ----
+  let anvilPos: { x: number; y: number; z: number } | null = null;
+  let anvilTargetKey: string | null = null;
+  let anvilSacKey: string | null = null;
+  const anvilPlanNow = (): AnvilPlan | null => {
+    if (!anvilTargetKey) return null;
+    const target = itemOfKey(anvilTargetKey);
+    if (!target) return null;
+    const sacView = anvilSacKey
+      ? { key: anvilSacKey, id: anvilSacKey.slice(2), durability: 0, enchants: enchanting.enchantMap(anvilSacKey) }
+      : null;
+    return anvilPlan({
+      target: { key: target.key, id: target.id, durability: target.durability, enchants: target.enchants },
+      sacrifice: sacView,
+      targetUses: enchanting.usesOf(anvilTargetKey),
+    });
+  };
+  const anvilPanel = new AnvilPanel(
+    {
+      target: () => (anvilTargetKey ? itemOfKey(anvilTargetKey) : null),
+      sacrifice: () => (anvilSacKey ? itemOfKey(anvilSacKey) : null),
+      plan: () => anvilPlanNow(),
+      bag: () => {
+        const out: { material: string; count: number }[] = [];
+        for (const [key, count] of survival.inventory) {
+          if (count <= 0 || !key.startsWith('i:')) continue;
+          const id = key.slice(2);
+          if (!itemDef(id)) continue;
+          if (equipmentDef(id) || isRepairMaterial(id)) out.push({ material: id, count });
+        }
+        return out;
+      },
+      put: (key) => {
+        if (!anvilPos) return false;
+        const id = key.startsWith('i:') ? key.slice(2) : '';
+        if (!itemDef(id)) return false;
+        if (!anvilTargetKey) {
+          if (!consumeOne(key)) return false;
+          anvilTargetKey = key;
+          return true;
+        }
+        if (!anvilSacKey) {
+          if (anvilTargetKey === key) return false;
+          if (!consumeOne(key)) return false;
+          anvilSacKey = key;
+          return true;
+        }
+        return false;
+      },
+      takeTarget: () => {
+        if (!anvilTargetKey) return;
+        survival.addItem(anvilTargetKey.slice(2), 1);
+        anvilTargetKey = null;
+      },
+      takeSacrifice: () => {
+        if (!anvilSacKey) return;
+        survival.addItem(anvilSacKey.slice(2), 1);
+        anvilSacKey = null;
+      },
+      apply: () => {
+        const plan = anvilPlanNow();
+        if (!plan || plan.kind === 'none') {
+          hooks.toast('材料不匹配：需要同名装备或修理材料');
+          return 'none';
+        }
+        if (plan.tooExpensive) return 'too-expensive';
+        if (!anvilTargetKey || !anvilSacKey) return 'none';
+        if (survival.countKey(anvilSacKey) <= 0) return 'none';
+        if (survival.level < plan.xpCost) {
+          hooks.toast(`等级不足（需要 ${plan.xpCost} 级）`);
+          return 'no-level';
+        }
+        if (!survival.spendLevels(plan.xpCost)) return 'no-level';
+        if (!survival.consume({ kind: 'item', id: anvilSacKey.slice(2) }, 1)) return 'none';
+        const def = equipmentDef(plan.outputId);
+        if (def) {
+          (def.slot ? armorEquipment : toolEquipment).setDurability(anvilTargetKey, plan.durability);
+        }
+        for (const [id, lvl] of Object.entries(plan.enchants)) {
+          enchanting.applyEnchant(anvilTargetKey, id as Parameters<EnchantState['applyEnchant']>[1], lvl);
+        }
+        enchanting.removeKey(anvilSacKey); // 材料被消耗，记录精确删除（不能误删目标同名记录）
+        enchanting.bumpUses(anvilTargetKey);
+        anvilSacKey = null;
+        hooks.markDirty();
+        sound.click(660);
+        hooks.toast(plan.kind === 'repair' ? '修理完成' : '合并完成');
+        return 'ok';
+      },
+      onClose: () => closeAnvil(),
+    },
+    atlas,
+  );
+  uiRoot.appendChild(anvilPanel.root);
+
+  function openAnvil(p: { x: number; y: number; z: number }) {
+    if (!survival.isSurvival) return;
+    anvilPos = p;
+    anvilTargetKey = null;
+    anvilSacKey = null;
+    hooks.pauseForPanel();
+    hud.showMenu(false);
+    anvilPanel.show();
+    hooks.markDirty();
+  }
+
+  function closeAnvil() {
+    if (!anvilPanel.isOpen) return;
+    for (const key of [anvilTargetKey, anvilSacKey]) {
+      if (key) survival.addItem(key.slice(2), 1);
+    }
+    anvilTargetKey = null;
+    anvilSacKey = null;
+    anvilPos = null;
+    anvilPanel.hide();
+    hooks.resume();
+    hooks.markDirty();
+  }
+
   // ---- 摄影模式：接管相机 / 覆盖层 / 同帧导出；世界系统继续跑，玩家单独冻结 ----
   const photo = new PhotoMode({
     engine,
@@ -520,6 +803,9 @@ export function buildPanels(deps: PanelDeps): PanelParts {
   events.on('trade:open', (p) => openTrade(p as { entityId: number; kind: 'villager' | 'trader' }));
   events.on('campfire:open', ({ x, y, z }) => openCampfire(x, y, z));
   events.on('painting:open', () => openPaintingTable());
+  // P5-3：附魔台 / 铁砧（暂停态与熔炉同款）
+  events.on('enchanting:open', (p) => openEnchanting(p as { x: number; y: number; z: number }));
+  events.on('anvil:open', (p) => openAnvil(p as { x: number; y: number; z: number }));
 
   // 画的支撑方块被破坏（挖掘 / 爆炸统一走 block:break）→ 画从墙上掉下来
   events.on('block:break', ({ x, y, z }) => {
@@ -640,6 +926,12 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     openCampfire,
     closeCampfire,
     isCampfireOpen: () => campfireCtx !== null,
+    openEnchanting,
+    closeEnchanting,
+    isEnchantingOpen: () => enchantingPanel.isOpen,
+    openAnvil,
+    closeAnvil,
+    isAnvilOpen: () => anvilPanel.isOpen,
     openJei,
     closeJei,
     toggleJei,

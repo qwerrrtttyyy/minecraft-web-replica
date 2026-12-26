@@ -870,6 +870,12 @@ id 字典序），`list()` 暴露 priority。内置扩展包现含 16 条生态�
 
 纯逻辑适配层在 `src/player/playerHooks.ts`，Player 只调用其中函数，玩法全部留给插件。
 
+**附魔与铁砧**（`core:enchanting`，P5-3）：抽取规则集中在 `src/player/enchanting.ts`
+（锋利 / 效率 / 保护 / 耐久的确定性三选一、铁砧修理合并与成本递增），效果经
+`player:attack` / `player:mining` / `combat:damage-incoming` / `player:used-tool`
+四个扩展点接线；附魔状态、铁砧次数与豁免掷点计数经 `save:collect` / `save:restore`
+写入 `SaveData.plugins['core:enchanting']`，面板装配在 `src/bootstrap/panels.ts`。
+
 **联机插件**（`core:multiplayer`，v1.7.1-alpha.1 起）：经 `PanelHost.register` 挂暂停菜单
 「联机」面板，协议与会话在 `src/services/replay/`（传输 / 信令 / 会话 / 宿主聚合 /
 出站预算 / 房间码），渲染镜像在 `src/entity/remoteEntities.ts` / `remotePlayers.ts`。面板不新增核心接口，只经

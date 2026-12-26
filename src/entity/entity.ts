@@ -141,8 +141,12 @@ export interface EntityType {
 
 export interface EntityContext {
   playerPos: THREE.Vector3;
-  /** 对玩家造成伤害，返回是否命中 */
-  hurtPlayer(amount: number, cause: string, kind?: 'attack'): boolean;
+  /**
+   * 对玩家造成伤害，返回是否命中。
+   * fromX / fromZ 为攻击者水平坐标（近战 / 箭矢 / 毒素），供玩家侧格挡判定来袭方向；
+   * 省略时按「方向未知」处理（不参与正面格挡）。
+   */
+  hurtPlayer(amount: number, cause: string, kind?: 'attack', fromX?: number, fromZ?: number): boolean;
   /** 0~1 日照强度 */
   daylight: number;
   playerDead: boolean;
@@ -367,7 +371,7 @@ export class Entity implements PhysicsBody {
     // 自爆生物（苦力怕）不在这里结算伤害：引爆由引信分支负责
     if (this.type.explodeRadius) return;
     const damage = (this.type.damage ?? 3) * damageScale * (crit ? 1.5 : 1);
-    ctx.hurtPlayer(damage, `${this.type.label}的攻击`, 'attack');
+    ctx.hurtPlayer(damage, `${this.type.label}的攻击`, 'attack', this.pos.x, this.pos.z);
     // 攻击前扑
     this.vel.x += -Math.sin(this.yaw) * 2.2;
     this.vel.z += -Math.cos(this.yaw) * 2.2;
@@ -425,7 +429,7 @@ export class Entity implements PhysicsBody {
       if (near && this.puff > 0.5 && this.attackCooldown <= 0) {
         this.attackCooldown = 1.05;
         this.attackPoseTimer = POSTURE_SECONDS.attack;
-        ctx.hurtPlayer(this.type.damage ?? 2, '河豚的毒素', 'attack');
+        ctx.hurtPlayer(this.type.damage ?? 2, '河豚的毒素', 'attack', this.pos.x, this.pos.z);
       }
     }
 
@@ -597,7 +601,7 @@ export class Entity implements PhysicsBody {
       ) {
         this.attackCooldown = 1.05;
         this.attackPoseTimer = POSTURE_SECONDS.attack;
-        ctx.hurtPlayer(this.type.damage ?? 4, '野牛的冲撞', 'attack');
+        ctx.hurtPlayer(this.type.damage ?? 4, '野牛的冲撞', 'attack', this.pos.x, this.pos.z);
         this.vel.x += -Math.sin(this.yaw) * 2.8;
         this.vel.z += -Math.cos(this.yaw) * 2.8;
       }

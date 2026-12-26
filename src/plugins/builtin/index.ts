@@ -3,6 +3,7 @@ import { armorPlugin } from './armor';
 import { autosavePlugin } from './autosave';
 import { botanyExpansionPlugin } from './botanyExpansion';
 import { swayPlantsPlugin } from './botanySway';
+import { enchantingPlugin } from './enchanting';
 import { hudFeedbackPlugin } from './hudFeedback';
 import { logsPlugin } from './logs';
 import { multiplayerPlugin } from './multiplayer';
@@ -15,6 +16,7 @@ export const builtinPlugins: PluginDefinition[] = [
   hudFeedbackPlugin,
   armorPlugin,
   toolsPlugin,
+  enchantingPlugin,
   botanyExpansionPlugin,
   swayPlantsPlugin,
   wasmMonitorPlugin,

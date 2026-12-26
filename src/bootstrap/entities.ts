@@ -200,7 +200,8 @@ export function buildEntities(
     pos: player.pos,
     width: player.width,
     height: player.height,
-    onHit: (damage: number) => survival.damage(damage, '骷髅的箭', true, 'attack'),
+    onHit: (damage: number, fromX: number, fromZ: number) =>
+      player.receiveAttack(damage, '骷髅的箭', 'attack', fromX, fromZ),
   };
   player.extensions = services.extensions;
 

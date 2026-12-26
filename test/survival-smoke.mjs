@@ -1464,7 +1464,7 @@ try {
 
   ok('触控层显示', await mpage.$eval('.touch-ui', (el) => el.style.display !== 'none'));
   ok('虚拟摇杆存在', await mpage.$eval('.joy-zone', (el) => el.offsetWidth > 100));
-  ok('动作按钮 5 个', (await mpage.$$eval('.tbtn', (e) => e.length)) === 5);
+  ok('动作按钮 6 个（含 P5-2 格挡）', (await mpage.$$eval('.tbtn', (e) => e.length)) === 6);
   ok(
     '移动端渲染距离默认更低',
     await mpage.evaluate(() => window.__mc.chunks.renderDistance <= 4),

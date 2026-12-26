@@ -79,7 +79,8 @@ export function registerFrameSystems(deps: FrameDeps): void {
     daylight: 1,
     playerDead: false,
     playing: true,
-    hurtPlayer: (amount: number, cause: string, kind?: 'attack') => survival.damage(amount, cause, true, kind),
+    hurtPlayer: (amount: number, cause: string, kind?: 'attack', fromX?: number, fromZ?: number) =>
+      player.receiveAttack(amount, cause, kind, fromX, fromZ),
     explode: (x: number, y: number, z: number, radius: number) => session.explode(x, y, z, radius),
   };
   const titleEntityFrameCtx = {

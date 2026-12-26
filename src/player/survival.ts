@@ -333,6 +333,29 @@ export class SurvivalState {
     return after > before;
   }
 
+  /**
+   * 消费经验等级（附魔台 / 铁砧）。仅生存模式、未死亡、且当前等级足够时生效。
+   * 与 addXp 同口径：只改总经验真源，等级与进度实时派生；gained 记负值，
+   * 反馈层据此区分「入账」与「消费」（粒子 / 升级提示不触发）。
+   */
+  spendLevels(levels: number): boolean {
+    if (!this.isSurvival || this.dead || !Number.isFinite(levels)) return false;
+    const n = Math.floor(levels);
+    if (n <= 0) return false;
+    const current = this.level;
+    if (current < n) return false;
+    const before = this.xp;
+    this.xp = totalXpForLevel(current - n);
+    this.events.emit('experience:change', {
+      xp: this.xp,
+      level: this.level,
+      progress: this.levelProgress,
+      gained: this.xp - before,
+      leveledUp: false,
+    });
+    return true;
+  }
+
   // ---------- 背包 ----------
 
   addBlock(id: BlockId, count = 1) {

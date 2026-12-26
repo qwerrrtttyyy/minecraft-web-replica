@@ -48,7 +48,8 @@ export const toolsPlugin: PluginDefinition = {
   },
   setup(ctx: PluginContext) {
     const d = ctx.services.require(TOKENS.BuiltinDeps);
-    const equipment = new EquipmentState(ctx.events);
+    // P5-3：与铁砧执行器共用同一实例，否则铁砧改不了耐久；旧测试未注入时自建兜底
+    const equipment = d.toolEquipment ?? new EquipmentState(ctx.events);
 
     // ---- 背包变动：工具 / 武器进背包时初始化耐久（幂等；盔甲归 core:armor 管） ----
     ctx.events.on('inventory:change', ({ key, count }) => {
@@ -94,6 +95,8 @@ export const toolsPlugin: PluginDefinition = {
     ctx.extensions.register<UsedToolPayload>(EXTENSION_POINTS.PLAYER_USED_TOOL, 'core:tools', (payload) => {
       const def = equipmentDef(payload.toolId);
       if (!def) return;
+      // P5-3：耐久附魔（core:enchanting，更高优先级）可置位跳过本次扣除
+      if (payload.skipDurability) return;
       if (equipment.damageHeld(payload.key, 1)) {
         d.survival.consume({ kind: 'item', id: payload.toolId }, 1);
       }

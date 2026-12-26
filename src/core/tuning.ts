@@ -1223,12 +1223,16 @@ export const DUST_STORM = {
 } as const;
 
 /**
- * 战斗核心数值中心（1.7.0-alpha.1「带上兵甲」PR-1）。
+ * 战斗核心数值中心（1.7.0-alpha.1「带上兵甲」PR-1；P5-2 补横扫几何与格挡基础动作）。
  * - chargeFloor / chargeCurve：蓄力伤害系数 = floor + (1-floor) * p^curve；
  * - minInterval：最小出手间隔（允许提前出手，但限制连点刷帧）；
  * - critMultiplier：暴击（会心一击）伤害倍率；
  * - baseAttackTime：徒手攻击完整冷却（秒）；
- * - knockbackBase / knockbackMax：近战基础击退速度与倍率封顶。
+ * - knockbackBase / knockbackMax：近战基础击退速度与倍率封顶；
+ * - sweepRadius / sweepVertical / sweepArcCos：横扫候选筛选几何（项目口径，见 combatRules）；
+ * - blockRaiseTime / blockReduction / blockArcCos / blockMoveScale：盾牌格挡基础动作。
+ *
+ * 新增字段只追加，PR-1 既有数值一律不动。
  */
 export const COMBAT = {
   chargeFloor: 0.2,
@@ -1238,6 +1242,26 @@ export const COMBAT = {
   baseAttackTime: 0.55,
   knockbackBase: 3.2,
   knockbackMax: 6.4,
+  /**
+   * 横扫候选几何（P5-2）：以主目标为中心的水平半径 / 竖直容差（格），
+   * 以及相对玩家面向的前半球判定（点积 ≥ arcCos）。设计案只要求命中多实体框架，
+   * 未冻结具体几何；这里取保守的前半球，附魔「横扫之刃」实装后如有需要再调。
+   */
+  sweepRadius: 2.5,
+  sweepVertical: 1.5,
+  sweepArcCos: 0,
+  /**
+   * 盾牌格挡（P5-2 基础动作，无盾牌物品也能举盾）。
+   * - raiseTime 0.25s：策划案 PR-2「手持右键举盾（约 0.25s 抬起）」；
+   * - reduction 1.0：wiki 盾牌「完全抵挡来自正面的近战与弹射物」，此处全额削减；
+   *   斧破防 / 耐久 / 盾牌物品留作独立小项，不在本批；
+   * - arcCos 0：正面 ±90° 半球，背击 / 侧后方绕过举盾；
+   * - moveScale 0.5：wiki 举盾时移动减速。
+   */
+  blockRaiseTime: 0.25,
+  blockReduction: 1.0,
+  blockArcCos: 0,
+  blockMoveScale: 0.5,
 } as const;
 
 /**

@@ -48,8 +48,8 @@ physics & collision, entity AI, touch support, save system and an extension API.
 | Area                | Status                                                                                                     | Details                                                           |
 | ------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | World & terrain     | 39 biomes, default / flat world types, classic heightfield / 3D density-field generation, 5-stage pipeline | [terrain](docs/features/terrain-and-biomes.md)                    |
-| Blocks & art        | 341 built-in blocks (max id 377), every texture procedurally drawn                                         | [blocks](docs/features/blocks-and-art.md)                         |
-| Survival & crafting | health / hunger / breath / mining / drops / inventory, 3×3 crafting grid + smelting                        | [survival](docs/features/survival-and-crafting.md)                |
+| Blocks & art        | 343 built-in blocks (max id 379), every texture procedurally drawn                                         | [blocks](docs/features/blocks-and-art.md)                         |
+| Survival & crafting | health / hunger / breath / mining / drops / inventory, enchanting & anvil, 3×3 crafting grid + smelting    | [survival](docs/features/survival-and-crafting.md)                |
 | Lighting            | dual-channel sky + block light (0–15), baked into vertex colour, no extra draw calls                       | [lighting](docs/features/lighting-and-sky.md)                     |
 | Ecology             | 28 built-in plants (ids 92~119) + 28 flowers (ids 120~147); 22 plugin plants and 16 rules                  | [ecology](docs/features/ecosystem-and-content.md)                 |
 | Entity AI           | perception v2 / memory / A* pathfinding / goal utility / combat, four difficulty tiers                     | [extension API](docs/features/extension-api.md)                   |

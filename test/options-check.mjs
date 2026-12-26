@@ -897,7 +897,7 @@ try {
   ok(
     '移动端触控按钮全部留在视口内',
     touchUi.visible &&
-      touchUi.buttons.length === 5 &&
+      touchUi.buttons.length === 6 /* 含 P5-2 格挡按钮 */ &&
       touchUi.buttons.every(
         (r) => r.left >= 0 && r.top >= 0 && r.right <= touchUi.vw + 1 && r.bottom <= touchUi.vh + 1,
       ),

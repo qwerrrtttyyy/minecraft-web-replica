@@ -3,9 +3,18 @@
  */
 
 import { describe, expect, it } from 'vitest';
-
+import { COMBAT } from '../src/core/tuning';
 import { knockbackStrength } from '../src/entity/entity';
-import { attackTimeOf, chargeScale, isCritical, knockbackOf, sweepMultiplier } from '../src/player/combatRules';
+import { BlockGuard } from '../src/player/blockRules';
+import {
+  attackTimeOf,
+  chargeScale,
+  isCritical,
+  knockbackOf,
+  sweepDamage,
+  sweepMultiplier,
+  sweepTargets,
+} from '../src/player/combatRules';
 import { EQUIPMENT_IDS, equipmentDef } from '../src/player/equipment';
 import { BASE_ATTACK, resolveAttack } from '../src/player/playerHooks';
 import { EXTENSION_POINTS, ExtensionRegistry } from '../src/services/plugins/extensions';
@@ -76,5 +85,112 @@ describe('combat（PR-1 战斗核心）', () => {
     expect(resolveAttack(ext, null, 'zombie', 1)).toBeCloseTo(10);
     expect(resolveAttack(ext, null, 'zombie', 0.5)).toBeCloseTo(4);
     ext.dispose();
+  });
+});
+
+describe('combat（P5-2 横扫接线）', () => {
+  // yaw=0 → 面向 -Z；origin=(0,0,0)，主目标在 (0,0,0)
+  const opts = {
+    radius: 2.5,
+    vertical: 1.5,
+    originX: 0,
+    originZ: 0,
+    facingX: 0,
+    facingZ: -1,
+    arcCos: 0,
+  };
+  const main = { id: 1, x: 0, y: 0, z: 0 };
+  const c = (id: number, x: number, y: number, z: number) => ({ id, x, y, z });
+
+  it('半径 / 竖直边界：含等于上限，超出即排除', () => {
+    // 主目标为圆心：恰好 2.5 格（3-4-5 三角形）在前方命中
+    expect(sweepTargets(main, [c(2, 1.5, 0, -2)], opts).map((e) => e.id)).toEqual([2]);
+    expect(sweepTargets(main, [c(2, 2.55, 0, -2)], opts)).toEqual([]);
+    // 竖直恰好 1.5 命中，再高一点排除
+    expect(sweepTargets(main, [c(2, 0, 1.5, -1)], opts).map((e) => e.id)).toEqual([2]);
+    expect(sweepTargets(main, [c(2, 0, 1.55, -1)], opts)).toEqual([]);
+  });
+
+  it('面向判定：前半球内命中，正后方与纯侧后排除，正侧方（点积 0）算命中', () => {
+    expect(sweepTargets(main, [c(2, 0, 0, -1.2)], opts).map((e) => e.id)).toEqual([2]);
+    expect(sweepTargets(main, [c(2, 0, 0, 1.2)], opts)).toEqual([]);
+    expect(sweepTargets(main, [c(2, 1.2, 0, 0.2)], opts)).toEqual([]);
+    expect(sweepTargets(main, [c(2, 1.2, 0, 0)], opts).map((e) => e.id)).toEqual([2]);
+  });
+
+  it('排除主目标、按 id 去重且保持输入顺序', () => {
+    const victims = sweepTargets(
+      main,
+      [c(1, 0, 0, -1), c(7, 0, 0, -1), c(8, 9, 9, -9), c(7, 0, 0, -0.5), c(9, 0, 0, -1)],
+      opts,
+    );
+    expect(victims.map((e) => e.id)).toEqual([7, 9]);
+  });
+
+  it('横扫伤害 = 主伤害 × 系数；0 级为 0，与主伤害线性', () => {
+    expect(sweepDamage(10, 0)).toBe(0);
+    expect(sweepDamage(10, 1)).toBeCloseTo(5);
+    expect(sweepDamage(7, 2)).toBeCloseTo(4.55);
+    expect(sweepDamage(4, 3)).toBeCloseTo(3);
+    expect(sweepDamage(0, 3)).toBe(0);
+  });
+
+  it('数值来源锁定：几何与格挡参数集中在 COMBAT，既有 PR-1 数值未被本批改动', () => {
+    expect(COMBAT.sweepRadius).toBe(2.5);
+    expect(COMBAT.sweepVertical).toBe(1.5);
+    expect(COMBAT.sweepArcCos).toBe(0);
+    expect(COMBAT.blockRaiseTime).toBe(0.25);
+    expect(COMBAT.blockReduction).toBe(1);
+    expect(COMBAT.blockArcCos).toBe(0);
+    expect(COMBAT.blockMoveScale).toBe(0.5);
+    expect(COMBAT.chargeFloor).toBe(0.2);
+    expect(COMBAT.critMultiplier).toBe(1.5);
+    expect(COMBAT.baseAttackTime).toBe(0.55);
+  });
+});
+
+describe('combat（P5-2 盾牌格挡基础动作）', () => {
+  it('抬起需要时间：未满 raiseTime 不生效，松手立即收盾', () => {
+    const guard = new BlockGuard({ raiseTime: 0.25, reduction: 1 });
+    guard.setHeld(true);
+    guard.update(0.2);
+    expect(guard.isHeld).toBe(true);
+    expect(guard.isActive).toBe(false);
+    guard.update(0.06);
+    expect(guard.isActive).toBe(true);
+
+    guard.setHeld(false);
+    expect(guard.isHeld).toBe(false);
+    expect(guard.isActive).toBe(false);
+    guard.update(1);
+    expect(guard.isActive).toBe(false);
+
+    guard.setHeld(true);
+    guard.update(0.1);
+    expect(guard.isActive).toBe(false);
+  });
+
+  it('正面来袭被格挡：默认全免，blocked=true 且实伤为 0', () => {
+    const guard = new BlockGuard({ raiseTime: 0, reduction: COMBAT.blockReduction });
+    guard.setHeld(true);
+    guard.update(0);
+    // 玩家 yaw=0 朝 -Z，攻击来自正前方
+    expect(guard.resolve(10, 0, 0, 0, 0, -3)).toEqual({ blocked: true, amount: 0 });
+  });
+
+  it('背面 / 方向未知不放行减免：绕后仍可伤', () => {
+    const guard = new BlockGuard({ raiseTime: 0, reduction: 1 });
+    guard.setHeld(true);
+    guard.update(0);
+    expect(guard.resolve(10, 0, 0, 0, 0, 3)).toEqual({ blocked: false, amount: 10 });
+    expect(guard.resolve(10, 0, 0, 0)).toEqual({ blocked: false, amount: 10 });
+  });
+
+  it('自定义减伤系数按比例削减；未举起时原样通过', () => {
+    const guard = new BlockGuard({ raiseTime: 0, reduction: 0.5 });
+    expect(guard.resolve(10, 0, 0, 0, 0, -2)).toEqual({ blocked: false, amount: 10 });
+    guard.setHeld(true);
+    guard.update(0);
+    expect(guard.resolve(10, 0, 0, 0, 0, -2)).toEqual({ blocked: true, amount: 5 });
   });
 });

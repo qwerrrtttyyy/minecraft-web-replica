@@ -1221,6 +1221,11 @@ export class GameSession {
         return world;
       },
       hotbar: this.survivalParts.hotbar,
+      // P5-3：附魔 / 铁砧插件与面板共用同一组实例（种子 + 附魔状态 + 两套装备耐久）
+      seed: this.launch.seed,
+      enchanting: this.survivalParts.enchanting,
+      toolEquipment: this.survivalParts.toolEquipment,
+      armorEquipment: this.survivalParts.armorEquipment,
       buzz: this.panels.buzz,
       parseKey,
       syncUseMode: this.syncUseMode,
@@ -1237,6 +1242,9 @@ export class GameSession {
         // 死亡时若营火面板还开着，先关掉（不恢复输入，死亡流程已接管）
         if (this.panels.isCampfireOpen()) this.panels.closeCampfire();
         if (this.panels.isChestOpen()) this.panels.closeChest();
+        // P5-3：死亡时若附魔台 / 铁砧开着，先关掉（内部会把台面物品退回背包）
+        if (this.panels.isEnchantingOpen()) this.panels.closeEnchanting();
+        if (this.panels.isAnvilOpen()) this.panels.closeAnvil();
         this.saveNow();
       },
     };

@@ -3,6 +3,8 @@ import type { SoundEngine } from '../../audio/sound';
 import type { DropManager } from '../../entity/droppedItem';
 import type { EntityManager } from '../../entity/entity';
 import type { RemoteEntityLike } from '../../entity/remoteEntities';
+import type { EnchantState } from '../../player/enchanting';
+import type { EquipmentState } from '../../player/equipmentState';
 import type { HotbarState, Player } from '../../player/player';
 import type { Stack, SurvivalState } from '../../player/survival';
 import type { SystemPhase } from '../../services/perf/FrameScheduler';
@@ -49,6 +51,14 @@ export interface BuiltinDeps {
   panelHost: PanelHost;
   world: World;
   hotbar: HotbarState;
+  /** P5-3：世界种子（附魔 / 耐久豁免确定性哈希的入参） */
+  seed: number;
+  /** P5-3：附魔台与铁砧的附魔状态（按背包键存，随世界存档） */
+  enchanting: EnchantState;
+  /** P5-3：core:tools 的手持 / 武器耐久状态；缺省时插件自建（旧测试兼容） */
+  toolEquipment?: EquipmentState;
+  /** P5-3：core:armor 的盔甲耐久状态；缺省时插件自建（旧测试兼容） */
+  armorEquipment?: EquipmentState;
   buzz(ms: number): void;
   parseKey(key: string): Stack;
   syncUseMode(): void;

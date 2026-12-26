@@ -27,8 +27,10 @@ import {
 } from '../world/paintings';
 import type { RayHit, World } from '../world/world';
 import { BED_BLOCK } from './bedRules';
-import { attackTimeOf, isCritical, knockbackOf } from './combatRules';
+import { BlockGuard } from './blockRules';
+import { attackTimeOf, isCritical, knockbackOf, sweepDamage, sweepProbesOf, sweepTargets } from './combatRules';
 import { INTERACTIVE_BLOCK, PAINTING_TABLE_BLOCK } from './crafting';
+import { equipmentDef } from './equipment';
 import { blockXp } from './experience';
 import { FISHING_ROD, FISHING_XP, Fishing } from './fishing';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
@@ -173,6 +175,8 @@ export class Player implements System, PhysicsBody {
   daylight = 1;
   /** 基础体验还原工程 第二轮：钓鱼状态机（纯逻辑见 fishing.ts） */
   readonly fishing = new Fishing();
+  /** 盾牌格挡状态机（纯逻辑见 blockRules.ts）：按住抬起、松手收盾，正面来袭按系数削减 */
+  readonly guard = new BlockGuard();
   private fishingSeq = 0;
   private fishingPoint: { x: number; y: number; z: number } | null = null;
   /** 掉落管理器由组装根注入；未注入时 collectDrops 不生成可见掉落物 */
@@ -439,8 +443,12 @@ export class Player implements System, PhysicsBody {
     if (this.survival.dead) {
       this.fishing.reset();
       this.fishingPoint = null;
+      this.guard.setHeld(false);
       return;
     }
+    // 格挡：每帧同步按住状态并推进抬起计时（纯逻辑在 BlockGuard，dt 积分、无随机）
+    this.guard.setHeld(this.input.block);
+    this.guard.update(dt);
     // AABB 脱困优先于常规物理：被方块挤住时先平滑推出，避免 moveBody 反复钳制卡死
     if (this.stepUnstuck(dt)) {
       // 脱困缓动期间丢弃视角增量，否则 0.4s 内累积的鼠标 / 手柄位移会在结束帧一次性生效。
@@ -488,6 +496,8 @@ export class Player implements System, PhysicsBody {
 
     let speed = this.fly ? (this.sprinting ? 22 : 11) : this.sneaking ? 1.4 : this.sprinting ? 5.8 : 4.3;
     if (this.inWater && !this.fly) speed *= 0.55;
+    // 举盾移动减速（wiki 盾牌口径；由 COMBAT.blockMoveScale 控制）
+    if (this.guard.isActive) speed *= COMBAT.blockMoveScale;
 
     const accel = this.fly ? 10 : this.onGround ? 14 : 3.2;
     const k = 1 - Math.exp(-accel * dt);
@@ -928,6 +938,9 @@ export class Player implements System, PhysicsBody {
     if (this.tryPaintingTable()) return;
     // 箱子：右键打开储物面板（手持物品也可开，不要求空手）
     if (this.tryChest()) return;
+    // P5-3：附魔台 / 铁砧（手持物品也可开，优先于放置方块）
+    if (this.tryEnchantingTable()) return;
+    if (this.tryAnvil()) return;
     // 手持画右键墙面：挂画
     if (this.tryHangPainting()) return;
     const stack = this.selectedStack();
@@ -982,6 +995,26 @@ export class Player implements System, PhysicsBody {
       return;
     }
     this.doPlace();
+  }
+
+  /** 右键附魔台 → 发出 enchanting:open，由组装根装配附魔界面 */
+  private tryEnchantingTable(): boolean {
+    const hit = this.target;
+    if (!hit || !this.survival.isSurvival) return false;
+    if (this.registry.get(hit.block).name !== 'enchanting_table') return false;
+    this.events.emit('enchanting:open', { x: hit.x, y: hit.y, z: hit.z });
+    this.swing();
+    return true;
+  }
+
+  /** 右键铁砧 → 发出 anvil:open，由组装根装配修理 / 合并界面 */
+  private tryAnvil(): boolean {
+    const hit = this.target;
+    if (!hit || !this.survival.isSurvival) return false;
+    if (this.registry.get(hit.block).name !== 'anvil') return false;
+    this.events.emit('anvil:open', { x: hit.x, y: hit.y, z: hit.z });
+    this.swing();
+    return true;
   }
 
   /** 右键箱子 → 发出 chest:open，由组装根装配储物面板 */
@@ -1429,9 +1462,64 @@ export class Player implements System, PhysicsBody {
     });
   }
 
+  /**
+   * 生物 / 箭矢对玩家的攻击统一入口（组装根注入 EntityContext.hurtPlayer 与箭矢命中）。
+   * 先过格挡：正面且抬起完成时按 COMBAT.blockReduction 削减并给反馈；其余原样走生存结算。
+   */
+  receiveAttack(amount: number, cause: string, kind: 'attack' | undefined, fromX?: number, fromZ?: number): boolean {
+    const res = this.guard.resolve(amount, this.pos.x, this.pos.z, this.yaw, fromX, fromZ);
+    if (res.blocked) {
+      // 格挡反馈：受击音换成清脆 ding，粒子拦在玩家正前方；小幅屏震提示被击中但不抢操作
+      this.sound.ding();
+      this.particles.burst(
+        this.pos.x - Math.sin(this.yaw) * 0.8,
+        this.pos.y + 1.1,
+        this.pos.z - Math.cos(this.yaw) * 0.8,
+        [0.85, 0.87, 0.95],
+        8,
+        0.14,
+        2.0,
+      );
+      this.shake(0.06);
+      return false;
+    }
+    return this.survival.damage(res.amount, cause, true, kind);
+  }
+
+  /**
+   * 横扫结算（P5-2）：主目标周围、玩家前半球内的其他实体受到主伤害 × sweepMultiplier 的伤害。
+   * 仅剑类且 sweepLevel>0（基础剑为 0，由附魔解锁）；冷却复用本次攻击的 attackTimer 重置。
+   */
+  private applySweep(main: Entity, mainDamage: number, toolId: string | null): void {
+    const def = toolId ? equipmentDef(toolId) : undefined;
+    const level = def?.kind === 'sword' ? (def.sweepLevel ?? 0) : 0;
+    const amount = sweepDamage(mainDamage, level);
+    if (amount <= 0) return;
+    const others = this.entities.entities.filter((e) => !e.dead && e !== main);
+    const { probes, byId } = sweepProbesOf(others);
+    const victims = sweepTargets({ id: main.id, x: main.pos.x, y: main.pos.y, z: main.pos.z }, probes, {
+      radius: COMBAT.sweepRadius,
+      vertical: COMBAT.sweepVertical,
+      originX: this.pos.x,
+      originZ: this.pos.z,
+      facingX: -Math.sin(this.yaw),
+      facingZ: -Math.cos(this.yaw),
+      arcCos: COMBAT.sweepArcCos,
+    });
+    for (const v of victims) {
+      const e = byId.get(v.id);
+      // 候选是 update 前快照，这里再挡一次死亡状态（例如同帧被主目标机制击杀）
+      if (!e || e.dead) continue;
+      e.hurt(amount, this.pos.x, this.pos.z, knockbackOf(toolId), true);
+      this.particles.burst(e.pos.x, e.pos.y + e.height * 0.65, e.pos.z, [0.95, 0.72, 0.3], 6, 0.12, 1.8);
+    }
+  }
+
   attack(target: { entity: Entity; dist: number }) {
     // 允许提前出手，但保留最小间隔防连点刷帧；伤害按蓄力完成度缩放
     if (this.attackTimer < COMBAT.minInterval) return;
+    // 举盾与出手互斥：先收盾再攻击，避免无代价的边打边挡
+    if (this.guard.isHeld) this.guard.setHeld(false);
     this.swing();
     const toolId = this.survival.isSurvival ? heldToolId(this.selectedStack()) : null;
     const charge = this.attackCharge;
@@ -1456,6 +1544,8 @@ export class Player implements System, PhysicsBody {
       this.survival.isSurvival ? knockbackOf(toolId) : 1,
       this.survival.isSurvival,
     );
+    // 横扫在生存模式随本次攻击触发；创造保持原秒杀口径
+    if (this.survival.isSurvival) this.applySweep(target.entity, dmg, toolId);
     notifyUsedTool(this.extensions, toolId, 'attack');
     this.survival.exhaust(0.1);
     this.sound.hit();
@@ -1565,7 +1655,13 @@ export class Player implements System, PhysicsBody {
     const handScale = Math.min(0.72, Math.max(0.3, aspect / 2.15));
     this.heldGroup.scale.setScalar(handScale);
     const handX = Math.min(0.44, halfW * 0.42);
-    this.heldGroup.position.set(handX + bobX * 0.6, -0.4 + bobY * 0.6 - sp * 0.22, -0.72 - sp * 0.12);
-    this.heldGroup.rotation.set(0.12 - sp * 0.95, -0.4 - sp * 0.2, 0.06);
+    // 举盾姿态：手持物抬向画面中央，表示当前处于格挡（纯表现层，不参与判定）
+    const blockLift = this.guard.isActive ? 1 : 0;
+    this.heldGroup.position.set(
+      handX + bobX * 0.6 - blockLift * 0.14,
+      -0.4 + bobY * 0.6 - sp * 0.22 + blockLift * 0.16,
+      -0.72 - sp * 0.12 - blockLift * 0.18,
+    );
+    this.heldGroup.rotation.set(0.12 - sp * 0.95 + blockLift * 0.72, -0.4 - sp * 0.2 + blockLift * 0.3, 0.06);
   }
 }

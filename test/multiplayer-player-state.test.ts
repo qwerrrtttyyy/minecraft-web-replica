@@ -31,7 +31,6 @@ class RecordingEndpoint implements NetTransport {
 
   constructor(
     readonly selfId: string,
-    private readonly peerId: string,
     private readonly onSend: (from: string, data: Uint8Array) => void,
   ) {}
 
@@ -63,8 +62,8 @@ const makePair = (): { registry: NetRegistry; host: RecordingEndpoint; guest: Re
       else host?.receive('guest', data);
     });
   };
-  host = new RecordingEndpoint('host', 'guest', wire);
-  guest = new RecordingEndpoint('guest', 'host', wire);
+  host = new RecordingEndpoint('host', wire);
+  guest = new RecordingEndpoint('guest', wire);
   const registry = new NetRegistry();
   registry.registerTransport('test:pair', (req) => (req.selfId === 'host' ? host! : guest!));
   return { registry, host, guest };
@@ -134,7 +133,7 @@ class MutableTransport implements NetTransport {
 
 describe('玩家状态同步（v5）', () => {
   it('宿主广播本机状态，访客入表；访客上报后宿主入表并转发', async () => {
-    const { registry, host, guest } = makePair();
+    const { registry, host } = makePair();
     const links = makeLinks(registry);
     links.host.setPlayerStateProvider(() => ({ hp: 20, food: 18, armor: 5 }));
     links.guest.setPlayerStateProvider(() => ({ hp: 9, food: 11, armor: 3 }));
