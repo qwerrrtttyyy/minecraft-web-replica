@@ -274,7 +274,7 @@ describe('mesher', () => {
     function sameArrays(a, b) {
       if (!a && !b) return true;
       if (!a || !b) return false;
-      for (const key of ['positions', 'uvs', 'shade', 'lights', 'tile', 'tints', 'indices']) {
+      for (const key of ['positions', 'uvs', 'shade', 'lights', 'tile', 'tints', 'climate', 'indices']) {
         if (a[key].length !== b[key].length) return false;
         for (let i = 0; i < a[key].length; i++) if (a[key][i] !== b[key][i]) return false;
       }
@@ -380,7 +380,7 @@ describe('mesher', () => {
     }
 
     /**
-     * 拆出每个 quad 的 11 个顶点分量（与打包后的顶点布局一一对应）。
+     * 拆出每个 quad 的 12 个顶点分量（与打包后的顶点布局一一对应）。
      * 用于「自发光并入不透明通道」与「独立 emissive 通道」的逐顶点等价对比。
      */
     function quadsOf(g) {
@@ -403,6 +403,7 @@ describe('mesher', () => {
             g.tile[b * 2],
             g.tile[b * 2 + 1],
             g.tints[b],
+            g.climate[b],
           );
         }
         out.push({ key: vals.join(','), tint: g.tints[q * 4] });

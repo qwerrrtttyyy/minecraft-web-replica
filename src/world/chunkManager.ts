@@ -16,6 +16,7 @@ import type { TextureAtlas } from '../gfx/atlas';
 import type { EventService } from '../services/events';
 import { resolveResidencyPolicy, selectEvictions } from './chunkRetention';
 import { currentAt } from './current';
+import { foliageTintGlsl } from './foliageColormap';
 import type { IWorldGenerator, TerrainOptions } from './generator';
 import { buildLightTables } from './lightColumn';
 import { packVertexLights, unpackVertexLights, type VertexLightMode } from './lightPacking';
@@ -173,6 +174,8 @@ const buildGeo = (p: PackedGeo, packedLighting: boolean): THREE.BufferGeometry =
   g.setAttribute('aTileOrigin', new THREE.BufferAttribute(p.tile, 2));
   // 每个顶点的开关：0 普通 / 1 群系染色 / 2 自发光（不受光照与染色影响）
   g.setAttribute('aTint', new THREE.BufferAttribute(p.tints, 1));
+  // 每顶点群系气候打包值（8 位温度 << 8 | 8 位湿度）：仅染色顶点被 shader 读取
+  g.setAttribute('aClimate', new THREE.BufferAttribute(p.climate, 1));
   // 每个顶点的风摆权重（0~1）：底部 0 / 顶部随植物高度，只对十字面植物生效
   g.setAttribute('aSway', new THREE.BufferAttribute(p.sways, 1));
   g.setIndex(new THREE.BufferAttribute(p.indices, 1));
@@ -192,43 +195,18 @@ interface ChunkShader {
 }
 
 /**
- * 群系植被染色（草 / 叶 / 藤蔓）：灰度纹理 × 世界坐标噪声群系色。
+ * 群系植被染色（草 / 叶 / 藤蔓）：灰度纹理 × 群系气候色图（foliage colormap）。
  *
- * 纹理在图集里画成灰度（atlas.ts 的 gray()），这里按世界 XZ 的双层值噪声
- * 在「冷绿 / 基准绿 / 暖黄绿」之间平滑过渡，模拟群系色带；每株植物之间再叠
- * 一层中频噪声打散边界。aTint 顶点属性做门控（只有 tint 方块参与），
- * 草方块侧面的泥土保留彩色，用饱和度掩膜只染灰度条带。
+ * 纹理在图集里画成灰度（atlas.ts 的 gray()），mesher 把所在列的温度 / 湿度打包进
+ * aClimate 顶点通道，shader 解码后交给 foliageTint() 做温度 × 湿度双线性插值——
+ * 冷 → 深绿、干热 → 黄褐、湿热 → 浓绿，锚点表在 src/world/foliageColormap.ts，
+ * GLSL 由同一张表生成，TS 采样与 shader 不会漂移。aTint 顶点属性做门控
+ * （只有 tint 方块参与），草方块侧面的泥土保留彩色，用饱和度掩膜只染灰度条带。
  *
  * aTint 同时兼作「自发光」开关（=2）：萤石 / 南瓜灯 / 火把不再单独开通道，
  * 而是复用不透明材质，shader 见到 2 就跳过光照与染色。
  */
-const FOLIAGE_GLSL = `
-float foliageHash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-float foliageNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(foliageHash(i), foliageHash(i + vec2(1.0, 0.0)), f.x),
-    mix(foliageHash(i + vec2(0.0, 1.0)), foliageHash(i + vec2(1.0, 1.0)), f.x),
-    f.y);
-}
-vec3 foliageTint(vec2 wxz) {
-  float band = foliageNoise(wxz * 0.012);
-  // 注意：patch 是 GLSL ES 保留字（细分着色器），不可作变量名
-  float patchN = foliageNoise(wxz * 0.055 + 17.3);
-  vec3 cool = vec3(0.72, 1.06, 0.70);
-  vec3 base = vec3(0.92, 1.18, 0.58);
-  vec3 warm = vec3(1.12, 1.14, 0.50);
-  vec3 t = mix(cool, base, smoothstep(0.25, 0.62, band));
-  t = mix(t, warm, smoothstep(0.58, 0.88, band));
-  return t * (1.0 - 0.10 * patchN);
-}
-`;
+const FOLIAGE_GLSL = foliageTintGlsl();
 
 /**
  * 对照路径（?emerge=0）专用的旧 emissive 材质注入：只乘面定向 × AO，不参与光照。
@@ -259,13 +237,13 @@ function injectLight(
     ? 'float lp = floor(aLight + 0.5);\n\tvLight = vec2(floor(lp / 16.0), mod(lp, 16.0)) / 15.0;'
     : 'vLight = aLight;';
   shader.vertexShader =
-    `${decl}\nattribute float aTint;\nattribute float aShade;\nvarying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\n` +
+    `${decl}\nattribute float aTint;\nattribute float aClimate;\nattribute float aShade;\nvarying vec2 vLight;\nvarying float vTint;\nvarying float vClimate;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\n` +
     shader.vertexShader.replace(
       '#include <begin_vertex>',
-      `#include <begin_vertex>\n\t${assign}\n\tvTint = aTint;\n\tvShade = aShade;\n\tvSway = 0.0;\n\tvFolPos = (modelMatrix * vec4(position, 1.0)).xyz;`,
+      `#include <begin_vertex>\n\t${assign}\n\tvTint = aTint;\n\tvClimate = aClimate;\n\tvShade = aShade;\n\tvSway = 0.0;\n\tvFolPos = (modelMatrix * vec4(position, 1.0)).xyz;`,
     );
   shader.fragmentShader =
-    `varying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\n` +
+    `varying vec2 vLight;\nvarying float vTint;\nvarying float vClimate;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\n` +
     FOLIAGE_GLSL +
     shader.fragmentShader.replace(
       '#include <color_fragment>',
@@ -291,10 +269,11 @@ function injectLight(
     vec3 lightTint = mix(skyTint * uSunTint, vec3(1.0), blockLit);
     // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
     diffuseColor.rgb *= mix(vShade * (0.07 + 0.93 * lit) * lightTint, vec3(vShade), unlit);
-    // 群系染色只对极少数据量的植被像素生效：石头 / 泥土 / 木头等像素整块跳过
-    // 两层噪声（8 次 hash + 插值）。同批像素的 folMask 高度一致，分支命中率高。
+    // 群系染色只对极少数据量的植被像素生效：石头 / 泥土 / 木头等像素整块跳过。
+    // aClimate 打包值随顶点插值（同一 quad 内恒定），解码回 (温度, 湿度) 后查色图。
     if (folMask > 0.001) {
-      vec3 folTint = foliageTint(vFolPos.xz);
+      float ck = floor(vClimate + 0.5);
+      vec3 folTint = foliageTint(vec2(floor(ck / 256.0), mod(ck, 256.0)) / 255.0);
       diffuseColor.rgb *= mix(vec3(1.0), folTint, folMask);
     }`,
     );
@@ -1021,10 +1000,13 @@ export class ChunkManager implements System {
     // 这样也避免奇数字节长度喂给 Uint16Array 直接抛 RangeError。
     if (buffers[0].byteLength !== expected * 2) return;
     if (buffers[1].byteLength !== expected || buffers[2].byteLength !== expected) return;
+    // 第 4 个是气候（W×W 列 × 2 字节），第 5 个才是 known；尺寸不符就不回收
+    const climateLen = (CHUNK_SIZE + 2) * (CHUNK_SIZE + 2) * 2;
+    const climate = buffers.length > 3 && buffers[3].byteLength === climateLen ? new Uint8Array(buffers[3]) : undefined;
     const data = new Uint16Array(buffers[0]);
     const sky = new Uint8Array(buffers[1]);
     const block = new Uint8Array(buffers[2]);
-    this.snapshotPool.push({ data, sky, block });
+    this.snapshotPool.push(climate ? { data, sky, block, climate } : { data, sky, block });
   }
 
   /** 选最空闲的 Worker（在途任务数最少），并记一笔在途 */
@@ -1207,6 +1189,8 @@ export class ChunkManager implements System {
       const snapshot = buildMeshSnapshot(this.world, cx, cz, sy, this.takeSnapshots());
       // known 为 null（9 格全已知）时不转移，Worker 侧按全已知处理
       const transfer = [snapshot.data.buffer, snapshot.sky.buffer, snapshot.block.buffer];
+      // 气候缓冲随快照转移，回传顺序与 recycleSnapshots 的解析一致（climate 在 known 前）
+      if (snapshot.climate) transfer.push(snapshot.climate.buffer);
       if (snapshot.known) transfer.push(snapshot.known.buffer);
       this.workers[wid].postMessage(
         { type: 'mesh', cx, cz, sy, generation, configRevision, snapshot, wid },

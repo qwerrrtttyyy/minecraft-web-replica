@@ -83,6 +83,6 @@ World / TextureAtlas**。主线程与 Worker 共用同一份 `mesher.ts`。破�
 
 **级别**：MUST
 
-顶点属性布局（`aShade` / `aLight` / `aTileOrigin` / `aTint`）与三通道网格划分
+顶点属性布局（`aShade` / `aLight` / `aTileOrigin` / `aTint` / `aClimate`）与三通道网格划分
 （不透明 / 半透明 / 水）被 Worker、mesher、快照测试共同依赖。改动布局必须同步
 更新 `test/mesher` 的逐通道顶点总数基线与顶点布局说明。

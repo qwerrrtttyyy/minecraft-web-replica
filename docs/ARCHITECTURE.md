@@ -454,14 +454,24 @@ v1.5.1 把光照也改成逐顶点：**每个角点取「空气侧」相邻 4 �
 
 **顶点布局打包（E1）**：每顶点 60 B → 44 B。
 
-| 旧                                                                            | 新                                                                                          |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `position(3) + uv(2) + color(3) + aLight(2) + aTileRect(4)` = 14 float / 60 B | `position(3) + uv(2) + aShade(1) + aLight(2) + aTileOrigin(2) + aTint(1)` = 11 float / 44 B |
+| 旧                                                                            | 新                                                                                                                                     |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `position(3) + uv(2) + color(3) + aLight(2) + aTileRect(4)` = 14 float / 60 B | `position(3) + uv(2) + aShade(1) + aLight(2) + aTileOrigin(2) + aTint(1)` = 11 float / 44 B；P4-D 追加 `aClimate(1)` → 12 float / 48 B |
 
 - `color` 三分量同值（面定向 × AO），单分量 `aShade` 即可，shader 侧用 `vec3(vShade)`。
 - 图集 tile 只需存**起点** `aTileOrigin(2)`，尺寸由新 uniform `uTileSize` 提供；
   片元里 `fract(vLocalUv)` 乘 `uTileSize` 再加起点，与原来的 `aTileRect` 等价。
 - 收益只在显存与带宽，着色不变（`test/mesher` 与 `test:visual` 双重锁定）。
+
+**群系色图顶点通道（P4-D，1.6.11）**：每顶点 44 B → 48 B（+9%）。
+
+- `aClimate` 单 float 打包 8 位温度 + 8 位湿度（`(t8 << 8) | h8`），数据源是
+  生成器 `columnInfo(x, z)`；自定义生成器无该能力时 mesher 回退中性气候
+  （色图中心 0.5/0.5），shader 与几何均保持确定性。
+- 植被着色从「世界坐标值噪声」换成 `foliageColormap.ts` 的 3×3 锚点双线性插值
+  （冷 → 深绿、干热 → 黄褐、湿热 → 浓绿），TS 采样与 shader GLSL 由同一张锚点表生成。
+- Greedy 合并把 `aClimate` 一并写入相等判定（`maskClimate`）：相邻但气候不同的植被面
+  不合并，避免合并 quad 上出现跨气候的错误渐变；fixture 实测 opaque 顶点 +904（约 +0.7%）。
 
 **抗锯齿分档（E2）**：`?aa=off|msaa`，默认 `off`（1.6.11 P2 撤销 `ssaa`）。
 
@@ -525,8 +535,8 @@ v1.3.0 已按 `navigator.hardwareConcurrency` 起 Worker 池（least-busy 派发
 > （面覆盖集合本身不变，只是 quad 组织方式变了）。
 
 顶点布局与渲染通道的收益不在这张表里：v1.5.1 把每顶点从 60 B 压到 **44 B**（-26.7%），
-自发光并入不透明通道把 draw call 从 64 降到 47，两者都不改变着色（见 §8.3.2 与
-[EXPERIMENTS.md](EXPERIMENTS.md)）。
+P4-D 为承载群系气候再回到 **48 B**（仍比旧布局低 20%）；自发光并入不透明通道把 draw call
+从 64 降到 47，两者都不改变着色（见 §8.3.2 与 [EXPERIMENTS.md](EXPERIMENTS.md)）。
 
 ### 8.5 运行时诊断组（v1.3.2）
 

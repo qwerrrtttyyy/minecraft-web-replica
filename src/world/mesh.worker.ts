@@ -35,11 +35,13 @@ const runMesh = (msg: Extract<WorkerRequest, { type: 'mesh' }>) => {
     const out = meshChunk(src, msg.sy * SECTION_HEIGHT, SECTION_HEIGHT);
     const { mesh, transfer } = packMesh(out);
     // 快照 buffer 用完整理后回传，主线程池化复用（否则每个 section 每帧 23KB 白分配）
+    // 回传顺序与 recycleSnapshots 的解析一致：data, sky, block, climate?, known?
     const back: ArrayBuffer[] = [
       msg.snapshot.data.buffer as ArrayBuffer,
       msg.snapshot.sky.buffer as ArrayBuffer,
       msg.snapshot.block.buffer as ArrayBuffer,
     ];
+    if (msg.snapshot.climate) back.push(msg.snapshot.climate.buffer as ArrayBuffer);
     if (msg.snapshot.known) back.push(msg.snapshot.known.buffer as ArrayBuffer);
     post(
       {
@@ -73,6 +75,7 @@ const runMesh = (msg: Extract<WorkerRequest, { type: 'mesh' }>) => {
         msg.snapshot.data.buffer as ArrayBuffer,
         msg.snapshot.sky.buffer as ArrayBuffer,
         msg.snapshot.block.buffer as ArrayBuffer,
+        ...(msg.snapshot.climate ? [msg.snapshot.climate.buffer as ArrayBuffer] : []),
       ],
     });
   }

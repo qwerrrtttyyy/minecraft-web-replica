@@ -82,6 +82,11 @@ export interface MeshSource {
    * 液体面在邻居来源未知时保守不生成，避免 halo 缺失被当作空气而产生虚假水面。
    */
   isKnown?(lx: number, y: number, lz: number): boolean;
+  /**
+   * 群系气候（温度, 湿度，各 0~1）：只被 aTint=1 的植被顶点读取。
+   * 可选能力，缺省 / 返回 null 时 mesher 用中性气候（色图中心绿）兜底。
+   */
+  getClimate?(lx: number, y: number, lz: number): readonly [number, number] | null;
   uv(tile: string): UVRect;
   readonly greedy: boolean;
   /** 自发光是否并入不透明通道（与 MeshConfig.mergeEmissive 同步） */
@@ -97,6 +102,8 @@ export interface SnapshotBuffers {
   data: Uint16Array;
   sky: Uint8Array;
   block: Uint8Array;
+  /** 可选：每列群系气候打包字节（2 字节/列，布局同快照 halo），随池化复用 */
+  climate?: Uint8Array;
 }
 
 export interface MeshSnapshot {
@@ -114,6 +121,11 @@ export interface MeshSnapshot {
    * SnapshotMeshSource 按全已知处理；旧调用方缺此字段时同样按全已知兼容。
    */
   known: Uint8Array | null;
+  /**
+   * 每列群系气候：W×W 列 × 2 字节（温度, 湿度 各 0~255），索引 ((lz+1)*W + lx+1)*2。
+   * null = 生成器无 columnInfo 能力 / 旧快照，SnapshotMeshSource 按中性气候兜底。
+   */
+  climate?: Uint8Array | null;
 }
 
 /**
@@ -123,8 +135,8 @@ export interface MeshSnapshot {
 export type GeoArray = number[] | Float32Array | Uint32Array;
 
 /**
- * 收集期的动态数组几何（顶点打包后的布局，每顶点 11 个 float）：
- * position(3) + uv(2) + shade(1) + light(2) + tile(2) + flags(1) = 44 字节。
+ * 收集期的动态数组几何（顶点打包后的布局，每顶点 12 个 float）：
+ * position(3) + uv(2) + shade(1) + light(2) + tile(2) + flags(1) + climate(1) = 48 字节。
  * 旧布局每顶点 15 个 float（60 字节），其中 color 三分量同值、tile 的 du/dv 全图集一致，
  * 纯冗余 —— 详见 docs/EXPERIMENTS.md 实验 E1。
  */
@@ -140,6 +152,11 @@ export interface GeoArrays {
   tile: GeoArray;
   /** 每顶点开关：0 普通、1 群系染色、2 自发光（不受光照与染色影响） */
   tints: GeoArray;
+  /**
+   * 每顶点群系气候打包值（0..65535 = 8 位温度 << 8 | 8 位湿度）。
+   * 只有 aTint=1 的植被顶点会读到；其余写中性值占位（带宽换属性对齐，见 ARC-011）。
+   */
+  climate: GeoArray;
   /** 每顶点风摆权重（0~1）：普通方块为 0，十字面植物由底部 0 渐变到顶部（= 植物高度） */
   sways: GeoArray;
   indices: number[] | Uint32Array;
@@ -156,6 +173,7 @@ export interface GeoArrays {
     lights?: number;
     tile?: number;
     tints?: number;
+    climate?: number;
     sways?: number;
     indices?: number;
   };
@@ -190,6 +208,7 @@ export interface PackedGeo {
   lights: Float32Array;
   tile: Float32Array;
   tints: Float32Array;
+  climate: Float32Array;
   sways: Float32Array;
   indices: Uint32Array;
 }
@@ -242,10 +261,11 @@ export function packMesh(d: ChunkMeshData): { mesh: PackedMesh; transfer: ArrayB
     const l = new Float32Array(geoView(g.lights, g.used?.lights));
     const t = new Float32Array(geoView(g.tile, g.used?.tile));
     const tn = new Float32Array(geoView(g.tints, g.used?.tints));
+    const cl = new Float32Array(geoView(g.climate, g.used?.climate));
     const sw = new Float32Array(geoView(g.sways, g.used?.sways));
     const i = new Uint32Array(geoView(g.indices, g.used?.indices));
-    transfer.push(p.buffer, u.buffer, s.buffer, l.buffer, t.buffer, tn.buffer, sw.buffer, i.buffer);
-    return { positions: p, uvs: u, shade: s, lights: l, tile: t, tints: tn, sways: sw, indices: i };
+    transfer.push(p.buffer, u.buffer, s.buffer, l.buffer, t.buffer, tn.buffer, cl.buffer, sw.buffer, i.buffer);
+    return { positions: p, uvs: u, shade: s, lights: l, tile: t, tints: tn, climate: cl, sways: sw, indices: i };
   };
   return {
     mesh: {
