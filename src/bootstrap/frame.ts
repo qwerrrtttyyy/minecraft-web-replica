@@ -7,6 +7,7 @@
  * 每个系统只在需要时读 `session.mode`，暂停 / 死亡 / 加载期间不推进世界。
  */
 
+import * as THREE from 'three';
 import { musicMoodAt } from '../audio/music';
 import { soundscapeAt } from '../audio/soundscape';
 import { GEO } from '../core/tuning';
@@ -40,7 +41,7 @@ export interface FrameDeps {
 
 export function registerFrameSystems(deps: FrameDeps): void {
   const { base, launch, worldParts, survivalParts, entityParts, systemParts, panels, session } = deps;
-  const { engine, services, input, sound, particles, weatherParticles } = base;
+  const { engine, services, input, sound, particles, postFx, weatherParticles, qualityGovernor } = base;
   const { world, generator, chunks, sky } = worldParts;
   const { registry } = worldParts;
   const { survival, smelting, cooking } = survivalParts;
@@ -72,6 +73,56 @@ export function registerFrameSystems(deps: FrameDeps): void {
   const hud = session.hud;
   const { settings } = launch;
   const scheduler = services.scheduler;
+
+  // 帧预算 governor：跨端动态分辨率的大脑（简化模式下保留接口，不做实际调整）
+  scheduler.add({
+    name: 'quality',
+    phase: 'post',
+    priority: 2,
+    update: () => {
+      if (session.mode !== 'playing') return;
+      if (settings.quality !== 'auto' || !settings.dynamicResolution) return;
+      const scale = qualityGovernor.update(base.rawFrame.value);
+      if (Math.abs(scale - engine.qualityScale) > 1e-6) engine.setQualityScale(scale);
+    },
+  });
+  // 焕然视效：天空饱和度 / 光晕 / 星空随档位平滑联动（0 档完全回到原版天空）
+  // 焕然视效体积光：复用的太阳投影向量，避免每帧分配（project 会原地改写，故用副本）
+  const sunWorld = new THREE.Vector3();
+  const sunNdc = new THREE.Vector3();
+  const sunScreenUv = new THREE.Vector2();
+  scheduler.add({
+    name: 'post-fx',
+    phase: 'post',
+    priority: 9,
+    update: (dt) => {
+      const skyCinematicTarget = postFx.preset === 'vivid' ? 1 : 0;
+      sky.cinematicBlend += (skyCinematicTarget - sky.cinematicBlend) * Math.min(1, dt * 4);
+      if (Math.abs(sky.cinematicBlend - skyCinematicTarget) < 0.002) sky.cinematicBlend = skyCinematicTarget;
+      if (!postFx.active) return;
+      const vs = sky.visualState();
+      const sunDir = sky.sunDirection(sunWorld);
+      postFx.setMood(
+        {
+          daylight: vs.daylight,
+          weatherDarkness: vs.weatherDarkness,
+          flash: vs.weatherFlash,
+          sunElevation: sunDir.y,
+        },
+        dt,
+      );
+      // ?atmos=legacy / ?rt=off 门控：夜间暖色 tint 关闭
+      postFx.setAtmosphereFlags(launch.legacyAtmosphere ?? false, launch.rayTracingOff ?? false);
+      // 太阳屏幕投影（体积光束中心）：世界点 = 相机位置 + 方向×400，与 Sky 的太阳贴图同轴
+      sunNdc.copy(engine.camera.position).addScaledVector(sunDir, 400).project(engine.camera);
+      sunScreenUv.set(sunNdc.x * 0.5 + 0.5, sunNdc.y * 0.5 + 0.5);
+      const inFront =
+        sunNdc.z > -1 && sunNdc.z < 1 && sunNdc.x > -1.6 && sunNdc.x < 1.6 && sunNdc.y > -1.6 && sunNdc.y < 1.6;
+      postFx.setSunScreen(sunScreenUv, inFront && sunDir.y > -0.08 ? 1 : 0);
+      // 入水扭曲与天空的水下大气、HUD 叠层共用同一真源 player.eyeInWater
+      postFx.setUnderwater(player.eyeInWater && (session.mode === 'playing' || session.mode === 'paused') ? 1 : 0);
+    },
+  });
 
   // 实体帧上下文 / 种群刷新参数复用对象（EntityManager.update / maintainPopulation 均只同步读取、
   // 不持有）：与上方 aiFrameCtx 同理，省去每帧新建字面量与闭包。可变字段在调用点逐帧刷新。

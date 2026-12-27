@@ -51,6 +51,8 @@ export class Engine {
   fps = 60;
 
   readonly basePixelRatio: number;
+  /** 当前渲染分辨率倍率（1 = 基础，简化模式下固定为 1，保留接口兼容性） */
+  qualityScale = 1;
   /** 抗锯齿档位（msaa 在创建上下文时生效） */
   readonly aaMode: AAMode;
   private container: HTMLElement;
@@ -153,6 +155,11 @@ export class Engine {
     // 钳位后可能落在同一档：倍率没变就不要重设，否则白白再分配一次绘制缓冲。
     if (next === this.renderer.getPixelRatio()) return;
     this.renderer.setPixelRatio(next);
+  }
+
+  /** 设置渲染分辨率倍率（简化模式下固定为 1，保留接口兼容性） */
+  setQualityScale(scale: number) {
+    this.qualityScale = clamp(scale, 0.5, 1.5);
   }
 
   resize(container: HTMLElement = this.container) {
