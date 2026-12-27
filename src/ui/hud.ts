@@ -20,6 +20,7 @@ import { PLANET_SIZE_PRESETS, type WorldDescriptor, type WorldKind } from '../wo
 import { TERRAIN_MODE_OPTIONS, type TerrainMode, WORLD_TYPE_OPTIONS, type WorldType } from '../world/worldTypes';
 import { CampfirePanel } from './campfire';
 import { type CraftingHost, CraftingPanel } from './crafting';
+import { ScreenDirector } from './transitions';
 
 type PlanetSize = NonNullable<Extract<WorldDescriptor, { type: 'planet' }>['size']>;
 
@@ -27,6 +28,19 @@ type PlanetSize = NonNullable<Extract<WorldDescriptor, { type: 'planet' }>['size
  * HUD 与全部界面：标题屏 / 加载 / 快捷栏 / 生命饥饿 / 方块库 / 暂停菜单 / 设置页 / 死亡界面。
  * 原版风格 UI：泥土面板、立体按钮、像素图标；移动端为加大触控与安全区布局。
  */
+
+/**
+ * 存档摘要：标题屏「世界档案卡」用。
+ * 只读展示，不承担任何点击行为——点击仍由「继续游戏 / 创建新世界」两个主动作承担。
+ */
+export interface SaveSummary {
+  mode: GameMode;
+  seed: number;
+  /** 已游玩秒数（与存档 playTime 同单位） */
+  playTime: number;
+  /** 世界形态文案（经典无限 / 行星式世界等），缺省则不显示这一格 */
+  worldLabel?: string;
+}
 
 export interface HUDOptions {
   uiRoot: HTMLElement;
@@ -161,6 +175,10 @@ export interface HUDOptions {
   extraItems?: () => string[];
   /** 关于页展示的地形生成器版本（由组装根从版本注册表派生；缺省时隐藏该行） */
   generatorVersionText?: string;
+  /** 当前存档摘要：标题屏「世界档案卡」的数据源，无存档时返回 null */
+  getSaveSummary?: () => SaveSummary | null;
+  /** 本次世界的上下文文案（模式 · 种子 · 形态）：加载页副标题用 */
+  getWorldContext?: () => string;
 }
 
 const h = (tag: string, cls?: string, text?: string): HTMLElement => {
@@ -243,6 +261,38 @@ const TICK_SPEED_CHOICES: { value: RandomTickSpeed; label: string }[] = [
 const choiceLabel = <T extends string | number>(choices: readonly { value: T; label: string }[], v: T): string =>
   choices.find((c) => c.value === v)?.label ?? String(v);
 
+/** 游玩时长格式化：秒 → 「2 小时 13 分」（存档里的 playTime 单位是秒） */
+const formatPlayTime = (seconds: number): string => {
+  const total = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (hours > 0) return `${hours} 小时 ${minutes} 分`;
+  if (minutes > 0) return `${minutes} 分钟`;
+  return `${total} 秒`;
+};
+
+/**
+ * 加载阶段里程碑：进度越过阈值即点亮。
+ * 目的是回答「现在到底在等什么」——一条裸进度条不会回答这个问题。
+ */
+const LOADING_STEPS: { label: string; at: number }[] = [
+  { label: '准备地形', at: 0.04 },
+  { label: '扩展视野', at: 0.28 },
+  { label: '雕刻山丘', at: 0.52 },
+  { label: '播种植被', at: 0.76 },
+  { label: '唤醒生物', at: 0.92 },
+];
+
+/** 加载期小贴士：全部是本作真实存在的操作，不写营销话术 */
+const LOADING_TIPS: string[] = [
+  '按 E 打开方块库，生存模式下会列出你已获得的方块',
+  '左键按住可以连续挖掘，生存模式破坏方块需要时间',
+  '夜晚僵尸会出没，火把能照亮洞穴与矿道',
+  '按住 Ctrl 疾跑，双击空格在创造模式切换飞行',
+  '把方块放进快捷栏后，1~9 键随时切换手持',
+  'F3 打开调试信息，可以看到区块与实体数量',
+];
+
 export class HUD {
   readonly root: HTMLElement;
   private opts: HUDOptions;
@@ -250,6 +300,19 @@ export class HUD {
 
   private title!: HTMLElement;
   private titleButtons!: HTMLElement;
+  /** 标题屏「世界档案卡」：有存档时展示上次游玩的上下文 */
+  private saveCard!: HTMLElement;
+  /** 转场编排：所有界面层的显隐动效统一走这里 */
+  private director!: ScreenDirector;
+  /** 是否已经进过游戏：区分「启动进标题」与「从游戏回标题」两种转场 */
+  private hasEnteredGame = false;
+  /**
+   * 创建页的来源：标题屏（返回时回标题）还是游戏内（返回时回游戏）。
+   * 必须显式记录——标题层退场后 display 会变成 none，届时无法再从样式反推来源。
+   */
+  private createOrigin: 'title' | 'game' = 'title';
+  /** 创建页是否处于打开态（用标记而非读样式：退场动画期间样式还没落到 none） */
+  private createOpenFlag = false;
   /** v1.7 地形生成更新：世界创建页（世界类型 / 地形生成方式 / 种子 / 模式） */
   private createScreen!: HTMLElement;
   private createSeedInput!: HTMLInputElement;
@@ -258,6 +321,9 @@ export class HUD {
   private createModeBtns: HTMLButtonElement[] = [];
   private createTerrainHint!: HTMLElement;
   private createGenVersionCards: HTMLElement | null = null;
+  /** 创建页实时摘要条：把分散在各处的选择汇总成一眼可读的几格 */
+  private createSummary!: HTMLElement;
+  private createSummaryValues = new Map<string, HTMLElement>();
   private createWorldType: WorldType = 'default';
   private createTerrainMode: TerrainMode = 'heightfield';
   private createMode: GameMode = 'survival';
@@ -265,8 +331,20 @@ export class HUD {
   private loading!: HTMLElement;
   private loadingBar!: HTMLElement;
   private loadingText!: HTMLElement;
+  /** 加载页副标题：模式 · 种子 · 世界形态 */
+  private loadingSub!: HTMLElement;
+  /** 加载页里程碑清单（逐项点亮） */
+  private loadingSteps!: HTMLElement;
+  /** 加载页轮播小贴士 */
+  private loadingTip!: HTMLElement;
+  /** 贴士轮播定时器 */
+  private tipTimer = 0;
+  private tipIndex = 0;
   private gameHud!: HTMLElement;
   private crosshair!: HTMLElement;
+  /** 顶部按钮条 / 快捷栏容器：入场错峰要用 */
+  private topBarEl!: HTMLElement;
+  private hotbarWrapEl!: HTMLElement;
   private hotbarEl!: HTMLElement;
   private slotEls: HTMLElement[] = [];
   private slotCounts: HTMLElement[] = [];
@@ -419,6 +497,7 @@ export class HUD {
     this.opts = opts;
     this.root = h('div', 'hud-root');
     opts.uiRoot.appendChild(this.root);
+    this.director = new ScreenDirector(this.root);
     this.root.style.setProperty('--dirt-url', `url(${opts.atlas.dataURL('dirt', 4)})`);
     this.buildTitle();
     this.buildCreateWorld();
@@ -483,7 +562,14 @@ export class HUD {
     this.titleButtons = h('div', 'title-buttons');
     inner.appendChild(this.titleButtons);
 
+    // 世界档案卡：点「继续游戏」之前先说清上次玩的是什么
+    this.saveCard = h('div', 'save-card');
+    this.saveCard.style.display = 'none';
+    inner.appendChild(this.saveCard);
+
     // 模式选择：生存 / 创造
+    const modeField = h('div', 'title-field');
+    modeField.appendChild(h('div', 'title-field-label', '游戏模式'));
     const modeRow = h('div', 'mode-row');
     const modes: [GameMode, string, string][] = [
       ['survival', '生存模式', '生命 · 饥饿 · 怪物 · 采集'],
@@ -497,10 +583,13 @@ export class HUD {
       this.modeBtns.push(b);
       modeRow.appendChild(b);
     }
-    inner.appendChild(modeRow);
+    modeField.appendChild(modeRow);
+    inner.appendChild(modeField);
     this.setSelectedMode('survival');
 
     // 世界类型：经典无限地形 / 有限行星。尺寸仅对行星世界生效。
+    const worldField = h('div', 'title-field');
+    worldField.appendChild(h('div', 'title-field-label', '世界形态'));
     const worldRow = h('div', 'mode-row world-row');
     const worlds: [WorldKind, string][] = [
       ['infinite', '经典无限'],
@@ -513,7 +602,8 @@ export class HUD {
       this.worldBtns.push(b);
       worldRow.appendChild(b);
     }
-    inner.appendChild(worldRow);
+    worldField.appendChild(worldRow);
+    inner.appendChild(worldField);
 
     this.planetSizeRow = h('div', 'planet-size-row');
     this.planetSizeRow.style.display = 'none';
@@ -544,6 +634,8 @@ export class HUD {
     inner.appendChild(this.planetSizeRow);
     this.setSelectedWorld('infinite');
 
+    const seedField = h('div', 'title-field');
+    seedField.appendChild(h('div', 'title-field-label', '快速开局 · 种子'));
     const seedRow = h('div', 'seed-row');
     const seedInput = h('input', 'mc-input seed-input') as HTMLInputElement;
     seedInput.placeholder = '世界种子（留空随机）';
@@ -559,7 +651,8 @@ export class HUD {
       'mc-btn-small',
     );
     seedRow.append(seedInput, seedBtn);
-    inner.appendChild(seedRow);
+    seedField.appendChild(seedRow);
+    inner.appendChild(seedField);
 
     const linkRow = h('div', 'title-links');
     const helpLink = h('button', 'link-btn', '操作说明');
@@ -611,6 +704,7 @@ export class HUD {
    * 修复 v1.1.2「标题高亮生存、点继续却进入创造」的误导。
    */
   refreshTitleButtons(hasSave: boolean, savedMode?: GameMode) {
+    this.updateSaveCard();
     this.titleButtons.innerHTML = '';
     this.continueMode = hasSave ? (savedMode ?? 'survival') : null;
     if (savedMode) this.setSelectedMode(savedMode);
@@ -635,8 +729,45 @@ export class HUD {
     }
   }
 
+  /**
+   * 刷新标题屏「世界档案卡」：没有存档时整块隐藏。
+   * 卡片只读，不承担点击行为——主动作仍然只有「继续游戏 / 创建新世界」。
+   */
+  private updateSaveCard(): void {
+    const summary = this.opts.getSaveSummary?.();
+    this.saveCard.replaceChildren();
+    if (!summary) {
+      this.saveCard.style.display = 'none';
+      return;
+    }
+    this.saveCard.appendChild(h('div', 'save-card-title', '上次游玩'));
+    const rows = h('div', 'save-card-rows');
+    const add = (label: string, value: string) => {
+      const item = h('div', 'save-card-item');
+      item.appendChild(h('span', 'save-card-label', label));
+      item.appendChild(h('span', 'save-card-value', value));
+      rows.appendChild(item);
+    };
+    add('模式', summary.mode === 'creative' ? '创造' : '生存');
+    add('种子', String(summary.seed));
+    add('游玩', formatPlayTime(summary.playTime));
+    if (summary.worldLabel) add('世界', summary.worldLabel);
+    this.saveCard.appendChild(rows);
+    this.saveCard.style.display = '';
+  }
+
   showTitle(v: boolean) {
-    this.title.style.display = v ? '' : 'none';
+    if (!v) {
+      this.director.hide(this.title, 'screen');
+      return;
+    }
+    if (this.hasEnteredGame) {
+      // 从游戏回标题：幕布盖住场景，标题在幕布后入场
+      this.hasEnteredGame = false;
+      this.director.cover(() => this.director.show(this.title, 'screen'));
+      return;
+    }
+    this.director.show(this.title, 'screen');
   }
 
   // ---------- 世界创建页（v1.7 地形生成更新） ----------
@@ -695,6 +826,7 @@ export class HUD {
     this.createSeedInput.placeholder = '留空则随机生成（可填数字或文字）';
     this.createSeedInput.maxLength = 32;
     this.createSeedInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.createSeedInput.addEventListener('input', () => this.updateCreateSummary());
     const randomBtn = this.mcButton(
       '随机',
       () => {
@@ -724,10 +856,30 @@ export class HUD {
     modeSection.appendChild(modeRow);
     panel.appendChild(modeSection);
 
+    // 摘要 + 主行动合成一个吸底栏：创建前最后确认与「创建」按钮始终在视野里，
+    // 不用滚到面板底部才能看到自己选了什么
+    const footer = h('div', 'create-footer');
+
+    // 实时摘要：把分散在各处的选择汇总成一眼可读的几格，创建前最后确认一次
+    this.createSummary = h('div', 'create-summary');
+    this.createSummary.appendChild(h('div', 'create-summary-title', '世界摘要'));
+    const grid = h('div', 'create-summary-grid');
+    for (const key of ['世界类型', '地形', '生成器', '模式', '种子']) {
+      const item = h('div', 'create-summary-item');
+      item.appendChild(h('span', 'create-summary-label', key));
+      const value = h('span', 'create-summary-value', '—');
+      item.appendChild(value);
+      this.createSummaryValues.set(key, value);
+      grid.appendChild(item);
+    }
+    this.createSummary.appendChild(grid);
+    footer.appendChild(this.createSummary);
+
     const actions = h('div', 'create-actions');
     actions.appendChild(this.mcButton('创建新的世界', () => this.submitCreateWorld(), 'mc-btn-big'));
     actions.appendChild(this.mcButton('返回', () => this.hideCreateWorld()));
-    panel.appendChild(actions);
+    footer.appendChild(actions);
+    panel.appendChild(footer);
 
     this.createScreen.appendChild(panel);
     this.createScreen.style.display = 'none';
@@ -741,13 +893,33 @@ export class HUD {
     this.createTerrainMode = this.opts.getOptions().densityTerrain ? 'density' : 'heightfield';
     const initial = versionsForCombo(this.createWorldType, this.createTerrainMode);
     this.createGeneratorVersion = initial[0]?.id ?? 'classic-v1';
-    this.updateCreateUi();
+    // 先清空种子再刷新摘要，避免摘要里残留上一次的种子
     this.createSeedInput.value = '';
-    this.createScreen.style.display = '';
+    this.updateCreateUi();
+    // 从标题屏进入：标题层退场、创建层入场，交叉成一次转场；
+    // 从暂停菜单进入：标题层早已隐藏，这里只让创建层入场（游戏画面留在背后）。
+    const fromTitle = this.title.style.display !== 'none' && this.gameHud.style.display === 'none';
+    this.createOrigin = fromTitle ? 'title' : 'game';
+    this.createOpenFlag = true;
+    if (fromTitle) {
+      this.director.swap(this.title, this.createScreen, 'panel');
+    } else {
+      this.director.show(this.createScreen, 'panel');
+    }
   }
 
   hideCreateWorld() {
-    this.createScreen.style.display = 'none';
+    this.createOpenFlag = false;
+    if (this.createOrigin === 'title') {
+      this.director.swap(this.createScreen, this.title, 'panel');
+      return;
+    }
+    this.director.hide(this.createScreen, 'panel');
+  }
+
+  /** 创建世界页是否打开（Esc 优先级链用） */
+  get createOpen() {
+    return this.createOpenFlag;
   }
 
   private setCreateWorldType(type: WorldType) {
@@ -805,6 +977,27 @@ export class HUD {
     this.createTerrainHint.textContent = flat
       ? '超平坦世界固定为平整地皮，不使用地形生成方式。'
       : (terrain?.description ?? '');
+    this.updateCreateSummary();
+  }
+
+  /** 刷新创建页摘要条：把当前所有选择汇总成一眼可读的几格 */
+  private updateCreateSummary(): void {
+    const set = (key: string, value: string) => {
+      const el = this.createSummaryValues.get(key);
+      if (el) el.textContent = value;
+    };
+    const flat = this.createWorldType === 'flat';
+    // 世界类型与地形分开表述：超平坦世界里二者含义不同，重复写「超平坦」等于没写
+    set('世界类型', flat ? '超平坦' : '默认地形');
+    const terrain = TERRAIN_MODE_OPTIONS.find((o) => o.value === this.createTerrainMode);
+    set('地形', flat ? '平整地皮（固定）' : (terrain?.label ?? this.createTerrainMode));
+    const gen = versionsForCombo(
+      flat ? 'flat' : this.createWorldType,
+      flat ? 'heightfield' : this.createTerrainMode,
+    ).find((v) => v.id === this.createGeneratorVersion);
+    set('生成器', gen ? generatorVersionLabel(gen) : this.createGeneratorVersion);
+    set('模式', this.createMode === 'creative' ? '创造' : '生存');
+    set('种子', this.createSeedInput?.value.trim() || '随机');
   }
 
   private submitCreateWorld() {
@@ -817,25 +1010,80 @@ export class HUD {
   // ---------- 加载 ----------
   private buildLoading() {
     this.loading = h('div', 'loading-screen');
-    this.loading.appendChild(h('div', 'loading-title', '生成世界中'));
+    const panel = h('div', 'loading-panel');
+    panel.appendChild(h('div', 'loading-title', '生成世界中'));
+    this.loadingSub = h('div', 'loading-sub', '');
+    panel.appendChild(this.loadingSub);
     const bar = h('div', 'loading-bar');
     this.loadingBar = h('div', 'loading-fill');
     bar.appendChild(this.loadingBar);
-    this.loading.appendChild(bar);
+    panel.appendChild(bar);
     this.loadingText = h('div', 'loading-text', '准备地形…');
-    this.loading.appendChild(this.loadingText);
+    panel.appendChild(this.loadingText);
+    // 阶段里程碑：进度推进时逐项点亮，让「在等什么」有明确答案
+    this.loadingSteps = h('div', 'loading-steps');
+    for (const step of LOADING_STEPS) {
+      const row = h('div', 'loading-step');
+      row.dataset.step = step.label;
+      row.appendChild(h('span', 'loading-step-dot', ''));
+      row.appendChild(h('span', 'loading-step-label', step.label));
+      this.loadingSteps.appendChild(row);
+    }
+    panel.appendChild(this.loadingSteps);
+    // 小贴士：等待时给一条真正有用的操作提示，而不是空转
+    this.loadingTip = h('div', 'loading-tip');
+    panel.appendChild(this.loadingTip);
+    this.loading.appendChild(panel);
     this.loading.style.display = 'none';
     this.root.appendChild(this.loading);
   }
 
   setLoading(progress: number | null, text?: string) {
     if (progress === null) {
-      this.loading.style.display = 'none';
+      this.director.hide(this.loading, 'screen');
+      this.stopTipRotation();
       return;
     }
-    this.loading.style.display = '';
+    if (this.loading.style.display === 'none') {
+      this.director.show(this.loading, 'screen');
+      this.startTipRotation();
+    }
+    const context = this.opts.getWorldContext?.() ?? '';
+    this.loadingSub.textContent = context;
+    this.loadingSub.style.display = context ? '' : 'none';
     this.loadingBar.style.width = `${Math.round(progress * 100)}%`;
     if (text) this.loadingText.textContent = text;
+    this.updateLoadingSteps(progress);
+  }
+
+  /** 进度推进时点亮已越过的里程碑 */
+  private updateLoadingSteps(progress: number): void {
+    for (const row of Array.from(this.loadingSteps.children)) {
+      const el = row as HTMLElement;
+      const step = LOADING_STEPS.find((s) => s.label === el.dataset.step);
+      if (!step) continue;
+      el.classList.toggle('done', progress >= step.at);
+    }
+  }
+
+  /** 小贴士轮播：轮播的是本作真实存在的操作提示 */
+  private startTipRotation(): void {
+    this.stopTipRotation();
+    this.showTip();
+    this.tipTimer = window.setInterval(() => this.showTip(), 4200);
+  }
+
+  private showTip(): void {
+    this.loadingTip.textContent = LOADING_TIPS[this.tipIndex % LOADING_TIPS.length];
+    this.tipIndex += 1;
+    this.director.fadeIn(this.loadingTip, 'micro');
+  }
+
+  private stopTipRotation(): void {
+    if (this.tipTimer) {
+      clearInterval(this.tipTimer);
+      this.tipTimer = 0;
+    }
   }
 
   // ---------- 游戏 HUD ----------
@@ -872,6 +1120,7 @@ export class HUD {
 
     // 顶部按钮
     const topBar = h('div', 'top-buttons');
+    this.topBarEl = topBar;
     this.soundBtn = this.iconButton('sound', '音效开关', () => this.opts.onSoundToggle());
     this.flyBtn = this.iconButton('fly', '切换飞行', () => this.opts.onFly());
     const camBtn = this.iconButton('camera', '切换视角', () => this.opts.onCamera());
@@ -938,6 +1187,7 @@ export class HUD {
 
     // 快捷栏
     const hotbarWrap = h('div', 'hotbar-wrap');
+    this.hotbarWrapEl = hotbarWrap;
     this.itemName = h('div', 'item-name');
     hotbarWrap.appendChild(this.itemName);
     const anchorRow = h('div', 'hud-anchor-row');
@@ -1008,6 +1258,10 @@ export class HUD {
 
   setPlaying(v: boolean) {
     this.gameHud.style.display = v ? '' : 'none';
+    if (!v) return;
+    this.hasEnteredGame = true;
+    // 进入世界后 HUD 各部件依次就位，避免「啪」地整块弹出
+    this.director.stagger([this.crosshair, this.topBarEl, this.statsWrap, this.xpWrap, this.hotbarWrapEl], 'micro', 70);
   }
 
   fadeHint() {

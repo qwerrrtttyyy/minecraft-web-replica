@@ -113,7 +113,7 @@ export const SUITES = [
     id: 'atmosphere',
     group: 'engine',
     cmd: 'npm run test:atmosphere',
-    label: '氛围快照：季相权重 / 湿气 / 雾 / 彩虹 / 海岸探针',
+    label: '大气模型：天空关键帧 / 雾区间 / 昼夜光比 / 月光 / 季相 / 彩虹 / 海岸探针',
   },
   { id: 'cold-wave', group: 'engine', cmd: 'npm run test:cold-wave', label: '极寒寒潮 / 事件 / 冻伤加剧' },
   { id: 'worker-pool', group: 'engine', cmd: 'npm run test:worker-pool', label: 'Worker 池退回与配置同步' },
@@ -200,12 +200,6 @@ export const SUITES = [
   { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },
   { id: 'post-fx-logic', group: 'content', cmd: 'npm run test:post-fx-logic', label: '后处理三档纯逻辑' },
   {
-    id: 'atmosphere',
-    group: 'content',
-    cmd: 'npm run test:atmosphere',
-    label: '大气模型：天空关键帧 / 雾区间 / 昼夜光比 / 月光',
-  },
-  {
     id: 'sun-shadows',
     group: 'content',
     cmd: 'npm run test:sun-shadows',
@@ -216,6 +210,12 @@ export const SUITES = [
 
   // ---- 6. 玩法系统 ----
   { id: 'feel', group: 'gameplay', cmd: 'npm run test:feel', label: '跳跃缓冲 / 挖掘裂痕' },
+  {
+    id: 'ux-flow',
+    group: 'gameplay',
+    cmd: 'npm run test:ux-flow',
+    label: 'UX 流程与动效：转场契约 / 屏幕流转 / 流程信息',
+  },
   { id: 'botany', group: 'gameplay', cmd: 'npm run test:botany', label: '植物随机刻 34 组' },
   { id: 'plant-energy', group: 'gameplay', cmd: 'npm run test:plant-energy', label: '植物内在能量 55 组' },
   { id: 'crossbreed', group: 'gameplay', cmd: 'npm run test:crossbreed', label: '杂交品系 18 项' },

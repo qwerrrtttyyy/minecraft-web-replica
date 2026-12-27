@@ -58,6 +58,13 @@ export class Sky implements System {
   sunIntensityBase = 1;
   /** 区块天空光基值（未乘天气因子）：与实体光同源，低太阳高度时一起压暗 */
   lightBase = 1;
+  /**
+   * 本帧实体光实际乘的天气变暗因子。
+   * 区块光（chunks.lightUniform）与实体光必须乘同一个数：天气快照每帧写入，
+   * 但 Sky.update 读的是上一帧那份，两边各取一份会在天气切换那一帧差出一大截
+   * （表现为「地块暗、实体亮」）。区块光侧改乘这个值，两条通道即严格同源。
+   */
+  weatherFactorUsed = 1;
   /** 太阳高度光强 0~1（正午 1、地平线 0）：云层染色与光比共用 */
   sunHeight = 1;
 
@@ -465,6 +472,8 @@ export class Sky implements System {
     // 天气变暗因子：方块光（main.ts 的 lightUniform）与本处实体光 / 云雾
     // 必须乘同一个纯函数结果，否则会出现"地块暗、实体亮"。
     const wf = this.weather ? weatherFactor(this.weather.kind, this.weather.flash) : 1;
+    // 记住这一帧实际乘的因子：区块光侧要乘同一个数（见 weatherFactorUsed 注释）
+    this.weatherFactorUsed = wf;
 
     // ---- 调色：refined 走关键帧大气模型；legacy 保留改造前的两条插值曲线（受控实验对照）----
     if (this.refined) {

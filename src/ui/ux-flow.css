@@ -1,0 +1,276 @@
+/* ============================================================================
+ * ux-flow.css —— 流程与动效精修层
+ * ----------------------------------------------------------------------------
+ * 配套 src/ui/transitions.ts：只负责「长什么样」，不碰任何 DOM 结构与交互时序。
+ * 加载顺序：styles.css → vanilla-ui.css → ui-polish.css → 本文件（最后覆盖）。
+ *
+ * 分区：
+ *   §1 幕布与转场基元
+ *   §2 加载页（世界上下文 / 阶段里程碑 / 小贴士）
+ *   §3 创建世界页（实时摘要条）
+ *   §4 标题屏（世界档案卡 / 分组标签）
+ *   §5 移动端适配
+ *   §6 减少动效偏好
+ * ============================================================================ */
+
+/* ============================================================================
+ * §1 幕布与转场基元
+ * ============================================================================ */
+
+/* 幕布：跨屏切换时盖住画面，负责切断视觉连续性（由 ScreenDirector 增删） */
+.ux-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* ============================================================================
+ * §2 加载页
+ * ============================================================================ */
+
+/* 加载内容收进一块面板：裸进度条变成「一块看得懂的等待面板」 */
+.loading-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  width: min(420px, 90vw);
+  padding: 22px 24px 18px;
+  background: linear-gradient(rgba(12, 12, 16, 0.86), rgba(10, 10, 14, 0.92));
+  border: 2px solid;
+  border-color: #6a6a6a #2a2a2a #2a2a2a #6a6a6a;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+}
+/*
+ * 内容进面板后，原来「靠 flex 父级居中」的标题与文案会改成左对齐，
+ * 进度条也会因为自带 width 而贴左——这里显式把它们摆回中间。
+ */
+.loading-panel .loading-title,
+.loading-panel .loading-sub,
+.loading-panel .loading-text {
+  text-align: center;
+}
+.loading-panel .loading-bar {
+  width: 100%;
+}
+
+/* 世界上下文：模式 · 种子 · 形态，让等待期间也有信息可读 */
+.loading-sub {
+  margin-top: -6px;
+  color: #9a9a9a;
+  font-size: 11.5px;
+  letter-spacing: 0.4px;
+  text-align: center;
+}
+
+/* 阶段里程碑：进度越过阈值即点亮，回答「现在到底在等什么」 */
+.loading-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 2px;
+}
+.loading-step {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #757575;
+  font-size: 12px;
+  letter-spacing: 0.3px;
+  transition: color 180ms ease-out;
+}
+.loading-step-dot {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  background: #333333;
+  box-shadow: inset 0 0 0 1px #555555;
+  transition:
+    background 180ms ease-out,
+    box-shadow 180ms ease-out;
+}
+.loading-step.done {
+  color: #d2d2d2;
+}
+.loading-step.done .loading-step-dot {
+  background: #7cc24e;
+  box-shadow:
+    inset 0 0 0 1px #c3eba6,
+    0 0 7px rgba(124, 194, 78, 0.55);
+}
+.loading-step-label {
+  line-height: 1.2;
+}
+
+/* 小贴士：等待时给一条真正有用的操作提示，而不是空转 */
+.loading-tip {
+  margin-top: 4px;
+  padding-top: 11px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  color: #a8bfdc;
+  font-size: 11.5px;
+  line-height: 1.6;
+  min-height: 2.6em;
+}
+
+/* ============================================================================
+ * §3 创建世界页
+ * ============================================================================ */
+
+/* 吸底栏：摘要与主行动一起钉在面板底部，滚动时始终可见 */
+.create-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 18px -22px -22px;
+  padding: 12px 22px 16px;
+  background: #16161a;
+  border-top: 2px solid #3a3a42;
+}
+.create-footer .create-summary {
+  margin-top: 0;
+}
+.create-footer .create-actions {
+  margin-top: 12px;
+}
+
+/* 实时摘要：把分散在五个分区里的选择汇总成一眼可读的几格 */
+.create-summary {
+  margin-top: 18px;
+  padding: 12px 14px;
+  background: rgba(10, 10, 14, 0.5);
+  border: 2px solid;
+  border-color: #5a5a5a #242424 #242424 #5a5a5a;
+}
+.create-summary-title {
+  margin-bottom: 9px;
+  color: #8a8a8a;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+}
+.create-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 9px 14px;
+}
+.create-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.create-summary-label {
+  color: #7c7c7c;
+  font-size: 10.5px;
+  letter-spacing: 0.5px;
+}
+.create-summary-value {
+  color: #e6e6e6;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ============================================================================
+ * §4 标题屏
+ * ============================================================================ */
+
+/* 世界档案卡：点「继续游戏」之前先说清上次玩的是什么 */
+.save-card {
+  width: 100%;
+  margin-top: 14px;
+  padding: 10px 13px;
+  background: rgba(10, 10, 14, 0.68);
+  border: 2px solid;
+  border-color: #5a5a5a #242424 #242424 #5a5a5a;
+  animation: mc-card-enter 320ms cubic-bezier(0.16, 0.84, 0.44, 1) both;
+}
+@keyframes mc-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.save-card-title {
+  margin-bottom: 7px;
+  color: #8a8a8a;
+  font-size: 10.5px;
+  letter-spacing: 1.5px;
+  text-align: left;
+}
+.save-card-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.save-card-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.save-card-label {
+  color: #7c7c7c;
+  font-size: 10.5px;
+}
+.save-card-value {
+  color: #e2e2e2;
+  font-size: 12.5px;
+}
+
+/* 分组标签：标题屏原本只有一排按钮，现在说清每组在选什么 */
+.title-field {
+  width: 100%;
+  margin-top: 15px;
+}
+.title-field-label {
+  margin-bottom: 6px;
+  color: #8a8a8a;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-align: left;
+}
+/* 分组标签已经提供了间距，行本身不再重复留白 */
+.title-field .mode-row {
+  margin-top: 0;
+}
+
+/* ============================================================================
+ * §5 移动端适配
+ * ============================================================================ */
+
+@media (max-width: 640px) {
+  .loading-panel {
+    gap: 10px;
+    padding: 18px 18px 14px;
+  }
+  .loading-tip {
+    font-size: 11px;
+  }
+  .create-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .title-field-label {
+    font-size: 10.5px;
+  }
+}
+
+/* ============================================================================
+ * §6 减少动效偏好
+ * ============================================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  .save-card {
+    animation: none;
+  }
+  .loading-step,
+  .loading-step-dot {
+    transition: none;
+  }
+}
