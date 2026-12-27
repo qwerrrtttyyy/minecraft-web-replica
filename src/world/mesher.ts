@@ -147,8 +147,17 @@ type BoxBounds = [number, number, number, number, number, number];
 const FULL_BOUNDS: BoxBounds = [0, 0, 0, 1, 1, 1];
 /** 半高板（营火 / 灯笼）：底面贴地，顶面半格 */
 const SLAB_BOUNDS: BoxBounds = [0, 0, 0, 1, 0.5, 1];
-/** 薄雪层（P4-G）：贴地表的 1/8 高薄壳；顶面在 +0.125，底面与地表齐平（被支撑方块剔除） */
-const LAYER_BOUNDS: BoxBounds = [0, 0, 0, 1, 0.125, 1];
+/** 薄雪层（P4-G，1 层基线高度；供缺字段旧配置兜底） */
+const LAYER_BASE_HEIGHT = 0.125;
+/**
+ * 薄雪层（P4-G / P5-13）：贴地薄壳，高度 = layerLevel * SNOW_LAYER.heightStep。
+ * 层级变体由 snowLayer.ts 在启动时注册（id 381..387）；8 层时高 1 = 整块高，
+ * 与碰撞的实心口径一致。bounds 高度钳到 [0,1]。
+ */
+function layerBounds(def: MeshBlockDef): BoxBounds {
+  const h = def.layerHeight > 0 ? Math.min(def.layerHeight, 1) : LAYER_BASE_HEIGHT;
+  return [0, 0, 0, 1, h, 1];
+}
 /** 细蜡烛：窄柱，半格高 */
 const CANDLE_BOUNDS: BoxBounds = [0.3125, 0, 0.3125, 0.6875, 0.5, 0.6875];
 
@@ -680,7 +689,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       const bounds = def.shape === 'slab' ? SLAB_BOUNDS : CANDLE_BOUNDS;
       emitBox(bx, by, bz, def, bounds);
     } else if (def.shape === 'layer') {
-      emitBox(bx, by, bz, def, LAYER_BOUNDS);
+      emitBox(bx, by, bz, def, layerBounds(def));
     } else {
       for (let fi = 0; fi < FACE_GEOMS.length; fi++) {
         const fg = FACE_GEOMS[fi];
@@ -789,7 +798,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
               ao,
               cornerSky,
               cornerBlock,
-              def.shape === 'layer' ? LAYER_BOUNDS : undefined,
+              def.shape === 'layer' ? layerBounds(def) : undefined,
             );
             continue;
           }
@@ -870,7 +879,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
           // 沿 u / v 的推进距离再按该轴 bounds 尺寸缩放；整立方体时 size 全为 1、
           // 偏移全为 0，公式与原来逐位一致。
           const [ox, oy, oz] = face.corners[0];
-          const bb = def.shape === 'layer' ? LAYER_BOUNDS : FULL_BOUNDS;
+          const bb = def.shape === 'layer' ? layerBounds(def) : FULL_BOUNDS;
           const sxn = bb[3] - bb[0],
             syn = bb[4] - bb[1],
             szn = bb[5] - bb[2];

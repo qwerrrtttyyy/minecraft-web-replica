@@ -82,8 +82,8 @@ describe('铜矿工艺与青铜时代 · 方块账本', () => {
   });
 
   it('mod 分配器起点顺延到 381，容量同步收缩', () => {
-    expect(MOD_BLOCK_ID_START).toBe(381);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 381 + 1);
+    expect(MOD_BLOCK_ID_START).toBe(388);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 388 + 1);
   });
 
   it('铜氧化阶段方块为可挖掘实心方块，涂蜡版同样如此', () => {

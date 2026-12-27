@@ -2025,6 +2025,8 @@ export class HUD {
     };
 
     for (const def of this.opts.registry.all()) {
+      // P5-13：雪层层级变体是内部形态，玩家手里拿到的永远是基础 snow_layer
+      if (def.hidden) continue;
       if (f && !def.label.toLowerCase().includes(f) && !def.name.includes(f)) continue;
       const stack: Stack = { kind: 'block', id: def.id };
       const count = this.opts.getCount(stack);

@@ -68,8 +68,8 @@ describe('农夫乐事 · 方块与 id 账本', () => {
       'cutting_board',
     ].map((name) => reg.byNameGet(name)?.id);
     expect(ids).toEqual(Array.from({ length: 16 }, (_, i) => 333 + i));
-    expect(MOD_BLOCK_ID_START).toBe(381);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65155);
+    expect(MOD_BLOCK_ID_START).toBe(388);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65148);
     expect(reg.all().length).toBe(344);
     expect(Math.max(...reg.all().map((b) => b.id))).toBe(380);
   });

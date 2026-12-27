@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { SoundEngine } from '../audio/sound';
-import { COMBAT, FEEL, RANGED } from '../core/tuning';
+import { COMBAT, FEEL, RANGED, SNOW_LAYER } from '../core/tuning';
 import { type BlockId, clamp, lerp, mulberry32, SEA_LEVEL, type System, WORLD_HEIGHT } from '../core/types';
 import { hashText } from '../core/village';
 import { BALL } from '../entity/basketball';
@@ -10,6 +10,7 @@ import type { Entity, EntityManager } from '../entity/entity';
 import { PlayerModel } from '../entity/models';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { Particles } from '../gfx/particles';
+import type { SnowTracks } from '../gfx/snowTracks';
 import type { Input } from '../input/input';
 import type { EventService } from '../services/events';
 import type { ExtensionRegistry } from '../services/plugins/extensions';
@@ -25,6 +26,7 @@ import {
   paintingItemName,
   raycastPaintings,
 } from '../world/paintings';
+import { isSnowLayerId, nextSnowLevelId, prevSnowLevelId, SNOW_LAYER_BASE_ID, snowLevelOf } from '../world/snowLayer';
 import type { RayHit, World } from '../world/world';
 import { BED_BLOCK } from './bedRules';
 import { BlockGuard } from './blockRules';
@@ -114,6 +116,11 @@ export class Player implements System, PhysicsBody {
   /** 上一帧准星到画的距离（与实体目标比较先后） */
   /** 画仓库（挂墙 / 取下 / 射线拾取）；未注入时与无画的世界完全一致 */
   paintings: PaintingStore | null = null;
+  /**
+   * P5-13 踩踏留痕渲染层（短时贴花环形池）；未注入时跳过视觉痕迹，
+   * 雪声与雪雾粒子仍照常触发。
+   */
+  snowTracks: SnowTracks | null = null;
   /**
    * 联机访客注入（v6）：返回准星下的**远端**目标（生物 netId + 位置）。
    * 命中时本地不做伤害结算，改为经 `onRemoteAttack` 上报宿主仲裁。
@@ -627,10 +634,17 @@ export class Player implements System, PhysicsBody {
       this.stepAcc += hSpeed * dt;
       if (this.stepAcc > 2.3) {
         this.stepAcc = 0;
-        const under = this.registry.get(
-          this.world.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y - 0.05), Math.floor(this.pos.z)),
+        const underId = this.world.getBlock(
+          Math.floor(this.pos.x),
+          Math.floor(this.pos.y - 0.05),
+          Math.floor(this.pos.z),
         );
+        const under = this.registry.get(underId);
         this.sound.step(under.sound);
+        // P5-13：踩踏雪面 —— 雪声增益 + 确定性雪雾 + 短时脚印贴花
+        if (isSnowLayerId(underId)) {
+          this.snowStepFeedback(underId, Math.floor(this.pos.y - 0.05));
+        }
       }
     }
     // 硬着陆（速度 < -8）保留既有通道，增益随冲击增强；轻着陆只出尘土
@@ -765,6 +779,8 @@ export class Player implements System, PhysicsBody {
         this.events.emit('player:move', { position: { x: this.pos.x, y: this.pos.y, z: this.pos.z } });
       }
     }
+    // P5-13：贴花老化（纯表现，不进存档）
+    this.snowTracks?.update(dt);
   }
 
   // ---------- 挖掘 ----------
@@ -928,6 +944,21 @@ export class Player implements System, PhysicsBody {
     this.swing();
     if (def.name === 'tnt') {
       this.igniteTnt(hit.x, hit.y, hit.z);
+      return;
+    }
+    // P5-13：雪层层级 >1 时破坏只削掉最上层，并掉 1 个基础薄雪（按层回收雪量）。
+    // 1 层走下方通用破坏路径（直接清空 + 原掉落表）。
+    if (isSnowLayerId(def.id) && snowLevelOf(def.id) > 1) {
+      const level = snowLevelOf(def.id);
+      this.swing();
+      this.world.setBlock(hit.x, hit.y, hit.z, prevSnowLevelId(def.id));
+      this.events.emit('block:break', { x: hit.x, y: hit.y, z: hit.z, block: def.id });
+      const color = this.atlas.avgColor(def.tiles.side);
+      this.particles.burst(hit.x + 0.5, hit.y + level * SNOW_LAYER.heightStep * 0.5, hit.z + 0.5, color, 12, 0.35, 2.4);
+      this.sound.dig(def.sound, def.hardness);
+      if (this.mineHarvest) {
+        this.collectDrops({ ...def, drops: [{ name: 'snow_layer', count: 1 }] }, hit.x, hit.y, hit.z);
+      }
       return;
     }
     // 破坏前结算蓄能产物（花蜜 / 额外种子 / 浆果）
@@ -1406,6 +1437,11 @@ export class Player implements System, PhysicsBody {
   private placeBlockDef(def: BlockDefinition, stack: Stack): boolean {
     const hit = this.target;
     if (!hit) return false;
+    // P5-13：手持基础薄雪、准星命中已有雪层 → 同格升层（不额外占用上方一格）。
+    // 已满 8 层时不拦截：回退通用路径，把新的一层放到整块上方（仍消耗物品）。
+    if (def.id === SNOW_LAYER_BASE_ID && isSnowLayerId(hit.block) && nextSnowLevelId(hit.block) !== null) {
+      return this.stackSnowLayer(hit.x, hit.y, hit.z, hit.block, stack);
+    }
     const x = hit.x + hit.nx;
     const y = hit.y + hit.ny;
     const z = hit.z + hit.nz;
@@ -1428,6 +1464,36 @@ export class Player implements System, PhysicsBody {
     this.falling?.triggerColumn(x, y, z);
     this.sound.place(def.sound);
     this.swing();
+    return true;
+  }
+
+  /**
+   * P5-13 雪层升级：把当前格升到下一层 id（借 world.edits 自动持久化）。
+   * 满层返回 false；7→8 时若玩家 AABB 与新实心几何相交则拒绝（防自嵌）。
+   */
+  private stackSnowLayer(x: number, y: number, z: number, currentId: BlockId, stack: Stack): boolean {
+    const nextId = nextSnowLevelId(currentId);
+    if (nextId === null) return false;
+    const nextDef = this.registry.get(nextId);
+    if (nextDef.solid && boxIntersectsBlock(this.pos, this.width, this.height, x, y, z)) return false;
+    if (this.survival.isSurvival && !this.survival.consume(stack, 1)) return false;
+    this.world.setBlock(x, y, z, nextId);
+    this.events.emit('block:place', { x, y, z, block: nextId });
+    this.falling?.triggerColumn(x, y, z);
+    this.sound.place('cloth');
+    this.swing();
+    // 升层反馈：少量确定性雪雾（粒子数随层级略增），无贴花
+    const lv = snowLevelOf(nextId);
+    this.particles.burst(
+      x + 0.5,
+      y + lv * SNOW_LAYER.heightStep + 0.06,
+      z + 0.5,
+      [0.92, 0.95, 1],
+      Math.max(2, Math.round(SNOW_LAYER.mistCount / 2)),
+      SNOW_LAYER.mistSpread,
+      SNOW_LAYER.mistSpeed,
+      SNOW_LAYER.mistLife,
+    );
     return true;
   }
 
@@ -1703,6 +1769,31 @@ export class Player implements System, PhysicsBody {
     this.particles.burst(this.pos.x, this.pos.y + 0.05, this.pos.z, DUST_COLOR, n, 0.4, 1.6, 0.3);
     this.landDip = Math.min(LAND_DIP_MAX, Math.max(0, impact) * LAND_DIP_SCALE);
     if (this.viewBob) this.shake(Math.min(0.1, Math.max(0.03, impact * 0.006)));
+    // P5-13：落在雪面上追加雪声 / 雪雾 / 贴花（尘土仍保留，落地手感不变）
+    const underId = this.world.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y - 0.05), Math.floor(this.pos.z));
+    if (isSnowLayerId(underId)) this.snowStepFeedback(underId, Math.floor(this.pos.y - 0.05));
+  }
+
+  /**
+   * P5-13 踩踏雪面反馈：雪声增益 + 确定性雪雾（mulberry32 固定流散布）+ 短时脚印贴花。
+   * 全部数值集中在 SNOW_LAYER（stepGain / mist* / track*）。
+   */
+  private snowStepFeedback(underId: BlockId, surfaceCellY: number): void {
+    const s = SNOW_LAYER;
+    const level = snowLevelOf(underId);
+    const topY = surfaceCellY + level * s.heightStep;
+    this.sound.step('cloth', s.stepGain);
+    this.particles.burst(
+      this.pos.x,
+      topY + 0.06,
+      this.pos.z,
+      [0.9, 0.94, 1],
+      s.mistCount,
+      s.mistSpread,
+      s.mistSpeed,
+      s.mistLife,
+    );
+    this.snowTracks?.add(this.pos.x, topY, this.pos.z, this.yaw);
   }
 
   // ---------- 相机 ----------

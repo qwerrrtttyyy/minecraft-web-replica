@@ -6609,8 +6609,9 @@ export class TextureAtlas {
       // 细柱：窄盒，略微下移让整体居中
       drawIsoBox(ctx, top, side, 0.375, 0.375, 0.5, cx, y0 + u * 0.5, u);
     } else if (def.shape === 'layer') {
-      // 薄雪层：贴地的 1/8 高薄片，图标直接画在地平线上
-      drawIsoBox(ctx, top, side, 1, 1, 0.125, cx, y0 + u * 0.875, u);
+      // 薄雪层（P5-13）：高度随层级放大，图标按地平线对齐（8 层 = 满格）。
+      const lh = Math.min((def.layerLevel ?? 1) * 0.125, 1);
+      drawIsoBox(ctx, top, side, 1, 1, lh, cx, y0 + u * (1 - lh), u);
     } else {
       drawIsoBox(ctx, top, side, 1, 1, 1, cx, y0, u);
     }
@@ -6717,7 +6718,7 @@ export class TextureAtlas {
         def.shape === 'slab'
           ? [0, 0, 0, 1, 0.5, 1]
           : def.shape === 'layer'
-            ? [0, 0, 0, 1, 0.125, 1]
+            ? [0, 0, 0, 1, Math.min((def.layerLevel ?? 1) * 0.125, 1), 1]
             : [0.3125, 0, 0.3125, 0.6875, 0.5, 0.6875];
       const ctr = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
       for (const face of FACES) {

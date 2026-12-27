@@ -45,7 +45,7 @@ describe('村民职业与工作站 · 职业表与方块账本', () => {
     // 绘画台收尾于 358：新段紧接其后，账本同步顺延
     expect(reg.byNameGet('painting_table')?.id).toBe(358);
     expect(reg.all().length).toBe(344);
-    expect(MOD_BLOCK_ID_START).toBe(381);
+    expect(MOD_BLOCK_ID_START).toBe(388);
   });
 
   it('铁砧 / 熏肉炉带炉火余温，其余工作站不发光', () => {

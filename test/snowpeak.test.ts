@@ -78,7 +78,7 @@ describe('snowpeak', () => {
     // == 2) 预算账本 ==
     ok(
       '新内置方块后 mod 分配器起点后移到 381（含薄雪层 380、动态海洋段、箱子与附魔台 / 铁砧）',
-      MOD_BLOCK_ID_START === 381,
+      MOD_BLOCK_ID_START === 388,
       `${MOD_BLOCK_ID_START}`,
     );
     ok('内置最大 id 为 380（薄雪层末位追加）', Math.max(...reg.all().map((d) => d.id)) === 380);

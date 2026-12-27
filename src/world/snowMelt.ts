@@ -1,6 +1,7 @@
 import { SNOW_MELT } from '../core/tuning';
 import { CHUNK_SIZE, clamp, type System, type Vec3Like, WORLD_HEIGHT } from '../core/types';
-import { AIR, type BlockRegistry } from './blocks';
+import type { BlockRegistry } from './blocks';
+import { isSnowLayerId, prevSnowLevelId } from './snowLayer';
 import type { Chunk, World } from './world';
 
 /**
@@ -186,8 +187,10 @@ export class SnowMeltSystem implements System {
       const baseZ = chunk.cz * CHUNK_SIZE;
       // 线性扫描：idx = (y*CS + lz)*CS + lx，Snow 层只占 1/8 高、数量稀疏，整段读 Uint16 足够快。
       // 走 blockIdAt 访问器（storage-access 守卫禁止裸缓冲）。
+      // P5-13：层级堆叠后一个格子可能是家族里任意一层，按「最上层先退」逐层降级而非直接清空。
       for (let i = 0; i < CHUNK_CELLS; i++) {
-        if (chunk.blockIdAt(i) !== this.layerId) continue;
+        const cellId = chunk.blockIdAt(i);
+        if (!isSnowLayerId(cellId)) continue;
         // 两个预算任一耗尽即收拍：候选计数只统计「本拍真的看过」的薄雪
         if (this.stats.evaluated >= SNOW_MELT.maxEvalPerTick || this.stats.melted >= SNOW_MELT.maxMeltsPerTick) {
           return;
@@ -207,7 +210,8 @@ export class SnowMeltSystem implements System {
         this.stats.evaluated++;
         if (chance <= 0) continue;
         if (snowMeltHash(this.seed, wx, y, wz, this.tickIndex) < chance) {
-          if (this.world.setBlock(wx, y, wz, AIR, false)) this.stats.melted++;
+          // 逐层退降：满 8 层先退到 7 层……1 层时 prev = AIR（彻底融化）。
+          if (this.world.setBlock(wx, y, wz, prevSnowLevelId(cellId), false)) this.stats.melted++;
         }
       }
     }

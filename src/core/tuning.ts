@@ -806,6 +806,30 @@ export const WARMTH = {
 } as const;
 
 /**
+ * 薄雪多层堆叠 + 踩踏反馈数值中心（P5-13）：
+ * - heightStep / maxLayers：每层高度 1/8、上限 8 层（8 层 = 整块高，碰撞按实心处理）；
+ * - stepGain / mist*：踩踏雪面的雪声增益与雪雾粒子（数量 / 散布 / 速度 / 寿命）；
+ * - track*：短时雪面贴花的存续秒数、池容量、尺寸与透明度。
+ *
+ * 贴花是纯表现层（环形池 + 单次 draw call），不进存档、不改 Chunk 主存储，
+ * 淡化到 0 后槽位循环复用，即「随 tick 恢复」。
+ */
+export const SNOW_LAYER = {
+  heightStep: 0.125,
+  maxLayers: 8,
+  stepGain: 0.12,
+  mistCount: 6,
+  mistSpread: 0.34,
+  mistSpeed: 1.35,
+  mistLife: 0.5,
+  trackLife: 8,
+  trackPool: 96,
+  trackLength: 0.3,
+  trackWidth: 0.17,
+  trackAlpha: 0.55,
+} as const;
+
+/**
  * 薄雪层融化数值中心（P5-12b）：
  * - tempThreshold：群系温度（0~1）高于该值才可能融化，对齐原版 0.15 量级；
  * - minSkyLight：天空光（0~15）低于该值视为地下 / 浓阴，不融化（避免误杀阴影处薄雪）；

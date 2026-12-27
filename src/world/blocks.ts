@@ -84,6 +84,13 @@ export interface BlockDefinition {
    * 缺省 false（透明但会衰减 1 级，如树叶 / 玻璃）。
    */
   lightPass?: boolean;
+  /**
+   * 雪层层级（1..8，仅 snow_layer 家族，P5-13）。缺省 = 1 层。
+   * 渲染几何高度 = layerLevel * SNOW_LAYER.heightStep；8 层 = 整块高，碰撞按实心。
+   */
+  layerLevel?: number;
+  /** 内部变体：从创造面板 / 选择器隐藏（层级变体不直接发给玩家） */
+  hidden?: boolean;
 }
 
 /**
@@ -114,16 +121,17 @@ export const AIR: BlockId = 0;
  * （`wet_sand` 365 … `seashell` 376；原清单 `driftwood` 已在热带风光段注册，跳过，由 `seashell` 补齐），
  * 377 为「基础体验还原工程」的箱子 `chest`，378~379 为「附魔台与铁砧」的
  * `enchanting_table` / `anvil` ——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 380（容量 65156）；P4-G 薄雪层占 380 后再次顺延到 381（容量 65155）。
+ * 因此 mod 起点顺延到 380（容量 65156）；P4-G 薄雪层占 380、P5-13 雪层家族变体占
+ * 381~387（层级编码进 id，见 src/world/snowLayer.ts），最终顺延到 388（容量 65148）。
  */
-export const MOD_BLOCK_ID_START = 381;
+export const MOD_BLOCK_ID_START = 388;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（381~65535，共 65155 个） */
+/** mod 方块槽位总数（388~65535，共 65148 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -1770,9 +1778,11 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     },
   );
 
-  // ---- 薄雪层（P4-G，id 380 末位追加；mod 起点随后顺延到 381）----
+  // ---- 薄雪层（P4-G，id 380 末位追加；P5-13 变体占 381..387，mod 起点顺延到 388）----
   // 原版雪片层的地表薄覆盖：几何是贴在地表上的 1/8 高开口薄壳（LAYER_BOUNDS），
   // 非实心、不参与碰撞（避免整格抬升玩家），不遮光；失支撑随 FallingSystem 连带掉落。
+  // P5-13 多层堆叠：2..8 层的变体由 src/world/snowLayer.ts 的 registerSnowLayerVariants
+  // 在启动时末位追加（显式 id 381..387，层级编码进 id），随后 mod 起点顺延到 388。
   reg.register({
     id: 380,
     name: 'snow_layer',
@@ -1787,6 +1797,7 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     hardness: 0.2,
     sound: 'cloth',
     lightPass: true,
+    layerLevel: 1,
     tiles: { top: 'snow_layer', bottom: 'snow_layer', side: 'snow_layer' },
     drops: [{ name: 'self' }],
   });

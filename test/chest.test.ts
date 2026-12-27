@@ -34,8 +34,8 @@ describe('箱子方块与账本', () => {
     expect(chest?.sound).toBe('wood');
     expect(reg.all().length).toBe(344);
     expect(Math.max(...reg.all().map((b) => b.id))).toBe(380);
-    expect(MOD_BLOCK_ID_START).toBe(381);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 381 + 1);
+    expect(MOD_BLOCK_ID_START).toBe(388);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 388 + 1);
     expect(MAX_BLOCK_ID).toBe(65535);
   });
 

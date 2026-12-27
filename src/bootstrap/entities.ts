@@ -48,6 +48,7 @@ import { FallingSystem } from '../entity/falling';
 import { buildBasketball } from '../entity/models';
 import { ArrowManager } from '../entity/projectile';
 import type { PrimedTnt } from '../entity/tnt';
+import { SnowTracks } from '../gfx/snowTracks';
 import { mobXp } from '../player/experience';
 import { boxIntersectsBlock } from '../player/physics';
 import { Player } from '../player/player';
@@ -185,6 +186,8 @@ export function buildEntities(
     isMobile,
   );
   player.paintings = paintings;
+  // P5-13：踩踏留痕贴花渲染层（纯表现，不进存档）
+  player.snowTracks = new SnowTracks(engine.scene);
   // P5-5：格挡扣盾牌耐久 / 读「横扫之刃」附魔等级，与 core:tools / 附魔台共用状态实例
   player.equipment = toolEquipment;
   player.enchanting = enchanting;
