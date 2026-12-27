@@ -1,0 +1,40 @@
+name: prepare-browser-env
+description: 安装 Xvfb / Mesa 软件渲染与可用的 Chrome，并把 CHROME_PATH 写入 GITHUB_ENV（verify / showcase 共用）。
+
+inputs:
+  extra-packages:
+    description: 额外安装的 apt 包（空格分隔），例如中文字体 / ffmpeg
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: 安装 Xvfb / Mesa 软件渲染
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y xvfb libgl1-mesa-dri mesa-utils ${{ inputs.extra-packages }}
+    # Ubuntu 官方源的 chromium 是 snap 过渡包（2:1snap1-*），在 runner 上能否启动全看运气：
+    # puppeteer 会卡在「等待 WS endpoint URL」直到 30s 超时（曾导致主分支连续挂）。
+    # 因此按优先级取用稳定来源：镜像自带 google-chrome > Chrome for Testing > 兜底 apt。
+    - name: 准备可用的 Chromium
+      shell: bash
+      run: |
+        set -e
+        CHROME_BIN=""
+        if command -v google-chrome >/dev/null 2>&1; then
+          CHROME_BIN="$(command -v google-chrome)"
+          echo "使用镜像自带 google-chrome：$CHROME_BIN"
+        else
+          echo "镜像无 google-chrome，安装 Chrome for Testing"
+          npx --yes @puppeteer/browsers install chrome@stable --path "$HOME/.cache/pptr-browsers"
+          CHROME_BIN="$(find "$HOME/.cache/pptr-browsers" -type f -name chrome | head -1)"
+        fi
+        if [ -z "$CHROME_BIN" ] || [ ! -x "$CHROME_BIN" ]; then
+          echo "前述来源不可用，兜底安装 apt chromium-browser（可能仍失败）" >&2
+          sudo apt-get update && sudo apt-get install -y chromium-browser
+          CHROME_BIN=/usr/bin/chromium
+        fi
+        echo "CHROME_PATH=$CHROME_BIN" >> "$GITHUB_ENV"
+        "$CHROME_BIN" --version

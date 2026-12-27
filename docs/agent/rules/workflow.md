@@ -53,8 +53,9 @@ bump 版本号漏改断言）。
 **级别**：MUST
 
 新增纯逻辑测试直接写 `test/<name>.test.ts`（Vitest 自动收集），并在
-`scripts/test-suites.mjs` 登记，同时确认 `package.json` 的 `verify` / `verify:node`
-链包含它。`npm run verify:check` 与 `npm run check:ci` 会机械校验清单与 CI 工作流的
+`scripts/test-suites.mjs` 登记；`verify` / `verify:node` 与 CI 都直接读取该清单，
+登记即自动挂链，不要再往 `package.json` 或 workflow 里复制命令链。
+`npm run verify:check` 与 `npm run check:ci` 会机械校验清单与 CI 工作流的
 一致性——未登记的套件视为孤儿测试。
 
 ### WF-006 · 变更范围最小化
