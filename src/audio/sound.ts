@@ -188,6 +188,16 @@ export class SoundEngine {
     this.applyMusic();
   }
 
+  /** 切后台时挂起音频；回到前台且音频开启时尝试恢复。未解锁音频时保持 no-op。 */
+  setBackgrounded(hidden: boolean): void {
+    if (!this.ctx) return;
+    if (hidden) {
+      void this.ctx.suspend().catch(() => {});
+      return;
+    }
+    if (this.enabled) void this.ctx.resume().catch(() => {});
+  }
+
   /** 背景音乐开关 */
   setMusicEnabled(v: boolean) {
     this.musicEnabled = v;

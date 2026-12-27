@@ -50,6 +50,8 @@ export class TouchControls {
         </button>
       </div>`;
     uiRoot.appendChild(this.root);
+    this.root.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.root.addEventListener('dragstart', (e) => e.preventDefault());
     this.knob = this.root.querySelector('.joy-knob')!;
     const joyZone = this.root.querySelector('.joy-zone') as HTMLElement;
 
@@ -77,6 +79,7 @@ export class TouchControls {
     };
     joyZone.addEventListener('pointerup', joyEnd);
     joyZone.addEventListener('pointercancel', joyEnd);
+    joyZone.addEventListener('lostpointercapture', joyEnd);
 
     // 动作按钮
     const bindHold = (role: string, key: 'jump' | 'sneak' | 'break' | 'place' | 'block') => {
@@ -105,6 +108,7 @@ export class TouchControls {
       };
       el.addEventListener('pointerup', up);
       el.addEventListener('pointercancel', up);
+      el.addEventListener('lostpointercapture', up);
     };
     bindHold('jump', 'jump');
     bindHold('sneak', 'sneak');
@@ -159,6 +163,7 @@ export class TouchControls {
     };
     canvas.addEventListener('pointerup', lookEnd);
     canvas.addEventListener('pointercancel', lookEnd);
+    canvas.addEventListener('lostpointercapture', lookEnd);
   }
 
   private scheduleLook() {
