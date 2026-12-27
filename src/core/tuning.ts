@@ -827,6 +827,8 @@ export const SNOW_LAYER = {
   trackLength: 0.3,
   trackWidth: 0.17,
   trackAlpha: 0.55,
+  /** P5-15：被动生物每累计这么多米位移踩实一次脚下雪层（每帧写库会放大联机广播量） */
+  mobTrampleStep: 1.6,
 } as const;
 
 /**

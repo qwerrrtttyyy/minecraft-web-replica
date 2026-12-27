@@ -27,6 +27,7 @@ import {
   raycastPaintings,
 } from '../world/paintings';
 import { isSnowLayerId, nextSnowLevelId, prevSnowLevelId, SNOW_LAYER_BASE_ID, snowLevelOf } from '../world/snowLayer';
+import { trampleSnowAt } from '../world/snowTrample';
 import type { RayHit, World } from '../world/world';
 import { BED_BLOCK } from './bedRules';
 import { BlockGuard } from './blockRules';
@@ -1782,6 +1783,8 @@ export class Player implements System, PhysicsBody {
     const s = SNOW_LAYER;
     const level = snowLevelOf(underId);
     const topY = surfaceCellY + level * s.heightStep;
+    // P5-15 踩踏形变：脚下雪层层级 -1（几何凹陷），与贴花 / 雪雾同时发生；环境口径不入库
+    trampleSnowAt(this.world, Math.floor(this.pos.x), surfaceCellY, Math.floor(this.pos.z));
     this.sound.step('cloth', s.stepGain);
     this.particles.burst(
       this.pos.x,

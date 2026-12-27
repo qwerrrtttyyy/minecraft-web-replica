@@ -471,6 +471,15 @@ randomSelector(Wander, EatGrass)]」，速度沿用 `core/tuning.ts`；走停与
 > hash 与基线一致。新增 `src/world/snowLayer.ts`、`src/gfx/snowTrackState.ts` / `snowTracks.ts`、
 > `test/snow-stack.test.ts`。
 
+#### P5-15 · 雪层踩踏形变（真实凹陷）
+
+> vanilla-max 续批：踩过雪面会让它真实凹陷——层级 -1（8→7→…→1→空气），复用 `prevSnowLevelId`
+> 换 id，不需要 per-cell 高度状态，也不动 Chunk 主存储 / 网格带宽。触发点与贴花同处：玩家踏步
+> （既有 2.3m 步距）与落地；被动陆生生物按位移累积每 1.6m 踩实一次（`SNOW_LAYER.mobTrampleStep`），
+> 敌对 / 水生 / 飞行单位不参与。写库走环境通道（record=false），与融化 / 贴花同口径：不进玩家
+> 编辑差分、不入存档，重载后由生成器复原（原版会保留，本分支明确取舍）。新增
+> `src/world/snowTrample.ts`、`test/snow-trample.test.ts`（逐级降层 / 非雪不动 / 差分口径三项）。
+
 ### 性能账本
 
 > 口径：以下为各阶段提交记录的实测值，P6 末次采集见下。bench p95 在 SwiftShader 软件渲染下跨采集波动较大，
