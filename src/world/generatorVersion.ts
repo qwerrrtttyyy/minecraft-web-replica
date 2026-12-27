@@ -166,6 +166,14 @@ export function stableGeneratorVersions(): readonly GeneratorVersion[] {
   return GENERATOR_VERSIONS.filter((v) => v.stable);
 }
 
+/**
+ * 按 (worldType, terrainMode) 组合取所有注册版本（稳定 + 实验）。
+ * 创建页选择时按当前组合过滤，保证用户只能看到与当前世界类型 / 地形方式兼容的版本。
+ */
+export function versionsForCombo(worldType: WorldType, terrainMode: TerrainMode): readonly GeneratorVersion[] {
+  return GENERATOR_VERSIONS.filter((v) => v.worldType === worldType && v.terrainMode === terrainMode);
+}
+
 /** 带版本号的完整名称，如「经典高度场 1.0」 */
 export function generatorVersionLabel(v: GeneratorVersion): string {
   return `${v.label} ${v.version}`;

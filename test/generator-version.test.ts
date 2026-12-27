@@ -13,6 +13,7 @@ import {
   isGeneratorVersionId,
   resolveGeneratorVersion,
   stableGeneratorVersions,
+  versionsForCombo,
 } from '../src/world/generatorVersion';
 
 describe('generatorVersion 注册表', () => {
@@ -47,6 +48,24 @@ describe('generatorVersion 注册表', () => {
     expect(isGeneratorVersionId(123)).toBe(false);
     expect(generatorVersionById('density-v1').family).toBe('density');
     expect(generatorVersionLabel(generatorVersionById('classic-v1'))).toBe('经典高度场 1.0');
+  });
+
+  it('versionsForCombo 按组合过滤（稳定 + 实验版）', () => {
+    // default|heightfield 有 classic-v1 / classic-v2-continents / classic-v3-islands
+    const hf = versionsForCombo('default', 'heightfield');
+    expect(hf.map((v) => v.id)).toEqual(
+      expect.arrayContaining(['classic-v1', 'classic-v2-continents', 'classic-v3-islands']),
+    );
+    expect(hf.every((v) => v.worldType === 'default' && v.terrainMode === 'heightfield')).toBe(true);
+
+    // default|density 有 density-v1 / density-v2-caves
+    const df = versionsForCombo('default', 'density');
+    expect(df.map((v) => v.id)).toEqual(expect.arrayContaining(['density-v1', 'density-v2-caves']));
+    expect(df.every((v) => v.worldType === 'default' && v.terrainMode === 'density')).toBe(true);
+
+    // flat 组合只有 flat-v1
+    const flat = versionsForCombo('flat', 'heightfield');
+    expect(flat.map((v) => v.id)).toEqual(['flat-v1']);
   });
 });
 

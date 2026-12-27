@@ -29,7 +29,7 @@
 
 **简体中文** | [English](README_EN.md)
 
-一个架构清晰、依赖极轻的前端 Minecraft 基础复刻。运行时唯一依赖为 **three.js**（渲染），
+一个架构清晰、依赖极轻的前端 Minecraft 基础复刻。运行时主要依赖为 **three.js**（渲染，内联）与 **qr-creator**（按需动态加载，用于房间码二维码），
 其余全部手写：体素世界、区块流式加载、带 AO 的网格生成、程序化像素纹理、昼夜天空、
 物理碰撞、实体 AI、触控适配、存档与扩展 API。构建产物是**单个自包含 HTML**，
 离线、无外部资源、`file://` 双击即可运行；所有纹理均为代码逐像素绘制，不含任何原版资源。
@@ -121,7 +121,9 @@ npm run verify:list   # 打印当前清单（唯一权威顺序）
 玩法与内容专项回归（均在 `npm run verify` 链中，详情见 [docs/TESTING.md](docs/TESTING.md)）：
 `test:wind` / `test:bee` / `test:ocean` / `test:tide` / `test:current` / `test:islands` /
 `test:wasteland` / `test:desert` / `test:desert-perf` / `test:farmers-delight` /
-`test:painting` / `test:profession` / `test:experience` / `test:enchanting` / `test:chest` / `test:structure-loot` / `test:fishing`。
+`test:painting` / `test:profession` / `test:experience` / `test:enchanting` / `test:chest` /
+`test:structure-loot` / `test:fishing` / `test:atmosphere`（天空 / 雾 / 光比纯模型）/
+`test:sun-shadows`（高度场光线追踪太阳阴影）。
 
 完整测试矩阵、各测试组职责与断言数见 [docs/TESTING.md](docs/TESTING.md)。
 

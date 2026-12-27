@@ -10,11 +10,13 @@
 import { DESERT_BIOMES } from '../core/desertTuning';
 import { GEO } from '../core/tuning';
 import { FlowerParticles } from '../gfx/flowerParticles';
+import { LeafParticles } from '../gfx/leafParticles';
 import { PaintingIcons } from '../gfx/paintingIcons';
 import { PaintingRenderer } from '../gfx/paintingRenderer';
 import type { DamageKind } from '../services/plugins/extensions';
 import { altitudeColdPenalty } from '../world/altitude';
 import { AriditySystem } from '../world/aridity';
+import { AtmosphereSystem } from '../world/atmosphereSystem';
 import { AIR } from '../world/blocks';
 import { Botany } from '../world/botany';
 import { ColdSystem, environmentPenalty } from '../world/cold';
@@ -56,8 +58,12 @@ export interface SystemParts {
   sandStorm: SandStormSystem;
   geology: GeologySystem;
   wind: WindSystem;
+  /** 氛围快照系统（感官沉浸层）：季相 / 湿气 / 雾 / 彩虹 / 声景 / BGM 的唯一真源 */
+  atmosphere: AtmosphereSystem;
   botany: Botany;
   flowerParticles: FlowerParticles;
+  /** 秋风落叶粒子（只在秋相权重 > 0.05 时活跃） */
+  leafParticles: LeafParticles;
   paintingRenderer: PaintingRenderer;
   paintingIcons: PaintingIcons;
   geoQueue: GeoWriteQueue;
@@ -278,6 +284,24 @@ export function buildSystems(
     season: (day) => seasonAt(day),
   });
 
+  // 氛围系统（感官沉浸层）：把历法 / 天候 / 风 / 潮汐 / 日照 / 局部空间汇总为只读快照
+  const atmosphere = new AtmosphereSystem({
+    seed,
+    getTime: () => ({ dayCount: skyDayCount(), dayTime: sky.dayTime, daylight: skyDaylight() }),
+    getWeather: () => weather.current,
+    getWind: () => wind.current,
+    getFocus: () => playerPos(),
+    seasonsEnabled: () => weather.enabled,
+    probe: {
+      biomeAt: (x, z) => generator.biomeAt?.(x, z) ?? 'plains',
+      temperatureAt: (x, z) => generator.columnInfo?.(x, z)?.temperature ?? 0.5,
+      surfaceHeightAt: (x, z) => generator.surfaceHeight(x, z),
+      sheltered: () => isSheltered(),
+      inWater: () => inWaterAt(),
+      underwater: () => player.eyeInWater,
+    },
+  });
+
   const botany = new Botany(world, registry, seed, events, { isMobile: base.isMobile });
   player.setBotany(botany);
   for (const rule of DESERT_PLANT_RULES) botany.registerRule(rule);
@@ -297,6 +321,29 @@ export function buildSystems(
         return { y, color: base.atlas.avgColor(registry.get(id).tiles.side) };
       }
       return null;
+    },
+  });
+
+  // 秋风落叶粒子：探针只找季相阔叶树（oak_leaves / birch_leaves），不依赖生态逻辑
+  const seasonalLeafIds = new Set<number>();
+  for (const name of ['oak_leaves', 'birch_leaves']) {
+    const def = registry.byNameGet(name);
+    if (def) seasonalLeafIds.add(def.id);
+  }
+  const leafParticles = new LeafParticles({
+    scene: base.engine.scene,
+    capacity: base.isMobile ? 60 : 140,
+    isMobile: base.isMobile,
+    probe: (x, z) => {
+      const floorY = world.surfaceHeight(x, z);
+      let canopyY = -1;
+      for (let dy = 1; dy <= 14; dy++) {
+        const y = floorY + dy;
+        if (y >= 255) break;
+        if (seasonalLeafIds.has(world.getBlock(x, y, z))) canopyY = y;
+      }
+      if (canopyY < 0) return null;
+      return { y: canopyY, floorY };
     },
   });
 
@@ -333,8 +380,10 @@ export function buildSystems(
     sandStorm,
     geology,
     wind,
+    atmosphere,
     botany,
     flowerParticles,
+    leafParticles,
     paintingRenderer,
     paintingIcons,
     geoQueue,

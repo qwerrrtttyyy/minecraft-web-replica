@@ -56,9 +56,8 @@ export function createLogsPanel(log: LogService): { root: HTMLElement; refresh: 
   copyBtn.className = 'logs-btn';
   copyBtn.textContent = '复制';
   copyBtn.onclick = () => {
-    const text = visibleEntries()
-      .map((e) => `#${e.seq} [${LEVEL_LABEL[e.level]}] ${e.scope}: ${e.message}`)
-      .join('\n');
+    // 复制包含绝对时间 / 级别 / 作用域 / detail 的可读文本，便于直接贴进问题反馈
+    const text = log.exportText(visibleEntries());
     void navigator.clipboard?.writeText(text).catch(() => {});
   };
 
@@ -77,6 +76,8 @@ export function createLogsPanel(log: LogService): { root: HTMLElement; refresh: 
   const colorOf = (level: LogEntry['level']): string =>
     level === 'error' ? '#ff7b72' : level === 'warn' ? '#f2cc60' : level === 'debug' ? '#8b949e' : '#d7e0ea';
 
+  const timeOf = (e: LogEntry): string => new Date(e.wallTime || e.time).toLocaleTimeString('zh-CN', { hour12: false });
+
   const visibleEntries = (): readonly LogEntry[] =>
     log
       .entries()
@@ -93,7 +94,7 @@ export function createLogsPanel(log: LogService): { root: HTMLElement; refresh: 
       ...rows.map((e) => {
         const row = document.createElement('div');
         row.style.color = colorOf(e.level);
-        row.textContent = `#${e.seq} [${LEVEL_LABEL[e.level]}] ${e.scope}: ${e.message}`;
+        row.textContent = `${timeOf(e)} #${e.seq} [${LEVEL_LABEL[e.level]}] ${e.scope}: ${e.message}`;
         return row;
       }),
     );

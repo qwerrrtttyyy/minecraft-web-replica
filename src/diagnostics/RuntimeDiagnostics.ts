@@ -64,6 +64,12 @@ export interface DiagnosticSnapshot {
   survival: { health: number; hunger: number; breath: number; dead: boolean } | null;
   entities: number;
   save: { dirty: boolean; lastOkAt: number };
+  /** 观测层错误库快照（可选，旧快照不含此字段时跳过相关检查） */
+  errors?: {
+    unique: number;
+    total: number;
+    lastMessage?: string;
+  };
   /** v1.6：植物生态快照（可选，旧快照不含此字段时跳过相关检查） */
   plant?: {
     /** 当前跟踪的植物数量 */
@@ -411,6 +417,27 @@ export function runRuntimeDiagnostics(s: DiagnosticSnapshot, now = Date.now()): 
         coldWaveSnap.cycle >= 0 &&
         (coldWaveSnap.phase === 'calm' ? coldWaveSnap.intensity === 0 : coldWaveSnap.intensity >= 0),
       `寒潮阶段与强度不一致：phase=${coldWaveSnap.phase} intensity=${coldWaveSnap.intensity}`,
+    );
+  }
+
+  // ---- 观测层错误记录 ----
+  // 错误库汇总的是全局未捕获异常 / 调度器系统抛错 / 事件订阅者抛错 / console.error。
+  // 这些异常大多被隔离层接住，主循环「没崩」不代表没出错，必须显式报出来。
+  const errSnap = s.errors;
+  if (errSnap) {
+    check(
+      'errors.counters',
+      Number.isInteger(errSnap.unique) &&
+        errSnap.unique >= 0 &&
+        Number.isInteger(errSnap.total) &&
+        errSnap.total >= errSnap.unique,
+      `错误统计非法：unique=${errSnap.unique} total=${errSnap.total}`,
+    );
+    check(
+      'errors.captured',
+      errSnap.unique === 0,
+      `捕获到 ${errSnap.unique} 条错误记录（共 ${errSnap.total} 次）${errSnap.lastMessage ? `：${errSnap.lastMessage}` : ''}`,
+      'warn',
     );
   }
 

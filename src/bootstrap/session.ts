@@ -26,14 +26,17 @@ import type { BuiltinDeps } from '../plugins/builtin/deps';
 import { createRustV2Services, rustV2Plugins } from '../plugins/rustV2';
 import { normalizeSave, type SaveData, sanitizeFurnaceSlots, sanitizePotSlots } from '../save/save';
 import { consoleSink, type NetCapabilities, TOKENS, type UiCapabilities } from '../services';
+import { type ErrorReportBundle, formatErrorReportText } from '../services/logging/ErrorReporter';
 import { PluginSaveBag } from '../services/plugins/saveBag';
 import { ENTITY_KIND } from '../services/replay/entitySync';
 import type { HUD } from '../ui/hud';
 import type { ColdWavePhase } from '../world/coldWave';
+import type { GeneratorVersionId } from '../world/generatorVersion';
 import { clearTransientWrites, eruptionWrites, type GeoWrite, quakeWrites, tsunamiWrites } from '../world/geoHazards';
 import type { GeoPhase } from '../world/geology';
 import { isPaintingsSave, type PaintingStore } from '../world/paintings';
 import { normalizeWorldDescriptor, type WorldDescriptor } from '../world/planet';
+import { sunShadowStrength } from '../world/sunShadows';
 import type { WeatherKind } from '../world/weather';
 import type { BaseParts } from './base';
 import type { DevToolsPanel } from './devtools';
@@ -41,6 +44,7 @@ import { createDiagnostics, type DiagnosticsBundle } from './diagnostics';
 import type { EntityParts } from './entities';
 import { createApplyAllSettings, type HudBundle, type HudCommands, type UiMutableState } from './hud';
 import type { LaunchState } from './launch';
+import { buildSessionErrorReport, collectEnvironment } from './observability';
 import type { PanelParts } from './panels';
 import type { SurvivalParts } from './survival';
 import type { SystemParts } from './systems';
@@ -98,6 +102,10 @@ export class GameSession {
   private journeyAcc = 0;
   private wasUnderwater = false;
   private hudStatsAcc = 0;
+  /** 太阳阴影高度场的重建节流：累计秒数与上次重建时的玩家位置 */
+  private shadowAcc = 0;
+  private shadowCenterX = Number.POSITIVE_INFINITY;
+  private shadowCenterZ = Number.POSITIVE_INFINITY;
   private lastCrackKey = '';
   private paletteReturn: 'game' | 'menu' = 'game';
   private craftingReturn: 'game' | 'menu' = 'game';
@@ -200,6 +208,7 @@ export class GameSession {
       hud: () => this.hud,
       particles: base.particles,
       flowerParticles: systemParts.flowerParticles,
+      leafParticles: systemParts.leafParticles,
       player: entityParts.player,
       touch: () => this.panels.touch,
       state,
@@ -230,7 +239,7 @@ export class GameSession {
     Object.assign(cmd, {
       start: (cont: boolean, chosen: GameMode, descriptor?: WorldDescriptor | null) =>
         this.startFromTitle(cont, chosen, descriptor ?? null),
-      newWorld: (s, m, wt, tm) => void this.newWorld(s, m, wt as never, tm),
+      newWorld: (s, m, wt, tm, gv) => void this.newWorld(s, m, wt as never, tm, gv),
       resume: () => this.resumeGame(),
       quitToTitle: () => this.quitToTitle(),
       openMenu: () => this.openMenu(),
@@ -300,7 +309,13 @@ export class GameSession {
       (descriptor.type !== world.planet.kind ||
         (descriptor.type === 'planet' && descriptor.size !== world.planet.sizeBlocks))
     ) {
-      void this.newWorld(this.launch.seed, chosen, descriptor);
+      void this.newWorld(
+        this.launch.seed,
+        chosen,
+        descriptor,
+        this.launch.terrainMode,
+        this.launch.generatorVersion.id,
+      );
       return;
     }
     // 标题页选的模式必须真正写回状态机，否则选「创造」仍会进入生存
@@ -418,6 +433,7 @@ export class GameSession {
     m?: GameMode,
     nextWorldTypeOrDescriptor: WorldTypeOrDescriptor = 'default',
     nextTerrainMode: 'heightfield' | 'density' = 'heightfield',
+    nextGeneratorVersion?: GeneratorVersionId,
   ): Promise<void> {
     const { provider } = this.launch;
     this.entityParts.drops.clear();
@@ -438,6 +454,11 @@ export class GameSession {
     );
     sessionStorage.setItem('mc-ts-new-world-type', nextWorldType);
     sessionStorage.setItem('mc-ts-new-terrain', nextWorldType === 'flat' ? 'heightfield' : nextTerrainMode);
+    if (nextGeneratorVersion !== undefined) {
+      sessionStorage.setItem('mc-ts-new-generator-version', nextGeneratorVersion);
+    } else {
+      sessionStorage.removeItem('mc-ts-new-generator-version');
+    }
     sessionStorage.setItem('mc-ts-new-autostart', '1');
     location.reload();
   }
@@ -1355,6 +1376,20 @@ export class GameSession {
         sound.setVolume(settings.volume);
         persistOptions(settings);
       },
+      setMusic: (v) => {
+        settings.music = v;
+        sound.setMusicEnabled(v);
+        persistOptions(settings);
+      },
+      setMusicVolume: (v) => {
+        settings.musicVolume = clamp(v, 0, 100);
+        sound.setMusicVolume(settings.musicVolume);
+        persistOptions(settings);
+      },
+      getAtmosphere: () => {
+        const s = this.systemParts.atmosphere.current;
+        return { ...s, seasonMix: { ...s.seasonMix }, wind: { ...s.wind } };
+      },
       setInvertY: (v) => {
         settings.invertY = v;
         input.invertY = v;
@@ -1593,6 +1628,38 @@ export class GameSession {
     if (this.loadWarning) hud.toast(this.loadWarning);
   }
 
+  /** 组装当前会话的完整错误报告（环境 + 错误库 + 诊断 + 性能 + 日志） */
+  errorReport(): ErrorReportBundle {
+    return buildSessionErrorReport({
+      services: this.base.services,
+      diagnostics: this.diagnostics,
+      environment: () => this.reportEnvironment(),
+    });
+  }
+
+  /** 错误报告附带的世界 / 启动上下文（复现问题所需） */
+  private reportEnvironment(): Record<string, unknown> {
+    const { launch } = this;
+    return {
+      ...collectEnvironment(),
+      seed: launch.seed,
+      gameMode: this.gameMode,
+      worldType: launch.worldType,
+      terrainMode: launch.terrainMode,
+      generatorVersion: launch.generatorVersionText,
+      generatorVersionId: launch.generatorVersion.id,
+      generatorVersionFamily: launch.generatorVersion.family,
+      generatorVersionStable: launch.generatorVersion.stable,
+      renderDistance: launch.settings.renderDistance,
+      devTools: launch.settings.devTools,
+    };
+  }
+
+  /** 完整错误报告的纯文本形式（便于贴进 Issue / 日志） */
+  errorReportText(): string {
+    return formatErrorReportText(this.errorReport());
+  }
+
   debugHooks(): Record<string, unknown> {
     const { world, chunks, sky, registry, journey } = this.worldParts;
     const { player, entities, drops, arrows, falling, tntList } = this.entityParts;
@@ -1666,6 +1733,10 @@ export class GameSession {
       wasm: this.wasm,
       perf: services.perf,
       scheduler: services.scheduler,
+      log: services.log,
+      errors: services.errors,
+      errorReport: () => self.errorReport(),
+      errorReportText: () => self.errorReportText(),
       perfReport: () => services.perf.report(),
       schedulerStats: () => services.scheduler.stats(),
       diagnostics: this.diagnosticsRunner.runner,
@@ -1680,8 +1751,13 @@ export class GameSession {
         time: world.time,
       }),
       startGame: (cont: boolean) => this.startGame(cont),
-      newWorld: (s?: number, m?: GameMode, wt?: WorldTypeOrDescriptor, tm?: 'heightfield' | 'density') =>
-        this.newWorld(s, m, wt, tm),
+      newWorld: (
+        s?: number,
+        m?: GameMode,
+        wt?: WorldTypeOrDescriptor,
+        tm?: 'heightfield' | 'density',
+        gv?: GeneratorVersionId,
+      ) => this.newWorld(s, m, wt, tm, gv),
       selectSlot: (i: number) => this.selectSlot(i),
       igniteTnt: (x: number, y: number, z: number) => this.igniteTnt(x, y, z, true),
       explode: this.explode,
@@ -1723,10 +1799,28 @@ export class GameSession {
     const hud = this.hud;
     const { highlight, crack } = this.panels;
 
-    // 昼夜强度写进区块 shader；天气变暗因子与 sky.ts 的实体光共用同一函数
-    const daylight = (0.16 + 0.84 * sky.daylight) * weather.darknessFactor();
+    // 昼夜强度写进区块 shader；基值由 Sky 按太阳高度给出，天气变暗因子与实体光共用同一函数
+    const daylight = sky.lightBase * weather.darknessFactor();
     chunks.lightUniform.value = daylight;
     chunks.sunTint.value.copy(sky.sunTint);
+    // 高度场光线追踪太阳阴影：方向与强度每帧跟随太阳，高度场本身按 1s / 移动 8 格重建。
+    // 太阳贴近地平线时高度场误差会被放大成长条纹，强度按高度角淡入（见 sunShadows.ts）。
+    const shadowUniforms = chunks.sunShadowUniforms;
+    if (shadowUniforms) {
+      sky.sunDirection(shadowUniforms.uShadowSunDir.value);
+      shadowUniforms.uShadowStrength.value = sunShadowStrength(shadowUniforms.uShadowSunDir.value.y, daylight);
+      const shadowX = player.pos.x;
+      const shadowZ = player.pos.z;
+      this.shadowAcc += dt;
+      const moved = Math.hypot(shadowX - this.shadowCenterX, shadowZ - this.shadowCenterZ);
+      const shadowActive = this.mode === 'playing' || this.mode === 'paused' || this.mode === 'dead';
+      if (shadowActive && (this.shadowAcc >= 1 || moved >= 8)) {
+        this.shadowAcc = 0;
+        this.shadowCenterX = shadowX;
+        this.shadowCenterZ = shadowZ;
+        chunks.updateSunShadows(shadowX, shadowZ);
+      }
+    }
     const eyeX = Math.floor(player.pos.x);
     const eyeY = Math.floor(player.pos.y + 1.62);
     const eyeZ = Math.floor(player.pos.z);
@@ -1840,7 +1934,7 @@ export class GameSession {
     const { player } = this.entityParts;
     const { survival } = this.survivalParts;
     const { entities, falling } = this.entityParts;
-    const { botany, fire, weather, coldWave, heatWave, dustStorm, sandStorm, geology, flowerParticles } =
+    const { botany, fire, weather, coldWave, heatWave, dustStorm, sandStorm, geology, flowerParticles, leafParticles } =
       this.systemParts;
 
     engine.camera.fov = settings.fov;
@@ -1849,9 +1943,12 @@ export class GameSession {
     input.invertY = settings.invertY;
     sound.setEnabled(settings.sound);
     sound.setVolume(settings.volume);
+    sound.setMusicEnabled(settings.music);
+    sound.setMusicVolume(settings.musicVolume);
     chunks.setRenderDistance(settings.renderDistance);
     particles.enabled = settings.particles;
     flowerParticles.enabled = settings.particles;
+    leafParticles.enabled = settings.particles;
     player.viewBob = settings.viewBob;
     player.autoJump = settings.autoJump;
     chunks.setGenThreads(settings.genThreads);

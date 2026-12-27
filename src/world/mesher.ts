@@ -172,13 +172,14 @@ const CROSS_V = new Float64Array([0, 0, cu(1), cu(1)]);
 const CROSS_B = new Float64Array([0.95, 0.95, 1, 1]);
 
 /**
- * 顶点开关（aTint）：0 普通；1 群系染色；2 自发光。
+ * 顶点开关（aTint）：0 普通；1 群系染色；1.25 群系染色 + 季相落叶；2 自发光。
  * 自发光方块（萤石 / 南瓜灯 / 火把）默认复用不透明通道，shader 见到 2 就跳过
  * 光照与染色（保留面明暗），效果等价于原来的独立 emissive 材质。
  * 对照路径（mergeEmissive=false）下自发光走独立通道，此开关不再被读到。
  */
 const FLAG_NONE = 0;
 const FLAG_FOLIAGE = 1;
+const FLAG_FOLIAGE_SEASONAL = 1.25;
 const FLAG_UNLIT = 2;
 
 /**
@@ -190,9 +191,12 @@ const packedClimateAt = (src: MeshSource, lx: number, y: number, lz: number): nu
   return c ? packClimate(c[0], c[1]) : NEUTRAL_PACKED_CLIMATE;
 };
 
-/** 顶点开关：自发光常亮，其次群系染色，其余普通 */
+/** 是否吃群系气候色图的染色顶点（普通植被与季相落叶树都算） */
+const isFoliageFlag = (flags: number): boolean => flags === FLAG_FOLIAGE || flags === FLAG_FOLIAGE_SEASONAL;
+
+/** 顶点开关：自发光常亮，其次群系染色（季相落叶树用专有值区分），其余普通 */
 const flagsFor = (def: MeshBlockDef): number =>
-  def.lightEmission > 0 ? FLAG_UNLIT : def.tint ? FLAG_FOLIAGE : FLAG_NONE;
+  def.lightEmission > 0 ? FLAG_UNLIT : def.tint ? (def.seasonal ? FLAG_FOLIAGE_SEASONAL : FLAG_FOLIAGE) : FLAG_NONE;
 
 // ---- 平滑光照 scratch（meshChunk 同步执行，不会重入）----
 /** 空气侧 3×3 补丁的天空光 / 方块光（0~15） */
@@ -519,7 +523,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       quadSky,
       quadBlock,
       flags,
-      flags === FLAG_FOLIAGE ? packedClimateAt(src, bx, by, bz) : NEUTRAL_PACKED_CLIMATE,
+      isFoliageFlag(flags) ? packedClimateAt(src, bx, by, bz) : NEUTRAL_PACKED_CLIMATE,
       adj,
     );
   };
@@ -547,7 +551,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     fillUniform(quadSky, src.getSkyLight(bx, by, bz) / 15);
     fillUniform(quadBlock, src.getBlockLight(bx, by, bz) / 15);
     const flags = flagsFor(def);
-    const climate = flags === FLAG_FOLIAGE ? packedClimateAt(src, bx, by, bz) : NEUTRAL_PACKED_CLIMATE;
+    const climate = isFoliageFlag(flags) ? packedClimateAt(src, bx, by, bz) : NEUTRAL_PACKED_CLIMATE;
     // 植物高度：贴图仍是 16px，几何按群系高度压缩/拉伸，矮花不再顶满整格
     const height = Math.max(0.1, Math.min(1, def.crossHeight ?? 1));
     const x0 = bx + 0.15,
@@ -777,8 +781,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
           const blk = cornerBlock[0];
           mask[V * dimU + U] = (id | (ao[0] << 16) | (sky << 18) | (blk << 22)) + 1;
           const flags = flagsFor(def);
-          maskClimate[V * dimU + U] =
-            flags === FLAG_FOLIAGE ? packedClimateAt(src, bx, by, bz) : NEUTRAL_PACKED_CLIMATE;
+          maskClimate[V * dimU + U] = isFoliageFlag(flags) ? packedClimateAt(src, bx, by, bz) : NEUTRAL_PACKED_CLIMATE;
         }
       }
 
@@ -845,7 +848,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
             baseZ = bz + oz;
           const bright = face.shade * AO_LEVELS[ao];
           const flags = flagsFor(def);
-          const climate = flags === FLAG_FOLIAGE ? keyClim : NEUTRAL_PACKED_CLIMATE;
+          const climate = isFoliageFlag(flags) ? keyClim : NEUTRAL_PACKED_CLIMATE;
           // 合并矩形的草侧邻接位：与逐面同一套位序，一条边只要存在同类邻居就置位。
           let adj = 0;
           if (needsGrassOverlay(def) && face.axis !== 1 && hasOverlayTile(src)) {

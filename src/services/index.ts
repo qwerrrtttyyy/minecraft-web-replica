@@ -3,6 +3,7 @@ import type { BuiltinDeps } from '../plugins/builtin/deps';
 import type { WasmRuntime } from '../wasm/runtime';
 import type { World } from '../world/world';
 import { EventService } from './events';
+import { ErrorReporter } from './logging/ErrorReporter';
 import { LOG_TOKEN, LogService } from './logging/LogService';
 import { registerBuiltinTransports } from './net/builtinTransports';
 import { NET_REGISTRY_TOKEN, NetRegistry } from './net/NetRegistry';
@@ -35,6 +36,8 @@ export const TOKENS = {
   NetCapabilities: NET_CAPABILITIES_TOKEN,
   /** v3：统一日志服务（所有插件与内置模块可取用） */
   Log: LOG_TOKEN,
+  /** 观测层：错误归一化 / 去重记录 / 错误报告数据源 */
+  Errors: token<ErrorReporter>('errors'),
   /** v1.6.0-beta.3：世界实例。联机插件经此挂载编辑外发钩子（editHook），不碰引擎内部 */
   World: token<World>('world'),
   /**
@@ -61,6 +64,8 @@ export interface Services {
   net: NetRegistry;
   /** v3：统一日志服务 */
   log: LogService;
+  /** 观测层：错误库（全局捕获 / 调度器 / 事件总线 / 控制台错误统一汇聚） */
+  errors: ErrorReporter;
 }
 
 /**
@@ -78,10 +83,26 @@ export function createServices(options?: PluginServiceOptions): Services {
   const net = container.provide(TOKENS.NetRegistry, new NetRegistry());
   registerBuiltinTransports(net);
   // 统一日志服务（环形缓冲 + 订阅 / 出口）；console sink 由装配根按需挂上
-  container.provide(TOKENS.Log, new LogService({ capacity: 500 }));
+  const log = container.provide(TOKENS.Log, new LogService({ capacity: 500 }));
+  // 错误库：调度器 / 事件总线 / 全局捕获 / 控制台错误都汇聚到这里
+  const errors = container.provide(TOKENS.Errors, new ErrorReporter({ capacity: 200 }));
+  events.setErrorHandler((info) => {
+    log.captureError('events', info.error, { type: info.type, subscriber: info.label });
+    errors.report(info.error, 'event', `${info.type}:${info.label}`);
+  });
   // 性能监控服务先行创建，供调度器逐系统喂入耗时
   const perf = container.provide(TOKENS.Perf, new PerfService());
-  const scheduler = container.provide(TOKENS.Scheduler, new FrameScheduler({ perf }));
+  // 调度器隔离的系统异常必须进入日志与错误库，而不是只打一行 console.error
+  const scheduler = container.provide(
+    TOKENS.Scheduler,
+    new FrameScheduler({
+      perf,
+      onError: (name, error) => {
+        log.captureError('scheduler', error, { system: name });
+        errors.report(error, 'scheduler', name);
+      },
+    }),
+  );
   const wasmHost = {
     registerModule: (id: string, bytes: WasmBytes) => container.require(TOKENS.Wasm).registerModule(id, bytes),
     unregisterModule: (id: string) => container.require(TOKENS.Wasm).unregisterModule(id),
@@ -104,14 +125,54 @@ export function createServices(options?: PluginServiceOptions): Services {
     perf,
     scheduler,
     net,
-    log: container.require(TOKENS.Log),
+    log,
+    errors,
   };
 }
 
 export type { EditSource } from '../core/types';
 export { EventService, EventService as EventBus } from './events';
-export type { LogEntry, LogLevel, LogSink } from './logging/LogService';
-export { consoleSink, formatLogArgs, LOG_LEVEL_WEIGHT, LOG_TOKEN, LogService } from './logging/LogService';
+export type {
+  ConsoleCaptureDeps,
+  ConsoleCaptureLevel,
+  ErrorEventLike,
+  ErrorEventTargetLike,
+  ErrorLocation,
+  ErrorRecord,
+  ErrorReportBundle,
+  ErrorReporterOptions,
+  ErrorReportInput,
+  ErrorSource,
+  ErrorSummary,
+  GlobalCaptureDeps,
+  RejectionEventLike,
+} from './logging/ErrorReporter';
+export {
+  buildErrorReport,
+  ErrorReporter,
+  formatErrorReportText,
+  installConsoleCapture,
+  installGlobalErrorCapture,
+} from './logging/ErrorReporter';
+export type {
+  LogChild,
+  LogEntry,
+  LogLevel,
+  LogQuery,
+  LogSink,
+  LogStats,
+  SerializedError,
+} from './logging/LogService';
+export {
+  consoleSink,
+  formatLogArgs,
+  formatLogEntry,
+  LOG_LEVEL_WEIGHT,
+  LOG_TOKEN,
+  LogService,
+  safeJson,
+  serializeError,
+} from './logging/LogService';
 export { registerBuiltinTransports } from './net/builtinTransports';
 export type {
   CustomMessageEvent,

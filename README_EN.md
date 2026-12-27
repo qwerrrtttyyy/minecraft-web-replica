@@ -19,7 +19,7 @@
   <a href="https://github.com/qwerrrtttyyy/minecraft-web-replica/tags"><img alt="version" src="https://img.shields.io/github/v/tag/qwerrrtttyyy/minecraft-web-replica?label=version"></a>
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white">
   <img alt="three.js 0.170" src="https://img.shields.io/badge/three.js-0.170-049ef4?logo=threedotjs&logoColor=white">
-  <img alt="runtime deps: three.js only" src="https://img.shields.io/badge/runtime%20deps-three.js%20only-2ea44f">
+  <img alt="runtime deps: three.js + qr-creator" src="https://img.shields.io/badge/runtime%20deps-three.js%20%2B%20qr--creator-2ea44f">
   <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
@@ -32,8 +32,7 @@
 
 [简体中文](README.md) | **English**
 
-A lightweight, cleanly-architected Minecraft foundation replica for the web. The only runtime
-dependency is **three.js** (rendering) — everything else is hand-written: voxel world, chunk
+A lightweight, cleanly-architected Minecraft foundation replica for the web. Runtime dependencies are **three.js** (rendering, inlined) and **qr-creator** (dynamic import for room-code QR). Everything else is hand-written: voxel world, chunk
 streaming, mesh generation with ambient occlusion, procedural pixel textures, day/night sky,
 physics & collision, entity AI, touch support, save system and an extension API.
 
@@ -55,7 +54,7 @@ physics & collision, entity AI, touch support, save system and an extension API.
 | Entity AI           | perception v2 / memory / A* pathfinding / goal utility / combat, four difficulty tiers                                     | [extension API](docs/features/extension-api.md)                   |
 | Multiplayer         | multi-guest rooms, host-authoritative sync of edits, positions, entities, player state                                     | [multiplayer](docs/features/multiplayer.md)                       |
 | Extension           | CraftAPI facade, plugin & event services, WASM carriers                                                                    | [extension API](docs/features/extension-api.md)                   |
-| Mobile              | dynamic resolution, frame-budget scheduling, touch controls, on-device benchmark                                           | [experimental & mobile](docs/features/experimental-and-mobile.md) |
+| Mobile              | frame-budget scheduling, touch controls, on-device benchmark                                                               | [experimental & mobile](docs/features/experimental-and-mobile.md) |
 
 > The linked feature chapters are written in Chinese; the README pair is kept in sync.
 > Version history lives in [CHANGELOG.md](CHANGELOG.md).

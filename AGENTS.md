@@ -1,6 +1,6 @@
 # AGENTS.md · Minecraft TS
 
-TypeScript + three.js 的体素 Minecraft 复刻。**运行时唯一依赖是 three.js**，其余全部手写：
+TypeScript + three.js 的体素 Minecraft 复刻。**运行时依赖为 three.js**（渲染，内联）与 **qr-creator**（按需动态加载，用于房间码二维码），其余全部手写：
 体素世界、区块流式加载、带 AO 的网格生成、程序化像素纹理、昼夜天空、物理碰撞、实体 AI、
 触控适配、存档与扩展 API。构建产物是**单文件 `dist/index.html`**，可 `file://` 直接打开。
 
@@ -43,7 +43,7 @@ npm run check:rules      # Agent 规则集门禁（ID / 级别 / 清单 / 索引
 
 **命令清单不要在文档里复制第二份**：`scripts/test-suites.mjs` 是唯一权威清单，
 `npm run verify:list` 打印它，`npm run verify:check` 校验它与 package.json、CI 工作流一致，
-`npm run check:ci` 校验 CI 的 7 个阶段没有漏跑套件。
+`npm run check:ci` 校验 CI 的 7 个阶段与清单分组一一对应。
 
 单组运行：`node scripts/run-verify.mjs --group <分组>` 或 `--only <用例>`，
 `--dry-run` 只打印命令，`--keep-going` 失败后继续跑完并汇总。
@@ -56,7 +56,8 @@ CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
 ```
 
 CI（`.github/workflows/verify.yml`）分 7 个阶段调用同一执行器，与本地 `npm run verify`
-等价，要求全部用例 **100% PASS**；`pages.yml` 把 `dist/` 部署到 GitHub Pages。
+等价，要求全部用例 **100% PASS**；`pages.yml` 把 `npm run build:web` 的多文件产物 `dist-web/`
+部署到 GitHub Pages。
 
 ---
 
@@ -70,7 +71,7 @@ src/
 ├── api/               CraftAPI 门面（薄适配层，兼容旧 22 项 + plugins / events 命名空间）
 ├── world/             体素世界：world / chunkManager / generator / terrainTypes / mesher / light /
 │                     botany / plantTraits / workerPool / drops / ecology / geology
-├── gfx/               渲染：atlas（程序化像素纹理）/ sky / particles / highlight
+├── gfx/               渲染：atlas（程序化像素纹理）/ atmosphere（天空·雾·光比纯模型）/ sky / particles / highlight
 ├── player/            玩家：player / physics / survival / crafting / smelting / jei
 ├── entity/            实体：entity / models / tnt / droppedItem / breeding
 ├── ai/                实体 AI 五层：Perception / Memory / Pathfind / Goals / BehaviorTree
@@ -156,7 +157,7 @@ mod 自动分配器 `MOD_BLOCK_ID_START = 380`、容量 **65156**（380~65535）
 
 1. 先读 [docs/agent/rules/README.md](docs/agent/rules/README.md)，按主题打开相关分册。
 2. 改之前跑 `npm run typecheck` 与 `npm run lint`，确认基线干净。
-3. 改完后：相关 `test:*` → `npm run verify` 全绿（无 GPU 用 `verify:node`）。
+3. 改完后：相关 `test:*` → `npm run check` → `npm run verify` 全绿（无 GPU 用 `npm run verify:node`，必须整链退出码 0；禁止只跑 `lint` / 单组就把门禁留给 CI；仅浏览器组可留 CI 且需如实说明）。新增 CraftAPI 方法同步权限表三处，见 [WF-003](docs/agent/rules/workflow.md)。
 4. 提交信息写清「修了什么 / 为什么」，不要只写 `update`。
 
 **不要提交**：`dist/`、`test/artifacts/`、`coverage/`。CJS 快照目录与脚本已随 #54 删除。
@@ -165,15 +166,16 @@ mod 自动分配器 `MOD_BLOCK_ID_START = 380`、容量 **65156**（380~65535）
 
 ## 5. 扩展点速查
 
-| 想做什么          | 入口                                                                  |
-| ----------------- | --------------------------------------------------------------------- |
-| 加方块 / 纹理     | `src/world/blocks.ts` 的 `registerBuiltinBlocks` + `src/gfx/atlas.ts` |
-| 加地形 / 群系装饰 | `src/world/terrainTypes.ts` 的 `BIOME_PROFILES`                       |
-| 加植物与生态规则  | `src/world/plantTraits.ts`（能量特性）+ `src/world/botany.ts`         |
-| 加实体            | `src/entity/`                                                         |
-| 加玩法            | `src/player/survival.ts`                                              |
-| 写插件            | `src/plugins/example/welcome.ts` 是完整契约示例                       |
-| 加运行时检查      | `src/diagnostics/RuntimeDiagnostics.ts`                               |
+| 想做什么          | 入口                                                                    |
+| ----------------- | ----------------------------------------------------------------------- |
+| 加方块 / 纹理     | `src/world/blocks.ts` 的 `registerBuiltinBlocks` + `src/gfx/atlas.ts`   |
+| 加地形 / 群系装饰 | `src/world/terrainTypes.ts` 的 `BIOME_PROFILES`                         |
+| 加植物与生态规则  | `src/world/plantTraits.ts`（能量特性）+ `src/world/botany.ts`           |
+| 加实体            | `src/entity/`                                                           |
+| 加玩法            | `src/player/survival.ts`                                                |
+| 写插件            | `src/plugins/example/welcome.ts` 是完整契约示例                         |
+| 加运行时检查      | `src/diagnostics/RuntimeDiagnostics.ts`                                 |
+| 改太阳投影阴影    | `src/world/sunShadows.ts`（高度场）+ `chunkManager.ts` 的 `injectLight` |
 
 插件契约要点：`manifest.id`（建议 `作者:名称`）、`dependencies`、`permissions`
 （`world:write` / `player:write` / `save:write` / `api:emit` / `blocks:register`

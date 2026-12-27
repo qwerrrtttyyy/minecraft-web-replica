@@ -35,6 +35,7 @@ import type {
   WorldgenColumnPayload,
 } from '../services/plugins';
 import type { WasmBenchmark, WasmModuleInfo, WasmRuntime, WasmStats, WasmStatus } from '../wasm/runtime';
+import type { AtmosphereSnapshot } from '../world/atmosphere';
 import type { BlockDefinition, BlockInput, BlockRegistry } from '../world/blocks';
 import type { Botany, BotanyStats } from '../world/botany';
 import type { ChunkManager } from '../world/chunkManager';
@@ -311,6 +312,10 @@ export interface CraftAPI {
     sound(v: boolean): void;
     /** 音量 0~100 */
     volume(v: number): void;
+    /** 背景音乐开关（留白流 BGM） */
+    music(v: boolean): void;
+    /** 音乐音量 0~100 */
+    musicVolume(v: number): void;
     /** 反转 Y 轴 */
     invertY(v: boolean): void;
     particles(v: boolean): void;
@@ -329,6 +334,8 @@ export interface CraftAPI {
     /** 导入设置 JSON（未知键忽略、越界值钳制），返回生效字段数 */
     importOptions(json: string): number;
   };
+  /** 只读氛围快照（感官沉浸层）：季相 / 湿气 / 雾 / 彩虹 / 声景感受，供插件做只读查询 */
+  getAtmosphere(): AtmosphereSnapshot | null;
   /** 输入：可重绑定按键 + 手柄状态（v1.5.0） */
   input: {
     getBinding(action: string): string;
@@ -395,6 +402,9 @@ export interface APIDeps {
   setFov(v: number): void;
   setSound(v: boolean): void;
   setVolume(v: number): void;
+  setMusic?: (v: boolean) => void;
+  setMusicVolume?: (v: number) => void;
+  getAtmosphere?: () => AtmosphereSnapshot | null;
   setInvertY(v: boolean): void;
   setParticles(v: boolean): void;
   setViewBob(v: boolean): void;
@@ -624,12 +634,15 @@ export function createCraftAPI(d: APIDeps): CraftAPI {
         await d.applySave(data);
       },
     },
+    getAtmosphere: () => (d.getAtmosphere ? d.getAtmosphere() : null),
     settings: {
       renderDistance: (v) => d.setRenderDistance(v),
       sensitivity: (v) => d.setSensitivity(v),
       fov: (v) => d.setFov(v),
       sound: (v) => d.setSound(v),
       volume: (v) => d.setVolume(v),
+      music: (v) => d.setMusic?.(v),
+      musicVolume: (v) => d.setMusicVolume?.(v),
       invertY: (v) => d.setInvertY(v),
       particles: (v) => d.setParticles(v),
       viewBob: (v) => d.setViewBob(v),

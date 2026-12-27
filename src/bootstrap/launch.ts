@@ -38,8 +38,15 @@ export interface LaunchState {
   generatorVersionText: string;
   worldDescriptor: WorldDescriptor;
   settings: Options;
+  /**
+   * 高度场光线追踪太阳阴影：`auto` = 桌面且非软件光栅器时开启、移动端关闭；
+   * `?rt=off` / `?rt=on` 双向强制（对照与截图用）。
+   */
+  sunShadows: 'auto' | 'on' | 'off';
   /** ?lighting=float2 关闭打包光照 */
   packedLighting: boolean;
+  /** ?atmos=legacy 强制旧大气模式（不启用现代雾/光效） */
+  legacyAtmosphere: boolean;
   /** 存档里的原始快捷栏（尚未按完整注册表解析，插件启用后需复解析） */
   rawHotbar: (unknown[] | null)[] | null;
   rawHotbarSlot: number;
@@ -115,6 +122,7 @@ export async function resolveLaunch(input: LaunchInput): Promise<LaunchState> {
   sessionStorage.removeItem('mc-ts-new-autostart');
   const pendingWorldTypeRaw = sessionStorage.getItem('mc-ts-new-world-type');
   const pendingTerrainRaw = sessionStorage.getItem('mc-ts-new-terrain');
+  const pendingGeneratorVersionRaw = sessionStorage.getItem('mc-ts-new-generator-version');
   const pendingWorldRaw = sessionStorage.getItem('mc-ts-new-world');
 
   // H02：卸载镜像（同步写 localStorage）可能比主后端最后一次自动保存更新
@@ -144,6 +152,7 @@ export async function resolveLaunch(input: LaunchInput): Promise<LaunchState> {
     sessionStorage.removeItem('mc-ts-new-mode');
     sessionStorage.removeItem('mc-ts-new-world-type');
     sessionStorage.removeItem('mc-ts-new-terrain');
+    sessionStorage.removeItem('mc-ts-new-generator-version');
     sessionStorage.removeItem('mc-ts-new-world');
     saved = null;
     gameMode = pendingModeRaw === 'creative' ? 'creative' : 'survival';
@@ -188,6 +197,12 @@ export async function resolveLaunch(input: LaunchInput): Promise<LaunchState> {
   if (qs.get('terrain') === 'density') settings.densityTerrain = true;
 
   const packedLighting = qs.get('lighting') !== 'float2';
+  // ?atmos=legacy 强制旧大气模式（不启用现代雾/光效）
+  const legacyAtmosphere = qs.get('atmos') === 'legacy';
+  // 光线追踪太阳阴影：每像素 6 次高度图取样，移动端 / 软件光栅器默认关（fill-rate 敏感），
+  // ?rt=on / ?rt=off 可双向强制（对照与截图用）
+  const rtParam = qs.get('rt');
+  const sunShadows: 'auto' | 'on' | 'off' = rtParam === 'off' ? 'off' : rtParam === 'on' ? 'on' : 'auto';
 
   // v1.7 地形生成更新：世界类型 / 地形生成方式随世界创建页选择，并写入存档；
   // 旧档缺省「默认世界 + 经典高度场」，实验性密度开关只作为未指定时的默认值。
@@ -210,11 +225,22 @@ export async function resolveLaunch(input: LaunchInput): Promise<LaunchState> {
 
   // 地形生成器版本：新世界按「创建选项 → 稳定版本」回推；继续游戏优先用存档显式 id，
   // 但 id 与创建选项不一致时以选项为准（resolve 内部校验），避免坏档显示错版本。
-  const generatorVersion = resolveGeneratorVersion(
-    worldType,
-    terrainMode,
-    saved?.generatorVersion as GeneratorVersionId | undefined,
-  );
+  let generatorVersion: ReturnType<typeof resolveGeneratorVersion>;
+  if (pendingSeed !== null && pendingGeneratorVersionRaw !== null) {
+    // 创建新世界：使用创建页选择的生成器版本
+    generatorVersion = resolveGeneratorVersion(
+      worldType,
+      terrainMode,
+      pendingGeneratorVersionRaw as GeneratorVersionId,
+    );
+  } else {
+    // 继续游戏：优先用存档显式 id，否则按组合回推默认版本
+    generatorVersion = resolveGeneratorVersion(
+      worldType,
+      terrainMode,
+      saved?.generatorVersion as GeneratorVersionId | undefined,
+    );
+  }
 
   const rawHotbar =
     saved && Array.isArray(saved.hotbar) && saved.hotbar.length === 9
@@ -235,7 +261,9 @@ export async function resolveLaunch(input: LaunchInput): Promise<LaunchState> {
     generatorVersionText: generatorVersionLabel(generatorVersion),
     worldDescriptor,
     settings,
+    sunShadows,
     packedLighting,
+    legacyAtmosphere,
     rawHotbar,
     rawHotbarSlot: saved?.slot ?? 0,
     benchMode,

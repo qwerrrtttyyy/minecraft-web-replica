@@ -1,10 +1,10 @@
 /**
- * 测试清单（辅助分组入口）—— `npm run verify` 长链仍是验收权威；此清单供分组运行与自检使用。
+ * 测试清单（唯一权威）—— `npm run verify`（--profile all）与 CI 的 7 个阶段都读这份清单。
  *
  * 新增 / 删除 / 重排测试只改这里：
- * - package.json 的 `verify` / `verify:node` 保留完整聚合链（CI 与本地同链）；
+ * - package.json 的 `verify` / `verify:node` 只是统一执行器调用（CI 与本地同链）；
  * - `verify:list` / `verify:check` / `verify:<profile>` 提供分组运行与一致性自检；
- * - 新增测试同时更新聚合链与本清单，`--check` 会报出未登记入口。
+ * - 不要再往 package.json 或 workflow 里复制命令链，`--check` 会报出未登记入口。
  * `node scripts/run-verify.mjs --check` 校验清单与 package.json / 测试文件的一致性。
  *
  * 纯逻辑用例统一由 Vitest 直吃 src TS；browser 组需要 Xvfb / 软件 WebGL。
@@ -105,10 +105,17 @@ export const SUITES = [
   { id: 'light', group: 'engine', cmd: 'npm run test:light', label: '天空光 / 方块光' },
   { id: 'mesher', group: 'engine', cmd: 'npm run test:mesher', label: '网格快照 / Greedy / 光照等价' },
   { id: 'mesher-hotspot', group: 'engine', cmd: 'npm run test:mesher-hotspot', label: '网格化热点基线' },
+  {
+    id: 'mesher-adjacency',
+    group: 'engine',
+    cmd: 'npm run test:mesher-adjacency',
+    label: '邻接位纯逻辑：面内边掩码 / aAdj 写入 / packMesh 往返 / 确定性',
+  },
   { id: 'section', group: 'engine', cmd: 'npm run test:section', label: '16³ section 调度' },
   { id: 'services', group: 'engine', cmd: 'npm run test:services', label: '容器 / 事件 / 插件 / 存档校验' },
   { id: 'diagnostics', group: 'engine', cmd: 'npm run test:diagnostics', label: '运行时诊断注入回归' },
   { id: 'weather', group: 'engine', cmd: 'npm run test:weather', label: '天候 / 季节 / 冻伤' },
+  // test:atmosphere 登记在 content 组（与 sun-shadows 同组），同一套件只保留一条。
   { id: 'cold-wave', group: 'engine', cmd: 'npm run test:cold-wave', label: '极寒寒潮 / 事件 / 冻伤加剧' },
   { id: 'worker-pool', group: 'engine', cmd: 'npm run test:worker-pool', label: 'Worker 池退回与配置同步' },
   { id: 'unstuck', group: 'engine', cmd: 'npm run test:unstuck', label: 'AABB 脱困' },
@@ -192,6 +199,18 @@ export const SUITES = [
 
   // ---- 5. 内容 / 摄影 / 3D 实验 ----
   { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },
+  {
+    id: 'atmosphere',
+    group: 'content',
+    cmd: 'npm run test:atmosphere',
+    label: '大气模型：天空关键帧 / 雾区间 / 昼夜光比 / 月光',
+  },
+  {
+    id: 'sun-shadows',
+    group: 'content',
+    cmd: 'npm run test:sun-shadows',
+    label: '高度场光线追踪太阳阴影：列顶面扫描 / 越过区块接缝 / 阴影几何 / 昼夜门控',
+  },
   { id: 'structure', group: 'content', cmd: 'npm run test:structure', label: '静态结构 21 项' },
   { id: 'structure-loot', group: 'content', cmd: 'npm run test:structure-loot', label: '结构战利品箱 10 项' },
   { id: 'photo', group: 'content', cmd: 'npm run test:photo', label: '摄影模式 50 项' },
@@ -204,6 +223,18 @@ export const SUITES = [
   { id: 'botany-rules', group: 'gameplay', cmd: 'npm run test:botany-rules', label: '生态扩展点' },
   { id: 'litter', group: 'gameplay', cmd: 'npm run test:litter', label: '凋落物沉积 / 分解 / 回田闭环' },
   { id: 'wind', group: 'gameplay', cmd: 'npm run test:wind', label: '风场 / 授粉 / 花卉标记' },
+  {
+    id: 'soundscape',
+    group: 'gameplay',
+    cmd: 'npm run test:soundscape',
+    label: '环境声景：风 / 海浪 / 鸟虫 / 室内与水下闷音',
+  },
+  {
+    id: 'music',
+    group: 'gameplay',
+    cmd: 'npm run test:music',
+    label: '留白流 BGM：情绪映射 / 曲式规划 / 静默区间',
+  },
   { id: 'bee', group: 'gameplay', cmd: 'npm run test:bee', label: '蜜蜂模型 / 飞行 / 访花 / 种群' },
   { id: 'ocean', group: 'gameplay', cmd: 'npm run test:ocean', label: '深邃之海：群系 / 方块段 / 鱼群 / 食物链' },
   {
@@ -374,12 +405,15 @@ export const MANUAL = {
   'test:content': '旧内容回归需要 three 运行时依赖，历史上未挂链；补了单组入口，验证通过前不进全量',
   'test:jei:vitest': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
   'test:coverage':
-    'test:vitest 的覆盖率变体（vitest run --coverage），CI 阶段 5 用它产出 lcov，本地全量仍走 test:vitest',
+    'test:vitest 的覆盖率变体（vitest run --coverage），CI 阶段 4 用 --group engine --coverage 产出 lcov，本地全量仍走 test:vitest',
   'test:experiment': '手动 3D 实验，非回归断言',
   'test:experiment-gameplay': '手动玩法实验，非回归断言',
   'test:experiment-light': '手动光照实验（会重新构建），非回归断言',
   'test:experiments3d': 'Vitest 直吃 TS 源码；verify / CI / 清单同一入口',
   'test:experiment-perf': '同页 A/B/A′ 受控实验，非回归断言，不挂 verify',
+  'test:experiment-atmosphere': '手动光影受控实验（同页 legacy/refined 翻转 + 噪声底），非回归断言',
+  'test:glass-adjacency': '浏览器冒烟（需先构建），P4-E 玻璃邻接 aAdj 运行时验证，未挂 verify',
+  'test:grass-overlay': '浏览器冒烟（需先构建），P4-F 草侧 overlay 运行时验证，未挂 verify',
   'test:smoke:xvfb': 'Xvfb 变体；CI 由 browser 组外层 xvfb-run 提供',
 };
 
@@ -394,6 +428,7 @@ export const TOOLS = [
   'test/mesher-fixture.ts',
 
   'test/experiment-post.mjs',
+  'test/experiment-atmosphere.mjs',
 ];
 
 export const RESULTS_FILE = 'test/artifacts/verify-results.json';

@@ -40,6 +40,15 @@ import {
   type SnapshotBuffers,
   type WorkerResponse,
 } from './meshTypes';
+import {
+  SHADOW_DARKEN,
+  SHADOW_MARCH_STEPS,
+  SHADOW_SOFTNESS,
+  SHADOW_START_DIST,
+  SHADOW_STEP_GROWTH,
+  SunShadowField,
+  type SunShadowUniforms,
+} from './sunShadows';
 import { tideAt } from './tide';
 import { installTiledAtlas } from './tiledAtlas';
 import { createWorkerPool } from './workerPool';
@@ -154,6 +163,11 @@ export interface ChunkManagerOptions {
   applyBudgetMs?: number;
   /** 透明排序节流（秒），默认 0.25；?perf=off 用 0.1 恢复旧行为 */
   transparentSortIntervalSec?: number;
+  /**
+   * 高度场光线追踪太阳阴影（默认开）。关闭时为 null：shader 不注入任何阴影指令，
+   * 与 v1.6.10 的亮度逐像素一致（?rt=off 对照 / 移动端与软件光栅器默认关闭）。
+   */
+  sunShadows?: boolean;
 }
 
 /**
@@ -214,7 +228,53 @@ interface ChunkShader {
  * aTint 同时兼作「自发光」开关（=2）：萤石 / 南瓜灯 / 火把不再单独开通道，
  * 而是复用不透明材质，shader 见到 2 就跳过光照与染色。
  */
-const FOLIAGE_GLSL = foliageTintGlsl();
+const FOLIAGE_GLSL = `
+float foliageHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float foliageNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(foliageHash(i), foliageHash(i + vec2(1.0, 0.0)), f.x),
+    mix(foliageHash(i + vec2(0.0, 1.0)), foliageHash(i + vec2(1.0, 1.0)), f.x),
+    f.y);
+}
+${foliageTintGlsl()}`;
+
+/**
+ * 高度场光线追踪太阳阴影（GLSL 侧）。
+ *
+ * 与 `src/world/sunShadows.ts` 的 `sunShadowOccupancy` 逐行对应：沿太阳方向
+ * 几何步进（近密远疏），用 8 位高度图（1 texel = 1 格的地表顶面）判断遮挡，
+ * 命中即返回 0~1 的遮蔽量。数值常量从 TS 侧注入，避免两处各写一份。
+ */
+const SUN_SHADOW_GLSL = /* glsl */ `
+uniform sampler2D uShadowTex;
+uniform vec2 uShadowOrigin;
+uniform float uShadowSpan;
+uniform vec3 uShadowSunDir;
+uniform float uShadowStrength;
+float sunShadowAt(vec3 wp) {
+  if (uShadowStrength < 0.002) return 0.0;
+  vec2 uv = (wp.xz - uShadowOrigin) / uShadowSpan;
+  // 场外无遮挡：边界 6% 内淡出，避免地图边缘出现方形硬边
+  float edge = smoothstep(0.0, 0.06, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+  float t = ${SHADOW_START_DIST.toFixed(1)};
+  float occ = 0.0;
+  for (int i = 0; i < ${SHADOW_MARCH_STEPS}; i++) {
+    vec3 sp = wp + uShadowSunDir * t;
+    float h = texture2D(uShadowTex, clamp((sp.xz - uShadowOrigin) / uShadowSpan, 0.0, 1.0)).r * 255.0;
+    occ = max(occ, smoothstep(0.0, ${SHADOW_SOFTNESS.toFixed(1)}, h - sp.y));
+    if (occ > 0.99) break;
+    t *= ${SHADOW_STEP_GROWTH.toFixed(1)};
+  }
+  return occ * edge * uShadowStrength;
+}
+`;
 
 /**
  * 对照路径（?emerge=0）专用的旧 emissive 材质注入：只乘面定向 × AO，不参与光照。
@@ -237,9 +297,22 @@ function injectLight(
   daylight: { value: number },
   sunTint: { value: THREE.Color },
   packed: boolean,
+  shadows: SunShadowUniforms | null = null,
+  season?: { value: THREE.Vector4 } | null,
 ) {
   shader.uniforms.uDaylight = daylight;
   shader.uniforms.uSunTint = sunTint;
+  if (season) shader.uniforms.uSeasonMix = season;
+  // 高度场光线追踪太阳阴影：关闭时不注入任何指令（?rt=off 逐像素回到旧路径）
+  if (shadows) Object.assign(shader.uniforms, shadows);
+  // 阴影里不只是变暗，还要褪掉太阳染色（日落时受光偏暖、背光偏冷），
+  // 只靠压暗会显得像「脏」，加上色相分离才有真正的受光 / 背光对比。
+  const shadowOcc = shadows ? 'float shadowOcc = sunShadowAt(vFolPos);\n    ' : '';
+  const skyLightExpr = shadows ? 'mix(skyTint * uSunTint, skyTint, shadowOcc)' : 'skyTint * uSunTint';
+  const shadowLit = shadows
+    ? `    // 光线追踪太阳阴影：只压暗天空光分量，方块光（火把）在阴影里照常发亮
+    lit = max(skyPart * (1.0 - ${SHADOW_DARKEN.toFixed(2)} * shadowOcc), vLight.y);`
+    : '';
   const decl = packed ? 'attribute float aLight;' : 'attribute vec2 aLight;';
   const assign = packed
     ? 'float lp = floor(aLight + 0.5);\n\tvLight = vec2(floor(lp / 16.0), mod(lp, 16.0)) / 15.0;'
@@ -251,8 +324,9 @@ function injectLight(
       `#include <begin_vertex>\n\t${assign}\n\tvTint = aTint;\n\tvClimate = aClimate;\n\tvShade = aShade;\n\tvSway = 0.0;\n\tvFolPos = (modelMatrix * vec4(position, 1.0)).xyz;`,
     );
   shader.fragmentShader =
-    `varying vec2 vLight;\nvarying float vTint;\nvarying float vClimate;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\n` +
+    `varying vec2 vLight;\nvarying float vTint;\nvarying float vClimate;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\nuniform vec4 uSeasonMix;\n` +
     FOLIAGE_GLSL +
+    (shadows ? SUN_SHADOW_GLSL : '') +
     shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
@@ -274,15 +348,53 @@ function injectLight(
     float lit = max(skyPart, vLight.y);
     float blockLit = smoothstep(0.0, 0.08, vLight.y - skyPart);
     vec3 skyTint = mix(vec3(0.56, 0.65, 0.94), vec3(1.0), clamp(uDaylight * 1.35, 0.0, 1.0));
-    vec3 lightTint = mix(skyTint * uSunTint, vec3(1.0), blockLit);
-    // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
+    // 方块光（火把 / 岩浆）夜里偏暖、白天回到中性，与冷色月光形成色相对比
+    vec3 blockTint = mix(vec3(1.10, 0.97, 0.82), vec3(1.0), clamp(uDaylight * 1.1, 0.0, 1.0));
+    ${shadowOcc}vec3 lightTint = mix(${skyLightExpr}, blockTint, blockLit);
+${shadowLit}    // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
     diffuseColor.rgb *= mix(vShade * (0.07 + 0.93 * lit) * lightTint, vec3(vShade), unlit);
     // 群系染色只对极少数据量的植被像素生效：石头 / 泥土 / 木头等像素整块跳过。
     // aClimate 打包值随顶点插值（同一 quad 内恒定），解码回 (温度, 湿度) 后查色图。
     if (folMask > 0.001) {
       float ck = floor(vClimate + 0.5);
       vec3 folTint = foliageTint(vec2(floor(ck / 256.0), mod(ck, 256.0)) / 255.0);
+      // 季相（感官沉浸层）：只在非夏季激活；夏相（uSeasonMix = (0,1,0,0)）严格跳过，逐像素不变。
+      // 季相落叶树（vTint ≈ 1.25）吃满季相色；其余染色矮植被（vTint ≈ 1）只轻微偏移（0.26 权重）。
+      float seasonalLeaf = step(1.1, vTint);
+      float seasonW = uSeasonMix.x + uSeasonMix.z + uSeasonMix.w;
+      if (seasonW > 0.001) {
+        vec3 seasonTint = folTint;
+        if (uSeasonMix.x > 0.001) {
+          vec3 springTint = vec3(0.80, 1.46, 0.46);
+          seasonTint = mix(seasonTint, springTint, uSeasonMix.x);
+        }
+        if (uSeasonMix.z > 0.001) {
+          float goldN = foliageNoise(vFolPos.xz * 0.09 + 5.1);
+          vec3 autumnOrange = vec3(1.55, 0.70, 0.24);
+          vec3 autumnGold = vec3(1.62, 1.26, 0.38);
+          vec3 autumnTint = mix(autumnOrange, autumnGold, smoothstep(0.35, 0.68, goldN));
+          seasonTint = mix(seasonTint, autumnTint, uSeasonMix.z);
+        }
+        if (uSeasonMix.w > 0.001) {
+          vec3 winterTint = vec3(0.94, 1.00, 0.90);
+          seasonTint = mix(seasonTint, winterTint, uSeasonMix.w);
+        }
+        float seasonBlend = clamp(seasonW * mix(0.26, 1.0, seasonalLeaf), 0.0, 1.0);
+        folTint = mix(folTint, seasonTint, seasonBlend);
+      }
       diffuseColor.rgb *= mix(vec3(1.0), folTint, folMask);
+      // 冬雪顶：仅朝上的露天染色面（树冠顶 / 草顶 / 针叶林）积雪；建材 aTint=0 天然豁免
+      if (uSeasonMix.w > 0.001) {
+        vec3 nSnow = normalize(cross(dFdx(vFolPos), dFdy(vFolPos)));
+        float upFace = smoothstep(0.45, 0.82, nSnow.y);
+        float openSky = smoothstep(0.04, 0.4, vLight.x);
+        float snowNoise = 0.78 + 0.22 * foliageNoise(vFolPos.xz * 0.21 + 3.7);
+        float snowAmt = clamp(uSeasonMix.w * upFace * openSky * snowNoise * 0.92, 0.0, 0.92);
+        if (snowAmt > 0.001) {
+          vec3 snowLit = vec3(0.85, 0.90, 0.95) * vShade * (0.07 + 0.93 * lit) * lightTint;
+          diffuseColor.rgb = mix(diffuseColor.rgb, snowLit, snowAmt);
+        }
+      }
     }`,
     );
 }
@@ -433,6 +545,13 @@ export class ChunkManager implements System {
   readonly lightUniform = { value: 1 };
   /** 太阳颜色，日出/日落时给天空光染色 */
   readonly sunTint = { value: new THREE.Color(1, 1, 1) };
+  /** 季相权重（春, 夏, 秋, 冬）：默认纯夏 = 中性，季相着色分支完全跳过 */
+  readonly seasonMix = { value: new THREE.Vector4(0, 1, 0, 0) };
+  /** 高度场太阳阴影；null = 未启用（shader 不含阴影分支） */
+  readonly sunShadows: SunShadowField | null;
+  readonly sunShadowUniforms: SunShadowUniforms | null;
+  /** 阳光遮挡判定：液体与十字面植物不投影（见 sunShadows.ts） */
+  private readonly shadowOccluder: (id: number) => boolean;
   private waterTime = { value: 0 };
   /**
    * 动态海洋水面 uniforms：uTide=tideAt().visualOffset（夹 [-0.12,+0.5]）、
@@ -575,6 +694,12 @@ export class ChunkManager implements System {
     this.applyBudgetMs = options.applyBudgetMs ?? (this.mobileMode ? APPLY_BUDGET_MOBILE_MS : APPLY_BUDGET_DESKTOP_MS);
     this.sortIntervalSec = options.transparentSortIntervalSec ?? 0.25;
     this.camera = options.camera ?? null;
+    this.sunShadows = options.sunShadows === false ? null : new SunShadowField();
+    this.sunShadowUniforms = this.sunShadows?.uniforms ?? null;
+    // 水 / 岩浆不投影（否则水下与熔岩上方会整体压暗），十字面植物同理
+    const noShadow = new Set<number>();
+    for (const b of world.registry.all()) if (b.liquid || b.shape === 'cross') noShadow.add(b.id);
+    this.shadowOccluder = (id) => id !== 0 && !noShadow.has(id);
     this.materials = {
       // 明暗走 aShade 单分量，不再需要 vertexColors
       opaque: new THREE.MeshBasicMaterial({ map: atlas.texture, alphaTest: 0.5 }),
@@ -599,13 +724,30 @@ export class ChunkManager implements System {
     };
     // 不透明 / 半透明通道：烘焙光照 + 昼夜天空光
     for (const mat of [this.materials.opaque, this.materials.transparent]) {
-      mat.onBeforeCompile = (shader) => injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption);
-      mat.customProgramCacheKey = () => `light-${this.packedLightingOption ? 'packed8' : 'float2'}`;
+      mat.onBeforeCompile = (shader) =>
+        injectLight(
+          shader,
+          this.lightUniform,
+          this.sunTint,
+          this.packedLightingOption,
+          this.sunShadowUniforms,
+          this.seasonMix,
+        );
+      mat.customProgramCacheKey = () =>
+        `light-${this.packedLightingOption ? 'packed8' : 'float2'}${this.sunShadowUniforms ? '-sunshadow' : ''}`;
     }
     // 水面：先注入光照；多频浪 / 潮汐由 injectWaterWave 顶点注入（见下方串联）
-    this.materials.water.customProgramCacheKey = () => `light-${this.packedLightingOption ? 'packed8' : 'float2'}-wave`;
+    this.materials.water.customProgramCacheKey = () =>
+      `light-${this.packedLightingOption ? 'packed8' : 'float2'}-wave${this.sunShadowUniforms ? '-sunshadow' : ''}`;
     this.materials.water.onBeforeCompile = (shader) => {
-      injectLight(shader, this.lightUniform, this.sunTint, this.packedLightingOption);
+      injectLight(
+        shader,
+        this.lightUniform,
+        this.sunTint,
+        this.packedLightingOption,
+        this.sunShadowUniforms,
+        this.seasonMix,
+      );
     };
     // 对照路径的旧 emissive 通道：只乘面明暗，不参与光照
     if (!this.mergeEmissiveOption) {
@@ -1556,6 +1698,16 @@ export class ChunkManager implements System {
     this.windGust.value = Math.max(0, Math.min(1, sample.gust));
   }
 
+  /** 写入季相权重（春, 夏, 秋, 冬）：只改共享 uniform，不重建任何区块网格 / 不通知 Worker */
+  setSeason(mix: { spring: number; summer: number; autumn: number; winter: number }): void {
+    this.seasonMix.value.set(
+      Math.max(0, Math.min(1, mix.spring)),
+      Math.max(0, Math.min(1, mix.summer)),
+      Math.max(0, Math.min(1, mix.autumn)),
+      Math.max(0, Math.min(1, mix.winter)),
+    );
+  }
+
   /**
    * S1 每帧注入的权威视觉状态（可选）：day/dayTime/weather 来自 Sky + WeatherSystem；
    * 也可直接给定 tideOffset / currentDx/dz / waveAmp 覆盖内部派生。
@@ -1612,6 +1764,31 @@ export class ChunkManager implements System {
 
   /** 是否推进「游玩时间」：由主循环在 playing 帧置真，暂停 / 菜单不推进 */
   timeAdvances = true;
+
+  /**
+   * 重建太阳阴影高度场（以玩家为中心）。
+   *
+   * 只把驻留区块的「顶面高度」写进 8 位纹理，改的是 uniform 内容，
+   * 不产生任何重网格化 —— 因此可以按 1 秒 / 移动 8 格的低频重建。
+   * 场外（未驻留 / 超出 160 格）保持 0，shader 视为无遮挡。
+   */
+  updateSunShadows(px: number, pz: number): void {
+    const field = this.sunShadows;
+    if (!field) return;
+    field.begin(px, pz);
+    const ox = field.origin.x;
+    const oz = field.origin.z;
+    const span = field.texels;
+    for (const chunk of this.world.chunks.values()) {
+      if (!chunk.generated) continue;
+      // 渲染空间坐标（行星式世界里会有环绕副本偏移，必须用与网格一致的口径）
+      const rx = this.renderChunkX(chunk.cx);
+      const rz = this.renderChunkZ(chunk.cz);
+      if (rx + CHUNK_SIZE <= ox || rx >= ox + span || rz + CHUNK_SIZE <= oz || rz >= oz + span) continue;
+      field.fillChunk(chunk, rx, rz, this.shadowOccluder);
+    }
+    field.end();
+  }
 
   update(dt: number) {
     if (this.disposed) return;
@@ -1915,6 +2092,7 @@ export class ChunkManager implements System {
     // inFlight 已清空，teardownWorkers 不会触发主线程补算
     this.teardownWorkers();
     for (const mat of Object.values(this.materials)) mat.dispose();
+    this.sunShadows?.texture.dispose();
   }
 
   /**

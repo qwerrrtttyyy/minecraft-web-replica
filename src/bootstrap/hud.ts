@@ -26,6 +26,7 @@ import type { EntityManager } from '../entity/entity';
 import type { FallingSystem } from '../entity/falling';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { FlowerParticles } from '../gfx/flowerParticles';
+import type { LeafParticles } from '../gfx/leafParticles';
 import type { PaintingIcons } from '../gfx/paintingIcons';
 import type { Particles } from '../gfx/particles';
 import type { Sky } from '../gfx/sky';
@@ -46,6 +47,7 @@ import type { ChunkManager } from '../world/chunkManager';
 import type { ColdWaveSystem } from '../world/coldWave';
 import type { DustStormSystem } from '../world/dustStorm';
 import type { FireSystem } from '../world/fire';
+import type { GeneratorVersionId } from '../world/generatorVersion';
 import type { GeologySystem } from '../world/geology';
 import type { HeatWaveSystem } from '../world/heatWave';
 import type { WorldDescriptor } from '../world/planet';
@@ -61,6 +63,7 @@ export interface HudCommands {
     mode: GameMode | undefined,
     nextWorldTypeOrDescriptor: WorldType | WorldDescriptor,
     nextTerrainMode?: TerrainMode,
+    nextGeneratorVersion?: GeneratorVersionId,
   ) => void;
   resume: () => void;
   quitToTitle: () => void;
@@ -112,6 +115,7 @@ export interface HudDeps {
   sound: SoundEngine;
   particles: Particles;
   flowerParticles: FlowerParticles;
+  leafParticles: LeafParticles;
   paintingIcons: PaintingIcons;
   chunks: ChunkManager;
   sky: Sky;
@@ -231,6 +235,7 @@ export function buildHud(deps: HudDeps): HudBundle {
     sound,
     particles,
     flowerParticles,
+    leafParticles,
     paintingIcons,
     chunks,
     sky,
@@ -320,7 +325,7 @@ export function buildHud(deps: HudDeps): HudBundle {
       }
       cmd.start(false, chosen, descriptor ?? undefined);
     },
-    onNewWorld: (s, m, wt, tm) => cmd.newWorld(s, m, wt, tm),
+    onNewWorld: (s, m, wt, tm, gv) => cmd.newWorld(s, m, wt, tm, gv),
     onResume: () => cmd.resume(),
     onQuitToTitle: () => cmd.quitToTitle(),
     onSlot: (i) => cmd.selectSlot(i),
@@ -361,6 +366,18 @@ export function buildHud(deps: HudDeps): HudBundle {
       persistOptions(settings);
       cmd.markDirty();
     },
+    onMusicToggle: () => {
+      settings.music = !settings.music;
+      sound.setMusicEnabled(settings.music);
+      persistOptions(settings);
+      cmd.markDirty();
+    },
+    onMusicVolume: (v) => {
+      settings.musicVolume = v;
+      sound.setMusicVolume(v);
+      persistOptions(settings);
+      cmd.markDirty();
+    },
     onInvertY: (v) => {
       settings.invertY = v;
       input.invertY = v;
@@ -377,6 +394,7 @@ export function buildHud(deps: HudDeps): HudBundle {
       settings.particles = v;
       particles.enabled = v;
       flowerParticles.enabled = v;
+      leafParticles.enabled = v;
       persistOptions(settings);
       cmd.markDirty();
     },
@@ -692,6 +710,7 @@ export function createApplyAllSettings(deps: {
   hud: () => HUD;
   particles: Particles;
   flowerParticles: FlowerParticles;
+  leafParticles: LeafParticles;
   player: Player;
   touch: () => TouchControls | null;
   state: UiMutableState;
@@ -718,6 +737,8 @@ export function createApplyAllSettings(deps: {
     const { settings } = d;
     d.sound.setEnabled(settings.sound);
     d.sound.setVolume(settings.volume);
+    d.sound.setMusicEnabled(settings.music);
+    d.sound.setMusicVolume(settings.musicVolume);
     d.input.sensitivity = settings.sensitivity;
     d.input.invertY = settings.invertY;
     d.chunks.setRenderDistance(settings.renderDistance);
@@ -726,6 +747,7 @@ export function createApplyAllSettings(deps: {
     d.hud().setSound(settings.sound);
     d.particles.enabled = settings.particles;
     d.flowerParticles.enabled = settings.particles;
+    d.leafParticles.enabled = settings.particles;
     d.player.viewBob = settings.viewBob;
     d.player.autoJump = settings.autoJump;
     const touch = d.touch();

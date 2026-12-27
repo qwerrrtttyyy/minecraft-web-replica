@@ -7,6 +7,7 @@ import type { HotbarState } from '../player/player';
 import { ITEMS, itemDef, MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack } from '../player/survival';
 import type { HudAnchor, SlotDecorator } from '../services/ui/PanelHost';
 import type { BlockRegistry } from '../world/blocks';
+import { type GeneratorVersionId, generatorVersionLabel, versionsForCombo } from '../world/generatorVersion';
 import { PLANET_SIZE_PRESETS, type WorldDescriptor, type WorldKind } from '../world/planet';
 import { TERRAIN_MODE_OPTIONS, type TerrainMode, WORLD_TYPE_OPTIONS, type WorldType } from '../world/worldTypes';
 import { CampfirePanel } from './campfire';
@@ -26,12 +27,13 @@ export interface HUDOptions {
   hotbar: HotbarState;
   isMobile: boolean;
   onStart: (continueGame: boolean, mode: GameMode, world?: WorldDescriptor) => void;
-  /** 创建新世界：种子留空随机；经典世界传 worldType + terrainMode，行星世界传 WorldDescriptor */
+  /** 创建新世界：种子留空随机；经典世界传 worldType + terrainMode + generatorVersion，行星世界传 WorldDescriptor */
   onNewWorld: (
     seed: number | undefined,
     mode: GameMode,
     world: WorldType | WorldDescriptor,
     terrainMode?: TerrainMode,
+    generatorVersion?: GeneratorVersionId,
   ) => void;
   onResume: () => void;
   onQuitToTitle: () => void;
@@ -45,6 +47,10 @@ export interface HUDOptions {
   onSensitivity: (v: number) => void;
   onFov: (v: number) => void;
   onVolume: (v: number) => void;
+  /** 背景音乐开关 */
+  onMusicToggle: () => void;
+  /** 音乐音量 0~100 */
+  onMusicVolume: (v: number) => void;
   onInvertY: (v: boolean) => void;
   onResetOptions: () => void;
   onOptionsOpen: (from: 'game' | 'menu' | 'title') => void;
@@ -215,9 +221,11 @@ export class HUD {
   private createTerrainBtns: HTMLButtonElement[] = [];
   private createModeBtns: HTMLButtonElement[] = [];
   private createTerrainHint!: HTMLElement;
+  private createGenVersionCards: HTMLElement | null = null;
   private createWorldType: WorldType = 'default';
   private createTerrainMode: TerrainMode = 'heightfield';
   private createMode: GameMode = 'survival';
+  private createGeneratorVersion: GeneratorVersionId = 'classic-v1';
   private loading!: HTMLElement;
   private loadingBar!: HTMLElement;
   private loadingText!: HTMLElement;
@@ -285,6 +293,9 @@ export class HUD {
   private fovVal!: HTMLElement;
   private volumeVal!: HTMLElement;
   private soundRow!: HTMLButtonElement;
+  private musicRow!: HTMLButtonElement;
+  private musicVolumeSlider!: HTMLInputElement;
+  private musicVolumeVal!: HTMLElement;
   private invertRow!: HTMLButtonElement;
   private touchSensSlider!: HTMLInputElement;
   private touchSensVal!: HTMLElement;
@@ -622,6 +633,14 @@ export class HUD {
     terrainSection.appendChild(this.createTerrainHint);
     panel.appendChild(terrainSection);
 
+    // 地形生成器版本（按当前世界类型 / 地形生成方式过滤）
+    const genSection = h('div', 'create-section');
+    genSection.appendChild(h('div', 'create-label', '生成器版本'));
+    const genCards = h('div', 'create-cards');
+    this.createGenVersionCards = genCards;
+    genSection.appendChild(genCards);
+    panel.appendChild(genSection);
+
     // 种子
     const seedSection = h('div', 'create-section');
     seedSection.appendChild(h('div', 'create-label', '世界种子'));
@@ -674,8 +693,10 @@ export class HUD {
     this.createMode = mode ?? this.selectedMode;
     this.createWorldType = 'default';
     this.createTerrainMode = this.opts.getOptions().densityTerrain ? 'density' : 'heightfield';
-    this.createSeedInput.value = '';
+    const initial = versionsForCombo(this.createWorldType, this.createTerrainMode);
+    this.createGeneratorVersion = initial[0]?.id ?? 'classic-v1';
     this.updateCreateUi();
+    this.createSeedInput.value = '';
     this.createScreen.style.display = '';
   }
 
@@ -699,6 +720,11 @@ export class HUD {
     this.updateCreateUi();
   }
 
+  private setCreateGeneratorVersion(version: GeneratorVersionId) {
+    this.createGeneratorVersion = version;
+    this.updateCreateUi();
+  }
+
   private updateCreateUi() {
     const flat = this.createWorldType === 'flat';
     for (const b of this.createTypeBtns) b.classList.toggle('active', b.dataset.type === this.createWorldType);
@@ -708,6 +734,27 @@ export class HUD {
       b.disabled = flat;
     }
     for (const b of this.createModeBtns) b.classList.toggle('active', b.dataset.mode === this.createMode);
+    // 生成器版本列表按当前世界类型 + 地形方式过滤；若当前选择不在列表中，回退到该组合的默认版本
+    const flatWorldType: WorldType = flat ? 'flat' : this.createWorldType;
+    const flatTerrainMode: TerrainMode = flat ? 'heightfield' : this.createTerrainMode;
+    const available = versionsForCombo(flatWorldType, flatTerrainMode);
+    if (!available.some((v) => v.id === this.createGeneratorVersion)) {
+      this.createGeneratorVersion = available[0]?.id ?? 'classic-v1';
+    }
+    // 重建版本卡片（世界类型 / 地形方式变化时列表随之更新）
+    if (this.createGenVersionCards) {
+      this.createGenVersionCards.replaceChildren();
+      for (const opt of available) {
+        const b = this.mcButton('', () => this.setCreateGeneratorVersion(opt.id), 'create-card');
+        b.dataset.generatorVersion = opt.id;
+        b.appendChild(h('strong', 'create-card-title', generatorVersionLabel(opt)));
+        b.appendChild(h('span', 'create-card-desc', opt.label));
+        b.classList.toggle('active', opt.id === this.createGeneratorVersion);
+        b.classList.toggle('disabled', flat);
+        b.disabled = flat;
+        this.createGenVersionCards.appendChild(b);
+      }
+    }
     const terrain = TERRAIN_MODE_OPTIONS.find((o) => o.value === this.createTerrainMode);
     this.createTerrainHint.textContent = flat
       ? '超平坦世界固定为平整地皮，不使用地形生成方式。'
@@ -718,7 +765,7 @@ export class HUD {
     const v = this.createSeedInput.value.trim();
     const seed = v === '' ? undefined : /^-?\d+$/.test(v) ? Number(v) : hashSeed(v);
     const terrain = this.createWorldType === 'flat' ? 'heightfield' : this.createTerrainMode;
-    this.opts.onNewWorld(seed, this.createMode, this.createWorldType, terrain);
+    this.opts.onNewWorld(seed, this.createMode, this.createWorldType, terrain, this.createGeneratorVersion);
   }
 
   // ---------- 加载 ----------
@@ -1398,6 +1445,23 @@ export class HUD {
     audio.appendChild(vol.row);
     this.volumeSlider = vol.input;
     this.volumeVal = vol.val;
+    this.musicRow = this.optionRow('音乐', () => {
+      this.opts.onMusicToggle();
+      this.syncOptions(this.opts.getOptions());
+    });
+    audio.appendChild(this.musicRow);
+    const musicVol = this.sliderRow(
+      '音乐音量',
+      0,
+      100,
+      5,
+      o.musicVolume,
+      (v) => `${v}%`,
+      (v) => this.opts.onMusicVolume(v),
+    );
+    audio.appendChild(musicVol.row);
+    this.musicVolumeSlider = musicVol.input;
+    this.musicVolumeVal = musicVol.val;
 
     // ---- 视频 ----
     const video = group('视频', 'basic');
@@ -1786,6 +1850,9 @@ export class HUD {
     this.fovVal.textContent = `${o.fov}°`;
     this.volumeSlider.value = String(o.volume);
     this.volumeVal.textContent = `${o.volume}%`;
+    this.musicVolumeSlider.value = String(o.musicVolume);
+    this.musicVolumeVal.textContent = `${o.musicVolume}%`;
+    this.setRowVal(this.musicRow, o.music ? '开' : '关', !o.music);
     if (this.touchSensSlider) {
       this.touchSensSlider.value = String(Math.round(o.touchSensitivity * 100));
       this.touchSensVal.textContent = `${Math.round(o.touchSensitivity * 100)}%`;

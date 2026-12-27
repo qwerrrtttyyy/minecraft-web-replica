@@ -9,6 +9,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { GROUPS, SUITES } from './test-suites.mjs';
 
 const read = (p) => readFileSync(p, 'utf8');
 const pkg = JSON.parse(read('package.json'));
@@ -20,6 +21,13 @@ const agents = read('AGENTS.md');
 const testing = read('docs/TESTING.md');
 const changelog = read('CHANGELOG.md');
 const suites = read('scripts/test-suites.mjs');
+/** 验收链口径：package.json 的入口（可为执行器调用） + 清单登记的可执行套件（本地与 CI 同源）。 */
+const BROWSER_GROUPS = new Set(GROUPS.filter((g) => g.browser).map((g) => g.id));
+const verifyChain = [pkg.scripts.verify, ...SUITES.map((s) => s.cmd)].join('\n');
+const nodeVerifyChain = [
+  pkg.scripts['verify:node'],
+  ...SUITES.filter((s) => !BROWSER_GROUPS.has(s.group)).map((s) => s.cmd),
+].join('\n');
 const architecture = read('docs/ARCHITECTURE.md');
 const generatorSrc = read('src/world/generator.ts');
 /** 1.6.7 起 BiomeId 与群系表拆到 terrainTypes.ts（generator.ts 只做 re-export），两处都认 */
@@ -157,7 +165,7 @@ const checks = [
   ['CHANGELOG 已记录农夫乐事', changelog.includes('农夫乐事'), 'CHANGELOG 应记录「农夫乐事」'],
   [
     'verify 链包含 test:farmers-delight',
-    pkg.scripts.verify.includes('test:farmers-delight') && pkg.scripts['verify:node'].includes('test:farmers-delight'),
+    verifyChain.includes('test:farmers-delight') && nodeVerifyChain.includes('test:farmers-delight'),
     'package.json verify 与 verify:node 均应包含 test:farmers-delight',
   ],
   ['README 已登记 test:painting', readme.includes('test:painting'), 'README 测试表应包含 test:painting'],
@@ -166,7 +174,7 @@ const checks = [
   ['CHANGELOG 已记录村民职业与工作站', changelog.includes('村民职业与工作站'), 'CHANGELOG 应记录「村民职业与工作站」'],
   [
     'verify 与 verify:node 均包含 profession',
-    pkg.scripts.verify.includes('test:profession') && pkg.scripts['verify:node'].includes('test:profession'),
+    verifyChain.includes('test:profession') && nodeVerifyChain.includes('test:profession'),
     '两条 verify 链均应包含 test:profession',
   ],
   ['测试清单包含 profession', /id:\s*'profession'/.test(suites), 'scripts/test-suites.mjs 应登记 profession'],
@@ -182,12 +190,12 @@ const checks = [
   ['CHANGELOG 已记录钓鱼', changelog.includes('钓鱼'), 'CHANGELOG 应记录「钓鱼」'],
   [
     'verify 与 verify:node 均包含 experience / chest / fishing',
-    pkg.scripts.verify.includes('test:experience') &&
-      pkg.scripts.verify.includes('test:chest') &&
-      pkg.scripts.verify.includes('test:fishing') &&
-      pkg.scripts['verify:node'].includes('test:experience') &&
-      pkg.scripts['verify:node'].includes('test:chest') &&
-      pkg.scripts['verify:node'].includes('test:fishing'),
+    verifyChain.includes('test:experience') &&
+      verifyChain.includes('test:chest') &&
+      verifyChain.includes('test:fishing') &&
+      nodeVerifyChain.includes('test:experience') &&
+      nodeVerifyChain.includes('test:chest') &&
+      nodeVerifyChain.includes('test:fishing'),
     '两条 verify 链均应包含 test:experience / test:chest / test:fishing',
   ],
   [
@@ -200,7 +208,7 @@ const checks = [
   ['AGENTS 写明绘画台段 id 358', /358/.test(agents), 'AGENTS 应写明绘画台 id 358'],
   [
     'verify 与 verify:node 均包含 test:painting',
-    pkg.scripts.verify.includes('test:painting') && pkg.scripts['verify:node'].includes('test:painting'),
+    verifyChain.includes('test:painting') && nodeVerifyChain.includes('test:painting'),
     '两条 verify 链均应包含 test:painting',
   ],
   ['TESTING 已登记 test:wind', testing.includes('test:wind'), 'docs/TESTING.md 应包含 test:wind'],
@@ -213,38 +221,22 @@ const checks = [
   ['CHANGELOG 已记录荒芜的大陆', changelog.includes('荒芜的大陆'), 'CHANGELOG 应记录「荒芜的大陆」'],
   ['CHANGELOG 已记录沙漠与绿洲', changelog.includes('沙漠与绿洲'), 'CHANGELOG 应记录「沙漠与绿洲」'],
   ['CHANGELOG 已记录当前版本', !!VERSION && changelog.includes(`[${VERSION}]`), `CHANGELOG 应包含 [${VERSION}]`],
-  ['verify 链包含 test:wind', pkg.scripts.verify.includes('test:wind'), 'package.json verify 应包含 test:wind'],
-  ['verify 链包含 test:bee', pkg.scripts.verify.includes('test:bee'), 'package.json verify 应包含 test:bee'],
-  ['verify 链包含 test:ids', pkg.scripts.verify.includes('test:ids'), 'package.json verify 应包含 test:ids'],
-  ['verify 链包含 test:ocean', pkg.scripts.verify.includes('test:ocean'), 'package.json verify 应包含 test:ocean'],
-  [
-    'verify 链包含 test:wasteland',
-    pkg.scripts.verify.includes('test:wasteland'),
-    'package.json verify 应包含 test:wasteland',
-  ],
-  [
-    'verify 链包含 test:prairie',
-    pkg.scripts.verify.includes('test:prairie'),
-    'package.json verify 应包含 test:prairie',
-  ],
-  [
-    'verify 链包含 test:geology',
-    pkg.scripts.verify.includes('test:geology'),
-    'package.json verify 应包含 test:geology',
-  ],
-  [
-    'verify 链包含 test:snowpeak',
-    pkg.scripts.verify.includes('test:snowpeak'),
-    'package.json verify 应包含 test:snowpeak',
-  ],
+  ['verify 链包含 test:wind', verifyChain.includes('test:wind'), 'package.json verify 应包含 test:wind'],
+  ['verify 链包含 test:bee', verifyChain.includes('test:bee'), 'package.json verify 应包含 test:bee'],
+  ['verify 链包含 test:ids', verifyChain.includes('test:ids'), 'package.json verify 应包含 test:ids'],
+  ['verify 链包含 test:ocean', verifyChain.includes('test:ocean'), 'package.json verify 应包含 test:ocean'],
+  ['verify 链包含 test:wasteland', verifyChain.includes('test:wasteland'), 'package.json verify 应包含 test:wasteland'],
+  ['verify 链包含 test:prairie', verifyChain.includes('test:prairie'), 'package.json verify 应包含 test:prairie'],
+  ['verify 链包含 test:geology', verifyChain.includes('test:geology'), 'package.json verify 应包含 test:geology'],
+  ['verify 链包含 test:snowpeak', verifyChain.includes('test:snowpeak'), 'package.json verify 应包含 test:snowpeak'],
   [
     'verify 链包含 test:distant-horizon',
-    pkg.scripts.verify.includes('test:distant-horizon'),
+    verifyChain.includes('test:distant-horizon'),
     'package.json verify 应包含 test:distant-horizon',
   ],
   [
     'verify 链包含 test:desert 与 test:desert-perf',
-    pkg.scripts.verify.includes('test:desert-perf') && /test:desert(?!-perf)/.test(pkg.scripts.verify),
+    verifyChain.includes('test:desert-perf') && /test:desert(?!-perf)/.test(verifyChain),
     'package.json verify 应包含 test:desert 与 test:desert-perf',
   ],
   [
@@ -260,15 +252,13 @@ const checks = [
   ],
   [
     'verify 与 verify:node 均包含 prairie',
-    pkg.scripts.verify.includes('test:prairie') && pkg.scripts['verify:node'].includes('test:prairie'),
+    verifyChain.includes('test:prairie') && nodeVerifyChain.includes('test:prairie'),
     '两条 verify 链均应包含 test:prairie',
   ],
   // 「动态海洋与更真实的岛屿」新增三套纯逻辑测试：三处登记缺一即红（契约第 5 节）。
   [
     'verify 与 verify:node 均包含 test:tide / test:current / test:islands',
-    ['test:tide', 'test:current', 'test:islands'].every(
-      (s) => pkg.scripts.verify.includes(s) && pkg.scripts['verify:node'].includes(s),
-    ),
+    ['test:tide', 'test:current', 'test:islands'].every((s) => verifyChain.includes(s) && nodeVerifyChain.includes(s)),
     '两条 verify 链均应包含 test:tide / test:current / test:islands',
   ],
   [
@@ -284,7 +274,7 @@ const checks = [
   // P5-3「附魔台与铁砧」：测试四处登记缺一即红。
   [
     'verify 与 verify:node 均包含 test:enchanting',
-    pkg.scripts.verify.includes('test:enchanting') && pkg.scripts['verify:node'].includes('test:enchanting'),
+    verifyChain.includes('test:enchanting') && nodeVerifyChain.includes('test:enchanting'),
     '两条 verify 链均应包含 test:enchanting',
   ],
   ['测试清单包含 enchanting', /id:\s*'enchanting'/.test(suites), 'scripts/test-suites.mjs 应登记 enchanting'],

@@ -19,6 +19,10 @@ export interface Options {
   sound: boolean;
   /** 音量 0~100 */
   volume: number;
+  /** 背景音乐开关（留白流 BGM） */
+  music: boolean;
+  /** 音乐音量 0~100 */
+  musicVolume: number;
   /** 渲染距离 2~8 区块 */
   renderDistance: number;
   /** 视角灵敏度 0.4~2 */
@@ -117,6 +121,8 @@ export const OPTIONS_KEY = 'minecraft-ts-options-v1';
 export const DEFAULT_OPTIONS: Options = {
   sound: true,
   volume: 50,
+  music: true,
+  musicVolume: 60,
   renderDistance: 5,
   sensitivity: 1,
   fov: 72,
@@ -190,6 +196,8 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
     return {
       sound: bool(o.sound, base.sound),
       volume: num(o.volume, base.volume, 0, 100),
+      music: bool(o.music, base.music),
+      musicVolume: Math.round(num(o.musicVolume, base.musicVolume, 0, 100)),
       renderDistance: Math.round(num(o.renderDistance, base.renderDistance, 2, 8)),
       sensitivity: num(o.sensitivity, base.sensitivity, 0.4, 2),
       fov: Math.round(num(o.fov, base.fov, 60, 95)),
@@ -243,45 +251,48 @@ export function persistOptions(o: Options): void {
 
 /** 把设置钳制回合法区间（导入旧档 / API 传入越界值时用） */
 export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options> = {}): Options {
-  const base: Options = { ...DEFAULT_OPTIONS, ...fallback, ...o };
+  const merged: Options = { ...DEFAULT_OPTIONS, ...fallback };
+  const base: Options = { ...merged, ...o };
   return {
-    sound: bool(base.sound, DEFAULT_OPTIONS.sound),
-    volume: Math.round(num(base.volume, DEFAULT_OPTIONS.volume, 0, 100)),
-    renderDistance: Math.round(num(base.renderDistance, DEFAULT_OPTIONS.renderDistance, 2, 8)),
-    sensitivity: num(base.sensitivity, DEFAULT_OPTIONS.sensitivity, 0.4, 2),
-    fov: Math.round(num(base.fov, DEFAULT_OPTIONS.fov, 60, 95)),
-    invertY: bool(base.invertY, DEFAULT_OPTIONS.invertY),
-    particles: bool(base.particles, DEFAULT_OPTIONS.particles),
-    viewBob: bool(base.viewBob, DEFAULT_OPTIONS.viewBob),
-    autoJump: bool(base.autoJump, DEFAULT_OPTIONS.autoJump),
-    touchSensitivity: num(base.touchSensitivity, DEFAULT_OPTIONS.touchSensitivity, 0.5, 2),
-    debugOverlay: bool(base.debugOverlay, DEFAULT_OPTIONS.debugOverlay),
-    devTools: bool(base.devTools, DEFAULT_OPTIONS.devTools),
-    greedy: bool(base.greedy, DEFAULT_OPTIONS.greedy),
-    mesherThreads: pick(base.mesherThreads, MESHER_THREAD_OPTIONS, DEFAULT_OPTIONS.mesherThreads),
-    autosaveInterval: Math.round(num(base.autosaveInterval, DEFAULT_OPTIONS.autosaveInterval, 0, 120)),
-    experimental: bool(base.experimental, DEFAULT_OPTIONS.experimental),
-    landscapeMode: bool(base.landscapeMode, DEFAULT_OPTIONS.landscapeMode),
-    randomTickSpeed: pick(base.randomTickSpeed, RANDOM_TICK_SPEEDS, DEFAULT_OPTIONS.randomTickSpeed),
-    doDaylightCycle: bool(base.doDaylightCycle, DEFAULT_OPTIONS.doDaylightCycle),
-    keepInventory: bool(base.keepInventory, DEFAULT_OPTIONS.keepInventory),
-    doMobSpawning: bool(base.doMobSpawning, DEFAULT_OPTIONS.doMobSpawning),
-    showClouds: bool(base.showClouds, DEFAULT_OPTIONS.showClouds),
-    blockGravity: bool(base.blockGravity, DEFAULT_OPTIONS.blockGravity),
-    fireSpread: bool(base.fireSpread, DEFAULT_OPTIONS.fireSpread),
-    requireCorrectTool: bool(base.requireCorrectTool, DEFAULT_OPTIONS.requireCorrectTool),
-    weather: bool(base.weather, DEFAULT_OPTIONS.weather),
-    coldWave: bool(base.coldWave, DEFAULT_OPTIONS.coldWave),
-    villageContent: bool(base.villageContent, DEFAULT_OPTIONS.villageContent),
-    heatWave: bool(base.heatWave, DEFAULT_OPTIONS.heatWave),
-    dustStorm: bool(base.dustStorm, DEFAULT_OPTIONS.dustStorm),
-    sandStorm: bool(base.sandStorm, DEFAULT_OPTIONS.sandStorm),
-    geology: bool(base.geology, DEFAULT_OPTIONS.geology),
-    sortTransparent: bool(base.sortTransparent, DEFAULT_OPTIONS.sortTransparent),
-    jei: bool(base.jei, DEFAULT_OPTIONS.jei),
-    genThreads: pick(base.genThreads, GEN_THREAD_OPTIONS, DEFAULT_OPTIONS.genThreads),
-    vanillaUI: bool(base.vanillaUI, DEFAULT_OPTIONS.vanillaUI),
-    densityTerrain: bool(base.densityTerrain, DEFAULT_OPTIONS.densityTerrain),
-    difficulty: pick(base.difficulty, DIFFICULTIES, DEFAULT_OPTIONS.difficulty),
+    sound: bool(base.sound, merged.sound),
+    volume: Math.round(num(base.volume, merged.volume, 0, 100)),
+    music: bool(base.music, merged.music),
+    musicVolume: Math.round(num(base.musicVolume, merged.musicVolume, 0, 100)),
+    renderDistance: Math.round(num(base.renderDistance, merged.renderDistance, 2, 8)),
+    sensitivity: num(base.sensitivity, merged.sensitivity, 0.4, 2),
+    fov: Math.round(num(base.fov, merged.fov, 60, 95)),
+    invertY: bool(base.invertY, merged.invertY),
+    particles: bool(base.particles, merged.particles),
+    viewBob: bool(base.viewBob, merged.viewBob),
+    autoJump: bool(base.autoJump, merged.autoJump),
+    touchSensitivity: num(base.touchSensitivity, merged.touchSensitivity, 0.5, 2),
+    debugOverlay: bool(base.debugOverlay, merged.debugOverlay),
+    devTools: bool(base.devTools, merged.devTools),
+    greedy: bool(base.greedy, merged.greedy),
+    mesherThreads: pick(base.mesherThreads, MESHER_THREAD_OPTIONS, merged.mesherThreads),
+    autosaveInterval: Math.round(num(base.autosaveInterval, merged.autosaveInterval, 0, 120)),
+    experimental: bool(base.experimental, merged.experimental),
+    landscapeMode: bool(base.landscapeMode, merged.landscapeMode),
+    randomTickSpeed: pick(base.randomTickSpeed, RANDOM_TICK_SPEEDS, merged.randomTickSpeed),
+    doDaylightCycle: bool(base.doDaylightCycle, merged.doDaylightCycle),
+    keepInventory: bool(base.keepInventory, merged.keepInventory),
+    doMobSpawning: bool(base.doMobSpawning, merged.doMobSpawning),
+    showClouds: bool(base.showClouds, merged.showClouds),
+    blockGravity: bool(base.blockGravity, merged.blockGravity),
+    fireSpread: bool(base.fireSpread, merged.fireSpread),
+    requireCorrectTool: bool(base.requireCorrectTool, merged.requireCorrectTool),
+    weather: bool(base.weather, merged.weather),
+    coldWave: bool(base.coldWave, merged.coldWave),
+    villageContent: bool(base.villageContent, merged.villageContent),
+    heatWave: bool(base.heatWave, merged.heatWave),
+    dustStorm: bool(base.dustStorm, merged.dustStorm),
+    sandStorm: bool(base.sandStorm, merged.sandStorm),
+    geology: bool(base.geology, merged.geology),
+    sortTransparent: bool(base.sortTransparent, merged.sortTransparent),
+    jei: bool(base.jei, merged.jei),
+    genThreads: pick(base.genThreads, GEN_THREAD_OPTIONS, merged.genThreads),
+    vanillaUI: bool(base.vanillaUI, merged.vanillaUI),
+    densityTerrain: bool(base.densityTerrain, merged.densityTerrain),
+    difficulty: pick(base.difficulty, DIFFICULTIES, merged.difficulty),
   };
 }

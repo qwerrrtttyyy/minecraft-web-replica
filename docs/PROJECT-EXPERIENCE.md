@@ -4,7 +4,7 @@
 > 本页保留旧路径的兼容入口：规则分两层——**条文**在规则集，**背景与原理**在
 > [experience/](experience/)。
 
-TypeScript + three.js 的体素 Minecraft 复刻。运行时唯一依赖 three.js，构建产物是单文件
+TypeScript + three.js 的体素 Minecraft 复刻。运行时依赖为 three.js（渲染）与 qr-creator（按需加载），构建产物是单文件
 `dist/index.html`。
 
 ## 硬规则：去规则集读

@@ -30,6 +30,16 @@ bump 版本号漏改断言）。
 （清单驱动，见 [docs/TESTING.md](../../TESTING.md)）。不允许只跑「我改的那组」就宣称完成；
 不允许用「CI 会跑」替代本地验证。
 
+**无 GPU / 无浏览器环境**：必须整链跑 `npm run verify:node` 并确认进程退出码为 0——它覆盖
+`test:permtable`、`check:docs`、`check:rules` 等全部门禁；不能只跑 `npm run lint`、
+`npm run typecheck` 或几个单组就宣称「验收全绿」（`lint` 不含 Biome format / import 排序，
+完整静态门禁是 `npm run check`）。浏览器实景组（阶段 7）是唯一允许留给 CI 的部分，
+且必须在交付说明与 PR 描述里如实写明未跑。
+
+**新增 CraftAPI 命名空间方法**：必须同步权限表三处——`src/services/plugins/PluginService.ts`
+的 `WRITE_CAPABILITIES` 与 `API_NAMESPACES`、`test/permission-table-check.cjs` 的
+`NAMESPACE_CLASSES`，并跑 `npm run test:permtable`；漏一处阶段 1 直接红。
+
 ### WF-004 · 提交信息写清「修了什么 / 为什么」
 
 **级别**：MUST
@@ -43,8 +53,9 @@ bump 版本号漏改断言）。
 **级别**：MUST
 
 新增纯逻辑测试直接写 `test/<name>.test.ts`（Vitest 自动收集），并在
-`scripts/test-suites.mjs` 登记，同时确认 `package.json` 的 `verify` / `verify:node`
-链包含它。`npm run verify:check` 与 `npm run check:ci` 会机械校验清单与 CI 工作流的
+`scripts/test-suites.mjs` 登记；`verify` / `verify:node` 与 CI 都直接读取该清单，
+登记即自动挂链，不要再往 `package.json` 或 workflow 里复制命令链。
+`npm run verify:check` 与 `npm run check:ci` 会机械校验清单与 CI 工作流的
 一致性——未登记的套件视为孤儿测试。
 
 ### WF-006 · 变更范围最小化

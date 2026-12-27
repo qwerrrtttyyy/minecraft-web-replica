@@ -16,6 +16,7 @@ import type { PhotoMode } from '../photo/PhotoMode';
 import type { Player } from '../player/player';
 import type { SurvivalState } from '../player/survival';
 import { MAX_HEALTH, MAX_HUNGER } from '../player/survival';
+import type { LogStats } from '../services/logging/LogService';
 import type { WasmRuntime } from '../wasm/runtime';
 import type { BlockRegistry } from '../world/blocks';
 import type { Botany } from '../world/botany';
@@ -59,6 +60,15 @@ export interface DiagnosticsDeps {
     scheduler: {
       stats: () => { slots: { errors: number }[]; budgetMs: number; frame: number; skippedBudget: number };
       budget: number;
+    };
+    /** 观测层错误库（可选，旧装配不传时跳过快照中的错误字段） */
+    errors?: {
+      summary: () => { unique: number; total: number; lastMessage?: string };
+    };
+    /** 统一日志服务（可选，旧装配不传时跳过 F3 日志统计行） */
+    log?: {
+      stats: () => LogStats;
+      minLevel?: () => string;
     };
   };
   seed: number;
@@ -105,7 +115,7 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
     services,
     seed,
   } = deps;
-  const { events, plugins, perf, scheduler } = services;
+  const { events, plugins, perf, scheduler, errors, log } = services;
 
   const collect = (): DiagnosticSnapshot => {
     const mode = deps.getMode();
@@ -195,8 +205,8 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
         intensity: weather.current.intensity,
         darkness: weather.current.darkness,
         // 从实际写入值反推因子，真正验证两处都没有漏乘天气
-        chunkDarkness: chunks.lightUniform.value / Math.max(1e-6, 0.16 + 0.84 * sky.daylight),
-        entityDarkness: sky.sunLight.intensity / Math.max(1e-6, 0.18 + sky.daylight * 1.0),
+        chunkDarkness: chunks.lightUniform.value / Math.max(1e-6, sky.lightBase),
+        entityDarkness: sky.sunLight.intensity / Math.max(1e-6, sky.sunIntensityBase),
         flash: weather.current.flash,
         rainLevel: weather.current.form === 'rain' ? weather.current.intensity : 0,
       },
@@ -219,6 +229,18 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
         fov: engine.camera.fov,
       },
       save: { dirty: saveState.dirty, lastOkAt: saveState.lastOkAt },
+      ...(errors
+        ? (() => {
+            const sum = errors.summary();
+            return {
+              errors: {
+                unique: sum.unique,
+                total: sum.total,
+                ...(sum.lastMessage !== undefined ? { lastMessage: sum.lastMessage } : {}),
+              },
+            };
+          })()
+        : {}),
       perf: (() => {
         const stats = perf.stats();
         const sched = scheduler.stats();
@@ -283,6 +305,8 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
       distantCache = distant;
       distantAt = performance.now();
     }
+    const errStats = errors?.summary();
+    const logStats = log?.stats();
     return [
       `Minecraft TS ${RELEASE} (${VERSION}) · three.js r170`,
       `FPS: ${engine.fps}  DrawCalls: ${info.calls}  三角形: ${(info.triangles / 1000).toFixed(1)}k  像素比: ${engine.renderer.getPixelRatio().toFixed(2)}`,
@@ -298,6 +322,16 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
       `地质: ${geology.current.phase} / ${geology.current.kind} / 应力 ${Math.round(geology.current.stress * 100)}% / 火山 ${volcanoPhaseFor(geology.current)} / 波前 ${Math.round(tsunamiProgressFor(geology.current) * 100)}% / 队列 ${systems.geoQueue.length} / 第 ${geology.current.cycle + 1} 轮`,
       `风: ${wind.current.dz === 1 ? '南' : wind.current.dz === -1 ? '北' : wind.current.dx === 1 ? '东' : '西'}  强度 ${wind.current.strength.toFixed(2)}  阵风 ${wind.current.gust.toFixed(2)}  蜜蜂 ${entities.entities.filter((e) => e.type.id === 'bee').length}`,
       `运行时诊断: ${diagStr}`,
+      ...(errStats
+        ? [
+            `错误记录: ${errStats.unique} 条唯一 / 共 ${errStats.total} 次${errStats.lastMessage ? ` · ${errStats.lastMessage}` : ''}`,
+          ]
+        : []),
+      ...(logStats
+        ? [
+            `日志: 缓冲 ${logStats.total} 条（累计写入 ${logStats.written}，淘汰 ${logStats.dropped}） · error ${logStats.byLevel.error} / warn ${logStats.byLevel.warn}${log?.minLevel ? ` · 阈值 ${log.minLevel()}` : ''}`,
+          ]
+        : []),
       `性能: ${perf.format(3)}${scheduler.budget > 0 ? ` · 软预算 ${scheduler.budget}ms` : ' · 软预算关'}`,
       `时间: ${sky.timeString()}  种子: ${seed}`,
       survival.isSurvival
