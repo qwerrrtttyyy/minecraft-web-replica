@@ -102,7 +102,12 @@ function collectNodeTypes(node: JsonNode, out: string[]): void {
 }
 
 function makeService(seed: number): AIService {
-  const service = new AIService(world, events as never, undefined, seed);
+  // 行为语义 / 确定性回归需要每帧全部实体都被 tick；真实时钟预算会在慢机 / CI 抖动下
+  // 提前截断当前帧（AIService 故意按 performance.now 调度），把时序噪声误判成行为不确定。
+  // 预算调度本身由 test/ai-perf.test.ts 单独覆盖，这里显式放开预算。
+  const service = new AIService(world, events as never, undefined, seed, {
+    budgetMs: Number.POSITIVE_INFINITY,
+  });
   for (const [typeId, json] of NEW_BEHAVIORS) {
     service.registerType(typeId, json as never);
   }
