@@ -47,6 +47,12 @@ export const SUITES = [
   { id: 'snapshot-retired', group: 'gate', cmd: 'npm run test:snapshot-retired', label: 'CJS 快照机制已淘汰' },
   { id: 'biome-guard', group: 'gate', cmd: 'npm run test:biome-guard', label: 'BIOME_PROFILES 缺字段负向守卫' },
   { id: 'permtable', group: 'gate', cmd: 'npm run test:permtable', label: '权限表一致性' },
+  {
+    id: 'removed-options',
+    group: 'gate',
+    cmd: 'npm run test:removed-options',
+    label: '已移除渲染 / 画质选项负向守卫',
+  },
   { id: 'wasm-check', group: 'gate', cmd: 'npm run wasm:check', label: 'WASM 二进制完整性' },
   { id: 'lint', group: 'gate', cmd: 'npm run lint', label: 'Biome lint' },
   { id: 'check', group: 'gate', cmd: 'npm run check', label: 'Biome lint + format + import' },
