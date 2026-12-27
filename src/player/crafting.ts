@@ -582,6 +582,13 @@ export const CRAFTING_RECIPES: Recipe[] = [
     key: { S: 'item:stick', L: 'item:leather' },
     result: { material: 'item:item_frame', count: 1 },
   },
+  // P6 盔甲架：6 木棍 + 1 石头（台座）→ 1 个（近似原版「6 棍 + 石台阶」，本工程无石台阶）
+  {
+    id: 'armor_stand',
+    label: '盔甲架',
+    shapeless: ['item:stick', 'item:stick', 'item:stick', 'item:stick', 'item:stick', 'item:stick', 'stone'],
+    result: { material: 'item:armor_stand', count: 1 },
+  },
   // —— 村民职业与工作站（1.6.9-alpha.3）：6 个工作站方块均可自制 ——
   {
     id: 'farmer_station',

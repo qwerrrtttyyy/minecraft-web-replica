@@ -15,6 +15,7 @@ import type { Input } from '../input/input';
 import type { EventService } from '../services/events';
 import type { ExtensionRegistry } from '../services/plugins/extensions';
 import { altitudeSprintAllowed, clampPlayerY } from '../world/altitude';
+import { type ArmorStandStore, parseArmorStandItem, raycastArmorStands } from '../world/armorStands';
 import { AIR, type BlockDefinition, type BlockRegistry, needsSupport } from '../world/blocks';
 import type { Botany } from '../world/botany';
 import { COMPOST_VALUES, COMPOSTER_ID, harvestOf as composterHarvest, nextId as composterNext } from '../world/compost';
@@ -123,6 +124,12 @@ export class Player implements System, PhysicsBody {
   paintings: PaintingStore | null = null;
   /** P6 展示框仓库（挂墙 / 换物 / 旋转 / 射线拾取）；未注入时行为不变 */
   itemFrames: ItemFrameStore | null = null;
+  /** 准星下的盔甲架键（比它身后的方块更近时才有值）；盔甲架仓库由组装根注入 */
+  armorStandTarget: string | null = null;
+  /** 上一帧准星到盔甲架的距离（与实体目标比较先后） */
+  private armorStandDist = 0;
+  /** P6 盔甲架仓库（放置 / 换物 / 转向 / 射线拾取）；未注入时行为不变 */
+  armorStands: ArmorStandStore | null = null;
   /**
    * P5-13 踩踏留痕渲染层（短时贴花环形池）；未注入时跳过视觉痕迹，
    * 雪声与雪雾粒子仍照常触发。
@@ -689,10 +696,41 @@ export class Player implements System, PhysicsBody {
         )
       : null;
     this.itemFrameDist = fHit ? fHit.dist : 0;
+    // P6 盔甲架站在地面，与墙饰一起参与「谁近谁优先」的比较
+    const sHit = this.armorStands
+      ? raycastArmorStands(
+          this.armorStands,
+          this.tmpEye.x,
+          this.tmpEye.y,
+          this.tmpEye.z,
+          this.tmpDir.x,
+          this.tmpDir.y,
+          this.tmpDir.z,
+          REACH,
+        )
+      : null;
+    this.armorStandDist = sHit ? sHit.dist : 0;
     this.paintingTarget =
-      pHit && (!this.target || pHit.dist <= this.target.dist) && (!fHit || pHit.dist <= fHit.dist) ? pHit.id : null;
+      pHit &&
+      (!this.target || pHit.dist <= this.target.dist) &&
+      (!fHit || pHit.dist <= fHit.dist) &&
+      (!sHit || pHit.dist <= sHit.dist)
+        ? pHit.id
+        : null;
     this.itemFrameTarget =
-      fHit && (!this.target || fHit.dist <= this.target.dist) && (!pHit || fHit.dist <= pHit.dist) ? fHit.key : null;
+      fHit &&
+      (!this.target || fHit.dist <= this.target.dist) &&
+      (!pHit || fHit.dist <= pHit.dist) &&
+      (!sHit || fHit.dist <= sHit.dist)
+        ? fHit.key
+        : null;
+    this.armorStandTarget =
+      sHit &&
+      (!this.target || sHit.dist <= this.target.dist) &&
+      (!pHit || sHit.dist <= pHit.dist) &&
+      (!fHit || sHit.dist <= fHit.dist)
+        ? sHit.key
+        : null;
     const eHit = this.entities.raycast(this.tmpEye, this.tmpDir, ENTITY_REACH);
     const blockDist = this.target ? this.target.dist : 999;
     this.entityTarget = eHit && eHit.dist < Math.min(blockDist, ENTITY_REACH) ? eHit : null;
@@ -723,6 +761,17 @@ export class Player implements System, PhysicsBody {
       if (this.breakTimer <= 0) {
         this.breakTimer = 0.24;
         this.hitItemFrame();
+      }
+    } else if (
+      input.breaking &&
+      this.armorStandTarget !== null &&
+      (!this.entityTarget || this.armorStandDist < this.entityTarget.dist)
+    ) {
+      // P6 盔甲架挡在前面：左键先取架上物 / 取空架，不走挖掘计时
+      this.resetMining();
+      if (this.breakTimer <= 0) {
+        this.breakTimer = 0.24;
+        this.hitArmorStand();
       }
     } else if (
       input.breaking &&
@@ -943,6 +992,25 @@ export class Player implements System, PhysicsBody {
       }
     }
 
+    // P6 触屏轻点：准星下的盔甲架先取物 / 取空架（与左键同口径）
+    if (this.armorStands) {
+      const sHit = raycastArmorStands(
+        this.armorStands,
+        this.tmpEye.x,
+        this.tmpEye.y,
+        this.tmpEye.z,
+        this.tmpDir.x,
+        this.tmpDir.y,
+        this.tmpDir.z,
+        REACH,
+      );
+      if (sHit && (!blockHit || sHit.dist <= blockHit.dist)) {
+        this.armorStandTarget = sHit.key;
+        this.hitArmorStand();
+        return;
+      }
+    }
+
     if (!this.survival.isSurvival) {
       this.breakBlock();
       return;
@@ -1069,6 +1137,8 @@ export class Player implements System, PhysicsBody {
   useSelected() {
     // P6 展示框：准星已落在框上时，右键优先换物 / 旋转（先于面板与放置）
     if (this.tryUseItemFrame()) return;
+    // P6 盔甲架：准星已落在架上时，右键优先换物 / 转向（先于面板与放置）
+    if (this.tryUseArmorStand()) return;
     // 堆肥桶优先：手持可堆肥物投放，或空手收取成熟肥料
     if (this.tryCompost()) return;
     // 喂食：手持繁殖食物对准可繁殖成体；喂错材料静默走原流程
@@ -1088,6 +1158,8 @@ export class Player implements System, PhysicsBody {
     if (this.tryHangPainting()) return;
     // P6 手持展示框右键竖直墙面：挂框
     if (this.tryPlaceItemFrame()) return;
+    // P6 手持盔甲架右实心块顶面：落地为架
+    if (this.tryPlaceArmorStand()) return;
     const stack = this.selectedStack();
     // 钓鱼竿的抛竿 / 收竿由按下边沿驱动（见 fishingPress），这里不重复处理
     if (stack && stack.kind === 'item' && stack.id === FISHING_ROD) return;
@@ -1578,6 +1650,118 @@ export class Player implements System, PhysicsBody {
     this.events.emit('itemFrame:remove', { x, y, z });
   }
 
+  // ---------- P6 盔甲架 ----------
+
+  /** 架上物品键 → 掉落物名（方块走注册名，物品走 `item:` 前缀，与展示框 / 箱子同口径） */
+  private standDropName(item: { kind: 'block' | 'item'; id: BlockId | string }): string {
+    return item.kind === 'block' ? this.registry.get(item.id as number).name : `item:${item.id}`;
+  }
+
+  private spawnStandItem(
+    item: { kind: 'block' | 'item'; id: BlockId | string },
+    x: number,
+    y: number,
+    z: number,
+  ): void {
+    if (!this.survival.isSurvival) return;
+    this.dropManager?.spawn(this.standDropName(item), 1, x + 0.5, y + 0.9, z + 0.5, 'armor_stand');
+  }
+
+  /**
+   * 手持盔甲架右键实心块顶面 → 在顶面上方两格空气处落架。
+   * 校验：命中面是顶面、支撑实心、基座格与其头顶格均为空气、无其他盔甲架占用。
+   * 与挂画 / 挂框同口径：扣物品失败必须回滚。
+   */
+  private tryPlaceArmorStand(): boolean {
+    const stack = this.selectedStack();
+    if (!stack || stack.kind !== 'item' || stack.id !== 'armor_stand' || !this.armorStands) return false;
+    const hit = this.target;
+    if (!hit || hit.ny !== 1 || !this.registry.isSolid(hit.block)) return false;
+    const x = hit.x;
+    const y = hit.y + 1;
+    const z = hit.z;
+    if (y < 1 || y + 1 >= WORLD_HEIGHT) return false;
+    if (this.registry.get(this.world.getBlock(x, y, z)).solid) return false;
+    if (this.registry.get(this.world.getBlock(x, y + 1, z)).solid) return false;
+    if (this.armorStands.occupies(x, y, z) || this.armorStands.occupies(x, y + 1, z)) return false;
+    if (this.survival.isSurvival && !this.survival.has(stack, 1)) return false;
+    const stand = this.armorStands.place(x, y, z);
+    if (!stand) return false;
+    if (!this.survival.consume(stack, 1)) {
+      this.armorStands.remove(stand.key); // 扣物品失败必须回滚，不能白放
+      return false;
+    }
+    this.sound.place('wood');
+    this.swing();
+    this.events.emit('armorStand:place', { x, y, z });
+    return true;
+  }
+
+  /**
+   * 右键准星下的盔甲架：
+   * - 手持其他物品 → 放入 / 替换到右手（生存消耗 1，旧物掉出）；
+   * - 空手或手持盔甲架 → 转向一级（45°，0..7 循环）。
+   */
+  private tryUseArmorStand(): boolean {
+    if (!this.armorStands || this.armorStandTarget === null) return false;
+    const key = this.armorStandTarget;
+    const stand = this.armorStands.get(key);
+    if (!stand) return false;
+    const stack = this.selectedStack();
+    if (stack && !(stack.kind === 'item' && stack.id === 'armor_stand')) {
+      const nextKey = stackKey(stack);
+      if (stand.item === nextKey) return false;
+      if (this.survival.isSurvival && !this.survival.has(stack, 1)) return false;
+      const prev = this.armorStands.setItem(key, nextKey);
+      if (this.survival.isSurvival && !this.survival.consume(stack, 1)) {
+        // 理论上 has 已拦住，双保险：扣失败则回滚换物
+        this.armorStands.setItem(key, prev);
+        return false;
+      }
+      if (prev !== null) {
+        const oldItem = parseArmorStandItem(prev);
+        if (oldItem) this.spawnStandItem(oldItem, stand.at.x, stand.at.y, stand.at.z);
+      }
+      this.sound.click(880);
+      this.swing();
+      this.events.emit('armorStand:item', { x: stand.at.x, y: stand.at.y, z: stand.at.z });
+      return true;
+    }
+    if (!this.armorStands.rotate(key)) return false;
+    this.sound.click(760);
+    this.swing();
+    this.events.emit('armorStand:rotate', { x: stand.at.x, y: stand.at.y, z: stand.at.z });
+    return true;
+  }
+
+  /**
+   * 左键准星下的盔甲架：有物先取物（架保留），空架直接取下。
+   * 生存模式掉出对应物品 / 架本身，创造模式直接移除（与画 / 展示框同口径）。
+   */
+  private hitArmorStand(): void {
+    const key = this.armorStandTarget;
+    if (key === null || !this.armorStands) return;
+    const stand = this.armorStands.get(key);
+    if (!stand) return;
+    const { x, y, z } = stand.at;
+    this.armorStandTarget = null;
+    this.swing();
+    if (stand.item !== null) {
+      const item = parseArmorStandItem(stand.item);
+      this.armorStands.setItem(key, null);
+      if (item) this.spawnStandItem(item, x, y, z);
+      this.sound.dig('wood', 0.6);
+      return;
+    }
+    if (!this.armorStands.remove(key)) return;
+    this.sound.dig('wood', 0.8);
+    this.particles.burst(x + 0.5, y + 0.9, z + 0.5, [0.72, 0.55, 0.3], 8, 0.3, 1.2);
+    if (this.survival.isSurvival) {
+      this.dropManager?.spawn('armor_stand', 1, x + 0.5, y + 0.4, z + 0.5, 'armor_stand');
+    }
+    this.events.emit('armorStand:remove', { x, y, z });
+  }
+
   /** 空手右键蓄能植物：采集花蜜 / 额外作物，植物保留并消耗能量 */
   private harvestPlant(): boolean {
     const hit = this.target;
@@ -1621,6 +1805,8 @@ export class Player implements System, PhysicsBody {
     if (this.paintings && this.paintings.inCell(x, y, z).length > 0) return false;
     // P6 展示框同理（框与背板占着这格，塞进实心方块会直接吞掉框的几何）
     if (this.itemFrames && this.itemFrames.inCell(x, y, z).length > 0) return false;
+    // P6 盔甲架占着基座格或其头顶格（塞进实心方块会把架子埋掉）
+    if (this.armorStands && this.armorStands.occupies(x, y, z)) return false;
     if (boxIntersectsBlock(this.pos, this.width, this.height, x, y, z)) return false;
     if (def.id === AIR) return false;
     if (needsSupport(def.shape) && !this.world.isSolidAt(x, y - 1, z)) return false;

@@ -9,6 +9,7 @@
 
 import { DESERT_BIOMES } from '../core/desertTuning';
 import { GEO } from '../core/tuning';
+import { ArmorStandRenderer } from '../gfx/armorStandRenderer';
 import { FlowerParticles } from '../gfx/flowerParticles';
 import { ItemFrameRenderer } from '../gfx/itemFrameRenderer';
 import { LeafParticles } from '../gfx/leafParticles';
@@ -71,6 +72,8 @@ export interface SystemParts {
   paintingIcons: PaintingIcons;
   /** P6 展示框渲染器（单 draw call，与画同构） */
   itemFrameRenderer: ItemFrameRenderer;
+  /** P6 盔甲架渲染器（每架一 Group，revision 驱动重建） */
+  armorStandRenderer: ArmorStandRenderer;
   geoQueue: GeoWriteQueue;
   /** 瞬时水面坐标（geo 消退时写回 air） */
   geoTransient: GeoWrite[];
@@ -392,6 +395,14 @@ export function buildSystems(
     daylight: () => sky.daylight,
   });
 
+  // ---- P6 盔甲架：每架一 Group，共享几何 / Lambert 材质 ----
+  const armorStandRenderer = new ArmorStandRenderer({
+    scene: ctx.engine.scene,
+    store: entityParts.armorStands,
+    registry,
+    atlas: base.atlas,
+  });
+
   return {
     fire,
     warmth,
@@ -414,6 +425,7 @@ export function buildSystems(
     paintingRenderer,
     paintingIcons,
     itemFrameRenderer,
+    armorStandRenderer,
     geoQueue,
     geoTransient,
     geoDamageAcc,

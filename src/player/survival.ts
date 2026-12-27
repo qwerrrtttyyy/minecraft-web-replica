@@ -200,6 +200,8 @@ export const ITEMS: Record<string, ItemDefinition> = {
   canvas: { name: 'canvas', label: '画布', tile: 'canvas' },
   /** P6 展示框：手持右键竖直墙面挂出，可放入任意物品 / 空手旋转（框内物品不占堆叠） */
   item_frame: { name: 'item_frame', label: '展示框', tile: 'item_frame' },
+  /** P6 盔甲架：放在实心块顶面，可右手持物 / 空手转向；生存模式取下必掉回物品 */
+  armor_stand: { name: 'armor_stand', label: '盔甲架', tile: 'armor_stand' },
   ...EQUIP_ITEMS,
 };
 

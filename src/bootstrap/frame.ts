@@ -66,6 +66,7 @@ export function registerFrameSystems(deps: FrameDeps): void {
     leafParticles,
     paintingRenderer,
     itemFrameRenderer,
+    armorStandRenderer,
     geoQueue,
     geoDamageAcc,
     applyGeoWrite,
@@ -366,6 +367,15 @@ export function registerFrameSystems(deps: FrameDeps): void {
     update: (dt) => {
       // P6 展示框：与画同口径的事件驱动更新
       itemFrameRenderer.update(dt);
+    },
+  });
+  scheduler.add({
+    name: 'armorStands',
+    phase: 'simulate',
+    priority: 4,
+    update: (dt) => {
+      // P6 盔甲架：revision 事件驱动，静止时只有一次整数比较
+      armorStandRenderer.update(dt);
     },
   });
   scheduler.add({

@@ -63,9 +63,10 @@ export const ATLAS_MIN_FREE_TILES = 1024;
  * vanilla-max P4-F「草侧 overlay」追加 1 张（grass_side_overlay）涨到 509；
  * vanilla-max P4-G「薄雪层」追加 1 张（snow_layer）涨到 510；
  * vanilla-max P6「展示框」追加 1 张（item_frame）涨到 511；
- * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 547）。
+ * vanilla-max P6「盔甲架」追加 1 张（armor_stand）涨到 512；
+ * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 548）。
  */
-export const ATLAS_USED_TILES_BASELINE = 547;
+export const ATLAS_USED_TILES_BASELINE = 548;
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;

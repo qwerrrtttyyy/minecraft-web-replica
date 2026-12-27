@@ -6109,6 +6109,30 @@ export class TextureAtlas {
         p.set(x, y, 0xc9b48a);
       }
     });
+    // P6 盔甲架物品图标：石座 + 木架小人（透明底，与展示框同风格）
+    this.painters.set('armor_stand', (p) => {
+      p.clear();
+      const wood = 0xc9a26a;
+      const woodDark = 0x8a5f38;
+      // 底座
+      for (let x = 4; x < 12; x++) {
+        p.set(x, 12, 0x8d8d8d);
+        p.set(x, 13, 0x6f6f6f);
+      }
+      // 双腿 + 躯干（整根立柱）
+      for (let y = 4; y < 12; y++) {
+        p.set(7, y, wood);
+        p.set(8, y, wood);
+      }
+      // 横臂
+      for (let x = 3; x < 13; x++) {
+        if (x % 2 === 0) p.set(x, 6, woodDark);
+      }
+      // 头
+      for (let y = 2; y < 4; y++) {
+        for (let x = 6; x < 10; x++) p.set(x, y, wood);
+      }
+    });
     // ---- 基础体验还原工程 第二轮（1.6.10-alpha.2）：箱子 2 张 + 钓鱼竿 1 张，末位追加 ----
     this.painters.set('chest_top', (p, rng) => {
       // 木板底纹 + 深色包边 + 金属角钉

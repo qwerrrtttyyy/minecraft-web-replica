@@ -53,6 +53,7 @@ import { mobXp } from '../player/experience';
 import { boxIntersectsBlock } from '../player/physics';
 import { Player } from '../player/player';
 import { MAX_HEALTH, parseKey } from '../player/survival';
+import { ArmorStandStore } from '../world/armorStands';
 import { ItemFrameStore } from '../world/itemFrames';
 import { PaintingStore } from '../world/paintings';
 import type { BaseParts } from './base';
@@ -72,6 +73,8 @@ export interface EntityParts {
   paintings: PaintingStore;
   /** P6 展示框仓库：墙前空气格里的装饰实体（存档持久） */
   itemFrames: ItemFrameStore;
+  /** P6 盔甲架仓库：地面站立的装饰实体（存档持久） */
+  armorStands: ArmorStandStore;
 }
 
 export function buildEntities(
@@ -174,6 +177,8 @@ export function buildEntities(
   const paintings = new PaintingStore();
   // P6 展示框仓库：与画同构的「位置即身份」逻辑层
   const itemFrames = new ItemFrameStore();
+  // P6 盔甲架仓库：站立装饰实体，同样位置即身份
+  const armorStands = new ArmorStandStore();
 
   const player = new Player(
     world,
@@ -192,6 +197,7 @@ export function buildEntities(
   );
   player.paintings = paintings;
   player.itemFrames = itemFrames;
+  player.armorStands = armorStands;
   // P5-13：踩踏留痕贴花渲染层（纯表现，不进存档）
   player.snowTracks = new SnowTracks(engine.scene);
   // P5-5：格挡扣盾牌耐久 / 读「横扫之刃」附魔等级，与 core:tools / 附魔台共用状态实例
@@ -304,5 +310,5 @@ export function buildEntities(
     survival.dead = false;
   }
 
-  return { entities, aiService, drops, arrows, falling, tntList, player, paintings, itemFrames };
+  return { entities, aiService, drops, arrows, falling, tntList, player, paintings, itemFrames, armorStands };
 }

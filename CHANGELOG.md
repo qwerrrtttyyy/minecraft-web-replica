@@ -501,6 +501,27 @@ randomSelector(Wander, EatGrass)]」，速度沿用 `core/tuning.ts`；走停与
   不做厚度几何。新增 `src/world/itemFrames.ts`、`src/gfx/itemFrameRenderer.ts`、
   `test/item-frames.test.ts`（仓库语义 / 存档往返与降级 / 射线口径共 13 项）。
 
+#### P6-2 · 盔甲架（armor stand）
+
+> 与展示框同构的地面装饰实体：纯逻辑仓库 + 每架一组共享几何渲染器 + 存档快照；位置即身份
+> （`(x,y,z)` 为主键），右手持物存背包键（`b:<id>` / `i:<name>`）。口径与裁剪如下：
+
+- **放置**：手持 `armor_stand` 右键实心块顶面，在顶面上方两格空气处落架（校验：命中面是顶面 /
+  支撑实心 / 基座格与其头顶格均非实心 / 无其他架占用）；合成配方取原版近似（6 木棍 + 1 石头
+  → 1 个；本工程无石台阶，用整石代替）。方块不能塞进被架占用的格子。
+- **交互**：右键架——手持其他物品放入右手 / 替换（生存消耗 1，旧物掉出），空手或手持盔甲架则转向
+  一级（45°，0..7 循环）；左键——有物先取物（架保留），空架直接取下；支撑方块被破坏（挖掘 /
+  爆炸统一走 `block:break`）→ 架上物品与架空架一并掉出。创造模式一律不掉落。
+- **渲染**：`ArmorStandRenderer` 按 `revision` 全量重建（每架一个 Group：石座 + 双腿 + 躯干 +
+  双臂 + 头，共享 BoxGeometry / Lambert），手持物为按 tile 缓存的 CanvasTexture 平面（`alphaTest`
+  裁边），整架绕 y 轴随 yaw 旋转。
+- **存档**：`SaveData.armorStands`（v:1，`{at:[x,y,z], yaw?, k?}`），可选字段旧档缺省即无架；坏条目
+  （位置重复 / 物品键非法 / yaw 越界）逐条丢弃而不是崩档，与画 / 展示框同一原则。
+- **明确取舍**：只有「站立」形态，没有坐姿 / 躺姿等姿态；手臂固定微张，不随物品类型改变持物
+  姿势；不做盾牌 / 双持等槽位扩展（右手单槽）。新增 `src/world/armorStands.ts`、
+  `src/gfx/armorStandRenderer.ts`、`test/armor-stands.test.ts`（仓库语义 / 存档往返与降级 /
+  射线口径共 15 项）。
+
 ### 性能账本
 
 > 口径：以下为各阶段提交记录的实测值，P6 末次采集见下。bench p95 在 SwiftShader 软件渲染下跨采集波动较大，

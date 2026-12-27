@@ -12,6 +12,7 @@ import type { Options } from '../core/options';
 import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from '../core/village';
 import type { DropManager } from '../entity/droppedItem';
 import type { EntityManager } from '../entity/entity';
+import type { ArmorStandRenderer } from '../gfx/armorStandRenderer';
 import type { TextureAtlas } from '../gfx/atlas';
 import { CrackOverlay } from '../gfx/crackOverlay';
 import { BlockHighlight } from '../gfx/highlight';
@@ -47,6 +48,7 @@ import type { HUD } from '../ui/hud';
 import { JeiPanel } from '../ui/jei';
 import { PaintingTablePanel } from '../ui/paintingTable';
 import { TradePanel } from '../ui/trade';
+import { type ArmorStandStore, parseArmorStandItem } from '../world/armorStands';
 import type { BlockRegistry } from '../world/blocks';
 import type { ChunkManager } from '../world/chunkManager';
 import { type ItemFrameStore, parseFrameItem } from '../world/itemFrames';
@@ -95,6 +97,8 @@ export interface PanelDeps {
   paintingRenderer: PaintingRenderer;
   itemFrames: ItemFrameStore;
   itemFrameRenderer: ItemFrameRenderer;
+  armorStands: ArmorStandStore;
+  armorStandRenderer: ArmorStandRenderer;
   sound: SoundEngine;
   events: EventService;
   hud: HUD;
@@ -167,6 +171,8 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     paintingRenderer,
     itemFrames,
     itemFrameRenderer,
+    armorStands,
+    armorStandRenderer,
     sound,
     events,
     hud,
@@ -878,6 +884,30 @@ export function buildPanels(deps: PanelDeps): PanelParts {
       events.emit('itemFrame:remove', { x: at.x, y: at.y, z: at.z });
     }
     itemFrameRenderer.sync();
+    hooks.markDirty();
+  });
+
+  // P6 盔甲架的支撑方块被破坏 → 架与架上物品一起掉出（挖掘 / 爆炸统一走 block:break）
+  events.on('block:break', ({ x, y, z }) => {
+    const standing = armorStands.onSupport(x, y, z);
+    if (standing.length === 0) return;
+    for (const s of standing) {
+      const at = s.at;
+      if (!armorStands.remove(s.key)) continue;
+      if (survival.isSurvival) {
+        // 架上物品先掉（保留朝向无意义，掉落物没有姿态），再掉空架本身
+        if (s.item !== null) {
+          const item = parseArmorStandItem(s.item);
+          if (item) {
+            const dropName = item.kind === 'block' ? registry.get(item.id as number).name : `item:${item.id}`;
+            drops.spawn(dropName, 1, at.x + 0.5, at.y + 0.9, at.z + 0.5, 'armor_stand');
+          }
+        }
+        drops.spawn('armor_stand', 1, at.x + 0.5, at.y + 1.1, at.z + 0.5, 'armor_stand');
+      }
+      events.emit('armorStand:remove', { x: at.x, y: at.y, z: at.z });
+    }
+    armorStandRenderer.sync();
     hooks.markDirty();
   });
 

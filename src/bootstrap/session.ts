@@ -30,6 +30,7 @@ import { type ErrorReportBundle, formatErrorReportText } from '../services/loggi
 import { PluginSaveBag } from '../services/plugins/saveBag';
 import { ENTITY_KIND } from '../services/replay/entitySync';
 import type { HUD } from '../ui/hud';
+import { type ArmorStandStore, isArmorStandsSave } from '../world/armorStands';
 import type { ColdWavePhase } from '../world/coldWave';
 import type { GeneratorVersionId } from '../world/generatorVersion';
 import { clearTransientWrites, eruptionWrites, type GeoWrite, quakeWrites, tsunamiWrites } from '../world/geoHazards';
@@ -67,6 +68,7 @@ export interface SessionDeps {
   wasm: import('../wasm/runtime').WasmRuntime;
   paintings: PaintingStore;
   itemFrames: ItemFrameStore;
+  armorStands: ArmorStandStore;
 }
 
 export class GameSession {
@@ -84,6 +86,7 @@ export class GameSession {
   readonly wasm: SessionDeps['wasm'];
   readonly paintings: PaintingStore;
   readonly itemFrames: ItemFrameStore;
+  readonly armorStands: ArmorStandStore;
   readonly diagnostics: DiagnosticsBundle;
   /** 开发者工具面板（由 boot.ts 在会话创建后附加，可能为 null） */
   devTools: DevToolsPanel | null = null;
@@ -140,6 +143,7 @@ export class GameSession {
       wasm,
       paintings,
       itemFrames,
+      armorStands,
     } = deps;
 
     this.base = base;
@@ -156,6 +160,7 @@ export class GameSession {
     this.wasm = wasm;
     this.paintings = paintings;
     this.itemFrames = itemFrames;
+    this.armorStands = armorStands;
     this.saved = launch.saved;
     this.gameMode = launch.gameMode;
     this.loadWarning = launch.loadWarning;
@@ -764,6 +769,7 @@ export class GameSession {
       paintings: this.paintings.serialize(),
       // P6 展示框：位置 + 框内物品键 + 旋转，与画同口径随档持久
       itemFrames: this.itemFrames.serialize(),
+      armorStands: this.armorStands.serialize(),
       // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
       plugins: this.mode === 'title' ? this.saved?.plugins : this.collectPluginData(),
       savedAt: Date.now(),
@@ -836,6 +842,12 @@ export class GameSession {
       // 展示框字段为可选（P6），旧档缺省仍通过；条目非法即整份存档判坏
       if (!isItemFramesSave(normalized.itemFrames)) {
         console.warn('[save] 导入降级：无效的展示框快照');
+      }
+    }
+    if (normalized.armorStands) {
+      // 盔甲架字段为可选（P6），旧档缺省仍通过；条目非法即整份存档判坏
+      if (!isArmorStandsSave(normalized.armorStands)) {
+        console.warn('[save] 导入降级：无效的盔甲架快照');
       }
     }
     await this.launch.provider.save(normalized);
@@ -1572,6 +1584,9 @@ export class GameSession {
     // P6 展示框：与画同口径，旧档缺省即无框
     if (saved?.itemFrames) {
       this.itemFrames.restore(saved.itemFrames);
+    }
+    if (saved?.armorStands) {
+      this.armorStands.restore(saved.armorStands);
     }
   }
 
