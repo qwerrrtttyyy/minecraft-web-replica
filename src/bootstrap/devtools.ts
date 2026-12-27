@@ -271,12 +271,14 @@ export class DevToolsPanel {
         break;
     }
 
-    // 重建 Tab 高亮
+    // 重建 Tab 高亮；有错误记录时「错误报告」Tab 显示红点
+    const hasErrors = this.deps.services.errors.summary().total > 0;
     const tabs = this.root.querySelectorAll('.mc-devtools-bar .tab');
     for (const t of tabs) {
       const cls = t.classList as DOMTokenList;
       if (cls.contains(this.activeTab)) cls.add('active');
       else cls.remove('active');
+      if (cls.contains('errors')) cls.toggle('dot', hasErrors);
     }
 
     this.root.appendChild(body);

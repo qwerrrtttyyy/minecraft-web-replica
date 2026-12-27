@@ -79,6 +79,11 @@ export function buildBase(app: HTMLElement): BaseParts | null {
 
   const services = createServices();
   const { perf, scheduler } = services;
+  // 运行时日志级别：?log=info|warn|error 降噪（默认 debug 全收，调试时可用 ?log=debug）
+  const logParam = qs.get('log');
+  if (logParam === 'debug' || logParam === 'info' || logParam === 'warn' || logParam === 'error') {
+    services.log.setMinLevel(logParam);
+  }
   // 观测层：全局未捕获异常 / Promise 拒绝 / console.warn|error 汇入日志与错误库。
   // 必须在创建业务对象前安装，才能覆盖启动阶段的异常。
   const disposeObservability = (() => {

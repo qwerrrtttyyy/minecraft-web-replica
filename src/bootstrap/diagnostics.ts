@@ -18,6 +18,7 @@ import type { PhotoMode } from '../photo/PhotoMode';
 import type { Player } from '../player/player';
 import type { SurvivalState } from '../player/survival';
 import { MAX_HEALTH, MAX_HUNGER } from '../player/survival';
+import type { LogStats } from '../services/logging/LogService';
 import type { WasmRuntime } from '../wasm/runtime';
 import type { BlockRegistry } from '../world/blocks';
 import type { Botany } from '../world/botany';
@@ -68,6 +69,11 @@ export interface DiagnosticsDeps {
     errors?: {
       summary: () => { unique: number; total: number; lastMessage?: string };
     };
+    /** 统一日志服务（可选，旧装配不传时跳过 F3 日志统计行） */
+    log?: {
+      stats: () => LogStats;
+      minLevel?: () => string;
+    };
   };
   seed: number;
   generatorVersionText: string;
@@ -115,7 +121,7 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
     services,
     seed,
   } = deps;
-  const { events, plugins, perf, scheduler, errors } = services;
+  const { events, plugins, perf, scheduler, errors, log } = services;
 
   const collect = (): DiagnosticSnapshot => {
     const mode = deps.getMode();
@@ -307,6 +313,7 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
     }
     const qstats = qualityGovernor.stats();
     const errStats = errors?.summary();
+    const logStats = log?.stats();
     return [
       `Minecraft TS ${RELEASE} (${VERSION}) · three.js r170`,
       `FPS: ${engine.fps}  DrawCalls: ${info.calls}  三角形: ${(info.triangles / 1000).toFixed(1)}k  分辨率: ${Math.round(engine.qualityScale * 100)}%` +
@@ -328,6 +335,11 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
       ...(errStats
         ? [
             `错误记录: ${errStats.unique} 条唯一 / 共 ${errStats.total} 次${errStats.lastMessage ? ` · ${errStats.lastMessage}` : ''}`,
+          ]
+        : []),
+      ...(logStats
+        ? [
+            `日志: 缓冲 ${logStats.total} 条（累计写入 ${logStats.written}，淘汰 ${logStats.dropped}） · error ${logStats.byLevel.error} / warn ${logStats.byLevel.warn}${log?.minLevel ? ` · 阈值 ${log.minLevel()}` : ''}`,
           ]
         : []),
       `性能: ${perf.format(3)}${scheduler.budget > 0 ? ` · 软预算 ${scheduler.budget}ms` : ' · 软预算关'}`,

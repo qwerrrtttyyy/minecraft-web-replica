@@ -251,7 +251,8 @@ CraftAPI.plugins.unload('demo:ore-notify');
 
 **统一日志（v3）**：`TOKENS.Log`（`services/logging/LogService.ts`）提供内存环形缓冲、
 级别 / 作用域过滤、订阅与多出口（`consoleSink()` / 面板），条目同时记录 `performance.now()`
-相对时间与 `wallTime` 绝对时间，并支持 `query()` / `stats()` / `exportText()` / `captureError()`。
+相对时间与 `wallTime` 绝对时间，并支持 `query()` / `stats()` / `exportText()` / `captureError()`，
+以及运行时 `setMinLevel()`（启动参数 `?log=info|warn|error` 可降噪，默认 `debug`）。
 插件的 `ctx.log(...)` 已接入（scope `plugin:<id>`），联机链路通知经 `MultiplayerLink.setLogSink()`
 汇入（scope `net`）；内置插件 `core:logs` 在暂停菜单提供「运行日志」面板（筛选 / 复制 / 清空）。
 所有插件可直接 `ctx.services.require(TOKENS.Log)` 读写。
@@ -260,7 +261,9 @@ CraftAPI.plugins.unload('demo:ore-notify');
 错误库，汇聚以下来源：全局 `window.error` / `unhandledrejection`、`FrameScheduler` 隔离的系统
 异常、`EventService` 订阅者异常、`console.warn/error` 捕获桥（带重入保护）。`buildErrorReport()`
 把环境信息、错误库、运行时诊断 / 快照、性能统计与最近日志汇总为可复制 / 下载的报告；
-DevTools 新增「错误报告」Tab，`__mc.errorReport()` / `__mc.errorReportText()` 提供控制台入口。
+会话报告还附带种子、世界类型、生成器版本、渲染距离等复现上下文。
+DevTools 新增「错误报告」Tab（有错误时 Tab 显示红点），`__mc.errorReport()` /
+`__mc.errorReportText()` 提供控制台入口；F3 面板显示「错误记录」与「日志」统计行。
 运行时诊断快照中的 `errors` 字段会报告捕获到的错误记录（`errors.captured`，warn 级）。
 
 ---

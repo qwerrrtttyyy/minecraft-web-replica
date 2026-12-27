@@ -237,6 +237,7 @@ describe('DevToolsPanel', () => {
     panel.switchTab('errors');
     expect(panel.root.innerHTML).toContain('错误报告');
     expect(panel.root.innerHTML).toContain('未捕获到错误');
+    expect(panel.root.querySelector('.tab.errors')?.classList.contains('dot')).toBe(false);
 
     const err = new Error('渲染失败');
     err.stack = 'Error: 渲染失败\n    at render (main.ts:10:2)';
@@ -252,6 +253,7 @@ describe('DevToolsPanel', () => {
     expect(html).toContain('上下文');
     expect(html).toContain('>2<');
     expect(html).not.toContain('未捕获到错误');
+    expect(panel.root.querySelector('.tab.errors')?.classList.contains('dot')).toBe(true);
     // 缺省构建器路径：复制按钮即时拼装报告，不应抛错
     const copyBtn = [...panel.root.querySelectorAll('button')].find((b) => b.textContent === '复制错误报告');
     expect(copyBtn).toBeTruthy();

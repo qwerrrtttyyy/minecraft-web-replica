@@ -194,7 +194,8 @@ const detailToText = (detail: unknown): string => {
 
 export class LogService {
   private readonly capacity: number;
-  private readonly minWeight: number;
+  private minWeight: number;
+  private minLevelName: LogLevel;
   private readonly buffer: LogEntry[] = [];
   private readonly sinks = new Set<LogSink>();
   private readonly listeners = new Set<(entries: readonly LogEntry[]) => void>();
@@ -205,7 +206,19 @@ export class LogService {
 
   constructor(options: LogServiceOptions = {}) {
     this.capacity = Math.max(16, options.capacity ?? 500);
-    this.minWeight = LOG_LEVEL_WEIGHT[options.minLevel ?? 'debug'];
+    this.minLevelName = options.minLevel ?? 'debug';
+    this.minWeight = LOG_LEVEL_WEIGHT[this.minLevelName];
+  }
+
+  /** 运行时调整最低记录级别（例如 `?log=warn` 降噪，或调试时切回 debug） */
+  setMinLevel(level: LogLevel): void {
+    this.minLevelName = level;
+    this.minWeight = LOG_LEVEL_WEIGHT[level];
+  }
+
+  /** 当前最低记录级别 */
+  minLevel(): LogLevel {
+    return this.minLevelName;
   }
 
   debug(scope: string, ...args: unknown[]): void {

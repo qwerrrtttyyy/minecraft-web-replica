@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it, vitest } from 'vitest';
-
+import { buildSessionErrorReport } from '../src/bootstrap/observability';
 import {
   buildErrorReport,
   ErrorReporter,
@@ -130,6 +130,22 @@ describe('LogService（v3 日志工具）', () => {
     expect(log.query({ search: 'dirty' }).map((e) => e.message)).toEqual(['队列积压']);
     expect(log.query({ sinceSeq: entries[0].seq }).map((e) => e.message)).toEqual(['队列积压', '连接断开']);
     expect(log.query({ limit: 2 }).map((e) => e.message)).toEqual(['队列积压', '连接断开']);
+  });
+
+  it('setMinLevel / minLevel 运行时调整记录阈值', () => {
+    const log = new LogService();
+    expect(log.minLevel()).toBe('debug');
+    log.debug('a', 'd1');
+    log.setMinLevel('warn');
+    expect(log.minLevel()).toBe('warn');
+    log.debug('a', 'd2');
+    log.info('a', 'i');
+    log.warn('a', 'w');
+    log.error('a', 'e');
+    expect(log.entries().map((e) => e.message)).toEqual(['d1', 'w', 'e']);
+    log.setMinLevel('debug');
+    log.debug('a', 'd3');
+    expect(log.entries().map((e) => e.message)).toEqual(['d1', 'w', 'e', 'd3']);
   });
 
   it('stats 统计写入 / 淘汰 / 级别 / 作用域', () => {
@@ -406,6 +422,55 @@ describe('错误报告（buildErrorReport / formatErrorReportText）', () => {
     expect(text).toContain('## 性能与调度');
     expect(text).toContain('## 最近日志');
     expect(text).toContain('[INFO] boot: 启动');
+  });
+
+  it('buildSessionErrorReport 在首次采样前补跑诊断并合并环境', () => {
+    const log = new LogService();
+    log.info('boot', '启动');
+    const errors = new ErrorReporter();
+    errors.reportMessage('x', 'console', 'console');
+    const report = { ok: true, checked: 1, errors: 0, warnings: 0, durationMs: 0, issues: [] };
+    const snapshot = { version: 'x', mode: 'playing' };
+    let ran = 0;
+    const runner = {
+      last: null as unknown,
+      lastSnapshot: null as unknown,
+      run() {
+        ran++;
+        this.last = report;
+        this.lastSnapshot = snapshot;
+        return report;
+      },
+    };
+    const bundle = buildSessionErrorReport({
+      services: {
+        log,
+        errors,
+        perf: { stats: () => ({ frames: 1 }) } as never,
+        scheduler: { stats: () => ({ frame: 2 }) } as never,
+      },
+      diagnostics: { runner: runner as never },
+      environment: () => ({ seed: 42 }),
+    });
+    expect(ran).toBe(1);
+    expect(bundle.diagnostics?.report).toEqual(report);
+    expect(bundle.diagnostics?.snapshot).toEqual(snapshot);
+    expect(bundle.environment.seed).toBe(42);
+    expect(bundle.errors).toHaveLength(1);
+    expect(bundle.logs).toHaveLength(1);
+
+    // 已有采样结果时不重复跑诊断
+    buildSessionErrorReport({
+      services: {
+        log,
+        errors,
+        perf: { stats: () => ({ frames: 1 }) } as never,
+        scheduler: { stats: () => ({ frame: 2 }) } as never,
+      },
+      diagnostics: { runner: runner as never },
+      environment: () => ({ seed: 42 }),
+    });
+    expect(ran).toBe(1);
   });
 
   it('无错误 / 无日志 / 无诊断时输出空态文本', () => {
