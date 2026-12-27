@@ -105,6 +105,7 @@
     "test:perf": "vitest run test/perf.test.ts",
     "test:perf-services": "vitest run test/perf-services.test.ts",
     "test:permtable": "node test/permission-table-check.cjs",
+    "test:removed-options": "vitest run test/removed-options-guard.test.ts",
     "test:photo": "vitest run test/photo.test.ts",
     "test:planet": "vitest run test/planet.test.ts",
     "test:plant-energy": "vitest run test/plant-energy.test.ts",
