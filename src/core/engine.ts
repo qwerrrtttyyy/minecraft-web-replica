@@ -19,6 +19,10 @@ export const AA_MODES: readonly AAMode[] = ['off', 'msaa'];
 export const MOBILE_MAX_PIXEL_RATIO = 1.25;
 /** 桌面基础像素比上限 */
 export const DESKTOP_MAX_PIXEL_RATIO = 2;
+/** 动态分辨率下限： governor 最低降到 25%（移动端保命档），更低会糊到无法辨认 */
+export const MIN_QUALITY_SCALE = 0.25;
+/** 动态分辨率上限：固定档最高 100% */
+export const MAX_QUALITY_SCALE = 1.5;
 
 /** 引擎构造选项 */
 export interface EngineOptions {
@@ -51,7 +55,7 @@ export class Engine {
   fps = 60;
 
   readonly basePixelRatio: number;
-  /** 当前渲染分辨率倍率（1 = 基础，简化模式下固定为 1，保留接口兼容性） */
+  /** 当前渲染分辨率倍率（1 = 基础，越低越省电） */
   qualityScale = 1;
   /** 抗锯齿档位（msaa 在创建上下文时生效） */
   readonly aaMode: AAMode;
@@ -151,15 +155,19 @@ export class Engine {
 
   /** 像素比 = 设备基础 × 省电档位，钳到硬上限 */
   private applyPixelRatio() {
-    const next = clamp(this.basePixelRatio, 0.5, DESKTOP_MAX_PIXEL_RATIO);
+    const next = clamp(this.basePixelRatio * this.qualityScale, 0.5, DESKTOP_MAX_PIXEL_RATIO);
     // 钳位后可能落在同一档：倍率没变就不要重设，否则白白再分配一次绘制缓冲。
     if (next === this.renderer.getPixelRatio()) return;
     this.renderer.setPixelRatio(next);
   }
 
-  /** 设置渲染分辨率倍率（简化模式下固定为 1，保留接口兼容性） */
+  /** 设置渲染分辨率倍率 */
   setQualityScale(scale: number) {
-    this.qualityScale = clamp(scale, 0.5, 1.5);
+    const s = clamp(scale, MIN_QUALITY_SCALE, MAX_QUALITY_SCALE);
+    if (Math.abs(s - this.qualityScale) < 0.02) return;
+    this.qualityScale = s;
+    this.applyPixelRatio();
+    this.syncPostSize();
   }
 
   resize(container: HTMLElement = this.container) {
