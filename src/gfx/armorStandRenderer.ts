@@ -120,6 +120,11 @@ export class ArmorStandRenderer {
     }
   }
 
+  /** 当前场景里的架子数（测试 / 调试口径，避免脚本去摸私有 groups） */
+  get count(): number {
+    return this.groups.size;
+  }
+
   /** 立即同步（载入存档 / 交互后调用，不必等下一帧） */
   sync(): void {
     const rev = this.opts.store.revision;

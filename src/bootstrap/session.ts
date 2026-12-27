@@ -1694,10 +1694,21 @@ export class GameSession {
 
   debugHooks(): Record<string, unknown> {
     const { world, chunks, sky, registry, journey } = this.worldParts;
-    const { player, entities, drops, arrows, falling, tntList } = this.entityParts;
+    const { player, entities, drops, arrows, falling, tntList, paintings, itemFrames, armorStands } = this.entityParts;
     const { survival, smelting, cooking } = this.survivalParts;
     const { chests } = this.survivalParts;
-    const { weather, cold, coldWave, geology, geoQueue, botany, fire } = this.systemParts;
+    const {
+      weather,
+      cold,
+      coldWave,
+      geology,
+      geoQueue,
+      botany,
+      fire,
+      paintingRenderer,
+      itemFrameRenderer,
+      armorStandRenderer,
+    } = this.systemParts;
     const { engine, input, atlas, sound, particles, services, weatherParticles } = this.base;
     const { hud } = this;
     const self = this;
@@ -1722,6 +1733,14 @@ export class GameSession {
       input,
       hud,
       entities,
+      /** P6 装饰实体：仓库 / 渲染器直出，供冒烟脚本断言摆放、渲染产物与存档快照 */
+      paintings,
+      itemFrames,
+      armorStands,
+      paintingRenderer,
+      itemFrameRenderer,
+      armorStandRenderer,
+      saveSnapshot: () => self.collectSave(),
       atlas,
       registry,
       sound,

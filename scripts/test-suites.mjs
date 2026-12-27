@@ -395,6 +395,24 @@ export const SUITES = [
   { id: 'options-closure', group: 'browser', cmd: 'npm run test:options-closure', label: '设置项持久化闭环' },
   { id: 'mobile', group: 'browser', cmd: 'npm run test:mobile', label: '移动端组合回归' },
   { id: 'visual', group: 'browser', cmd: 'npm run test:visual', label: '像素级视觉回归' },
+  {
+    id: 'glass-adjacency',
+    group: 'browser',
+    cmd: 'npm run test:glass-adjacency',
+    label: '玻璃邻接 / aAdj 运行时冒烟',
+  },
+  {
+    id: 'grass-overlay',
+    group: 'browser',
+    cmd: 'npm run test:grass-overlay',
+    label: '草侧 overlay / aAdj 族 1 运行时冒烟',
+  },
+  {
+    id: 'decor-entities',
+    group: 'browser',
+    cmd: 'npm run test:decor-entities',
+    label: '装饰实体（画 / 展示框 / 盔甲架）运行时冒烟',
+  },
 ];
 
 /** profile = 分组子集；`--group` 可覆盖。 */

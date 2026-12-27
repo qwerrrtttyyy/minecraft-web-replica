@@ -522,6 +522,20 @@ randomSelector(Wander, EatGrass)]」，速度沿用 `core/tuning.ts`；走停与
   `src/gfx/armorStandRenderer.ts`、`test/armor-stands.test.ts`（仓库语义 / 存档往返与降级 /
   射线口径共 15 项）。
 
+#### P6-3 · 装饰实体运行时冒烟
+
+> 补上三件套的浏览器侧覆盖缺口：此前画 / 展示框 / 盔甲架只有逻辑层单测，渲染产物与存档快照
+> 没有自动化断言。新增 `test/decor-entities-smoke.mjs`（8 项）并挂进 browser 组阶段 7。
+
+- 摆放链路：在玩家前方搭浮空石台 + 竖直石墙，经 `debugHooks` 直接调用三个仓库（画 `create`/`place`、
+  展示框 `place`/`setItem`、盔甲架 `place`），不依赖玩家输入模拟。
+- 渲染产物：断言画 / 展示框两个批量渲染器真的产出几何（`mesh.visible` + `drawRange` 非零），
+  展示框放入物品后四边形数 +1（背板之外多一片物品）；盔甲架场景内 Group 数与仓库条数一致
+  （渲染器新增公开 `count` 只读访问器，避免脚本摸私有字段）。
+- 存档快照：`saveSnapshot()`（`debugHooks` 新增，直出 `collectSave()`）须包含 `paintings` /
+  `itemFrames` / `armorStands` 三字段，条数与仓库一致，画的已挂标记 `at` 不丢。
+- 调试口径：`debugHooks` 追加 `paintings` / `itemFrames` / `armorStands` 与三个渲染器句柄。
+
 ### 性能账本
 
 > 口径：以下为各阶段提交记录的实测值，P6 末次采集见下。bench p95 在 SwiftShader 软件渲染下跨采集波动较大，
