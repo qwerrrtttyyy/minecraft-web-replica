@@ -17,7 +17,6 @@ import type { EventService } from '../services/events';
 import { GRASS_OVERLAY_TILE } from './adjacency';
 import { installBorderAdjacency } from './borderAdjacency';
 import { resolveResidencyPolicy, selectEvictions } from './chunkRetention';
-import { currentAt } from './current';
 import { foliageTintGlsl } from './foliageColormap';
 import type { IWorldGenerator, TerrainOptions } from './generator';
 import { installGrassOverlay } from './grassOverlay';
@@ -555,24 +554,22 @@ export class ChunkManager implements System {
   private waterTime = { value: 0 };
   /**
    * 动态海洋水面 uniforms：uTide=tideAt().visualOffset（夹 [-0.12,+0.5]）、
-   * uWaveAmp=天气×阵风倍率、uCurrentDir=currentAt() 方向（洋流）。
+   * uWaveAmp=天气×阵风倍率。
    * 这些值由本类 refreshOceanUniforms() 每帧驱动；S1 可用 setOceanState() 注入真实 day/weather 时钟。
-   * 原太阳方向 / 反射色 uniforms 与细腻着色开关已随 P1/P3 移除，此处不再保留死字段。
+   * 原太阳方向 / 反射色 / 洋流方向 uniforms 与细腻着色开关已随 P1/P3 移除，此处不再保留死字段。
    */
   readonly waterUniforms = {
     uTide: { value: 0 },
     uWaveAmp: { value: 1 },
-    uCurrentDir: { value: new THREE.Vector2(1, 0) },
   };
-  /** 世界 seed：潮汐 / 洋流确定性派生用（读自生成器，不新增存档字段） */
+  /** 世界 seed：潮汐确定性派生用（读自生成器，不新增存档字段） */
   private readonly worldSeed: number;
   /** S1 注入的权威时钟（day/dayTime/weather）；未注入时用 waterTime 派生的视觉时钟兜底 */
   private oceanClock: { day: number; dayTime: number; weather: number } | null = null;
   /** 天气驱动的浪高倍率（1 + k×intensity），由 setOceanState 写入 */
   private waveWeatherScale = 1;
-  /** 直接覆盖值（优先于 tideAt / currentAt 派生），供 S1 注入权威快照 */
+  /** 潮位直接覆盖值（优先于 tideAt 派生），供 S1 注入权威快照 */
   private tideOverride: number | null = null;
-  private currentOverride: { dx: number; dz: number } | null = null;
   /** 风场 uniforms：由组装根每帧用 WindSystem.current 写入，区块间共享同一份方向 */
   private windDir = { value: new THREE.Vector2(1, 0) };
   private windStrength = { value: 0.3 };
@@ -1710,18 +1707,10 @@ export class ChunkManager implements System {
 
   /**
    * S1 每帧注入的权威视觉状态（可选）：day/dayTime/weather 来自 Sky + WeatherSystem；
-   * 也可直接给定 tideOffset / currentDx/dz / waveAmp 覆盖内部派生。
-   * 未调用时本类用 waterTime 派生视觉时钟兜底，保证单独运行也看得到潮汐 / 洋流。
+   * 也可直接给定 tideOffset / waveAmp 覆盖内部派生。
+   * 未调用时本类用 waterTime 派生视觉时钟兜底，保证单独运行也看得到潮汐 / 浪高变化。
    */
-  setOceanState(s: {
-    day?: number;
-    dayTime?: number;
-    weather?: number;
-    tideOffset?: number;
-    currentDx?: number;
-    currentDz?: number;
-    waveAmp?: number;
-  }): void {
+  setOceanState(s: { day?: number; dayTime?: number; weather?: number; tideOffset?: number; waveAmp?: number }): void {
     if (s.day !== undefined || s.dayTime !== undefined || s.weather !== undefined) {
       this.oceanClock = {
         day: s.day ?? this.oceanClock?.day ?? 0,
@@ -1732,15 +1721,9 @@ export class ChunkManager implements System {
     // A6：浪高倍率 = 1 + 0.6×天气强度，再在 refresh 里叠加阵风；风暴潮由 tideAt(weather) 负责
     this.waveWeatherScale = s.waveAmp !== undefined ? s.waveAmp : 1 + 0.6 * (this.oceanClock?.weather ?? 0);
     if (s.tideOffset !== undefined) this.tideOverride = clamp(s.tideOffset, -0.12, 0.5);
-    if (s.currentDx !== undefined || s.currentDz !== undefined) {
-      const dx = s.currentDx ?? this.currentOverride?.dx ?? this.waterUniforms.uCurrentDir.value.x;
-      const dz = s.currentDz ?? this.currentOverride?.dz ?? this.waterUniforms.uCurrentDir.value.y;
-      const len = Math.hypot(dx, dz) || 1;
-      this.currentOverride = { dx: dx / len, dz: dz / len };
-    }
   }
 
-  /** 每帧从 S1 逻辑快照刷新水面 uniform：纯读取，不重算噪声，不进存档 */
+  /** 每帧从 S1 逻辑快照刷新水面 uniform：纯读取，不进存档 */
   private refreshOceanUniforms(): void {
     const u = this.waterUniforms;
     const t = this.waterTime.value;
@@ -1750,14 +1733,6 @@ export class ChunkManager implements System {
     const weather = this.oceanClock?.weather ?? 0;
     // tideAt 的 visualOffset 已在 S1 侧夹在 [-0.12,+0.5]，这里再夹一次做双保险
     u.uTide.value = this.tideOverride ?? clamp(tideAt(this.worldSeed, day, dayTime, weather).visualOffset, -0.12, 0.5);
-    if (this.currentOverride) {
-      u.uCurrentDir.value.set(this.currentOverride.dx, this.currentOverride.dz);
-    } else {
-      const cam = this.camera?.position;
-      const cur = currentAt(this.worldSeed, cam?.x ?? 0, cam?.z ?? 0, t, this.world.planet);
-      const len = Math.hypot(cur.dx, cur.dz) || 1;
-      u.uCurrentDir.value.set(cur.dx / len, cur.dz / len);
-    }
     // A6：天气倍率（setOceanState 写入）+ 阵风，风暴天浪显著变高
     u.uWaveAmp.value = clamp(this.waveWeatherScale + 0.35 * this.windGust.value, 0.5, 2.2);
   }

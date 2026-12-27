@@ -109,7 +109,8 @@
 - **`?water=legacy` 彻底删除**：`LaunchState.legacyWater` 字段与 URL 解析删除，只留一套
   水面实现；顺带清掉因此失去消费者的 `waterUniforms.uSunDir / uSunColor / uSkyColor`
   与 session 每帧写入（含 `sky.sunDirection` 的共享向量调用），水面 uniform 只剩
-  `uTide / uWaveAmp / uCurrentDir`。
+  `uTide / uWaveAmp / uCurrentDir`（合并后收口进一步移除无 shader 消费者的
+  `uCurrentDir` 与每帧 `currentAt()` 洋流采样，最终只剩 `uTide / uWaveAmp`）。
 - **天色 / 雾确认**：cinematicBlend（P1）与深度雾 A5 降档门控（P2）均已无残留路径，
   基础表现即唯一实现；未做新的调色。`?perf=off` 经核查只控制内部优化开关
   （D1 预算 / 驻留、D4 节流），从不引用水面 legacy 分支。

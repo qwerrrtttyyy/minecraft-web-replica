@@ -51,7 +51,7 @@ export class Engine {
   private disposed = false;
   private fpsAcc = 0;
   private fpsCount = 0;
-  /** 每帧原始（未钳制）帧耗时回调：供动态分辨率等观察者使用，不受 50ms 上限影响 */
+  /** 每帧原始（未钳制）帧耗时回调：供性能采样等观察者使用，不受 50ms 上限影响 */
   onRawFrame: ((dtSeconds: number) => void) | null = null;
   /** 同帧截图钩子：紧随 renderer.render 调用，让 readPixels/toDataURL 取到当前帧画面 */
   onAfterRender: (() => void) | null = null;
