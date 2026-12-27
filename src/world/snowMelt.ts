@@ -17,8 +17,11 @@ import type { Chunk, World } from './world';
  *    不受温度与天空光限制（原版的火焰 / 岩浆加热口径）。
  *
  * 节奏与确定性：
- * - update 按 SNOW_MELT.interval 累积节拍，每拍最多扫描 chunksPerTick 个已生成区块，
- *   按区块坐标排序后从轮换游标起步，避免每 tick 扫全图；
+ * - update 按 SNOW_MELT.interval 累积节拍，每拍最多扫描 chunksPerTick 个已生成区块：
+ *   聚焦区（玩家周围 scanRadiusChunks）用独立游标优先轮换，余下额度交给全局轮换游标，
+ *   因此远端（视野外沿 / 已加载但远离玩家）的薄雪同样会随温度 / 日照融化，对齐原版口径；
+ * - 区块来自 World 全量快照，按坐标排序后缓存，仅在 chunkRevision 变化且距上次重建超过
+ *   SNAPSHOT_REBUILD_INTERVAL 时重排（流式加载高频增删区块时不会逐帧全量重排）；
  * - 每拍评估数 / 融化数受 maxEvalPerTick / maxMeltsPerTick 硬上限约束；
  * - 融化判定用 (seed, x, y, z, tickIndex) 的整数哈希重掷，同种子同推进序列逐格一致；
  *   不引入任何运行时状态（无逐格计时器），因此存档只由「哪些薄雪还在」决定，读档不串档。
@@ -31,6 +34,9 @@ const HEAT_SOURCE_NAMES: readonly string[] = ['fire', 'campfire', 'stove', 'lant
 
 /** 单拍最多补跑的节拍数，防止异常大 dt 单帧爆发 */
 const MAX_TICKS_PER_UPDATE = 4;
+
+/** 全量区块快照的最小重建间隔（秒，游戏时间）：流式加载期区块高频增删，逐帧重排不划算 */
+const SNAPSHOT_REBUILD_INTERVAL = 0.1;
 
 /** 区块方块缓冲长度：CS² × H */
 const CHUNK_CELLS = CHUNK_SIZE * CHUNK_SIZE * WORLD_HEIGHT;
@@ -81,8 +87,12 @@ export function snowMeltHash(seed: number, x: number, y: number, z: number, tick
 
 /** 每拍统计（供调试面板 / 测试断言预算） */
 export interface SnowMeltStats {
-  /** 本拍扫描的区块数 */
+  /** 本拍扫描的区块数（聚焦区 + 全局） */
   chunksScanned: number;
+  /** 其中属于聚焦区（玩家周围）的区块数 */
+  focusScanned: number;
+  /** 其中来自全局轮换的区块数 */
+  globalScanned: number;
   /** 本拍纳入评估的候选数（两个预算任一耗尽即停） */
   candidates: number;
   /** 实际评估数（≤ maxEvalPerTick） */
@@ -118,9 +128,24 @@ export class SnowMeltSystem implements System {
 
   private acc = 0;
   private tickIndex = 0;
+  /** 全局轮换游标（快照下标） */
   private cursor = 0;
+  /** 聚焦区轮换游标（聚焦子集内序号） */
+  private focusCursor = 0;
+  /** 全量已生成区块快照（按 cx,cz 排序）与对应的世界版本号 */
+  private snapshotChunks: Chunk[] = [];
+  private snapshotRevision = -1;
+  private scanClock = 0;
 
-  readonly stats: SnowMeltStats = { chunksScanned: 0, candidates: 0, evaluated: 0, melted: 0, ticks: 0 };
+  readonly stats: SnowMeltStats = {
+    chunksScanned: 0,
+    focusScanned: 0,
+    globalScanned: 0,
+    candidates: 0,
+    evaluated: 0,
+    melted: 0,
+    ticks: 0,
+  };
 
   constructor(opts: SnowMeltOptions) {
     this.world = opts.world;
@@ -135,54 +160,93 @@ export class SnowMeltSystem implements System {
     }
   }
 
-  /** 第二参数为聚焦点（组装根传 player.pos）；engine 直接调度传入的数字会被忽略 */
+  /**
+   * 第二参数为聚焦点（组装根传 player.pos）。缺失聚焦点时只做全局轮换——
+   * 远端薄雪不应因调用方没传焦点而停融。engine 直接调度传入的数字视为无效。
+   */
   update(dt: number, focus?: Vec3Like | number | null): void {
-    if (typeof focus === 'number' || !focus) return;
+    if (typeof focus === 'number') focus = null;
     if (this.isEnabled?.() === false || this.layerId === undefined) {
       this.acc = 0;
       return;
     }
+    this.scanClock += dt;
     this.acc += dt;
+    const f: Vec3Like | null = focus ?? null;
     let guard = 0;
     while (this.acc >= SNOW_MELT.interval && guard++ < MAX_TICKS_PER_UPDATE) {
       this.acc -= SNOW_MELT.interval;
-      this.meltTick(focus.x, focus.z);
+      this.meltTick(f ? f.x : null, f ? f.z : null);
     }
     // 积压超出补跑上限：丢弃剩余时间，避免长时间卡顿后一次性爆发
     if (this.acc >= SNOW_MELT.interval) this.acc = 0;
   }
 
-  /** 一个融化节拍：轮换扫描聚焦点周围的已生成区块 */
-  private meltTick(fx: number, fz: number): void {
+  /**
+   * 一个融化节拍：聚焦区优先 + 全局轮换补齐。
+   *
+   * 区块来自 {@link snapshot} 的全量已生成快照（按坐标排序）：
+   * - 聚焦区（玩家周围 scanRadiusChunks）用 focusCursor 在聚焦子集内轮换，脚下薄雪响应最快；
+   * - 余下额度由 cursor 在全局列表上轮换，远端已生成区块也会随温度 / 日照融化；
+   * - 两者合计不超过 chunksPerTick；处理顺序固定按快照下标升序，结果与选取路径无关。
+   */
+  private meltTick(fx: number | null, fz: number | null): void {
     this.tickIndex++;
     this.stats.ticks++;
     this.stats.chunksScanned = 0;
+    this.stats.focusScanned = 0;
+    this.stats.globalScanned = 0;
     this.stats.candidates = 0;
     this.stats.evaluated = 0;
     this.stats.melted = 0;
 
-    const r = SNOW_MELT.scanRadiusChunks;
-    const fcx = Math.floor(fx / CHUNK_SIZE);
-    const fcz = Math.floor(fz / CHUNK_SIZE);
-    const chunks: Chunk[] = [];
-    for (let dcz = -r; dcz <= r; dcz++) {
-      for (let dcx = -r; dcx <= r; dcx++) {
-        const c = this.world.getChunk(fcx + dcx, fcz + dcz);
-        if (c && c.generated && c.lit) chunks.push(c);
+    const snap = this.snapshot();
+    if (snap.length === 0) return;
+
+    const picked = new Set<number>();
+    const focusPicked = new Set<number>();
+    const perTotal = Math.min(SNOW_MELT.chunksPerTick, snap.length);
+
+    if (fx !== null && fz !== null) {
+      const r = SNOW_MELT.scanRadiusChunks;
+      const fcx = Math.floor(fx / CHUNK_SIZE);
+      const fcz = Math.floor(fz / CHUNK_SIZE);
+      const focusIdx: number[] = [];
+      for (let i = 0; i < snap.length; i++) {
+        const c = snap[i];
+        if (Math.max(Math.abs(c.cx - fcx), Math.abs(c.cz - fcz)) <= r) focusIdx.push(i);
+      }
+      const budget = Math.min(SNOW_MELT.focusChunksPerTick, perTotal, focusIdx.length);
+      for (let k = 0; k < budget; k++) {
+        const idx = focusIdx[(this.focusCursor + k) % focusIdx.length];
+        picked.add(idx);
+        focusPicked.add(idx);
+      }
+      if (focusIdx.length > 0) this.focusCursor = (this.focusCursor + budget) % focusIdx.length;
+    }
+
+    let globalBudget = perTotal - picked.size;
+    if (globalBudget > 0) {
+      let walked = 0;
+      while (globalBudget > 0 && walked < snap.length) {
+        const idx = this.cursor % snap.length;
+        this.cursor = (this.cursor + 1) % snap.length;
+        walked++;
+        if (picked.has(idx)) continue;
+        picked.add(idx);
+        globalBudget--;
       }
     }
-    if (chunks.length === 0) return;
-    // 排序保证同一世界状态下扫描顺序确定（游标轮换了也不依赖 Map 迭代序）
-    chunks.sort((a, b) => (a.cx !== b.cx ? a.cx - b.cx : a.cz - b.cz));
 
-    const per = Math.min(SNOW_MELT.chunksPerTick, chunks.length);
-    const start = this.cursor % chunks.length;
-    this.cursor = (this.cursor + per) % chunks.length;
     const daylight = this.daylight();
-
-    for (let ci = 0; ci < per; ci++) {
-      const chunk = chunks[(start + ci) % chunks.length];
+    for (let i = 0; i < snap.length; i++) {
+      if (!picked.has(i)) continue;
+      const chunk = snap[i];
+      // 快照可能滞后于卸载 / 替换：写一个已脱离世界的区块会重新生成其地形
+      if (!chunk.generated || !chunk.lit || this.world.getChunk(chunk.cx, chunk.cz) !== chunk) continue;
       this.stats.chunksScanned++;
+      if (focusPicked.has(i)) this.stats.focusScanned++;
+      else this.stats.globalScanned++;
       const baseX = chunk.cx * CHUNK_SIZE;
       const baseZ = chunk.cz * CHUNK_SIZE;
       // 线性扫描：idx = (y*CS + lz)*CS + lx，Snow 层只占 1/8 高、数量稀疏，整段读 Uint16 足够快。
@@ -215,6 +279,32 @@ export class SnowMeltSystem implements System {
         }
       }
     }
+  }
+
+  /**
+   * 全量已生成区块快照（按 cx,cz 排序），供全局轮换使用。
+   *
+   * World.chunkRevision 变化只标记过期，真正重建还要求距上次重建 ≥ SNAPSHOT_REBUILD_INTERVAL：
+   * 流式加载 / 卸载会成批增删区块，逐帧全量重排是纯浪费。滞后期间靠 meltTick 里的身份校验
+   * （getChunk(...) === chunk）跳过已脱离世界的条目，新块最迟下一间隔纳入扫描。
+   */
+  private snapshot(): Chunk[] {
+    const rev = this.world.chunkRevision;
+    if (
+      rev !== this.snapshotRevision &&
+      (this.snapshotChunks.length === 0 || this.scanClock >= SNAPSHOT_REBUILD_INTERVAL)
+    ) {
+      const next: Chunk[] = [];
+      for (const c of this.world.chunks.values()) {
+        if (c.generated && c.lit) next.push(c);
+      }
+      // 排序保证扫描顺序不依赖 Map 插入序（读档回放与新开局因此走同一序列）
+      next.sort((a, b) => (a.cx !== b.cx ? a.cx - b.cx : a.cz - b.cz));
+      this.snapshotChunks = next;
+      this.snapshotRevision = rev;
+      this.scanClock = 0;
+    }
+    return this.snapshotChunks;
   }
 
   /** 切比雪夫半径内是否有热源（火 / 营火 / 灶台 / 灯笼 / 蜡烛） */

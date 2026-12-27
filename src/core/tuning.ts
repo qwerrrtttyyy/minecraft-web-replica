@@ -853,7 +853,10 @@ export const SNOW_MELT = {
   heatRadius: 1,
   interval: 0.5,
   scanRadiusChunks: 2,
+  /** 每拍总扫描区块数（聚焦区 + 全局轮换共用） */
   chunksPerTick: 6,
+  /** 其中留给聚焦区（玩家周围 scanRadiusChunks）的额度，其余给全局轮换 */
+  focusChunksPerTick: 4,
   maxEvalPerTick: 256,
   maxMeltsPerTick: 64,
 } as const;

@@ -5,7 +5,8 @@
  * 1. 规则纯函数：温度阈值 / 天空光门槛 / 直射加成 / 阴影衰减 / 热源必化；
  * 2. 集成：温暖群系消失、寒冷不消失、地下 / 浓阴不消失、热源旁消失；
  * 3. 确定性：同 seed 同推进序列逐格一致，哈希同参一致；
- * 4. 分帧预算：单拍评估 / 融化数不超上限，轮换扫描能覆盖聚焦半径内全部区块。
+ * 4. 分帧预算：单拍评估 / 融化数不超上限，轮换扫描能覆盖聚焦半径内全部区块；
+ * 5. 全局融化：聚焦半径之外的已生成区块由全局轮换补齐，同样随温度 / 日照融化。
  *
  * 零 three / DOM，直吃 src TS（TST-002）。
  */
@@ -175,14 +176,26 @@ describe('薄雪层融化 · 集成', () => {
     expect(world.getBlock(5, GROUND_Y + 1, 5)).toBe(0);
   });
 
-  it('扫描半径之外不处理（预算局部性）', () => {
+  it('远端（聚焦半径外）区块由全局轮换覆盖，最终也融化', () => {
     const { reg, world, layerId } = makeWorld(() => 0.9);
     world.ensureChunk(5, 5);
     placeSnow(world, layerId, [[88, 88]]);
     const melt = makeMelt(world, reg, 5, () => 0.9);
+    // 聚焦点落在 (0,0) 区块，唯一已生成区块在 (5,5)：聚焦子集为空，额度全给全局轮换
     melt.update(SNOW_MELT.interval, { x: 8, z: 8 });
-    expect(world.getBlock(88, GROUND_Y + 1, 88)).toBe(layerId);
+    expect(world.getBlock(88, GROUND_Y + 1, 88)).toBe(0);
+    expect(melt.stats.globalScanned).toBe(1);
     expect(melt.stats.chunksScanned).toBeLessThanOrEqual(SNOW_MELT.chunksPerTick);
+  });
+
+  it('没有聚焦点时也做全局轮换（调用方未传焦点不停融）', () => {
+    const { reg, world, layerId } = makeWorld(() => 0.9);
+    world.ensureChunk(3, -2);
+    placeSnow(world, layerId, [[56, -24]]);
+    const melt = makeMelt(world, reg, 6, () => 0.9);
+    melt.update(SNOW_MELT.interval, null);
+    expect(world.getBlock(56, GROUND_Y + 1, -24)).toBe(0);
+    expect(melt.stats.globalScanned).toBe(1);
   });
 
   it('轮换扫描覆盖聚焦半径内全部区块（25 块薄雪全部消失）', () => {
@@ -216,6 +229,50 @@ describe('薄雪层融化 · 确定性与预算', () => {
     }
     expect(results[1].hash).toBe(results[0].hash);
     expect(results[1].melted).toBe(results[0].melted);
+  });
+
+  it('聚焦区优先，且聚焦 + 全局合计不超每拍上限', () => {
+    const { reg, world, layerId } = makeWorld(() => 0.9);
+    for (let cx = -2; cx <= 2; cx++) for (let cz = -2; cz <= 2; cz++) world.ensureChunk(cx, cz);
+    for (const [cx, cz] of [
+      [10, 0],
+      [0, 10],
+      [-10, 0],
+      [0, -10],
+    ] as const)
+      world.ensureChunk(cx, cz);
+    placeSnow(world, layerId, [[8, 8]]);
+    const melt = makeMelt(world, reg, 13, () => 0.9);
+    melt.update(SNOW_MELT.interval, { x: 8, z: 8 });
+    expect(melt.stats.chunksScanned).toBe(SNOW_MELT.chunksPerTick);
+    expect(melt.stats.focusScanned).toBe(Math.min(SNOW_MELT.focusChunksPerTick, 25));
+    expect(melt.stats.globalScanned).toBe(melt.stats.chunksScanned - melt.stats.focusScanned);
+  });
+
+  it('全局轮换确定性：远端区块同 seed 同推进序列逐格一致', () => {
+    const cells: [number, number][] = [
+      [-1, -1],
+      [0, 0],
+      [1, 1],
+      [8, 0],
+      [0, 8],
+      [-8, 0],
+      [0, -8],
+      [8, 8],
+    ];
+    const run = () => {
+      const { reg, world, layerId } = makeWorld(() => 0.7);
+      for (const [cx, cz] of cells) world.ensureChunk(cx, cz);
+      placeSnow(
+        world,
+        layerId,
+        cells.map(([cx, cz]) => [cx * CS + 8, cz * CS + 8]),
+      );
+      const melt = makeMelt(world, reg, 778899, () => 0.7);
+      for (let i = 0; i < 10; i++) melt.update(SNOW_MELT.interval, { x: 8, z: 8 });
+      return cells.map(([cx, cz]) => hashData(world.getChunk(cx, cz)!.data));
+    };
+    expect(run()).toEqual(run());
   });
 
   it('单拍评估数不超上限（无融化条件下耗尽评估预算）', () => {
