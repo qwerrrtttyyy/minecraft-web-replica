@@ -47,6 +47,8 @@ export interface LaunchState {
   sunShadows: 'auto' | 'on' | 'off';
   /** ?lighting=float2 关闭打包光照 */
   packedLighting: boolean;
+  /** ?deepstone=1 深岩之脉实验轨道（地下带方块 / 遗物 / 感知层共用唯一真源） */
+  deepstone: boolean;
   /** ?atmos=legacy 强制旧大气模式（不启用现代雾/光效） */
   legacyAtmosphere: boolean;
   /** ?rt=off 关闭 ray tracing / 渲染后处理暖色门控 */
@@ -275,6 +277,7 @@ export async function resolveLaunch(input: LaunchInput): Promise<LaunchState> {
     settings,
     legacyWater,
     packedLighting,
+    deepstone: qs.get('deepstone') === '1',
     sunShadows,
     legacyAtmosphere,
     rayTracingOff,

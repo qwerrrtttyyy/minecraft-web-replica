@@ -1918,7 +1918,11 @@ export class EntityManager {
    * 敌对刷新（暗处才刷怪）：在玩家周围的距离环内随机取列，按 caveChance 决定落地下还是地表。
    * 与被动动物配额解耦：只看敌对上限与光照，洞穴全天可刷、露天只在夜里刷。
    */
-  private trySpawnHostile(playerPos: THREE.Vector3, daylight: number): boolean {
+  private trySpawnHostile(
+    playerPos: THREE.Vector3,
+    daylight: number,
+    caveMobAt?: (x: number, y: number, z: number) => string | null,
+  ): boolean {
     if (!this.allowSpawn) return false;
     if (this.entities.length >= POPULATION.cap) return false;
     if (this.entities.filter((e) => e.type.hostile).length >= POPULATION.hostileCap) return false;
@@ -1930,7 +1934,8 @@ export class EntityManager {
       const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
       const surface = this.world.surfaceHeight(x, z);
       let y: number;
-      if (Math.random() < HOSTILE_SPAWN.caveChance) {
+      const isCave = Math.random() < HOSTILE_SPAWN.caveChance;
+      if (isCave) {
         const lo = Math.max(2, Math.floor(playerPos.y) - HOSTILE_SPAWN.depthBelow);
         const hi = Math.min(surface - 1, Math.floor(playerPos.y) + HOSTILE_SPAWN.heightAbove);
         if (hi < lo) continue;
@@ -1941,7 +1946,11 @@ export class EntityManager {
       if (!this.hostileSpotOk(x, y, z, daylight)) continue;
       // 火焰蔓延（PR3）：落点附近 3 格内有火 / 营火则本次尝试失败，避免刷怪送死
       if (isFireNear(this.world, x, y, z, 3)) continue;
-      this.spawn(this.pickHostileType(), x + 0.5, y + 0.02, z + 0.5);
+      // 深岩之脉：地下落点且开关开启时，用与生成期同源的带表确定性选类型；
+      // 未命中地下带 / 未注册 / 关闭态一律回落原有 pickHostileType（零影响）。
+      const override = isCave ? caveMobAt?.(x, y, z) : undefined;
+      const type = override && this.getType(override) ? override : this.pickHostileType();
+      this.spawn(type, x + 0.5, y + 0.02, z + 0.5);
       return true;
     }
     return false;
@@ -1958,6 +1967,11 @@ export class EntityManager {
       wet?: boolean;
       /** 热带风光：按列查群系（palm_beach / mangrove / volcano 的专属生物刷新用） */
       biomeAt?: (x: number, z: number) => string;
+      /**
+       * 深岩之脉：地下落点的确定性类型覆盖（组装根注入，缺省不传）。
+       * 返回 null 时回落原有全局敌对池；关闭态不传本回调，行为逐字符不变。
+       */
+      caveMobAt?: (x: number, y: number, z: number) => string | null;
     },
   ) {
     this.daylight = opts.daylight;
@@ -2013,7 +2027,7 @@ export class EntityManager {
       if (Math.random() < 0.45) this.trySpawnFish(playerPos);
     }
     // 敌对刷新与被动配额解耦：只看敌对上限与光照（洞穴全天可刷，露天只在夜里刷）
-    if (opts.survival) this.trySpawnHostile(playerPos, opts.daylight);
+    if (opts.survival) this.trySpawnHostile(playerPos, opts.daylight, opts.caveMobAt);
   }
 
   /** 视线内最近的生物（玩家攻击判定）；ignoreId 用于跳过射手自身（怪物箭矢） */

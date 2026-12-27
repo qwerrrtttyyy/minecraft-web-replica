@@ -6276,6 +6276,47 @@ export class TextureAtlas {
       shadeEdges(p, 0.9);
     });
 
+    // ---- 深岩之脉（16 张，末位追加；每方块三向共用一张，既有 tile 索引不变）----
+    /** 岩质底：噪点 + 色斑 + 暗边 */
+    const rockTile = (base: number, accent: number, amp: number): Painter => (p, rng) => {
+      fillNoise(p, rng, base, amp);
+      blob(p, rng, accent, 7, 3);
+      shadeEdges(p, 0.88);
+    };
+    /** 发光底：亮噪点 + 高光斑点（自发光由方块 lightEmission 驱动，纹理只给层次） */
+    const glowTile = (base: number, glow: number): Painter => (p, rng) => {
+      fillNoise(p, rng, base, 6);
+      blob(p, rng, glow, 9, 2);
+      shadeEdges(p, 0.9);
+    };
+    /** 十字面尖锥：透明底 + 由宽到窄的竖纹，悬挂 / 直立共用 */
+    const spikeTile = (base: number, tip: number): Painter => (p, rng) => {
+      for (let y = 0; y < TILE; y++) {
+        const half = Math.max(1, (4 - (y * 4) / TILE) | 0);
+        for (let x = 8 - half; x <= 8 + half; x++) p.set(x, y, jitter(y < 4 ? tip : base, rng, 7));
+      }
+      shadeEdges(p, 0.9);
+    };
+    // 滴水带
+    this.painters.set('dripstone_block', rockTile(0x8a8577, 0xb8b09a, 7));
+    this.painters.set('stalactite', spikeTile(0x9e9887, 0xd6cfb8));
+    this.painters.set('stalagmite', spikeTile(0x9a9483, 0xcfc7ac));
+    this.painters.set('cave_moss', rockTile(0x4a6b48, 0x6f9455, 8));
+    this.painters.set('calcite', rockTile(0xd8d2c0, 0xf2ecd8, 5));
+    this.painters.set('seep_stone', rockTile(0x6b7a80, 0x9ab0b8, 7));
+    // 菌光带
+    this.painters.set('cave_glow_lichen', glowTile(0x5aa88c, 0xa8f0c8));
+    this.painters.set('fungal_cap', spikeTile(0x62b58a, 0xc8ffdc));
+    this.painters.set('crystal_cluster', spikeTile(0x6fb6c8, 0xd8fbff));
+    this.painters.set('echo_geode', glowTile(0x5a7fa8, 0xb0e0ff));
+    this.painters.set('spore_block', glowTile(0x6b9a64, 0xc4f0a0));
+    // 熔核带
+    this.painters.set('deepslate', rockTile(0x3a3a42, 0x55555f, 5));
+    this.painters.set('rift_blackstone', rockTile(0x2b2628, 0x4a3b38, 6));
+    this.painters.set('core_glass', glowTile(0xb2541e, 0xffc46a));
+    this.painters.set('magma_vein', glowTile(0x8a3418, 0xffa040));
+    this.painters.set('core_brick', rockTile(0x5c3226, 0x8a5030, 5));
+
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

@@ -139,6 +139,8 @@ export interface TerrainOptions {
   planet?: WorldDescriptor;
   /** 岛屿更新：显式生成器版本；仅 classic-v3-islands 叠加岛屿剖面，旧档缺省回推旧版本 */
   generatorVersion?: GeneratorVersionId;
+  /** 深岩之脉地下带装饰（实验开关 `?deepstone=1`）；缺省 false，旧档与默认世界逐位不变 */
+  deepstone?: boolean;
 }
 
 export const DEFAULT_TERRAIN: TerrainOptions = {

@@ -51,7 +51,7 @@ export interface WorldParts {
 export function buildWorld(ctx: BootstrapCtx, base: BaseParts, launch: LaunchState): WorldParts {
   const { engine, services, settings } = ctx;
   const { atlas, isMobile, perfProfile } = base;
-  const { seed, worldType, terrainMode, worldDescriptor, saved, packedLighting, generatorVersion } = launch;
+  const { seed, worldType, terrainMode, worldDescriptor, saved, packedLighting, generatorVersion, deepstone } = launch;
   const qs = new URLSearchParams(location.search);
 
   const registry = new BlockRegistry();
@@ -66,6 +66,8 @@ export function buildWorld(ctx: BootstrapCtx, base: BaseParts, launch: LaunchSta
     densityTerrain: terrainMode === 'density',
     planet: worldDescriptor,
     generatorVersion: generatorVersion.id,
+    // 深岩之脉：默认关闭；?deepstone=1 由 launch 统一解析（同页 A/B 用）
+    deepstone,
   });
   const world = new World(registry, generator, services.events, services.extensions, worldDescriptor);
   const journey = new PlanetJourney(world.planet, saved?.journey);
@@ -86,6 +88,8 @@ export function buildWorld(ctx: BootstrapCtx, base: BaseParts, launch: LaunchSta
     // 实验对照：?emerge=0 保留 v1.5.1 的独立 emissive 通道（默认并入不透明通道）
     mergeEmissive: qs.get('emerge') !== '0',
     packedLighting,
+    // 深岩之脉 P2：彩色光源同页 A/B（?cavelight=1），关闭时 shader 逐字符不变
+    caveLight: qs.get('cavelight') === '1',
     mobile: isMobile,
     workers: workersParam != null ? Number(workersParam) : undefined,
     // 地形生成池：URL ?genWorkers=N 优先，其次看设置页 genThreads（0 = 不启用，主线程同步）

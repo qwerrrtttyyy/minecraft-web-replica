@@ -18,6 +18,7 @@ import type { EventService } from '../services/events';
 import { resolveResidencyPolicy, selectEvictions } from './chunkRetention';
 import { currentAt } from './current';
 import type { IWorldGenerator, TerrainOptions } from './generator';
+import { caveLightShaderPrefix, injectCaveLightBlock } from '../gfx/caveLightTint';
 import { buildLightTables } from './lightColumn';
 import { packVertexLights, unpackVertexLights, type VertexLightMode } from './lightPacking';
 import MeshWorker from './mesh.worker?worker&inline';
@@ -143,6 +144,8 @@ export interface ChunkManagerOptions {
   genWorkers?: number;
   /** 8 位打包顶点光照（默认 true；false 仅用于 float2 对照） */
   packedLighting?: boolean;
+  /** 深岩之脉彩色光源（`?cavelight=1`，默认关闭；关闭时 shader 逐字符不变） */
+  caveLight?: boolean;
   /** 移动端：收紧默认 Worker 池（URL 显式覆盖仍优先） */
   mobile?: boolean;
   /** 相机：用于透明通道按几何距离排序（不传则退化为固定 renderOrder） */
@@ -300,8 +303,12 @@ function injectLight(
   refined?: { uRefined: { value: number }; uSunDir: { value: THREE.Vector3 } } | null,
   shadows: SunShadowUniforms | null = null,
   season?: { value: THREE.Vector4 } | null,
+  caveLight?: { value: number } | null,
 ) {
   shader.uniforms.uDaylight = daylight;
+  // 深岩之脉 P2：关闭时不注入任何 uniform / GLSL，shader 字符串逐字符等于旧路径
+  const caveOn = !!caveLight;
+  if (caveLight) shader.uniforms.uCaveLight = caveLight;
   shader.uniforms.uSunTint = sunTint;
   if (season) shader.uniforms.uSeasonMix = season;
   // 细腻着色（水面 / 自发光对照路径除外）：逐像素太阳方向调制
@@ -344,9 +351,11 @@ function injectLight(
     );
   shader.fragmentShader =
     `varying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\nuniform vec4 uSeasonMix;\n` +
+    caveLightShaderPrefix(caveOn) +
     refinedDecl +
     FOLIAGE_GLSL +
     (shadows ? SUN_SHADOW_GLSL : '') +
+    injectCaveLightBlock(
     shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
@@ -415,6 +424,8 @@ ${shadowLit}${refinedBlock}    // 自发光不参与光照，但保留面定向 
         }
       }
     }`,
+      ),
+      caveOn,
     );
 }
 
@@ -634,6 +645,8 @@ export class ChunkManager implements System {
   readonly sunTint = { value: new THREE.Color(1, 1, 1) };
   /** 季相权重（春, 夏, 秋, 冬）：默认纯夏 = 中性，季相着色分支完全跳过 */
   readonly seasonMix = { value: new THREE.Vector4(0, 1, 0, 0) };
+  /** 深岩之脉彩色光源开关；null = 不注入 shader（默认路径逐字符不变） */
+  readonly caveLightUniform: { value: number } | null;
   /** 细腻着色：uRefined 开关（0=关）与太阳方向（由 Sky 真源每帧写入） */
   readonly refinedUniforms = {
     uRefined: { value: 0 },
@@ -790,6 +803,7 @@ export class ChunkManager implements System {
     this.greedyOption = options.greedy ?? true;
     this.mergeEmissiveOption = options.mergeEmissive ?? true;
     this.packedLightingOption = options.packedLighting ?? true;
+    this.caveLightUniform = options.caveLight ? { value: 1 } : null;
     this.applyBudgetMs = options.applyBudgetMs ?? (this.mobileMode ? APPLY_BUDGET_MOBILE_MS : APPLY_BUDGET_DESKTOP_MS);
     this.sortIntervalSec = options.transparentSortIntervalSec ?? 0.25;
     this.camera = options.camera ?? null;
@@ -832,13 +846,14 @@ export class ChunkManager implements System {
           this.refinedUniforms,
           this.sunShadowUniforms,
           this.seasonMix,
+          this.caveLightUniform,
         );
       mat.customProgramCacheKey = () =>
-        `light-${this.packedLightingOption ? 'packed8' : 'float2'}${this.sunShadowUniforms ? '-sunshadow' : ''}`;
+        `light-${this.packedLightingOption ? 'packed8' : 'float2'}${this.sunShadowUniforms ? '-sunshadow' : ''}${this.caveLightUniform ? '-cavelight' : ''}`;
     }
     // 水面：先注入光照；多频浪 / 潮汐 / 泡沫 / 焦散由 injectWaterVivid 统一注入（见下方串联）
     this.materials.water.customProgramCacheKey = () =>
-      `light-${this.packedLightingOption ? 'packed8' : 'float2'}-vivid${this.sunShadowUniforms ? '-sunshadow' : ''}`;
+      `light-${this.packedLightingOption ? 'packed8' : 'float2'}-vivid${this.sunShadowUniforms ? '-sunshadow' : ''}${this.caveLightUniform ? '-cavelight' : ''}`;
     this.materials.water.onBeforeCompile = (shader) => {
       injectLight(
         shader,
@@ -848,6 +863,7 @@ export class ChunkManager implements System {
         null,
         this.sunShadowUniforms,
         this.seasonMix,
+        this.caveLightUniform,
       );
     };
     // 对照路径的旧 emissive 通道：只乘面明暗，不参与光照

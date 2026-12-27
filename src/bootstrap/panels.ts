@@ -36,6 +36,7 @@ import { PaintingTablePanel } from '../ui/paintingTable';
 import { TradePanel } from '../ui/trade';
 import type { BlockRegistry } from '../world/blocks';
 import type { ChunkManager } from '../world/chunkManager';
+import { seedRelicChest } from '../world/deepstoneRelics';
 import { type PaintingStore, paintingIdOf, paintingItemName } from '../world/paintings';
 import type { WeatherSystem } from '../world/weatherSystem';
 import type { World } from '../world/world';
@@ -81,6 +82,8 @@ export interface PanelDeps {
   settings: Options;
   isMobile: boolean;
   seed: number;
+  /** 深岩之脉：开启时首次打开地下遗物箱会惰性填充确定性战利品 */
+  deepstone?: boolean;
   touch: TouchControls | null;
   hooks: PanelHooks;
 }
@@ -142,6 +145,7 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     settings,
     isMobile,
     seed,
+    deepstone: deepstoneEnabled,
     hooks,
   } = deps;
 
@@ -293,6 +297,13 @@ export function buildPanels(deps: PanelDeps): PanelParts {
 
   function openChest(p: { x: number; y: number; z: number }) {
     if (!survival.isSurvival) return;
+    // 深岩之脉 P3：地下遗物箱首次打开时按 (seed, 规范坐标) 惰性填充，
+    // 命中与战利品都由纯函数给出，生成期放箱与运行期填充同源、不新增存档字段。
+    if (deepstoneEnabled) {
+      const x = world.planet.wrapBlock(p.x);
+      const z = world.planet.wrapBlock(p.z);
+      seedRelicChest(chests, seed, x, p.y, z);
+    }
     chestTarget = p;
     hooks.pauseForPanel();
     hud.showMenu(false);

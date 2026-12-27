@@ -1842,6 +1842,39 @@ img {
 }
 
 /* 极寒寒潮预警横幅：顶部居中，不拦截输入 */
+/* 深岩之脉：暗适应暗角（?deepstone=1 才写入 opacity；默认 0 完全不可见） */
+.deepstone-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 42%, rgba(6, 10, 20, 0.85) 100%);
+}
+.deepstone-banner {
+  display: none;
+  position: fixed;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  pointer-events: none;
+  padding: 6px 14px;
+  border: 1px solid #6fa8d8;
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(16, 24, 36, 0.9), rgba(8, 12, 20, 0.92));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  color: #e6f0ff;
+  font:
+    600 12px / 1.4 system-ui,
+    sans-serif;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+.deepstone-banner.show {
+  display: block;
+}
+
 .cold-wave-banner {
   display: none;
   position: fixed;

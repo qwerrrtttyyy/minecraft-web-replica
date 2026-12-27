@@ -8,14 +8,26 @@
  */
 
 import * as THREE from 'three';
-import { musicMoodAt } from '../audio/music';
-import { soundscapeAt } from '../audio/soundscape';
+import { deepstoneAmbienceInto } from '../audio/deepstoneSoundscape';
+import { deepstoneMusicInto } from '../audio/deepstoneMusic';
+import { emitDeepstoneMotes } from '../gfx/deepstoneMotes';
+import { type MusicMood, musicMoodAt } from '../audio/music';
+import { DEFAULT_SOUNDSCAPE, type SoundscapeParams, soundscapeAt } from '../audio/soundscape';
 import { GEO } from '../core/tuning';
 import { professionDef } from '../core/village';
 import { canPickup } from '../entity/basketball';
 import { canWritePlayerCamera } from '../photo/photoFrames';
 import { isHeatSource } from '../player/cooking';
 import { worldSimulationPolicy } from '../services/replay/policy';
+import {
+  deepstoneDebugInto,
+  deepstoneDebugLine,
+  makeDeepstoneDebugBuffer,
+  makeDeepstoneDebugSnapshot,
+} from './deepstoneDebug';
+import { makeDeepstoneSenseBuffer, senseDeepstoneInto } from '../world/deepstoneSense';
+import { makeDeepstoneMoteBuffer, makeMoteEmission } from '../world/deepstoneMotes';
+import { makeCaveMobResolver } from '../world/deepstoneSpawns';
 import { seasonAt, weatherAt } from '../world/ecology';
 import type { BaseParts } from './base';
 import type { EntityParts } from './entities';
@@ -100,13 +112,32 @@ export function registerFrameSystems(deps: FrameDeps): void {
     hurtPlayer: () => false,
     explode: () => {},
   };
+  // 深岩之脉感知层：复用缓冲，逐帧零分配（只在 ?deepstone=1 时驱动）
+  const deepstoneBuf = makeDeepstoneSenseBuffer();
+  // P7 声景调制复用缓冲：deepstoneAmbienceInto 逐帧覆盖，零分配
+  const ambienceBuf: SoundscapeParams = { ...DEFAULT_SOUNDSCAPE };
+  // P8 氛围粒子：累加器与发射参数都在调用方缓冲里，逐帧零分配
+  const deepstoneMoteBuf = makeDeepstoneMoteBuffer();
+  const moteOut = makeMoteEmission();
+  // P9 音乐层复用缓冲：deepstoneMusicInto 逐帧覆盖，零分配
+  const musicBuf: MusicMood = musicMoodAt(atmosphere.current);
+  // P10 F3 诊断：缓冲与节流累加器都在调用方持有，5Hz 才生成一次字符串
+  const debugBuf = makeDeepstoneDebugBuffer();
+  const debugSnap = makeDeepstoneDebugSnapshot();
+  let deepstoneDebugAcc = 0;
+
   const populationOpts = {
     survival: true,
     daylight: 1,
     flowerAt: (x: number, y: number, z: number) => botany.isFlowerAt(x, y, z),
     wet: false,
     biomeAt: (x: number, z: number) => generator.columnInfo?.(x, z)?.biome ?? 'ocean',
+    /** 深岩之脉：仅 ?deepstone=1 赋值；一次绑定 seed 与复用缓冲，逐帧零分配 */
+    caveMobAt: undefined as ((x: number, y: number, z: number) => string | null) | undefined,
   };
+  if (launch.deepstone) {
+    populationOpts.caveMobAt = makeCaveMobResolver(launch.seed, (id) => !!entities.getType(id));
+  }
 
   // ---- 标题电影镜头 ----
   const cinematic = (t: number) => {
@@ -259,6 +290,8 @@ export function registerFrameSystems(deps: FrameDeps): void {
           populationOpts.daylight = sky.daylight;
           populationOpts.wet = weather.current.form !== 'none';
           entities.maintainPopulation(dt, player.pos, populationOpts);
+          // 深岩之脉感知 / HUD / 氛围粒子已提到独立的只读调度点 deepstoneSense
+          // （联机访客侧同样生效），此处只保留会改世界的系统。
           for (let ti = tntList.length - 1; ti >= 0; ti--) {
             const tnt = tntList[ti];
             tnt.update(dt);
@@ -288,6 +321,68 @@ export function registerFrameSystems(deps: FrameDeps): void {
       }
     },
   });
+  // 深岩之脉：地下带感知 / HUD / 氛围粒子的**只读**调度点。
+  // 审查修复：原实现把感知更新塞在 gameplay 的 `simulateWorldSystems` 块里，
+  // 联机访客侧整块跳过 → 横幅 / 暗角 / 声景恒地表态。感知只读 (seed, 玩家坐标) +
+  // 复用缓冲，不写世界、不改实体、不推进时间线，访客本地计算与宿主一致。
+  // 审查修复（第二轮）：注册在 gameplay **之后**、atmosphere **之前**（同 phase / priority，
+  // seq 居中）。同优先级按注册序执行，因此感知读到的是本帧 `player.update` 之后的
+  // 玩家位置（与第一版内联在 gameplay 内时一致，不再滞后一帧），声景系统仍能读到本帧结果，
+  // 不再依赖跨系统的隐式执行顺序。
+  scheduler.add({
+    name: 'deepstoneSense',
+    phase: 'simulate',
+    priority: 3,
+    update: (dt) => {
+      if (session.mode !== 'playing' || !launch.deepstone) {
+        // 非游玩态清掉附加行，避免暂停 / 死亡后 F3 残留上一帧的深岩信息
+        hud.setDeepstoneDebug(null);
+        return;
+      }
+      const sense = senseDeepstoneInto(
+        deepstoneBuf,
+        launch.seed,
+        world.planet.wrapBlock(player.pos.x),
+        player.pos.y,
+        world.planet.wrapBlock(player.pos.z),
+        dt,
+        deepstoneBuf.result.adapt,
+      );
+      hud.setDeepstoneSense(sense);
+      // P8 氛围粒子：纯表现，交给既有粒子池（单 draw call，不新增系统 / 材质）
+      emitDeepstoneMotes(
+        deepstoneMoteBuf,
+        moteOut,
+        sense,
+        launch.seed,
+        player.pos.x,
+        player.pos.y,
+        player.pos.z,
+        dt,
+        particles,
+      );
+      // P10 F3 可观测：与 session 的 0.2s 诊断节流同频，只在 debugOn 时附加一行
+      deepstoneDebugAcc += dt;
+      if (deepstoneDebugAcc >= 0.2) {
+        deepstoneDebugAcc = 0;
+        if (session.debugOn) {
+          const snap = deepstoneDebugInto(
+            debugBuf,
+            debugSnap,
+            sense,
+            launch.seed,
+            world.planet.wrapBlock(player.pos.x),
+            player.pos.y,
+            world.planet.wrapBlock(player.pos.z),
+          );
+          hud.setDeepstoneDebug(deepstoneDebugLine(snap));
+        } else {
+          hud.setDeepstoneDebug(null);
+        }
+      }
+    },
+  });
+
   scheduler.add({
     name: 'wind',
     phase: 'simulate',
@@ -322,8 +417,24 @@ export function registerFrameSystems(deps: FrameDeps): void {
       }
       const atmo = atmosphere.current;
       // 环境声景 / 留白流 BGM：只在游玩中发声，暂停 / 标题 / 死亡 / 加载统一淡出，恢复后淡入
-      sound.updateAmbience(soundscapeAt(atmo), dt, playing);
-      sound.updateMusic(dt, musicMoodAt(atmo), playing);
+      const ambience = soundscapeAt(atmo);
+      // 深岩之脉 P7：只在游玩中、开关开启时用感知层结果调制声景参数。
+      // deepstoneBuf.result 由同 phase / priority 且更早注册的 deepstoneSense 只读调度点本帧写入；
+      // 暂停 / 标题 / 死亡时传原 params，避免读到上一帧残留（updateAmbience 自身也会淡出）。
+      sound.updateAmbience(
+        launch.deepstone && playing
+          ? deepstoneAmbienceInto(ambience, deepstoneBuf.result, ambienceBuf)
+          : ambience,
+        dt,
+        playing,
+      );
+      const mood = musicMoodAt(atmo);
+      // P9 音乐层：与声景共用同一条带插值曲线；条件完全一致，关闭态传原 mood
+      sound.updateMusic(
+        dt,
+        launch.deepstone && playing ? deepstoneMusicInto(mood, deepstoneBuf.result, musicBuf) : mood,
+        playing,
+      );
     },
   });
   scheduler.add({

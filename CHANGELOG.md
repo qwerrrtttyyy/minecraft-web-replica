@@ -4,6 +4,312 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [未发布] 深岩之脉 P0（地下垂直分带纯逻辑） - 2026-12-27
+
+> 内容面新方向：39 个群系全部铺在水平方向，地下只有洞穴噪声与矿脉；本轮把 **Y 轴** 变成可内容化的维度。
+> 交付 `src/world/caveLayers.ts` 纯逻辑 + 回归用例 + 全套登记，**尚未接进生成管线**。
+> 零新增方块 id / 纹理 tile / 存档字段 / 运行时依赖 / 随机源 / CraftAPI 方法。
+
+### 三条地下带
+
+- `CAVE_LAYERS` 自上而下：滴水带 `dripstone`（24~52）、菌光带 `fungal`（8~24）、熔核带 `core`（1~8）；
+  每条带带湿度适配区间、`light` 基准与 `tint` 光源色（后两者为数据契约，P2 才接 shader）。
+- `depthBand(y, x, z, seed, humidity)` 返回 `{ band, layer, intensity, edge }`；
+  `y >= 52` 为 `surface`，`y < 1` 为 `bedrock`，地下无无带空洞。
+- 带边界由低频值噪声扰动（`CAVE_WAVELENGTH = 12`、`CAVE_BOUNDARY_WOBBLE = ±2`），
+  与 `generator.hash2i` 同族整数哈希 + smoothstep 双线性插值，无 `Math.random`。
+- 配套纯函数：`caveValueNoise2` / `caveBoundaryOffset` / `caveBandEdges` / `bandIntensity` / `layerById`。
+
+### 契约与边界
+
+- 世界坐标 + seed 决定，区块生成顺序无关、Worker 逐位一致；纯数据可进 JSON 快照（DATA-010）。
+- 不动 `BiomeId` 联合类型、`BIOME_PROFILES`、`TERRAIN_STAGES`；独立配置表对应
+  `docs/MOD-SYSTEM.md` §6「群系与生成阶段不可扩展」的预留方向。
+- P0 交付时不接线；P1 已在 `generator.ts` 的 `stageDecorate` 附属挂接列预计算装饰，
+  但**默认关闭**（`?deepstone=1`），关闭时地形逐位哈希、视觉回归、存档格式、联机协议仍零影响；
+  `chunkManager.ts` / `mesh.worker.ts` 未改，不 bump `VERSION` / `RELEASE`。
+
+### 登记
+
+- 新增 `test/deepstone.test.ts`（初版 10 组，深化轮扩到 16 组：配置表不变量 / 噪声确定性·低频 / 边界扰动 / 带判定 /
+  湿度适配 / 区块顺序无关 / 跨区块接缝 / 带序列单调 / 纯数据快照 / min-of-N 成本守卫）。
+- `test:deepstone` 登记 `package.json`（含 `verify` / `verify:node`）、`scripts/test-suites.mjs`（`engine` 组）、
+  `.github/workflows/verify.yml`（阶段 5）、`docs/TESTING.md`；
+  新增 `docs/plans/2026-12-27-deepstone.md` 与 `docs/specs/2026-12-27-deepstone-design.md` 并登记索引。
+
+### 审查与性能深化（同一未发布条目）
+
+- **审查修正口径**：`caveValueNoise2` 的 fade 与 `noiseMath` 的 `t²(3-2t)` 同形，但格点值走
+  `generator.hash2i` 同族整数哈希而非 perm 查表，两族数值不同；此前注释「共用同一套整数哈希 / 插值数学」
+  表述过宽，现按实际实现写明，并同步规格 §3。
+- **列预计算**：边界偏移只依赖 `(x, z, seed)`，与 `y` 无关。新增 `CaveColumn` / `CaveColumnBuffer`、
+  `caveColumnAt` / `caveColumnAtInto`、`depthBandInColumn` / `depthBandInColumnInto`、
+  `makeCaveColumn` / `makeCaveBandResult`：列外层算一次三条边界，列内 y 循环零噪声、零分配
+  （Into 版本返回传入对象本身）。P1 接线须按此口径，不得每格调 `depthBand`。
+- **热路径收敛**：内联 fade、`layerById` 直查替 `find`、`bandIntensity` 查表；
+  逐格入口 `depthBand` 短路到「只算命中带之前的边界」；`caveBandEdges` 复用列预计算。
+- **深化数据面**：新增 `nominalLayerAtY`（零噪声名义带，供结构阶段快速裁剪）与
+  `caveLightPalette()`（带 → `light` / `tint`，供 P2 彩色光源色表），均为纯数据。
+- **受控实验**（`docs/EXPERIMENTS.md` §19，离线确定性、同进程 A/B）：同一批 65,536 点，
+  改造前后签名恒为 `96fc04c2`、7744 组列路径 vs 逐格路径逐位等价、`acc` 恒为 1467081；
+  min-of-5 三次复采：基线 17.09~18.01 ms、当前逐格 7.63~10.65 ms（1.6~2.3×）、
+  列路径 2.36~2.43 ms（**7.2~7.4×**）。墙钟只作观察量，不进门禁（TST-006 / EXP-007）；
+  模块未接生成管线，不代表端到端帧率（EXP-005 留 P1 后真机复测）。
+- **测试与登记**：`test/deepstone.test.ts` 10 → **16 组**（列契约 / 缓冲无别名污染 / 双路径等价 /
+  Into 零分配 / 色表 / 列路径成本守卫）；新增 `test/experiment-deepstone.mjs` 并登记 `TOOLS`（不挂 verify）。
+- **顺带修既有缺陷**：`scripts/test-suites.mjs` 的 `content` 组 `atmosphere` 与 `engine` 组同名，
+  导致 `run-verify --check` 一直报「重复 suite id」；改为 `atmosphere-model`，清单自检恢复
+  「124 用例 / 7 分组 / 12 手动入口」全绿。
+
+### P1 内容批次与生成接线（同一未发布条目）
+
+- **16 个方块**：`380~395` 末位追加（滴水带 6 / 菌光带 5 / 熔核带 5），12 个立方块 + 4 个十字面；
+  `378 / 379` 保留为 PR #124 附魔台 / 铁砧的空洞，不占用、不重排；`MOD_BLOCK_ID_START` 顺延到 **396**
+  （容量 65140）。既有 1~377 的 id 与名字映射一字未动。
+- **16 张图集纹理**：每方块三向共用一张（省 32 格），全部追加在既有 painter 之后；
+  内置 painter 502 → 518、合计基线 538 → 554、余量 3542（守卫下限 1024）。
+  与深邃之海既有 `glow_lichen` 重名冲突已避开（本批次用 `cave_glow_lichen`）。
+- **生成接线**：`TerrainOptions.deepstone` + `?deepstone=1` 开关；`stageDecorate` 附属
+  `decorateDeepstone` 不新增生成阶段。列外层 `caveColumnAtInto`、列内 `depthBandInColumnInto`
+  复用生成器实例上的双缓冲；只改写「纯石头」格，矿脉 / 洞穴空气 / 水 / 基岩 / 地表不动。
+- **账本同步**：AGENTS / README / README_EN / MOD-SYSTEM / TESTING / data-integrity 规则 /
+  features 分册 / check-docs / mod-schema 及 14 个测试文件的数量与 id 断言批量更新。
+- **新增测试**：`test/deepstone-content.test.ts`（8 组：id 段与空洞 / 形状与自发光 / 图集显式登记 /
+  候选表与色表同源 / 开关默认关闭逐位不变 / 开启后结果改变且顺序无关 / 差异只在 y<52 的纯石头格 /
+  Worker 复刻一致），登记 `package.json`（`verify` / `verify:node`）、`scripts/test-suites.mjs`
+  （`content` 组）、`.github/workflows/verify.yml`（阶段 5）、`docs/TESTING.md`（编号 47）。
+- **迁移说明**：新增 `docs/specs/2026-12-27-deepstone-migration.md`，把 PR #124 的
+  378→380 与本批次 380→396 合并成一份兼容口径，登记规格索引。
+- **静态审查**：8 个门禁脚本 + 58 项机械一致性检查全绿；`test:deepstone` 16 组与
+  `test:deepstone-content` 8 组单侧实跑通过。**typecheck / lint / build / 浏览器实景未在本沙箱实跑**
+  （npm 源 403，`node_modules` 残缺：无 `.bin`、无 tsgo、three/build 为空），交由 CI 阶段 1~5 兜底。
+
+### P2 彩色光源色表（同一未发布条目）
+
+- **新模块** `src/gfx/caveLightTint.ts`：色表唯一真源仍是 `CAVE_LAYERS[].tint`；
+  导出 CPU 侧 `caveTintWeights` / `caveTintAt` / `caveBlockTint` / `legacyBlockTint`
+  与 GLSL 常量生成器 `caveLightGlslConstants()`，以及纯字符串变换
+  `caveLightShaderParts` / `injectCaveLightBlock` / `caveLightShaderPrefix`。
+- **不改 44 B 顶点布局**：复用已有的 `vFolPos`（世界坐标）按 y 查带色，
+  零新增 attribute / varying / draw call / 纹理页 / 存档字段 / 依赖。
+  过渡半宽 1.5 格，色表用到的两条边界（24 / 8）间距 16 格，远大于 2×Δ=3，权重不重叠、边界连续。
+- **shader 接线**：`injectLight` 新增可选 `caveLight` uniform；**关闭时注入空前缀与空块，
+  shader 字符串逐字符不变**（程序缓存键也不带 `-cavelight`），视觉回归零影响。
+  开启时只在 `blockTint` 锚点之后追加混合块，白天 `caveNight=0` 严格回中性。
+  `ChunkManagerOptions.caveLight` + `?cavelight=1` 同页 A/B（建议配合 `?deepstone=1`）。
+- **受控实验**（`docs/EXPERIMENTS.md` §20，离线确定性、同页 A/B/A′）：408 采样点、
+  深夜冻结，legacy `c024c0ad` / refined `b47b9a7d` 两次复采各自一致；噪声底 0、
+  **signalMAD 61.36**、dayMAD 0、边界最大相邻色差 48.875/255（≈0.19，y=8 过渡带内），闸门 PASS。
+- **登记**：`test:cavelight`（8 组）挂 `verify` / `verify:node`、清单 `content` 组、
+  CI 阶段 5、`docs/TESTING.md` 编号 48；`test/experiment-cavelight.mjs` 登记 `TOOLS`（不挂 verify）。
+- **已知简化（如实）**：按 y 染色而非按光源 id —— `vLight.y` 是标量，携带不了光源种类；
+  同名光源在别的高度会被染成该高度的色。实验测的是色表纯函数（CPU 与 GLSL 同源），
+  不是浏览器逐像素画面，真机数据留 EXP-005 复测。
+
+### P3 地下遗物与生产收口（同一未发布条目）
+
+- **新模块** `src/world/deepstoneRelics.ts`：三带战利品池（材料名全部为已注册方块名）、
+  `relicColumnAt` / `relicChestAt` / `rollRelicLoot` / `seedRelicChest` / `relicLayerAtY`。
+  全部走 `villageHash`，零新增随机源；列外层一次判定，y 循环只比对高度。
+- **零新增存档字段**：遗物箱就是既有 `chest`（id 377），内容走既有 `chests` 快照，
+  **首次打开时惰性填充**；未打开的箱子不占存档空间，玩家清空后不会被重新灌满。
+- **生成期 / 运行期同源**：`stageDecorate` 附属按规范坐标（`planet.wrapBlock`）放箱，
+  只落在洞穴空气格且下方实心；`panels.openChest` 首次开箱用同一纯函数判定并填充。
+  `?deepstone=1` 一个开关同时驱动地下带方块、彩色光源入口与遗物箱链路；
+  `?cavelight=1` 仍可独立 A/B。关闭时地形逐位哈希 / shader 字符串 / 存档格式零影响。
+- **登记**：`test:deepstone-relic`（7 组）挂 `verify` / `verify:node`、清单 `content` 组、
+  CI 阶段 5、`docs/TESTING.md` 编号 49；`test/deepstone-content.test.ts` 的差异断言同步放宽为
+  「纯石头格或洞穴空气格」，允许遗物箱差异且仍限定 `y < 52`。
+- **生产收口**：账本、索引、规格、计划、迁移说明、玩法清单全部对齐 P3 状态；
+  生产就绪清单见 `深岩之脉_生产就绪报告.md`（仓库外交付物）。
+
+### P3 补完：洞穴壁十字面装饰（同一未发布条目）
+
+- **补支撑校验**：`src/world/caveLayers.ts` 新增纯数据 `DEEPSTONE_DECORATIONS`
+  （`hang` / `stand` 候选表）与 `DEEPSTONE_DECORATION_NAMES`；滴水带挂钟乳石 / 立石笋，
+  菌光带挂钟乳石 / 立菌光菇与结晶簇，熔核带如实留空（硬岩与自发光，无十字面）。
+- **第二遍扫描**：`decorateDeepstone` 在石头替换完成后再走一遍 y 循环，
+  只在**原洞穴空气格**放十字面；上下支撑判定只读 `y±1`（`LAYER = CS²`），
+  不读水平邻居 —— y 不跨区块，天然无接缝、顺序无关、Worker 逐位一致。
+  十字面 id 由构造期 `deepstoneDecorationIds` 集合排除，不会互相叠成支撑；
+  第二遍沿用列预计算双缓冲，零噪声调用、零分配、零新增随机源（同 `hash2i` 族）。
+- **开关成本**（`docs/EXPERIMENTS.md` §21，min-of-7 同进程观察量）：关闭 3.82 ms / 区块，
+  开启 4.97 ms / 区块（+1.15 ms，约 +30%），样本区块含 70 个十字面装饰；
+  这是「开关开销」而非优化加速比，不作门禁。
+- **登记**：`test:deepstone-decoration`（7 组）挂 `verify` / `verify:node`、清单 `content` 组、
+  CI 阶段 5、`docs/TESTING.md` 编号 50；`test/deepstone-content.test.ts` 的空气格差异断言
+  同步放宽到「遗物箱或 4 个十字面装饰」。
+
+### P5 地下带感知 / 暗适应（同一未发布条目）
+
+- **新模块** `src/world/deepstoneSense.ts`：带判定复用 `caveColumnAtInto` +
+  `depthBandInColumnInto`，与 `decorateDeepstone` **逐位同源**；暗适应是无状态的一阶趋近
+  （进入 τ=3.5s / 离开 τ=1.2s），进度由调用方持有并回写，模块本身零状态、可随时进快照。
+  全部走 Into 缓冲，逐帧**零分配**；文案与色值真源仍是 `CAVE_LAYERS[].label/tint`。
+- **HUD 层**：`hud.ts` 加 `deepstone-banner` / `deepstone-veil` 与
+  `setDeepstoneSense()`；veil 量化 32 级、横幅按文案变化触发，**只在变化时写 DOM**。
+  CSS 初始 `display:none` / `opacity:0`，关闭态 frame 不调用该方法，视觉回归零影响。
+- **唯一开关真源**：`LaunchState.deepstone` 由 `resolveLaunch` 解析 `?deepstone=1`，
+  `boot.ts` / `world.ts` / `panels.ts` / `frame.ts` 全部改读它；此前散落三处 `qs.get`
+  的口径收口，避免开关漂移。`frame.ts` 持有复用缓冲，逐帧驱动感知并回写进度。
+- **受控实验**（`docs/EXPERIMENTS.md` §22）：60fps × 1200 帧两轮逐位一致
+  （校验和 `638191953`）；veil DOM 写入 58 次（4.83%）、横幅 3 次（0.25%），
+  感知成本 0.516 ms / 1200 帧（min-of-5，观察量）。
+- **登记**：`test:deepstone-sense`（8 组）挂 `verify` / `verify:node`、清单 `content` 组、
+  CI 阶段 5、`docs/TESTING.md` 编号 51；`test/experiment-deepstone-sense.mjs` 登记 `TOOLS`。
+- **零新增**存档字段 / 方块 id / tile / 依赖 / 随机源；不 bump `VERSION` / `RELEASE`。
+
+### 审查与优化（同一未发布条目）
+
+- **消除重复带判定**：`decorateDeepstone` 第二遍扫描原本重复调用
+  `depthBandInColumnInto`（51 层 × 256 列 / 区块）。第一遍把 `(装饰表, intensity)` 写进
+  构造期一次分配的 `caveDecByY` / `caveIntensityByY` 列快照，第二遍直接读；
+  全方法带判定只剩 **1 次**，列内仍零分配。
+- **idx 递推**：`idx=(y*CS+z)*CS+x`，y 每 +1 恰 +`CS²`；两遍改为 `j`/`k` 递推，
+  省掉约 2.6 万次闭包调用 / 区块。
+- **冗余 find**：`relicColumnAt` 原本「取带 id 再 find 回对象」，改为下标直查。
+- **感知列缓存**：`DeepstoneSenseBuffer` 显式持有 `(colSeed, colX, colZ)` 键，
+  同列帧不再重算 12 次哈希；键变即重算，对任意输入序列与逐次计算逐位等价，
+  缓存仍在调用方缓冲里（模块无全局状态、可随时丢弃重建）。
+- **隐含契约冲突修正**：`LAYER_INDEX` 原硬编码三带下标，与 `CAVE_LAYERS`
+  「末尾可追加新带」契约冲突（新带会取错 label / tint）；改由 `CAVE_LAYERS.reduce` 生成。
+- **同场 A/B**（`docs/EXPERIMENTS.md` §23，同进程交替采样）：4 组区块签名逐位不变
+  （含 §21 的 `abab2cfd` / 70 装饰），感知 1200 帧 `acc` 与 `veilWrites` 完全相同；
+  热态区块生成观察值 1.05~1.21×、感知层 1.38~1.99×，**墙钟只作观察量不入门禁**，
+  本质是结构清理而非算法升级。
+- **契约入测**：`test/deepstone-decoration.test.ts` 增「审查优化契约」组（带判定只一次 /
+  列快照 / idx 递推），`test/deepstone-sense.test.ts` 增列缓存等价与层索引同源断言；
+  机械一致性检查扩到 158 项。
+
+### P6 地下带实体接线（同一未发布条目）
+
+- **新模块** `src/world/deepstoneSpawns.ts`：三带确定性刷怪表
+  （滴水带偏蜘蛛 / 僵尸，菌光带偏蜘蛛 / 苦力怕，熔核带偏苦力怕 / 骷髅），
+  带判定复用 `caveColumnAtInto` + `depthBandInColumnInto`，与 `decorateDeepstone`、
+  `deepstoneSense` **逐位同源**；类型全部取自既有 `HOSTILE_SPAWN.pool`，
+  由 `deepstoneSpawnContractOk()` 守数据契约。
+- **零新增随机源**：全部走 `villageHash`（相对原 `pickHostileType` 的 `Math.random`，
+  这条路径反而更确定）；列缓存键放在**调用方持有**的缓冲里，键变即重算、可随时丢弃。
+- **回调注入**：`EntityManager.maintainPopulation` 新增可选 `caveMobAt`，
+  `trySpawnHostile` 只在 `isCave` 落点查询它，命中且 `getType` 存在才覆盖类型，
+  否则回落原有 `pickHostileType`；关闭态 frame 不传回调，行为逐字符不变。
+  `frame.ts` 用 `makeCaveMobResolver(launch.seed, isKnown)` 在**组装期绑定一次**，
+  逐帧零分配、零闭环创建。
+- **不新增**模型 / 行为树 / 实体 id / tile / 方块 id / 存档字段 / 依赖，
+  因此 AI 服务、掉落、联机实体协议一律不动；这是「让 Y 轴影响遭遇内容」的刻意取舍。
+- **受控实验**（`docs/EXPERIMENTS.md` §24）：seed 2029、83226 个带内样本，
+  两轮分布与校验和 `18764624` 逐位一致、列缓存等价、带外 12804 格全为 null；
+  三带偏好明显不同（滴水带蜘蛛 56%、菌光带蜘蛛/苦力怕各 44%、熔核带苦力怕 55%）。
+- **登记**：`test:deepstone-spawns`（8 组）挂 `verify` / `verify:node`、清单 `content` 组、
+  CI 阶段 5、`docs/TESTING.md` 编号 52；`test/experiment-deepstone-spawns.mjs` 登记 `TOOLS`。
+- 至此执行计划 P0~P6 全部落地，后续阶段仅剩可选的长期扩展项。
+
+### P7 地下带环境声景（同一未发布条目）
+
+- **新模块** `src/audio/deepstoneSoundscape.ts`：把 Y 轴接进既有「感官沉浸层」。
+  只调制 `soundscapeAt` 已算出的 `SoundscapeParams`——地下越深风声越闷越暗，
+  鸟鸣 / 虫鸣 / 雨声 / 海浪退场，室内闷音按带加码。
+  **不新增 WebAudio 节点 / 采样 / 依赖**，`SoundEngine.updateAmbience` / `applyAmbience`
+  逐字符不变；`underwater` 仍由既有大气检测独占，`muffled` 用 `max` 叠加而非覆盖。
+- **同源与零分配**：输入直接是 P5 感知层 `DeepstoneSense`（带判定已与生成期逐位同源），
+  本模块不重算列边界、不读世界 / 存档；`deepstoneAmbienceInto` 写复用对象，逐帧零分配。
+  `frame.ts` 在 `atmosphere` 系统用 `ambienceBuf` 承接，且只在 `launch.deepstone && playing`
+  时启用，暂停 / 标题 / 死亡传原 params，避免残留状态。
+- **审查发现并修复参数悬崖**：直接切带表会让 `muffled` 单格跳 0.20625、
+  `windGain` 跳 0.195、`windFreq` 跳 270Hz。改为入口 8 格线性淡入 +
+  按 `s.edge` 在带下界前 4 格向下一带过渡（`AMBIENCE_BAND_BLEND`），
+  标量 `lerp` 零分配；三项最大跳变降到 0.06875 / 0.065 / 90Hz（`docs/EXPERIMENTS.md` §25）。
+- **登记**：`test:deepstone-soundscape`（9 组，含「跨带平滑」门禁）挂 `verify` /
+  `verify:node`、清单 `content` 组、CI 阶段 5、`docs/TESTING.md` 编号 53；
+  `test/experiment-deepstone-soundscape.mjs` 登记 `TOOLS`。
+- **零新增**随机源 / 方块 id / tile / 实体 id / 行为树 / 存档字段 / 依赖；不 bump 版本。
+  至此 P0~P7 全部落地（方块 / 光源 / 遗物 / 洞穴壁 / 感知 HUD / 实体 / 声景）。
+
+### 修复：联机访客侧感知 / HUD / 声景（同一未发布条目）
+
+- **审查发现的真问题**：P5 感知更新原被塞在 `gameplay` 系统的
+  `simulateWorldSystems` 块里，联机访客侧整块跳过，导致地下带横幅 / 暗角 /
+  声景恒地表态（P7 报告曾如实披露该限制）。
+- **修法**：提取为独立**只读**调度点 `deepstoneSense`（同 phase / priority，
+  注册位于 `gameplay` 之后、`atmosphere` 之前），宿主与访客本地计算一致；
+  感知读到本帧 `player.update` 之后的位置（不滞后一帧），声景系统稳定读到本帧结果，
+  不再依赖跨系统隐式顺序。
+- **审查第二轮修正**：调度点初版注册在 `gameplay` 之前，同优先级按注册序执行会
+  读到上一帧玩家位置，引入 1 帧延迟；移至两者之间后恢复与第一版内联时一致的语义。
+  顺序由 `test:deepstone-motes` 静态断言守住。
+  `test:deepstone-motes` 静态断言守住「调度点不得再被 simulateWorldSystems 包住」。
+
+### P8 地下带氛围粒子（同一未发布条目）
+
+- **新模块** `src/world/deepstoneMotes.ts`（纯逻辑）+ `src/gfx/deepstoneMotes.ts`
+  （桥接）+ `Particles.ambientMotes()`（既有池方法，与 `shoreFoam` 同口径）：
+  冷蓝水滴下落 / 青绿孢子缓升 / 暖橙余烬上飘。颜色真源仍取 `CAVE_LAYERS[].tint`
+  （经 `DeepstoneSense.tint` 直接引用），发射时刻由固定速率累加器决定、
+  位置抖动走 `villageHash`，**零新增随机源**；池内 `Math.random` 是既有纯表现语义。
+- **零新增**系统 / 材质 / 几何 / draw call / 依赖 / 存档字段 / 方块 id / tile；
+  状态全在调用方缓冲里，Into 写复用对象（含复用颜色元组），逐帧零分配。
+  切带 / 离开地下清零累加器，低帧率恢复时单帧簇数封顶 4（有测试守卫）。
+- **受控实验**（`docs/EXPERIMENTS.md` §26）：600 帧下潜/上浮轨迹，5 次带切换、
+  校验和 `4080914` 两轮逐位一致，三带分别 8/2/7 簇与 24/6/28 粒子。
+- **登记**：`test:deepstone-motes`（8 组）挂 `verify` / `verify:node`、清单 `content` 组、
+  CI 阶段 5、`docs/TESTING.md` 编号 54；`test/experiment-deepstone-motes.mjs` 登记 `TOOLS`。
+- 至此 P0~P8 全部落地，并修掉访客侧感知缺失这一已知限制。
+
+### 审查去重：地下带插值收敛到唯一实现（同一未发布条目）
+
+- **新模块** `src/world/deepstoneBlend.ts`：把 P7 的入口淡入（`AMBIENCE_ENTRY_FADE=8`）
+  与跨带过渡（`AMBIENCE_BAND_BLEND=4`）抽成唯一的 `caveBlendInto(out, sense)` 纯逻辑，
+  输出 `(w, t, idx)`。`deepstoneSoundscape.ts` 改为调用并**重导出**原有常量与
+  `ambienceCaveWeight`，既有测试 / 实验 / 文档导入路径不变。
+- **等价证据**：§25 的 9 个 checkpoint 与 maxStep（`0.065 / 0.06875 / 90Hz`）逐项不变；
+  `test:deepstone-music` 静态断言守住「插值只实现一次」。这是纯结构变换，无数值变更。
+
+### P9 地下带音乐层（同一未发布条目）
+
+- **新模块** `src/audio/deepstoneMusic.ts`：三带调制表
+  （density 0.72/0.55/0.40、tempo 0.92/0.85/0.78、padAdd 0.15/0.28/0.40、
+  pitchShift −3/−5/−7 半音）+ `deepstoneMusicInto` + `deepstoneMusicContractOk()`。
+  越深越稀、越慢、越低、铺底越厚；`name` / `scale` 原样保留（音阶仍是既有调式，
+  只整体移调），**不新增 `MusicMoodName` / 音阶表 / WebAudio 节点 / 采样 / 依赖**，
+  `MusicPlayer` 与 `SoundEngine.updateMusic` 逐字符不变。
+- **与声景同曲线**：复用 `caveBlendInto` 的 `(w, t)`，同一深度的声音与音乐同步淡入 /
+  跨带；`root` / `low` / `high` 取整保证 `pitchesFor` 的整数 MIDI 循环安全，
+  `low <= high` 始终成立，`tempo` 仍在既有 [50,70] 区间。
+- **接线**：`frame.ts` 在 `atmosphere` 系统用 `musicBuf` 承接调制结果，
+  条件 `launch.deepstone && playing` 与声景完全一致，关闭态传原 `mood`；
+  Into 写复用对象，逐帧零分配。
+- **受控实验**（`docs/EXPERIMENTS.md` §27）：60 格下潜曲线，最大跳变
+  density 0.02635 / tempo 1.12 / padMix 0.0325；跨带边界两侧参数完全相同（零突跳）；
+  `deterministic` / `surfaceEquivalent` / `pitchCheckOk` / `blendSync` / 契约全 PASS。
+- **登记**：`test:deepstone-music`（9 组）挂 `verify` / `verify:node`、清单 `content` 组、
+  CI 阶段 5、`docs/TESTING.md` 编号 55；`test/experiment-deepstone-music.mjs` 登记 `TOOLS`。
+- **零新增**随机源 / 方块 id / tile / 实体 id / 存档字段 / 依赖；不 bump 版本。
+  至此 P0~P9 全部落地，听觉层（P7 声景 + P9 音乐）与视觉 / 玩法层完整对仗。
+
+### P10 地下带 F3 可观测层（同一未发布条目）
+
+- **新模块** `src/bootstrap/deepstoneDebug.ts`：兑现 P5 `DeepstoneSense.edge` 预留的
+  「供 F3 / 调试」。把带判定、共享插值 `(w,t)` 与声景 / 音乐 / 粒子 / 刷怪四张带表的
+  **当前生效值**收敛成一条稳定单行文本，追加到 F3 面板末尾。
+  复用 `caveBlendInto` 与 `deepstoneMobAtInto`，不复制公式、不硬编码层下标；
+  Into 快照零分配，唯一分配是 5Hz 才生成一次的字符串。
+- **HUD 零影响**：`hud.ts` 把 `debugBase`（session 0.2s）与 `deepstoneDebugLine`
+  （frame 5Hz）分离，`renderDebug()` 统一拼接；关闭态附加行恒 null，
+  `setDebug` 输出与改造前逐字符一致。**不新增 DOM 元素 / draw call / 材质 / 依赖 /
+  随机源 / 存档字段**；非游玩态清行避免暂停 / 死亡后残留。
+- **受控实验**（`docs/EXPERIMENTS.md` §28）：60 行诊断文本两轮逐位一致
+  （校验和 `-1098140124`）、与 `caveBlendInto` 的 `(w,t)` 逐位同步（`blendSync`）、
+  四张带表契约 PASS；跨带行 `t=0.75` 的插值生效值与 §25 / §27 同源。
+- **登记**：`test:deepstone-debug`（9 组）挂 `verify` / `verify:node`、清单 `content` 组、
+  CI 阶段 5、`docs/TESTING.md` 编号 56；`test/experiment-deepstone-debug.mjs` 登记 `TOOLS`。
+- 至此 P0~P10 全部落地，并给 EXP-005 真机验证补上可读抓手（F3 末行）。
+  不 bump 版本，零新增随机源 / 方块 id / tile / 实体 id / 存档字段 / 依赖。
+
+### 后续阶段
+
+P0~P10 全部落地（含 P4 文档收口、洞穴壁十字面支撑校验、P5 感知 / 暗适应 HUD、P6 实体接线、P7 声景、P8 氛围粒子、P9 音乐层、P10 F3 可观测层）。
+P2 未改顶点布局，后续若改须另开受控实验。
+
 ## [未发布] 光影重塑（天空 / 雾 / 昼夜 / 光照） - 2026-12-20
 
 > 渲染氛围更新（定版时并入下一个迭代版号）：把散落在 `Sky.update` 里的调色常数收进**纯函数大气模型**（`src/gfx/atmosphere.ts`），

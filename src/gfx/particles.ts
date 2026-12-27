@@ -93,6 +93,27 @@ export class Particles implements System {
     }
   }
 
+  /**
+   * 深岩之脉 P8：地下带氛围粒子（复用同一个 Points 池，单 draw call、不新增材质）。
+   * 与 `shoreFoam` 同口径：先 burst 出簇，再覆盖竖直速度实现下落 / 上飘；
+   * 颜色由调用方从 `CAVE_LAYERS[].tint` 传入，jitter 沿用本池既有的视觉随机
+   * （纯表现，不进存档、不影响任何确定性逻辑）。
+   */
+  ambientMotes(
+    x: number,
+    y: number,
+    z: number,
+    color: [number, number, number],
+    n: number,
+    spread: number,
+    driftY: number,
+    life: number,
+  ): void {
+    const start = this.count;
+    this.burst(x, y, z, color, n, spread, 0.35, life);
+    for (let i = start; i < this.count; i++) this.vels[i * 3 + 1] = driftY;
+  }
+
   update(dt: number) {
     if (!this.enabled) {
       if (this.count > 0) {

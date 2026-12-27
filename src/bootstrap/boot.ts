@@ -182,6 +182,7 @@ export async function boot(): Promise<void> {
     settings,
     isMobile: base.isMobile,
     seed: launch.seed,
+    deepstone: launch.deepstone,
     touch,
     hooks: panelHooks,
   });

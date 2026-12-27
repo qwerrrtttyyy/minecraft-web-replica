@@ -1,5 +1,18 @@
 import { type BlockId, CHUNK_SIZE, clamp, lerp, mulberry32, SEA_LEVEL, smoothstep, WORLD_HEIGHT } from '../core/types';
 import { villageHash } from '../core/village';
+import {
+  CAVE_LAYERS,
+  caveColumnAtInto,
+  DEEPSTONE_BLOCK_NAMES,
+  DEEPSTONE_BLOCKS,
+  DEEPSTONE_DECORATION_NAMES,
+  DEEPSTONE_DECORATIONS,
+  type CaveDecorations,
+  depthBandInColumnInto,
+  makeCaveBandResult,
+  makeCaveColumn,
+} from './caveLayers';
+import { relicColumnAt } from './deepstoneRelics';
 import { resolveGeneratorVersion } from './generatorVersion';
 import { ISLAND_SPAWN_GUARD, type IslandSample, islandFieldAt } from './islandField';
 import { Noise } from './noise';
@@ -195,6 +208,22 @@ export class DefaultGenerator implements IWorldGenerator {
   readonly terrainMode: TerrainMode;
   /** 岛屿生成开关：仅 classic-v3-islands 版本为 true，旧档永远走原路径（逐位哈希不变） */
   private readonly islandsEnabled: boolean;
+  /** 深岩之脉装饰开关：缺省关闭；开启后 decorate 阶段按地下带改写纯石头格 */
+  private readonly deepstoneEnabled: boolean;
+  /** 列预计算双缓冲：整个生成器实例复用，列内层循环零分配 */
+  private readonly caveColBuf = makeCaveColumn();
+  private readonly caveBandBuf = makeCaveBandResult();
+  /** P3 补完：十字面 id 集合，用于「空气格装饰」的上下支撑校验 */
+  private readonly deepstoneDecorationIds = new Set<number>();
+  /**
+   * 审查优化：第二遍装饰扫描复用第一遍算出的 (装饰表, intensity) 列快照。
+   * 长度固定 `CAVE_LAYERS[0].maxY`，构造期一次分配，之后每列覆盖写 —— 列内零分配，
+   * 且第二遍不再重复 `depthBandInColumnInto`（原本 51 层 × 256 列 / 区块）。
+   */
+  private readonly caveDecByY: (CaveDecorations | null)[] = new Array<CaveDecorations | null>(
+    CAVE_LAYERS[0].maxY,
+  ).fill(null);
+  private readonly caveIntensityByY = new Float64Array(CAVE_LAYERS[0].maxY);
 
   /** 是否超平坦世界（生成阶段与公开高度 / 群系查询共用） */
   get isFlat(): boolean {
@@ -237,6 +266,7 @@ export class DefaultGenerator implements IWorldGenerator {
     // 单一版本分流：旧档（无字段 / 旧 id）解析到旧版本，islandsEnabled=false，地形逐位不变。
     this.islandsEnabled =
       resolveGeneratorVersion(this.worldType, this.terrainMode, options.generatorVersion).id === 'classic-v3-islands';
+    this.deepstoneEnabled = options.deepstone === true;
     this.opt = {
       ...DEFAULT_TERRAIN,
       ...options,
@@ -330,6 +360,14 @@ export class DefaultGenerator implements IWorldGenerator {
     };
     // 结构模板按方块名解析；Worker 用同一份全量 id 表复刻，缺方块时该方块静默跳过
     for (const name of STRUCTURE_BLOCK_NAMES) this.ids[name] = id(name);
+    // 深岩之脉：带候选表与 id 表同源，Worker 侧 workerConfig 会带上这些名字
+    for (const name of DEEPSTONE_BLOCK_NAMES) this.ids[name] = id(name);
+    // P3 遗物箱复用既有箱子方块；显式解析保证 Worker 复刻与主线程逐位一致
+    this.ids.chest = id('chest');
+    for (const name of DEEPSTONE_DECORATION_NAMES) {
+      const blockId = this.ids[name];
+      if (blockId) this.deepstoneDecorationIds.add(blockId);
+    }
 
     const resolved = {} as Record<BiomeId, ResolvedProfile>;
     for (const biome of Object.keys(BIOME_PROFILES) as BiomeId[]) {
@@ -1477,6 +1515,86 @@ export class DefaultGenerator implements IWorldGenerator {
             data[idx(lx, h + 1, lz)] = pl.id;
             break;
           }
+        }
+      }
+    }
+    // 深岩之脉：默认关闭（?deepstone=1），不改 TERRAIN_STAGES 五阶段契约
+    if (this.deepstoneEnabled) this.decorateDeepstone(ctx, data);
+  }
+
+  /**
+   * 深岩之脉：地下带装饰（stageDecorate 附属，不新增生成阶段）。
+   *
+   * 列外层 `caveColumnAtInto` 一次算出三条边界，y 循环走 `depthBandInColumnInto`
+   * 写入复用结果——列内零噪声调用、零分配（见 docs/specs/2026-12-27-deepstone-design.md §4.1）。
+   * 只改写「纯石头」格：矿脉 / filler / 洞穴空气 / 水 / 基岩都不动，因此不覆盖矿物、
+   * 不填洞、不改变地表。概率由世界坐标 + y 的确定性哈希给出，Worker 逐位一致。
+   */
+  private decorateDeepstone(ctx: GenContext, data: Uint16Array): void {
+    const { x0, z0, idx } = ctx;
+    const I = this.ids;
+    const top = CAVE_LAYERS[0].maxY;
+    const col = this.caveColBuf;
+    const band = this.caveBandBuf;
+    const LAYER = CS * CS;
+    const nonSupport = this.deepstoneDecorationIds;
+    for (let lz = 0; lz < CS; lz++) {
+      for (let lx = 0; lx < CS; lx++) {
+        const wx = x0 + lx;
+        const wz = z0 + lz;
+        caveColumnAtInto(wx, wz, this.seed, col);
+        // 遗物列：列外层一次判定，y 循环里只比对高度（零重复哈希）
+        const relic = relicColumnAt(this.seed, this.planet.wrapBlock(wx), this.planet.wrapBlock(wz));
+        const humidity = clamp(
+          0.5 + this.humidity.planetFbm2(wx / 240 - 71, wz / 240 + 13, 3, 2, 0.5, 240) * 1.15,
+          0,
+          1,
+        );
+        // idx(lx,y,lz) = (y*CS+z)*CS+x，故 y 每 +1 索引恰 +LAYER；用递推省掉每格闭包调用
+        let j = idx(lx, 1, lz);
+        for (let y = 1; y < top; y++, j += LAYER) {
+          depthBandInColumnInto(y, col, humidity, band);
+          this.caveDecByY[y] = band.layer ? DEEPSTONE_DECORATIONS[band.layer] : null;
+          this.caveIntensityByY[y] = band.intensity;
+          if (band.layer === null) continue;
+          // 遗物箱：只落在洞穴空气格且下方实心（不悬空、不覆盖矿物、不填实石头）。
+          // 命中坐标与运行期 `relicChestAt` 同源，战利品在首次开箱时惰性填充。
+          if (relic && y === relic.y && data[j] === 0 && y > 1 && data[j - LAYER] !== 0) {
+            if (I.chest) data[j] = I.chest;
+            continue;
+          }
+          if (data[j] !== I.stone) continue;
+          if (this.hash2i(wx, wz, 0x7d00 ^ y) >= 0.12 * band.intensity) continue;
+          const list = DEEPSTONE_BLOCKS[band.layer];
+          const pick = list[(this.hash2i(wx, wz, 0x7d80 ^ y) * list.length) | 0];
+          const blockId = I[pick];
+          if (blockId) data[j] = blockId;
+        }
+
+        // P3 补完（审查优化后）：第二遍扫描放洞穴壁十字面。基于第一遍完成后的 data 判定支撑，
+        // 只读 y±1 邻居（y 不跨区块，天然无接缝），不读水平邻居。
+        // 带判定与 intensity 直接读第一遍写下的列快照，不再重复 depthBandInColumnInto / idx。
+        let k = idx(lx, 1, lz);
+        const decByY = this.caveDecByY;
+        const intensityByY = this.caveIntensityByY;
+        for (let y = 1; y < top; y++, k += LAYER) {
+          const dec = decByY[y];
+          if (dec === null) continue;
+          if (dec.hang.length === 0 && dec.stand.length === 0) continue;
+          if (data[k] !== 0) continue; // 只在洞穴空气格，绝不覆盖矿物 / 遗物箱 / 已换方块
+          const above = data[k + LAYER];
+          const below = data[k - LAYER];
+          const hang = above !== 0 && !nonSupport.has(above);
+          const stand = below !== 0 && !nonSupport.has(below);
+          if (!hang && !stand) continue;
+          if (this.hash2i(wx, wz, 0x7e00 ^ y) >= 0.06 * intensityByY[y]) continue;
+          // 两边都有支撑时用同一哈希族二选一，避免偏向某一面
+          const useHang = hang && (!stand || this.hash2i(wx, wz, 0x7e40 ^ y) < 0.5);
+          const list = useHang ? dec.hang : dec.stand;
+          if (list.length === 0) continue;
+          const pick = list[(this.hash2i(wx, wz, 0x7e80 ^ y) * list.length) | 0];
+          const blockId = I[pick];
+          if (blockId) data[k] = blockId;
         }
       }
     }

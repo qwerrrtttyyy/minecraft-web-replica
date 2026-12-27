@@ -108,6 +108,7 @@ export const SUITES = [
   { id: 'section', group: 'engine', cmd: 'npm run test:section', label: '16³ section 调度' },
   { id: 'services', group: 'engine', cmd: 'npm run test:services', label: '容器 / 事件 / 插件 / 存档校验' },
   { id: 'diagnostics', group: 'engine', cmd: 'npm run test:diagnostics', label: '运行时诊断注入回归' },
+  { id: 'deepstone', group: 'engine', cmd: 'npm run test:deepstone', label: '深岩之脉：地下垂直分带纯逻辑' },
   { id: 'weather', group: 'engine', cmd: 'npm run test:weather', label: '天候 / 季节 / 冻伤' },
   {
     id: 'atmosphere',
@@ -200,7 +201,67 @@ export const SUITES = [
   { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },
   { id: 'post-fx-logic', group: 'content', cmd: 'npm run test:post-fx-logic', label: '后处理三档纯逻辑' },
   {
-    id: 'atmosphere',
+    id: 'deepstone-content',
+    group: 'content',
+    cmd: 'npm run test:deepstone-content',
+    label: '深岩之脉 P1：16 方块 / 16 tile / 生成开关 / Worker 逐位复刻',
+  },
+  {
+    id: 'cavelight',
+    group: 'content',
+    cmd: 'npm run test:cavelight',
+    label: '深岩之脉 P2：彩色光源色表同源 / 关闭时逐字符不变 / shader 注入锚点',
+  },
+  {
+    id: 'deepstone-relic',
+    group: 'content',
+    cmd: 'npm run test:deepstone-relic',
+    label: '深岩之脉 P3：战利品池 / 列判定确定性 / 惰性填充 / 生成放箱与运行期同源 / Worker 复刻',
+  },
+  {
+    id: 'deepstone-decoration',
+    group: 'content',
+    cmd: 'npm run test:deepstone-decoration',
+    label: '深岩之脉 P3 补完：洞穴壁十字面 / 上下支撑校验 / 跨区块接缝 / Worker 复刻 / 成本守卫',
+  },
+  {
+    id: 'deepstone-sense',
+    group: 'content',
+    cmd: 'npm run test:deepstone-sense',
+    label: '深岩之脉 P5：地下带感知与生成期同源 / 暗适应无状态 / Into 零分配 / HUD 节流 / 接线与 CSS 断言',
+  },
+  {
+    id: 'deepstone-spawns',
+    group: 'content',
+    cmd: 'npm run test:deepstone-spawns',
+    label: '深岩之脉 P6：地下带实体接线 / 刷怪表只引用既有敌对池 / 与生成期同源 / 列缓存等价 / 关闭态零影响',
+  },
+  {
+    id: 'deepstone-soundscape',
+    group: 'content',
+    cmd: 'npm run test:deepstone-soundscape',
+    label: '深岩之脉 P7：地下带环境声景 / 入口淡入 / 地表声源退场 / 闷音只增不减 / Into 零分配 / 关闭态零影响',
+  },
+  {
+    id: 'deepstone-motes',
+    group: 'content',
+    cmd: 'npm run test:deepstone-motes',
+    label: '深岩之脉 P8：地下带氛围粒子 / 发射累加器确定性 / 切带重置 / Into 零分配 / 访客侧感知只读调度点修复',
+  },
+  {
+    id: 'deepstone-music',
+    group: 'content',
+    cmd: 'npm run test:deepstone-music',
+    label: '深岩之脉 P9：地下带音乐层 / 与声景共用带插值曲线 / MIDI 整数字段 / Into 零分配 / MusicPlayer 零改动',
+  },
+  {
+    id: 'deepstone-debug',
+    group: 'content',
+    cmd: 'npm run test:deepstone-debug',
+    label: '深岩之脉 P10：地下带 F3 可观测层 / 快照与共享插值及刷怪同源 / 四张带表生效值 / 文本稳定性 / HUD 关闭态零影响',
+  },
+  {
+    id: 'atmosphere-model',
     group: 'content',
     cmd: 'npm run test:atmosphere',
     label: '大气模型：天空关键帧 / 雾区间 / 昼夜光比 / 月光',
@@ -420,6 +481,14 @@ export const TOOLS = [
 
   'test/experiment-post.mjs',
   'test/experiment-atmosphere.mjs',
+  'test/experiment-deepstone.mjs',
+  'test/experiment-cavelight.mjs',
+  'test/experiment-deepstone-sense.mjs',
+  'test/experiment-deepstone-spawns.mjs',
+  'test/experiment-deepstone-soundscape.mjs',
+  'test/experiment-deepstone-motes.mjs',
+  'test/experiment-deepstone-music.mjs',
+  'test/experiment-deepstone-debug.mjs',
 ];
 
 export const RESULTS_FILE = 'test/artifacts/verify-results.json';

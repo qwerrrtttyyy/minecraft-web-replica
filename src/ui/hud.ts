@@ -15,6 +15,7 @@ import type { HotbarState, MiningState } from '../player/player';
 import { ITEMS, itemDef, MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack } from '../player/survival';
 import type { HudAnchor, SlotDecorator } from '../services/ui/PanelHost';
 import type { BlockRegistry } from '../world/blocks';
+import { type DeepstoneSense, VEIL_MAX, veilStep, VEIL_QUANTUM } from '../world/deepstoneSense';
 import { type GeneratorVersionId, generatorVersionLabel, versionsForCombo } from '../world/generatorVersion';
 import { PLANET_SIZE_PRESETS, type WorldDescriptor, type WorldKind } from '../world/planet';
 import { TERRAIN_MODE_OPTIONS, type TerrainMode, WORLD_TYPE_OPTIONS, type WorldType } from '../world/worldTypes';
@@ -280,6 +281,9 @@ export class HUD {
   private pluginOnClose: (() => void) | null = null;
   private itemName!: HTMLElement;
   private debugEl!: HTMLElement;
+  /** F3 基础文本（session 每 0.2s 写入）与深岩附加行（frame 5Hz 写入）分离，互不覆盖 */
+  private debugBase: string | null = null;
+  private deepstoneDebugLine: string | null = null;
   private journeyEl!: HTMLElement;
   private hintEl!: HTMLElement;
   private underwater!: HTMLElement;
@@ -301,6 +305,12 @@ export class HUD {
   private warmthFill!: HTMLElement;
   private warmthGlow!: HTMLElement;
   private coldWaveBanner!: HTMLElement;
+  /** 深岩之脉：地下带横幅与暗适应暗角（?deepstone=1 才调用 setDeepstoneSense） */
+  private deepstoneBanner!: HTMLElement;
+  private deepstoneVeil!: HTMLElement;
+  /** 上次写入的横幅文案 / 量化暗角，用于节流 DOM 写入 */
+  private lastDeepstoneBanner = '';
+  private lastVeilStep = -1;
   private miningBar!: HTMLElement;
   private miningFill!: HTMLElement;
   private menuOverlay!: HTMLElement;
@@ -869,6 +879,11 @@ export class HUD {
     // 极寒预警横幅：预警 / 极寒 / 消退阶段显示，平静时隐藏
     this.coldWaveBanner = h('div', 'cold-wave-banner');
     this.gameHud.appendChild(this.coldWaveBanner);
+    // 深岩之脉：暗角在下、横幅在上，都 pointer-events:none；初始 opacity/display 由 CSS 保证不可见
+    this.deepstoneVeil = h('div', 'deepstone-veil');
+    this.gameHud.appendChild(this.deepstoneVeil);
+    this.deepstoneBanner = h('div', 'deepstone-banner');
+    this.gameHud.appendChild(this.deepstoneBanner);
 
     // 顶部按钮
     const topBar = h('div', 'top-buttons');
@@ -1014,6 +1029,27 @@ export class HUD {
     this.hintEl.style.opacity = '0';
   }
 
+  /**
+   * 深岩之脉地下带感知：只在文案 / 量化暗角变化时写 DOM，避免每帧样式写入。
+   * 关闭态（`?deepstone` 缺省）frame 不调用本方法，两个元素保持 CSS 初始不可见状态。
+   */
+  setDeepstoneSense(s: DeepstoneSense): void {
+    const step = veilStep(s.veil);
+    if (step !== this.lastVeilStep) {
+      this.lastVeilStep = step;
+      this.deepstoneVeil.style.opacity = String((step / VEIL_QUANTUM) * VEIL_MAX);
+    }
+    if (s.banner !== this.lastDeepstoneBanner) {
+      this.lastDeepstoneBanner = s.banner;
+      this.deepstoneBanner.textContent = s.banner;
+      this.deepstoneBanner.classList.toggle('show', s.visible);
+      if (s.visible) {
+        const [r, g, b] = s.tint;
+        this.deepstoneBanner.style.borderColor = `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
+      }
+    }
+  }
+
   updateHotbar() {
     const { slots, index } = this.opts.hotbar;
     const survival = this.opts.isSurvival();
@@ -1104,13 +1140,29 @@ export class HUD {
     this.itemNameTimer = window.setTimeout(() => this.itemName.classList.remove('show'), 1400);
   }
 
+  /**
+   * 深岩之脉 P10：F3 诊断的可选附加行。只在 ?deepstone=1 且 debugOn 时由 frame 写入；
+   * 关闭态保持 null，`setDebug` 的输出与改造前逐字符一致。
+   */
+  setDeepstoneDebug(line: string | null): void {
+    if (line === this.deepstoneDebugLine) return;
+    this.deepstoneDebugLine = line;
+    this.renderDebug();
+  }
+
   setDebug(text: string | null) {
-    if (text === null) {
+    this.debugBase = text;
+    this.renderDebug();
+  }
+
+  private renderDebug(): void {
+    if (this.debugBase === null) {
       this.debugEl.style.display = 'none';
       this.journeyEl.style.top = '';
     } else {
+      const full = this.deepstoneDebugLine ? `${this.debugBase}\n${this.deepstoneDebugLine}` : this.debugBase;
       this.debugEl.style.display = '';
-      this.debugEl.textContent = text;
+      this.debugEl.textContent = full;
       this.journeyEl.style.top = `${this.debugEl.offsetHeight + 18}px`;
     }
   }
