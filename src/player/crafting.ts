@@ -574,6 +574,14 @@ export const CRAFTING_RECIPES: Recipe[] = [
     key: { W: 'white_wool', S: 'item:stick' },
     result: { material: 'item:canvas', count: 2 },
   },
+  // P6 展示框：原版配方口径（8 木棍围边 + 1 皮革背板）→ 1 个
+  {
+    id: 'item_frame',
+    label: '展示框',
+    pattern: ['SSS', 'SLS', 'SSS'],
+    key: { S: 'item:stick', L: 'item:leather' },
+    result: { material: 'item:item_frame', count: 1 },
+  },
   // —— 村民职业与工作站（1.6.9-alpha.3）：6 个工作站方块均可自制 ——
   {
     id: 'farmer_station',

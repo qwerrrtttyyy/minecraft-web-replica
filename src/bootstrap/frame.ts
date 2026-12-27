@@ -65,6 +65,7 @@ export function registerFrameSystems(deps: FrameDeps): void {
     flowerParticles,
     leafParticles,
     paintingRenderer,
+    itemFrameRenderer,
     geoQueue,
     geoDamageAcc,
     applyGeoWrite,
@@ -356,6 +357,15 @@ export function registerFrameSystems(deps: FrameDeps): void {
     update: (dt) => {
       // 事件驱动：没有画 / 没有变化时内部只做一次整数比较
       paintingRenderer.update(dt);
+    },
+  });
+  scheduler.add({
+    name: 'itemFrames',
+    phase: 'simulate',
+    priority: 4,
+    update: (dt) => {
+      // P6 展示框：与画同口径的事件驱动更新
+      itemFrameRenderer.update(dt);
     },
   });
   scheduler.add({

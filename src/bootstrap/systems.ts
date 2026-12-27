@@ -10,6 +10,7 @@
 import { DESERT_BIOMES } from '../core/desertTuning';
 import { GEO } from '../core/tuning';
 import { FlowerParticles } from '../gfx/flowerParticles';
+import { ItemFrameRenderer } from '../gfx/itemFrameRenderer';
 import { LeafParticles } from '../gfx/leafParticles';
 import { PaintingIcons } from '../gfx/paintingIcons';
 import { PaintingRenderer } from '../gfx/paintingRenderer';
@@ -68,6 +69,8 @@ export interface SystemParts {
   leafParticles: LeafParticles;
   paintingRenderer: PaintingRenderer;
   paintingIcons: PaintingIcons;
+  /** P6 展示框渲染器（单 draw call，与画同构） */
+  itemFrameRenderer: ItemFrameRenderer;
   geoQueue: GeoWriteQueue;
   /** 瞬时水面坐标（geo 消退时写回 air） */
   geoTransient: GeoWrite[];
@@ -379,6 +382,16 @@ export function buildSystems(
   });
   const paintingIcons = new PaintingIcons(entityParts.paintings);
 
+  // ---- P6 展示框：单 draw call 渲染器（背板 + 框内物品） ----
+  const itemFrameRenderer = new ItemFrameRenderer({
+    scene: ctx.engine.scene,
+    store: entityParts.itemFrames,
+    world,
+    registry,
+    atlas: base.atlas,
+    daylight: () => sky.daylight,
+  });
+
   return {
     fire,
     warmth,
@@ -400,6 +413,7 @@ export function buildSystems(
     leafParticles,
     paintingRenderer,
     paintingIcons,
+    itemFrameRenderer,
     geoQueue,
     geoTransient,
     geoDamageAcc,

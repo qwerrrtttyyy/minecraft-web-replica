@@ -173,6 +173,8 @@ export async function boot(): Promise<void> {
     entities: entityParts.entities,
     paintings: entityParts.paintings,
     paintingRenderer: systemParts.paintingRenderer,
+    itemFrames: entityParts.itemFrames,
+    itemFrameRenderer: systemParts.itemFrameRenderer,
     sound: base.sound,
     events: base.services.events,
     hud: hudBundle.hud,
@@ -197,6 +199,7 @@ export async function boot(): Promise<void> {
     cmd,
     wasm,
     paintings: entityParts.paintings,
+    itemFrames: entityParts.itemFrames,
   });
   session.applyLandscape = landscape.apply;
 

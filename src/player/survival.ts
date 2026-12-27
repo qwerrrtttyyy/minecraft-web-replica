@@ -198,6 +198,8 @@ export const ITEMS: Record<string, ItemDefinition> = {
   baked_potato: foodDef('baked_potato', { label: '烤土豆', tile: 'baked_potato' }),
   /** 绘画台耗材：一张空白画布，在绘画台上画成「画」 */
   canvas: { name: 'canvas', label: '画布', tile: 'canvas' },
+  /** P6 展示框：手持右键竖直墙面挂出，可放入任意物品 / 空手旋转（框内物品不占堆叠） */
+  item_frame: { name: 'item_frame', label: '展示框', tile: 'item_frame' },
   ...EQUIP_ITEMS,
 };
 

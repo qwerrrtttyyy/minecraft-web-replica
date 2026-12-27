@@ -6087,6 +6087,28 @@ export class TextureAtlas {
       p.set(10, 6, 0xf2d04b);
       p.set(11, 6, 0xf2d04b);
     });
+    // P6 展示框物品图标：皮革包边 + 空背板（与画物品同风格，中心留白表示可放任意物）
+    this.painters.set('item_frame', (p, rng) => {
+      p.clear();
+      for (let y = 2; y < 14; y++) {
+        for (let x = 2; x < 14; x++) {
+          const border = x === 2 || y === 2 || x === 13 || y === 13;
+          let hex = 0xefe6cf;
+          if (border) hex = x === 2 || y === 2 ? 0x8a5f38 : 0x5e3f22;
+          else if ((x + y) % 4 === 0) hex = 0xd8c9a3;
+          p.set(x, y, jitter(hex, rng, border ? 5 : 3));
+        }
+      }
+      // 四角铆钉
+      for (const [x, y] of [
+        [3, 3],
+        [12, 3],
+        [3, 12],
+        [12, 12],
+      ]) {
+        p.set(x, y, 0xc9b48a);
+      }
+    });
     // ---- 基础体验还原工程 第二轮（1.6.10-alpha.2）：箱子 2 张 + 钓鱼竿 1 张，末位追加 ----
     this.painters.set('chest_top', (p, rng) => {
       // 木板底纹 + 深色包边 + 金属角钉

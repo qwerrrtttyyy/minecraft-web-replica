@@ -146,6 +146,15 @@ export interface GameEvents {
   'painting:remove': { id: number; x: number; y: number; z: number };
   /** 画板提交像素（供存档与插件观测） */
   'painting:commit': { id: number };
+  // ---- P6 展示框 ----
+  /** 展示框挂上竖直墙面（face 为朝向法线下标 0..3） */
+  'itemFrame:place': { x: number; y: number; z: number; face: number };
+  /** 框内放入 / 替换物品（位置） */
+  'itemFrame:item': { x: number; y: number; z: number };
+  /** 框体旋转一级（位置） */
+  'itemFrame:rotate': { x: number; y: number; z: number };
+  /** 空框被取下 / 支撑方块被破坏（位置） */
+  'itemFrame:remove': { x: number; y: number; z: number };
   /** 生存模式：空手右键营火，请求打开营火烤制界面（PR4） */
   'campfire:open': { x: number; y: number; z: number };
   /** 农夫乐事：砧板切好一份食材（input → output 均为物品名） */

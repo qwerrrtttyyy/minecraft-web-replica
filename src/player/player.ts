@@ -19,6 +19,7 @@ import { AIR, type BlockDefinition, type BlockRegistry, needsSupport } from '../
 import type { Botany } from '../world/botany';
 import { COMPOST_VALUES, COMPOSTER_ID, harvestOf as composterHarvest, nextId as composterNext } from '../world/compost';
 import { rollDrops } from '../world/drops';
+import { type FrameItem, type ItemFrameStore, parseFrameItem, raycastItemFrames } from '../world/itemFrames';
 import {
   type PaintingFace,
   type PaintingStore,
@@ -51,7 +52,7 @@ import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
 import { heldToolId, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
 import { arrowDamageAt, arrowSpeedAt, drawScale, settleBowShotDamage } from './rangedRules';
 import { isAxeId, isShieldId, SHIELD_ID, settleShieldBlockDamage } from './shieldRules';
-import { itemDef, MAX_HUNGER, type Stack, type SurvivalState } from './survival';
+import { itemDef, MAX_HUNGER, type Stack, type SurvivalState, stackKey } from './survival';
 import { isStuck, resolvePenetration, type SolidPredicate } from './unstuck';
 
 /** 快捷栏一格：方块或物品（生存模式会带数量） */
@@ -114,9 +115,14 @@ export class Player implements System, PhysicsBody {
   paintingTarget: number | null = null;
   /** 上一帧准星到画的距离（与实体目标比较先后） */
   private paintingDist = 0;
-  /** 上一帧准星到画的距离（与实体目标比较先后） */
+  /** 准星下的展示框键（比它身后的方块更近时才有值）；展示框仓库由组装根注入 */
+  itemFrameTarget: string | null = null;
+  /** 上一帧准星到展示框的距离（与实体目标比较先后） */
+  private itemFrameDist = 0;
   /** 画仓库（挂墙 / 取下 / 射线拾取）；未注入时与无画的世界完全一致 */
   paintings: PaintingStore | null = null;
+  /** P6 展示框仓库（挂墙 / 换物 / 旋转 / 射线拾取）；未注入时行为不变 */
+  itemFrames: ItemFrameStore | null = null;
   /**
    * P5-13 踩踏留痕渲染层（短时贴花环形池）；未注入时跳过视觉痕迹，
    * 雪声与雪雾粒子仍照常触发。
@@ -669,7 +675,24 @@ export class Player implements System, PhysicsBody {
         )
       : null;
     this.paintingDist = pHit ? pHit.dist : 0;
-    this.paintingTarget = pHit && (!this.target || pHit.dist <= this.target.dist) ? pHit.id : null;
+    // P6 展示框与画共用「墙前空气格」射线口径，谁近谁优先
+    const fHit = this.itemFrames
+      ? raycastItemFrames(
+          this.itemFrames,
+          this.tmpEye.x,
+          this.tmpEye.y,
+          this.tmpEye.z,
+          this.tmpDir.x,
+          this.tmpDir.y,
+          this.tmpDir.z,
+          REACH,
+        )
+      : null;
+    this.itemFrameDist = fHit ? fHit.dist : 0;
+    this.paintingTarget =
+      pHit && (!this.target || pHit.dist <= this.target.dist) && (!fHit || pHit.dist <= fHit.dist) ? pHit.id : null;
+    this.itemFrameTarget =
+      fHit && (!this.target || fHit.dist <= this.target.dist) && (!pHit || fHit.dist <= pHit.dist) ? fHit.key : null;
     const eHit = this.entities.raycast(this.tmpEye, this.tmpDir, ENTITY_REACH);
     const blockDist = this.target ? this.target.dist : 999;
     this.entityTarget = eHit && eHit.dist < Math.min(blockDist, ENTITY_REACH) ? eHit : null;
@@ -690,6 +713,17 @@ export class Player implements System, PhysicsBody {
       this.swing();
       this.attackTimer = 0;
       this.onRemoteAttack?.(remoteTarget);
+    } else if (
+      input.breaking &&
+      this.itemFrameTarget !== null &&
+      (!this.entityTarget || this.itemFrameDist < this.entityTarget.dist)
+    ) {
+      // P6 展示框挡在墙前面：左键先取框内物 / 取空框，不走挖掘计时
+      this.resetMining();
+      if (this.breakTimer <= 0) {
+        this.breakTimer = 0.24;
+        this.hitItemFrame();
+      }
     } else if (
       input.breaking &&
       this.paintingTarget !== null &&
@@ -890,6 +924,25 @@ export class Player implements System, PhysicsBody {
       }
     }
 
+    // P6 触屏轻点：准星下的展示框先取物 / 取空框（与左键同口径）
+    if (this.itemFrames) {
+      const fHit = raycastItemFrames(
+        this.itemFrames,
+        this.tmpEye.x,
+        this.tmpEye.y,
+        this.tmpEye.z,
+        this.tmpDir.x,
+        this.tmpDir.y,
+        this.tmpDir.z,
+        REACH,
+      );
+      if (fHit && (!blockHit || fHit.dist <= blockHit.dist)) {
+        this.itemFrameTarget = fHit.key;
+        this.hitItemFrame();
+        return;
+      }
+    }
+
     if (!this.survival.isSurvival) {
       this.breakBlock();
       return;
@@ -1014,6 +1067,8 @@ export class Player implements System, PhysicsBody {
 
   /** 右键 / 放置键：手持方块则放置，种子 / 浆果则种植，空手则采集蓄能植物 */
   useSelected() {
+    // P6 展示框：准星已落在框上时，右键优先换物 / 旋转（先于面板与放置）
+    if (this.tryUseItemFrame()) return;
     // 堆肥桶优先：手持可堆肥物投放，或空手收取成熟肥料
     if (this.tryCompost()) return;
     // 喂食：手持繁殖食物对准可繁殖成体；喂错材料静默走原流程
@@ -1031,6 +1086,8 @@ export class Player implements System, PhysicsBody {
     if (this.tryAnvil()) return;
     // 手持画右键墙面：挂画
     if (this.tryHangPainting()) return;
+    // P6 手持展示框右键竖直墙面：挂框
+    if (this.tryPlaceItemFrame()) return;
     const stack = this.selectedStack();
     // 钓鱼竿的抛竿 / 收竿由按下边沿驱动（见 fishingPress），这里不重复处理
     if (stack && stack.kind === 'item' && stack.id === FISHING_ROD) return;
@@ -1411,6 +1468,116 @@ export class Player implements System, PhysicsBody {
     this.events.emit('painting:remove', { id, x, y, z });
   }
 
+  // ---------- P6 展示框 ----------
+
+  /** 框内物品键 → 掉落物名（方块走注册名，物品走 `item:` 前缀，与箱子 / 熔炉同口径） */
+  private frameDropName(item: FrameItem): string {
+    return item.kind === 'block' ? this.registry.get(item.id as number).name : `item:${item.id}`;
+  }
+
+  private spawnFrameItem(item: FrameItem, x: number, y: number, z: number): void {
+    if (!this.survival.isSurvival) return;
+    this.dropManager?.spawn(this.frameDropName(item), 1, x + 0.5, y + 0.2, z + 0.5, 'item_frame');
+  }
+
+  /**
+   * 手持展示框右键竖直墙面 → 在墙前空气格挂出空框。
+   * 校验：命中面是侧面、支撑方块实心、目标格非实心、该格无画（同格会与画框 z-fighting）、
+   * 该朝向没有别的框。与挂画同口径：扣物品失败必须回滚。
+   */
+  private tryPlaceItemFrame(): boolean {
+    const stack = this.selectedStack();
+    if (!stack || stack.kind !== 'item' || stack.id !== 'item_frame' || !this.itemFrames) return false;
+    const hit = this.target;
+    if (!hit || hit.ny !== 0 || !this.registry.isSolid(hit.block)) return false;
+    const x = hit.x + hit.nx;
+    const y = hit.y + hit.ny;
+    const z = hit.z + hit.nz;
+    if (y < 1 || y >= WORLD_HEIGHT) return false;
+    if (this.registry.get(this.world.getBlock(x, y, z)).solid) return false;
+    const face: PaintingFace | null =
+      hit.nx === 1 ? 0 : hit.nx === -1 ? 1 : hit.nz === 1 ? 2 : hit.nz === -1 ? 3 : null;
+    if (face === null) return false;
+    if (this.itemFrames.at(x, y, z, face)) return false;
+    if (this.paintings?.at(x, y, z, face)) return false;
+    if (this.survival.isSurvival && !this.survival.has(stack, 1)) return false;
+    const frame = this.itemFrames.place(x, y, z, face);
+    if (!frame) return false;
+    if (!this.survival.consume(stack, 1)) {
+      this.itemFrames.remove(frame.key); // 扣物品失败必须回滚，不能白挂
+      return false;
+    }
+    this.sound.place('wood');
+    this.swing();
+    this.events.emit('itemFrame:place', { x, y, z, face });
+    return true;
+  }
+
+  /**
+   * 右键准星下的展示框：
+   * - 手持其他物品 → 放入 / 替换（生存消耗 1，旧物掉出）；
+   * - 空手或手持展示框 → 旋转一级（45°，0..7 循环）。
+   */
+  private tryUseItemFrame(): boolean {
+    if (!this.itemFrames || this.itemFrameTarget === null) return false;
+    const key = this.itemFrameTarget;
+    const frame = this.itemFrames.get(key);
+    if (!frame) return false;
+    const stack = this.selectedStack();
+    if (stack && !(stack.kind === 'item' && stack.id === 'item_frame')) {
+      const nextKey = stackKey(stack);
+      if (frame.item === nextKey) return false;
+      if (this.survival.isSurvival && !this.survival.has(stack, 1)) return false;
+      const prev = this.itemFrames.setItem(key, nextKey);
+      if (this.survival.isSurvival && !this.survival.consume(stack, 1)) {
+        // 理论上 has 已拦住，双保险：扣失败则回滚换物
+        this.itemFrames.setItem(key, prev);
+        return false;
+      }
+      if (prev !== null) {
+        const oldItem = parseFrameItem(prev);
+        if (oldItem) this.spawnFrameItem(oldItem, frame.at.x, frame.at.y, frame.at.z);
+      }
+      this.sound.click(880);
+      this.swing();
+      this.events.emit('itemFrame:item', { x: frame.at.x, y: frame.at.y, z: frame.at.z });
+      return true;
+    }
+    if (!this.itemFrames.rotate(key)) return false;
+    this.sound.click(760);
+    this.swing();
+    this.events.emit('itemFrame:rotate', { x: frame.at.x, y: frame.at.y, z: frame.at.z });
+    return true;
+  }
+
+  /**
+   * 左键准星下的展示框：有物先取物（框保留），空框直接取下。
+   * 生存模式掉出对应物品，创造模式直接移除（与画同口径）。
+   */
+  private hitItemFrame(): void {
+    const key = this.itemFrameTarget;
+    if (key === null || !this.itemFrames) return;
+    const frame = this.itemFrames.get(key);
+    if (!frame) return;
+    const { x, y, z } = frame.at;
+    this.itemFrameTarget = null;
+    this.swing();
+    if (frame.item !== null) {
+      const item = parseFrameItem(frame.item);
+      this.itemFrames.setItem(key, null);
+      if (item) this.spawnFrameItem(item, x, y, z);
+      this.sound.dig('wood', 0.6);
+      return;
+    }
+    if (!this.itemFrames.remove(key)) return;
+    this.sound.dig('wood', 0.8);
+    this.particles.burst(x + 0.5, y + 0.5, z + 0.5, [0.55, 0.38, 0.2], 8, 0.3, 1.2);
+    if (this.survival.isSurvival) {
+      this.dropManager?.spawn('item_frame', 1, x + 0.5, y + 0.2, z + 0.5, 'item_frame');
+    }
+    this.events.emit('itemFrame:remove', { x, y, z });
+  }
+
   /** 空手右键蓄能植物：采集花蜜 / 额外作物，植物保留并消耗能量 */
   private harvestPlant(): boolean {
     const hit = this.target;
@@ -1452,6 +1619,8 @@ export class Player implements System, PhysicsBody {
     if (existing.solid) return false;
     // 画占着的空气格不能塞方块（画是独立渲染实体，塞进去会被方块挡住）
     if (this.paintings && this.paintings.inCell(x, y, z).length > 0) return false;
+    // P6 展示框同理（框与背板占着这格，塞进实心方块会直接吞掉框的几何）
+    if (this.itemFrames && this.itemFrames.inCell(x, y, z).length > 0) return false;
     if (boxIntersectsBlock(this.pos, this.width, this.height, x, y, z)) return false;
     if (def.id === AIR) return false;
     if (needsSupport(def.shape) && !this.world.isSolidAt(x, y - 1, z)) return false;
