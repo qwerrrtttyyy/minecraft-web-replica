@@ -150,20 +150,37 @@ export interface HudDeps {
 }
 
 /** 画质档位应用：固定倍率 vs dynamic governor */
-export function createApplyQuality(deps: { settings: Options }): (mode: QualityMode) => void {
-  const { settings } = deps;
+export function createApplyQuality(deps: {
+  engine: Engine;
+  settings: Options;
+  qualityGovernor: QualityGovernor;
+  isMobile: boolean;
+  perfProfile: 'on' | 'off';
+}): (mode: QualityMode) => void {
+  const { engine, settings, qualityGovernor, isMobile, perfProfile } = deps;
   return (mode: QualityMode) => {
     const fixed = qualityScale(mode);
     if (fixed !== null) {
-      settings.quality = fixed as unknown as QualityMode;
-      settings.dynamicResolution = false;
+      engine.setQualityScale(fixed);
       return;
     }
-    settings.quality = 'auto';
-    settings.dynamicResolution = true;
+    if (!settings.dynamicResolution) {
+      qualityGovernor.reset();
+      engine.setQualityScale(1);
+      return;
+    }
+    qualityGovernor.configure({
+      maxScale: 1,
+      targetFps: settings.frameTarget === 'auto' ? 120 : settings.frameTarget,
+      // 移动端 auto 档封顶 60：高刷屏上跑 120 只会把分辨率压得更低，得不偿失；
+      // 用户显式选 120 时尊重设置，不强制封顶。
+      maxTargetFps: isMobile && settings.frameTarget === 'auto' ? 60 : 240,
+      stepMode: perfProfile === 'off' ? 'fine' : 'coarse',
+    });
+    qualityGovernor.reset();
+    engine.setQualityScale(qualityGovernor.scale);
   };
 }
-
 /** 网格化线程：auto = 按核数推断，main = 主线程同步 */
 export function createApplyMesherThreads(chunks: ChunkManager): (v: MesherThreads) => void {
   return (v: MesherThreads) => {
@@ -289,7 +306,11 @@ export function buildHud(deps: HudDeps): HudBundle {
   let hud!: HUD;
 
   const applyQuality = createApplyQuality({
+    engine,
     settings,
+    qualityGovernor,
+    isMobile,
+    perfProfile: deps.perfProfile,
   });
   const applyMesherThreads = createApplyMesherThreads(chunks);
 
@@ -801,7 +822,11 @@ export function createApplyAllSettings(deps: {
 }): () => void {
   const d = deps;
   const applyQuality = createApplyQuality({
+    engine: d.engine,
     settings: d.settings,
+    qualityGovernor: d.qualityGovernor,
+    isMobile: d.isMobile,
+    perfProfile: d.perfProfile,
   });
   return () => {
     const { settings } = d;
