@@ -575,6 +575,10 @@ export class Sky implements System {
     this.fog.color.lerp(this.cUnderFog, sub);
     this.fog.color.lerp(this.tmpSun, dusk * 0.045 * (1 - sub));
     this.fog.color.multiplyScalar(lerp(wf, 1, sub));
+    // 确保夜间雾色足够暗，避免亮雾带
+    if (this.daylight < 0.15) {
+      this.fog.color.multiplyScalar(0.65);
+    }
     if (this.refined) {
       // 能见度：降水压短、高海拔拉长；入水切近距蓝雾。雾色仍取地平线色，和天穹衔接
       const mist = this.weather
