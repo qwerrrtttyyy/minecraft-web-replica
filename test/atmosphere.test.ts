@@ -378,6 +378,27 @@ describe('大气雾 fogAt', () => {
     expect(fd.tintAmount).toBeGreaterThan(0.2);
     expect(fd.tintColor).not.toBe(fc.tintColor);
   });
+
+  it('夜间群系 / 雨雾色随天光淡出，不把亮色混进暗地平线', () => {
+    const dayCold = { ...createAtmosphereSnapshot(), biome: 'snowy_tundra', temperature: 0.05 };
+    const nightCold = { ...dayCold, dayTime: 0.9, daylight: 0, isNight: true };
+    expect(fogAt(dayCold, 80).tintAmount).toBeGreaterThan(0.2);
+    expect(fogAt(nightCold, 80).tintAmount).toBe(0);
+
+    const nightRain = {
+      ...nightCold,
+      weatherKind: 'rain' as const,
+      weatherForm: 'rain' as const,
+      weatherIntensity: 1,
+    };
+    expect(fogAt(nightRain, 80).tintAmount).toBe(0);
+
+    // 黄昏处于淡出过渡区：仍保留部分雾色，但弱于白昼
+    const dusk = { ...nightCold, daylight: 0.25, isNight: false };
+    const duskAmt = fogAt(dusk, 80).tintAmount;
+    expect(duskAmt).toBeGreaterThan(0);
+    expect(duskAmt).toBeLessThan(fogAt(dayCold, 80).tintAmount);
+  });
 });
 
 describe('雨后彩虹 rainbowAt', () => {

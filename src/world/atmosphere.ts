@@ -219,7 +219,10 @@ export function fogAt(atmo: AtmosphereSnapshot, renderDistanceBlocks: number): F
     tintColor = FOG_TINT_RAIN;
     tintAmount = Math.max(tintAmount, 0.2 + 0.25 * precip);
   }
-  return { near, far, tintColor, tintAmount: clamp(tintAmount, 0, 0.55) };
+  // 群系 / 雨雾色都是白昼调色：夜间（daylight→0）必须随天光淡出，
+  // 否则在暗地平线上混入亮色会拉出一条亮雾带（与天穹不衔接）。
+  const tintFade = smoothstep(0.08, 0.45, clamp(atmo.daylight, 0, 1));
+  return { near, far, tintColor, tintAmount: clamp(tintAmount, 0, 0.55) * tintFade };
 }
 
 /**
