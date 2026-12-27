@@ -1,7 +1,9 @@
 name: verify
 
+# PR 分支由 pull_request 触发一次即可；push 只在 main 上触发，避免同一提交跑两遍。
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -12,23 +14,22 @@ concurrency:
   group: verify-${{ github.ref }}
   cancel-in-progress: true
 
+# MC_HEADLESS / MC_GL 是全站统一的；CHROME_PATH 由复合 action 探测后写入 GITHUB_ENV。
+env:
+  MC_HEADLESS: "0"
+  MC_GL: desktop
+
 jobs:
+  # 阶段 1..6：纯 Node 校验，不需要浏览器环境。
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    # 浏览器测试在 Xvfb 下以 headful + Mesa llvmpipe 运行，要求 100% PASS。
-    # MC_HEADLESS / MC_GL 是全站统一的，CHROME_PATH 由复合 action 探测后写入 GITHUB_ENV。
-    env:
-      MC_HEADLESS: "0"
-      MC_GL: desktop
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
-      - name: 准备浏览器环境（Xvfb / Mesa / Chrome）
-        uses: ./.github/actions/prepare-browser-env
       - run: npm ci
       # 阶段与 scripts/test-suites.mjs 的分组一一对应，顺序即 GROUPS 顺序。
       # 每段只调用统一执行器，命令链只在清单里维护一份，不在这里复制；
@@ -47,14 +48,13 @@ jobs:
         run: node scripts/run-verify.mjs --group content
       - name: 阶段 6/7 · 玩法系统（gameplay）
         run: node scripts/run-verify.mjs --group gameplay
-      - name: 阶段 7/7 · 浏览器实景（browser，Xvfb + Mesa llvmpipe）
-        run: xvfb-run -a -s "-screen 0 1280x760x24" node scripts/run-verify.mjs --group browser
-      - name: 上传实景截图与结果
+      - name: 上传阶段验证结果
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-artifacts
+          name: verify-results
           path: test/artifacts
+          if-no-files-found: ignore
       # R4 覆盖率第一阶段：阶段 4 已产出 coverage/lcov.info，作为产物可下载；
       # 阈值门禁待基线稳定后分目录引入，届时在本步骤前追加判定。
       - name: 上传覆盖率 lcov 报告
@@ -63,3 +63,30 @@ jobs:
         with:
           name: coverage-report
           path: coverage
+
+  # 阶段 7：浏览器实景与上面并行，单独准备 Xvfb / Mesa / Chrome。
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: 准备浏览器环境（Xvfb / Mesa / Chrome）
+        uses: ./.github/actions/prepare-browser-env
+      - run: npm ci
+      # 浏览器实景依赖阶段 2 构建出的 dist/index.html：独立 job 里先跑 build 组做前置
+      # （不带阶段号，避免与 verify job 的阶段 2 重复计数）。
+      - name: 前置构建（build，供浏览器实景使用）
+        run: node scripts/run-verify.mjs --group build
+      # 浏览器测试在 Xvfb 下以 headful + Mesa llvmpipe 运行，要求 100% PASS。
+      - name: 阶段 7/7 · 浏览器实景（browser，Xvfb + Mesa llvmpipe）
+        run: xvfb-run -a -s "-screen 0 1280x760x24" node scripts/run-verify.mjs --group browser
+      - name: 上传实景截图与结果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-artifacts
+          path: test/artifacts
