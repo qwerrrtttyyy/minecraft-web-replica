@@ -31,7 +31,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
       - run: npm ci
       # Pages 用多文件产物：three.js 独立分包命中长缓存，首屏可并行拉取

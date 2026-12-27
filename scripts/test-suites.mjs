@@ -1,10 +1,10 @@
 /**
- * 测试清单（辅助分组入口）—— `npm run verify` 长链仍是验收权威；此清单供分组运行与自检使用。
+ * 测试清单（唯一权威）—— `npm run verify`（--profile all）与 CI 的 7 个阶段都读这份清单。
  *
  * 新增 / 删除 / 重排测试只改这里：
- * - package.json 的 `verify` / `verify:node` 保留完整聚合链（CI 与本地同链）；
+ * - package.json 的 `verify` / `verify:node` 只是统一执行器调用（CI 与本地同链）；
  * - `verify:list` / `verify:check` / `verify:<profile>` 提供分组运行与一致性自检；
- * - 新增测试同时更新聚合链与本清单，`--check` 会报出未登记入口。
+ * - 不要再往 package.json 或 workflow 里复制命令链，`--check` 会报出未登记入口。
  * `node scripts/run-verify.mjs --check` 校验清单与 package.json / 测试文件的一致性。
  *
  * 纯逻辑用例统一由 Vitest 直吃 src TS；browser 组需要 Xvfb / 软件 WebGL。
@@ -109,12 +109,7 @@ export const SUITES = [
   { id: 'services', group: 'engine', cmd: 'npm run test:services', label: '容器 / 事件 / 插件 / 存档校验' },
   { id: 'diagnostics', group: 'engine', cmd: 'npm run test:diagnostics', label: '运行时诊断注入回归' },
   { id: 'weather', group: 'engine', cmd: 'npm run test:weather', label: '天候 / 季节 / 冻伤' },
-  {
-    id: 'atmosphere',
-    group: 'engine',
-    cmd: 'npm run test:atmosphere',
-    label: '氛围快照：季相权重 / 湿气 / 雾 / 彩虹 / 海岸探针',
-  },
+  // test:atmosphere 登记在 content 组（与 sun-shadows 同组），同一套件只保留一条。
   { id: 'cold-wave', group: 'engine', cmd: 'npm run test:cold-wave', label: '极寒寒潮 / 事件 / 冻伤加剧' },
   { id: 'worker-pool', group: 'engine', cmd: 'npm run test:worker-pool', label: 'Worker 池退回与配置同步' },
   { id: 'unstuck', group: 'engine', cmd: 'npm run test:unstuck', label: 'AABB 脱困' },
@@ -399,7 +394,7 @@ export const MANUAL = {
   'test:jei:vitest': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
   'test:post-fx-logic': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
   'test:coverage':
-    'test:vitest 的覆盖率变体（vitest run --coverage），CI 阶段 5 用它产出 lcov，本地全量仍走 test:vitest',
+    'test:vitest 的覆盖率变体（vitest run --coverage），CI 阶段 4 用 --group engine --coverage 产出 lcov，本地全量仍走 test:vitest',
   'test:experiment': '手动 3D 实验，非回归断言',
   'test:experiment-gameplay': '手动玩法实验，非回归断言',
   'test:experiment-light': '手动光照实验（会重新构建），非回归断言',

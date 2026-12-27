@@ -5,6 +5,7 @@
  *   node scripts/run-verify.mjs                      # 全量（= npm run verify）
  *   node scripts/run-verify.mjs --profile node       # 不含浏览器实景
  *   node scripts/run-verify.mjs --group engine       # 只跑一组（CI 阶段）
+ *   node scripts/run-verify.mjs --group engine --coverage  # 覆盖率模式（vitest → test:coverage）
  *   node scripts/run-verify.mjs --only services      # 只跑一个用例
  *   node scripts/run-verify.mjs --list [--json]      # 打印清单
  *   node scripts/run-verify.mjs --check              # 清单 / package.json / 测试文件一致性自检
@@ -32,6 +33,7 @@ const USAGE = [
   '  --profile <all|node|browser|logic>  选择分组集合（默认 all）',
   '  --group <id>                       只跑一个分组（覆盖 profile）',
   '  --only <suite-id>                  只跑一个用例',
+  '  --coverage                         覆盖率模式：test:vitest 改用 test:coverage',
   '  --list [--json]                    打印清单',
   '  --check                            清单一致性自检',
   '  --dry-run                          只打印命令，不执行',
@@ -40,6 +42,9 @@ const USAGE = [
 
 const scriptsOf = () => JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).scripts ?? {};
 const filesOf = (cmd) => [...cmd.matchAll(/node (test\/[\w./-]+\.(?:cjs|mjs))/g)].map((m) => m[1]);
+
+/** 覆盖率模式：同一批用例改用 test:coverage 入口，额外采集覆盖率。 */
+const COVERAGE_SUBSTITUTE = { 'npm run test:vitest': 'npm run test:coverage' };
 
 function fail(message) {
   console.error(`[verify] ${message}`);
@@ -73,6 +78,11 @@ function check() {
   for (const [name, why] of Object.entries(MANUAL)) {
     if (!scripts[name]) problems.push(`MANUAL 登记了不存在的 script「${name}」`);
     if (!why) problems.push(`MANUAL 的「${name}」缺少说明`);
+  }
+  for (const target of Object.values(COVERAGE_SUBSTITUTE)) {
+    const script = target.replace(/^npm run /, '');
+    if (!scripts[script]) problems.push(`--coverage 的替代入口「${script}」不在 package.json`);
+    if (!MANUAL[script]) problems.push(`--coverage 的替代入口「${script}」未登记进 MANUAL`);
   }
   // 被引用 / 手动入口的命令内部还会再调若干 node 脚本，一并算作已登记
   for (const name of [...usedScripts, ...Object.keys(MANUAL)]) {
@@ -123,6 +133,7 @@ function run() {
   const only = val('only');
   const keepGoing = has('keep-going');
   const dryRun = has('dry-run');
+  const coverage = has('coverage');
   let groupIds;
   if (group) {
     if (!GROUPS.some((g) => g.id === group)) fail(`未知分组：${group}\n${USAGE}`);
@@ -132,10 +143,13 @@ function run() {
     groupIds = PROFILES[profile];
   }
   const order = new Map(GROUPS.map((g, i) => [g.id, i]));
-  const suites = SUITES.filter((s) => groupIds.includes(s.group) && (!only || s.id === only)).sort(
-    (a, b) => order.get(a.group) - order.get(b.group),
-  );
+  const suites = SUITES.filter((s) => groupIds.includes(s.group) && (!only || s.id === only))
+    .sort((a, b) => order.get(a.group) - order.get(b.group))
+    .map((s) => (coverage && COVERAGE_SUBSTITUTE[s.cmd] ? { ...s, cmd: COVERAGE_SUBSTITUTE[s.cmd] } : s));
   if (!suites.length) fail(`没有匹配的用例（profile=${profile} group=${group ?? '-'} only=${only ?? '-'}）`);
+  if (coverage && !suites.some((s) => Object.values(COVERAGE_SUBSTITUTE).includes(s.cmd))) {
+    fail(`--coverage 只能用于包含 test:vitest 的分组（当前选择：${group ?? profile}）`);
+  }
 
   console.log(`[verify] profile=${profile} · ${suites.length} 个用例 · ${groupIds.join(' → ')}`);
   const results = [];
@@ -183,7 +197,17 @@ function run() {
   if (failed) process.exit(1);
 }
 
-const known = new Set(['--check', '--list', '--json', '--dry-run', '--keep-going', '--profile', '--group', '--only']);
+const known = new Set([
+  '--check',
+  '--list',
+  '--json',
+  '--dry-run',
+  '--keep-going',
+  '--profile',
+  '--group',
+  '--only',
+  '--coverage',
+]);
 for (const a of argv) {
   if (a.startsWith('--') && !known.has(a)) fail(`未知参数 ${a}\n${USAGE}`);
 }
