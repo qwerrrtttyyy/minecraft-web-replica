@@ -26,6 +26,7 @@ import type { BuiltinDeps } from '../plugins/builtin/deps';
 import { createRustV2Services, rustV2Plugins } from '../plugins/rustV2';
 import { normalizeSave, type SaveData, sanitizeFurnaceSlots, sanitizePotSlots } from '../save/save';
 import { consoleSink, type NetCapabilities, TOKENS, type UiCapabilities } from '../services';
+import { type ErrorReportBundle, formatErrorReportText } from '../services/logging/ErrorReporter';
 import { PluginSaveBag } from '../services/plugins/saveBag';
 import { ENTITY_KIND } from '../services/replay/entitySync';
 import type { HUD } from '../ui/hud';
@@ -43,6 +44,7 @@ import { createDiagnostics, type DiagnosticsBundle } from './diagnostics';
 import type { EntityParts } from './entities';
 import { createApplyAllSettings, type HudBundle, type HudCommands, type UiMutableState } from './hud';
 import type { LaunchState } from './launch';
+import { buildSessionErrorReport, collectEnvironment } from './observability';
 import type { PanelParts } from './panels';
 import type { SurvivalParts } from './survival';
 import type { SystemParts } from './systems';
@@ -1632,6 +1634,39 @@ export class GameSession {
     if (this.loadWarning) hud.toast(this.loadWarning);
   }
 
+  /** 组装当前会话的完整错误报告（环境 + 错误库 + 诊断 + 性能 + 日志） */
+  errorReport(): ErrorReportBundle {
+    return buildSessionErrorReport({
+      services: this.base.services,
+      diagnostics: this.diagnostics,
+      environment: () => this.reportEnvironment(),
+    });
+  }
+
+  /** 错误报告附带的世界 / 启动上下文（复现问题所需） */
+  private reportEnvironment(): Record<string, unknown> {
+    const { launch } = this;
+    return {
+      ...collectEnvironment(),
+      seed: launch.seed,
+      gameMode: this.gameMode,
+      worldType: launch.worldType,
+      terrainMode: launch.terrainMode,
+      generatorVersion: launch.generatorVersionText,
+      generatorVersionId: launch.generatorVersion.id,
+      generatorVersionFamily: launch.generatorVersion.family,
+      generatorVersionStable: launch.generatorVersion.stable,
+      renderDistance: launch.settings.renderDistance,
+      quality: launch.settings.quality,
+      devTools: launch.settings.devTools,
+    };
+  }
+
+  /** 完整错误报告的纯文本形式（便于贴进 Issue / 日志） */
+  errorReportText(): string {
+    return formatErrorReportText(this.errorReport());
+  }
+
   debugHooks(): Record<string, unknown> {
     const { world, chunks, sky, registry, journey } = this.worldParts;
     const { player, entities, drops, arrows, falling, tntList } = this.entityParts;
@@ -1706,6 +1741,10 @@ export class GameSession {
       wasm: this.wasm,
       perf: services.perf,
       scheduler: services.scheduler,
+      log: services.log,
+      errors: services.errors,
+      errorReport: () => self.errorReport(),
+      errorReportText: () => self.errorReportText(),
       perfReport: () => services.perf.report(),
       schedulerStats: () => services.scheduler.stats(),
       diagnostics: this.diagnosticsRunner.runner,

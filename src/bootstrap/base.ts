@@ -15,7 +15,13 @@ import { PostFX } from '../gfx/postFx';
 import { QualityGovernor } from '../gfx/qualityGovernor';
 import { WeatherParticles } from '../gfx/weatherParticles';
 import { Input } from '../input/input';
-import { createServices, TOKENS } from '../services';
+import {
+  createServices,
+  type ErrorEventTargetLike,
+  installConsoleCapture,
+  installGlobalErrorCapture,
+  TOKENS,
+} from '../services';
 import { createOrientationGate } from '../ui/orientationGate';
 import { WasmRuntime } from '../wasm/runtime';
 
@@ -36,6 +42,8 @@ export interface BaseParts {
   aaParam: string | null;
   /** 引擎每帧原始耗时（ms），quality scheduler 读取 */
   rawFrame: { value: number };
+  /** 卸载全局错误 / 控制台捕获桥（teardown 时调用） */
+  disposeObservability: () => void;
 }
 
 /**
@@ -71,6 +79,32 @@ export function buildBase(app: HTMLElement): BaseParts | null {
 
   const services = createServices();
   const { perf, scheduler } = services;
+  // 运行时日志级别：?log=info|warn|error 降噪（默认 debug 全收，调试时可用 ?log=debug）
+  const logParam = qs.get('log');
+  if (logParam === 'debug' || logParam === 'info' || logParam === 'warn' || logParam === 'error') {
+    services.log.setMinLevel(logParam);
+  }
+  // 观测层：全局未捕获异常 / Promise 拒绝 / console.warn|error 汇入日志与错误库。
+  // 必须在创建业务对象前安装，才能覆盖启动阶段的异常。
+  const disposeObservability = (() => {
+    const disposers: (() => void)[] = [];
+    if (typeof window !== 'undefined') {
+      disposers.push(
+        installGlobalErrorCapture({
+          log: services.log,
+          errors: services.errors,
+          target: window as unknown as ErrorEventTargetLike,
+        }),
+      );
+    }
+    disposers.push(installConsoleCapture({ log: services.log, errors: services.errors }));
+    let disposed = false;
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      for (const dispose of disposers.reverse()) dispose();
+    };
+  })();
   const atlas = new TextureAtlas();
   const sound = new SoundEngine();
   // ---- 后处理链：默认 off，引擎直出；启用后接管渲染 ----
@@ -120,6 +154,7 @@ export function buildBase(app: HTMLElement): BaseParts | null {
     benchMode,
     aaParam,
     rawFrame,
+    disposeObservability,
   };
 }
 

@@ -552,6 +552,42 @@ describe('diagnostics', () => {
       ok('旧快照缺 photo 字段时跳过该检查', !has(absent, 'photo-camera-owner'), ids(absent).join(','));
     }
 
+    {
+      // 观测层错误库快照护栏（旧快照缺 errors 字段时跳过）
+      const healthy = runRuntimeDiagnostics(
+        clone((s) => {
+          s.errors = { unique: 0, total: 0 };
+        }),
+      );
+      ok(
+        '健康错误库快照不产生 errors.* 检查项',
+        !has(healthy, 'errors.captured') && !has(healthy, 'errors.counters'),
+        ids(healthy).join(','),
+      );
+      const bad = runRuntimeDiagnostics(
+        clone((s) => {
+          s.errors = { unique: 2, total: 5, lastMessage: 'boom' };
+        }),
+      );
+      ok(
+        '捕获到错误记录被报出（warn 级）',
+        has(bad, 'errors.captured') && bad.warnings >= 1 && bad.errors === 0,
+        ids(bad).join(','),
+      );
+      const invalid = runRuntimeDiagnostics(
+        clone((s) => {
+          s.errors = { unique: -1, total: 1 };
+        }),
+      );
+      ok('错误统计非法被捕获', has(invalid, 'errors.counters'), ids(invalid).join(','));
+      const absent = runRuntimeDiagnostics(base());
+      ok(
+        '旧快照缺 errors 字段时跳过该检查',
+        !has(absent, 'errors.captured') && !has(absent, 'errors.counters'),
+        ids(absent).join(','),
+      );
+    }
+
     console.log(`\nPASS 运行时诊断组：${passed} 组断言全部通过`);
 
     if (typeof failures !== 'undefined' && failures > 0) throw new Error(`${failures} assertions failed`);
