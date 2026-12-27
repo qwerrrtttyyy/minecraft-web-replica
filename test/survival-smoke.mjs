@@ -1217,10 +1217,12 @@ try {
       const inputOk = mc.smelting.putInput(mc.survival, x, y, z, 'beef', 1, { kind: 'item', id: 'beef' });
       return { x, y, z, fuelOk, inputOk };
     });
+    // 引擎把每帧 dt 钳在 0.05s；软件渲染（llvmpipe）约 2~4fps 时，10s 烧炼
+    // 需要 200 帧 ≈ 50~100s 真实时间，60s 窗口会在慢跑时误报 output=null。
     const cooked = await page
       .waitForFunction(
         (c) => window.__mc.smelting.cell(c.x, c.y, c.z).output?.material === 'cooked_beef',
-        { timeout: 60000, polling: 250 },
+        { timeout: 180000, polling: 250 },
         furnaceSetup,
       )
       .then(() => true)
