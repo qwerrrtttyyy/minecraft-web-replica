@@ -9,6 +9,8 @@
 import { clamp } from '../core/types';
 import { ChestStore } from '../player/chest';
 import { CookingPots } from '../player/cooking';
+import { EnchantState } from '../player/enchanting';
+import { EquipmentState } from '../player/equipmentState';
 import type { HotbarState } from '../player/player';
 import { Smelting } from '../player/smelting';
 import { itemDef, type Stack, SurvivalState } from '../player/survival';
@@ -24,6 +26,12 @@ export interface SurvivalParts {
   cooking: CookingPots;
   /** 基础体验还原工程 第二轮：箱子方块实体 */
   chests: ChestStore;
+  /** P5-3：附魔台与铁砧共用的附魔状态（面板、插件同一实例） */
+  enchanting: EnchantState;
+  /** P5-3：工具 / 武器耐久状态（core:tools 与铁砧执行器共用） */
+  toolEquipment: EquipmentState;
+  /** P5-3：盔甲耐久状态（core:armor 与保护附魔共用） */
+  armorEquipment: EquipmentState;
   creativeSlots: Stack[];
   /** 存档里的原始快捷栏（插件启用后需复解析） */
   loadedHotbar: (unknown[] | null)[] | null;
@@ -97,6 +105,11 @@ export function buildSurvival(ctx: BootstrapCtx, worldParts: WorldParts, launch:
   const cooking = new CookingPots((x, y, z) => world.canonicalBlockKey(x, y, z));
   // 箱子方块实体：与熔炉 / 汤锅同一口径（恢复推迟到插件注册 + 阶段二提交之后）
   const chests = new ChestStore((x, y, z) => world.canonicalBlockKey(x, y, z));
+  // P5-3：附魔 / 铁砧状态与两套装备耐久实例。工具与护甲两个插件必须共用同一实例，
+  // 否则铁砧改不了耐久、保护附魔读不到已穿甲。
+  const enchanting = new EnchantState();
+  const toolEquipment = new EquipmentState(ctx.services.events);
+  const armorEquipment = new EquipmentState(ctx.services.events);
 
   return {
     survival,
@@ -104,6 +117,9 @@ export function buildSurvival(ctx: BootstrapCtx, worldParts: WorldParts, launch:
     smelting,
     cooking,
     chests,
+    enchanting,
+    toolEquipment,
+    armorEquipment,
     creativeSlots,
     loadedHotbar,
     loadedHotbarSlot,

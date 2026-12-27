@@ -60,6 +60,19 @@ export function createOrientationGate(root: HTMLElement): OrientationGate {
   for (const mql of [portrait, coarse, standaloneQuery]) mql.addEventListener?.('change', refresh);
   window.addEventListener('resize', refresh);
   window.addEventListener('orientationchange', refresh);
+
+  // 主题联动：引导层挂在 body（拿不到 .vanilla-ui 作用域），跟随 #ui 的主题类自行携带 .vanilla，
+  // 样式表只需要写 #rotate-gate.vanilla。设置页切换主题不会触发 resize，所以用观察者同步。
+  const syncTheme = (): void => {
+    const vanilla = document.getElementById('ui')?.classList.contains('vanilla-ui') ?? false;
+    el.classList.toggle('vanilla', vanilla);
+  };
+  syncTheme();
+  const uiRoot = document.getElementById('ui');
+  if (uiRoot) {
+    new MutationObserver(syncTheme).observe(uiRoot, { attributes: true, attributeFilter: ['class'] });
+  }
+
   refresh();
 
   return {

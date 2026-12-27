@@ -102,12 +102,10 @@ export class GameSession {
   private journeyAcc = 0;
   private wasUnderwater = false;
   private hudStatsAcc = 0;
-  private hudMiningAcc = 0;
   /** 太阳阴影高度场的重建节流：累计秒数与上次重建时的玩家位置 */
   private shadowAcc = 0;
   private shadowCenterX = Number.POSITIVE_INFINITY;
   private shadowCenterZ = Number.POSITIVE_INFINITY;
-  private lastMiningStage = -1;
   private lastCrackKey = '';
   private paletteReturn: 'game' | 'menu' = 'game';
   private craftingReturn: 'game' | 'menu' = 'game';
@@ -123,7 +121,6 @@ export class GameSession {
   rustV2Registered = false;
 
   private readonly hudStatsInterval: number;
-  private readonly hudMiningInterval: number;
 
   constructor(deps: SessionDeps) {
     const {
@@ -158,7 +155,6 @@ export class GameSession {
     this.gameMode = launch.gameMode;
     this.loadWarning = launch.loadWarning;
     this.hudStatsInterval = base.perfProfile === 'off' ? 0 : 1 / 15;
-    this.hudMiningInterval = base.perfProfile === 'off' ? 0 : 1 / 20;
 
     const { services } = base;
     services.log.addSink(consoleSink('debug'));
@@ -171,7 +167,6 @@ export class GameSession {
     this.diagnosticsRunner = createDiagnostics({
       engine: base.engine,
       input: base.input,
-      settings: launch.settings,
       registry: worldParts.registry,
       world: worldParts.world,
       chunks: worldParts.chunks,
@@ -186,7 +181,6 @@ export class GameSession {
       wind: systemParts.wind,
       botany: systemParts.botany,
       wasm,
-      qualityGovernor: base.qualityGovernor,
       systems: systemParts,
       services,
       seed: launch.seed,
@@ -217,11 +211,6 @@ export class GameSession {
       leafParticles: systemParts.leafParticles,
       player: entityParts.player,
       touch: () => this.panels.touch,
-      qualityGovernor: base.qualityGovernor,
-      isMobile: base.isMobile,
-      perfProfile: base.perfProfile,
-      postFx: base.postFx,
-      urlPostFxOverride: launch.urlPostFxOverride,
       state,
       applyMesherThreads: (v: MesherThreads) => {
         if (v === 'auto') worldParts.chunks.setWorkerPoolSize(worldParts.chunks.recommendedPoolSize());
@@ -596,10 +585,10 @@ export class GameSession {
     this.hud.hideDeath();
   }
 
-  /** 死亡 → 重生（物品保留） */
+  /** 死亡 → 重生（物品去留由 keepInventory 决定） */
   private respawn(): void {
     const { survival } = this.survivalParts;
-    const { player, drops } = this.entityParts;
+    const { player } = this.entityParts;
     const { world, chunks } = this.worldParts;
     const sp = {
       ...survival.spawn,
@@ -607,7 +596,7 @@ export class GameSession {
       z: world.planet.wrapCoord(survival.spawn.z),
     };
     survival.spawn = sp;
-    drops.clear();
+    // 不再清场：keepInventory=false 的死亡掉落是真实掉落物，由自身生命周期管理（与原版一致）
     survival.respawn(sp);
     player.teleport(sp.x, sp.y + 0.2, sp.z);
     player.vel.set(0, 0, 0);
@@ -679,12 +668,14 @@ export class GameSession {
     );
   }
 
-  /** 移动端「放置」键的语义跟随手持物 */
+  /** 移动端「放置」键的语义跟随手持物；格挡键仅在持盾时可用（P5-5） */
   syncUseMode = (): void => {
-    const s = this.entityParts.player.selectedStack();
+    const { player } = this.entityParts;
+    const s = player.selectedStack();
     this.panels.touch?.setUseMode(
       !s ? 'none' : s.kind === 'item' && s.id === 'basketball' ? 'throw' : s.kind === 'item' ? 'item' : 'block',
     );
+    this.panels.touch?.setBlockEnabled(player.hasHeldShield());
   };
 
   private cycleCamera = (): void => {
@@ -1249,6 +1240,11 @@ export class GameSession {
         return world;
       },
       hotbar: this.survivalParts.hotbar,
+      // P5-3：附魔 / 铁砧插件与面板共用同一组实例（种子 + 附魔状态 + 两套装备耐久）
+      seed: this.launch.seed,
+      enchanting: this.survivalParts.enchanting,
+      toolEquipment: this.survivalParts.toolEquipment,
+      armorEquipment: this.survivalParts.armorEquipment,
       buzz: this.panels.buzz,
       parseKey,
       syncUseMode: this.syncUseMode,
@@ -1265,6 +1261,9 @@ export class GameSession {
         // 死亡时若营火面板还开着，先关掉（不恢复输入，死亡流程已接管）
         if (this.panels.isCampfireOpen()) this.panels.closeCampfire();
         if (this.panels.isChestOpen()) this.panels.closeChest();
+        // P5-3：死亡时若附魔台 / 铁砧开着，先关掉（内部会把台面物品退回背包）
+        if (this.panels.isEnchantingOpen()) this.panels.closeEnchanting();
+        if (this.panels.isAnvilOpen()) this.panels.closeAnvil();
         this.saveNow();
       },
     };
@@ -1394,11 +1393,6 @@ export class GameSession {
       setInvertY: (v) => {
         settings.invertY = v;
         input.invertY = v;
-        persistOptions(settings);
-      },
-      setQuality: (v) => {
-        settings.quality = v;
-        hudBundle.applyQuality(v);
         persistOptions(settings);
       },
       setParticles: (v) => {
@@ -1657,7 +1651,6 @@ export class GameSession {
       generatorVersionFamily: launch.generatorVersion.family,
       generatorVersionStable: launch.generatorVersion.stable,
       renderDistance: launch.settings.renderDistance,
-      quality: launch.settings.quality,
       devTools: launch.settings.devTools,
     };
   }
@@ -1673,7 +1666,7 @@ export class GameSession {
     const { survival, smelting, cooking } = this.survivalParts;
     const { chests } = this.survivalParts;
     const { weather, cold, coldWave, geology, geoQueue, botany, fire } = this.systemParts;
-    const { engine, input, atlas, sound, particles, postFx, services, weatherParticles } = this.base;
+    const { engine, input, atlas, sound, particles, services, weatherParticles } = this.base;
     const { hud } = this;
     const self = this;
     return {
@@ -1701,7 +1694,6 @@ export class GameSession {
       registry,
       sound,
       particles,
-      postFx,
       tntList,
       survival,
       drops,
@@ -1803,17 +1795,14 @@ export class GameSession {
     const { player, entities } = this.entityParts;
     const { survival } = this.survivalParts;
     const { weather, coldWave } = this.systemParts;
-    const { postFx, sound } = this.base;
+    const { sound } = this.base;
     const hud = this.hud;
     const { highlight, crack } = this.panels;
-    const { legacyWater } = this.launch;
 
     // 昼夜强度写进区块 shader；基值由 Sky 按太阳高度给出，天气变暗因子与实体光共用同一函数
     const daylight = sky.lightBase * weather.darknessFactor();
     chunks.lightUniform.value = daylight;
     chunks.sunTint.value.copy(sky.sunTint);
-    // 细腻着色：太阳方向复用水面 uSunDir 的真源写入（sky.sunDirection）
-    chunks.refinedUniforms.uSunDir.value.copy(chunks.waterUniforms.uSunDir.value);
     // 高度场光线追踪太阳阴影：方向与强度每帧跟随太阳，高度场本身按 1s / 移动 8 格重建。
     // 太阳贴近地平线时高度场误差会被放大成长条纹，强度按高度角淡入（见 sunShadows.ts）。
     const shadowUniforms = chunks.sunShadowUniforms;
@@ -1832,14 +1821,6 @@ export class GameSession {
         chunks.updateSunShadows(shadowX, shadowZ);
       }
     }
-    // 灵动视效水面：随档位平滑启停；方向 / 颜色复用 Sky 真源，不另立时钟
-    const waterFx = postFx.preset === 'vivid';
-    const waterTarget = !legacyWater && waterFx ? 1 : 0;
-    chunks.waterUniforms.uVivid.value += (waterTarget - chunks.waterUniforms.uVivid.value) * Math.min(1, dt * 6);
-    sky.sunDirection(chunks.waterUniforms.uSunDir.value);
-    // 高光随天气压暗，避免雨天/寒潮下出现“全亮高光”
-    chunks.waterUniforms.uSunColor.value.copy(sky.sunTint).multiplyScalar(weather.darknessFactor());
-    chunks.waterUniforms.uSkyColor.value.copy(sky.skyColor);
     const eyeX = Math.floor(player.pos.x);
     const eyeY = Math.floor(player.pos.y + 1.62);
     const eyeZ = Math.floor(player.pos.z);
@@ -1889,26 +1870,13 @@ export class GameSession {
               targetKey: blockKey(hlTarget?.x ?? 0, hlTarget?.y ?? 0, hlTarget?.z ?? 0),
             }
           : null;
-      // 挖掘 HUD：阶段切换 / 目标变化立即更新（不能延迟），其余按 20Hz 节流
-      const miningStage = mining?.stage ?? -1;
-      this.hudMiningAcc += dt;
-      if (
-        this.hudMiningInterval === 0 ||
-        miningStage !== this.lastMiningStage ||
-        this.hudMiningAcc >= this.hudMiningInterval
-      ) {
-        this.hudMiningAcc = 0;
-        this.lastMiningStage = miningStage;
-        hud.setMining(mining);
-      }
-      // 裂纹贴片：只在「无→有 / 阶段变化 / 有→无」时重设，同阶段内不重复
+      // 挖掘反馈：HUD 辅助绿条已移除（P4-C），只保留 3D 裂痕贴片的阶段/目标更新
       const crackKey = mining && hlTarget ? `${mining.targetKey}:${mining.stage}` : '';
-      if (crackKey !== this.lastCrackKey || this.hudMiningInterval === 0) {
+      if (crackKey !== this.lastCrackKey) {
         this.lastCrackKey = crackKey;
         crack.set(mining && hlTarget ? hlTarget : null, mining?.stage ?? 0);
       }
     } else {
-      this.lastMiningStage = -1;
       this.lastCrackKey = '';
       crack.set(null, 0);
     }
@@ -1961,7 +1929,7 @@ export class GameSession {
    */
   applyStartupSettings(): void {
     const { settings } = this.launch;
-    const { engine, input, sound, particles, postFx, qualityGovernor } = this.base;
+    const { engine, input, sound, particles } = this.base;
     const { chunks, sky } = this.worldParts;
     const { player } = this.entityParts;
     const { survival } = this.survivalParts;
@@ -1983,9 +1951,6 @@ export class GameSession {
     leafParticles.enabled = settings.particles;
     player.viewBob = settings.viewBob;
     player.autoJump = settings.autoJump;
-    this.hudBundle.applyQuality(settings.quality);
-    // URL ?post= 覆盖优先于持久化设置，但 URL 值本身不写入 localStorage
-    postFx.setPreset(this.launch.urlPostFxOverride ?? settings.postFx);
     chunks.setGenThreads(settings.genThreads);
     // 实验性玩法初始值（从 localStorage / 存档还原后立即推送到子系统）
     botany.setTickSpeed(settings.randomTickSpeed);
@@ -2005,7 +1970,6 @@ export class GameSession {
     chunks.transparentSortEnabled = settings.sortTransparent;
     // 原版 UI 主题：纯 CSS 切换，启动时必须应用（默认开启），否则开关初态与持久化不一致
     document.getElementById('ui')?.classList.toggle('vanilla-ui', settings.vanillaUI);
-    void qualityGovernor;
   }
 
   /** 自动保存计量 */

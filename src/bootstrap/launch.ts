@@ -6,7 +6,7 @@
  * 存档损坏 / 过旧 / 读失败）都在此收敛成显式字段，不再散落在装配流程里。
  */
 
-import { isPostFxPreset, loadOptions, normalizeOptions, type Options, type PostFxPreset } from '../core/options';
+import { loadOptions, normalizeOptions, type Options } from '../core/options';
 import type { GameMode } from '../core/types';
 import {
   createDefaultSaveProvider,
@@ -38,8 +38,6 @@ export interface LaunchState {
   generatorVersionText: string;
   worldDescriptor: WorldDescriptor;
   settings: Options;
-  /** ?water=legacy 强制旧水面（对照用） */
-  legacyWater: boolean;
   /**
    * 高度场光线追踪太阳阴影：`auto` = 桌面且非软件光栅器时开启、移动端关闭；
    * `?rt=off` / `?rt=on` 双向强制（对照与截图用）。
@@ -49,10 +47,6 @@ export interface LaunchState {
   packedLighting: boolean;
   /** ?atmos=legacy 强制旧大气模式（不启用现代雾/光效） */
   legacyAtmosphere: boolean;
-  /** ?rt=off 关闭 ray tracing / 渲染后处理暖色门控 */
-  rayTracingOff: boolean;
-  /** ?post=off|vanilla|vivid 覆盖画质预设（不写入 localStorage） */
-  urlPostFxOverride: PostFxPreset | null;
   /** 存档里的原始快捷栏（尚未按完整注册表解析，插件启用后需复解析） */
   rawHotbar: (unknown[] | null)[] | null;
   rawHotbarSlot: number;
@@ -202,19 +196,13 @@ export async function resolveLaunch(input: LaunchInput): Promise<LaunchState> {
   });
   if (qs.get('terrain') === 'density') settings.densityTerrain = true;
 
-  // 画面效果预设：URL ?post=off|vanilla|vivid 覆盖（实验与截图用，不写入 localStorage）
-  const postParam = qs.get('post');
-  const urlPostFxOverride: PostFxPreset | null = isPostFxPreset(postParam) ? postParam : null;
-  // 水面升级跟随灵动视效档；?water=legacy 强制旧水面（对照用）
-  const legacyWater = qs.get('water') === 'legacy';
   const packedLighting = qs.get('lighting') !== 'float2';
   // ?atmos=legacy 强制旧大气模式（不启用现代雾/光效）
   const legacyAtmosphere = qs.get('atmos') === 'legacy';
   // 光线追踪太阳阴影：每像素 6 次高度图取样，移动端 / 软件光栅器默认关（fill-rate 敏感），
-  // ?rt=on / ?rt=off 可双向强制（对照与截图用）；?rt=off 同时关闭夜间暖色 tint
+  // ?rt=on / ?rt=off 可双向强制（对照与截图用）
   const rtParam = qs.get('rt');
   const sunShadows: 'auto' | 'on' | 'off' = rtParam === 'off' ? 'off' : rtParam === 'on' ? 'on' : 'auto';
-  const rayTracingOff = sunShadows === 'off';
 
   // v1.7 地形生成更新：世界类型 / 地形生成方式随世界创建页选择，并写入存档；
   // 旧档缺省「默认世界 + 经典高度场」，实验性密度开关只作为未指定时的默认值。
@@ -273,12 +261,9 @@ export async function resolveLaunch(input: LaunchInput): Promise<LaunchState> {
     generatorVersionText: generatorVersionLabel(generatorVersion),
     worldDescriptor,
     settings,
-    legacyWater,
-    packedLighting,
     sunShadows,
+    packedLighting,
     legacyAtmosphere,
-    rayTracingOff,
-    urlPostFxOverride,
     rawHotbar,
     rawHotbarSlot: saved?.slot ?? 0,
     benchMode,

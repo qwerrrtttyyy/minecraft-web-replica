@@ -1586,6 +1586,13 @@ img {
   width: 52px;
   height: 52px;
 }
+/* 格挡（P5-2）：与潜行同列上方，避免遮挡准星与快捷栏 */
+.tbtn-block {
+  right: calc(172px + env(safe-area-inset-right));
+  bottom: calc(200px + env(safe-area-inset-bottom));
+  width: 52px;
+  height: 52px;
+}
 .tbtn-down {
   right: calc(172px + env(safe-area-inset-right));
   bottom: calc(122px + env(safe-area-inset-bottom));
@@ -1688,6 +1695,9 @@ img {
     bottom: calc(164px + env(safe-area-inset-bottom));
   }
   .tbtn-fly {
+    bottom: calc(158px + env(safe-area-inset-bottom));
+  }
+  .tbtn-block {
     bottom: calc(158px + env(safe-area-inset-bottom));
   }
   .tbtn-down {
@@ -1881,27 +1891,6 @@ img {
   50% {
     opacity: 1;
   }
-}
-
-.mining-bar {
-  position: absolute;
-  left: 50%;
-  top: calc(50% + 30px);
-  transform: translateX(-50%);
-  width: 64px;
-  height: 7px;
-  background: rgba(8, 8, 10, 0.5);
-  border: 1px solid rgba(0, 0, 0, 0.7);
-  box-shadow: inset 0 0 0 1px #5a5a5a;
-  opacity: 0.55;
-  pointer-events: none;
-}
-/* 去掉 width 过渡：低帧率下过渡动画本身就是抖动源 */
-.mining-fill {
-  height: 100%;
-  width: 0%;
-  background: #8bd45a;
-  transition: none;
 }
 
 /* 受伤红屏 */
@@ -2125,10 +2114,6 @@ img {
     width: 92vw;
     padding: 20px 16px;
   }
-  .mining-bar {
-    width: 56px;
-    top: calc(50% + 28px);
-  }
 }
 
 /* ============ N1 旋转引导兜底（竖屏 + 粗指针，普通浏览器标签页） ============ */
@@ -2303,6 +2288,12 @@ img {
 }
 .landscape-mode .tbtn-fly {
   right: calc(96px + env(safe-area-inset-right));
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  width: 44px;
+  height: 44px;
+}
+.landscape-mode .tbtn-block {
+  right: calc(150px + env(safe-area-inset-right));
   bottom: calc(92px + env(safe-area-inset-bottom));
   width: 44px;
   height: 44px;
@@ -2575,4 +2566,135 @@ img {
 .mp-qr canvas {
   outline: 4px solid #f0f0f0;
   image-rendering: pixelated;
+}
+
+/* ---- P5-3：附魔台与铁砧（复用合成面板骨架） ---- */
+.enchant-panel,
+.anvil-panel {
+  width: min(560px, 94vw);
+}
+.enchant-body,
+.anvil-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.enchant-item,
+.anvil-slot {
+  width: 56px;
+  height: 56px;
+  position: relative;
+  cursor: pointer;
+}
+.enchant-item-empty,
+.anvil-slot-empty {
+  border: 1px dashed #6a6a6a;
+}
+.enchant-item-hint,
+.anvil-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #9a9a9a;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: pre-line;
+  pointer-events: none;
+}
+.enchant-options {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.enchant-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 118px;
+  padding: 8px 10px;
+  border: 1px solid #5a5a5a;
+  background: #2b2b2b;
+  color: #e6e6e6;
+  cursor: pointer;
+  text-align: left;
+}
+.enchant-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.enchant-option-name {
+  font-size: 14px;
+}
+.enchant-option-cost {
+  font-size: 12px;
+  color: #b8b8b8;
+}
+.enchant-meta {
+  margin-top: 8px;
+  color: #cfcfcf;
+  font-size: 13px;
+  text-align: center;
+}
+.enchant-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
+}
+.enchant-reroll {
+  min-width: 120px;
+}
+.enchant-durability,
+.anvil-durability {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 2px;
+  height: 3px;
+  background: rgba(0, 0, 0, 0.55);
+}
+.enchant-durability-fill,
+.anvil-durability-fill {
+  height: 100%;
+}
+.anvil-plus,
+.anvil-arrow {
+  color: #bdbdbd;
+  font-size: 22px;
+  user-select: none;
+}
+.anvil-result {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  cursor: pointer;
+}
+.anvil-result-disabled {
+  cursor: not-allowed;
+  opacity: 0.75;
+}
+.anvil-cost {
+  margin-top: 8px;
+  min-height: 18px;
+  text-align: center;
+  color: #cfcfcf;
+  font-size: 13px;
+}
+
+/* 移动端：选项按钮占满整行，点击面积足够 */
+@media (max-width: 560px) {
+  .enchant-options {
+    width: 100%;
+  }
+  .enchant-option {
+    flex: 1 1 100%;
+  }
+  .anvil-body {
+    gap: 8px;
+  }
 }

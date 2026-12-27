@@ -33,6 +33,9 @@ export class TouchControls {
         <button class="tbtn tbtn--pe tbtn-fly" data-role="fly" data-icon="fly" aria-label="切换飞行">
           <svg viewBox="0 0 24 24" shape-rendering="crispEdges"><path d="M3 13h4v-2h4V8h3v3h4v2h3v2h-6v3h-3v-3H9v3H6v-3H3z" fill="currentColor"/></svg>
         </button>
+        <button class="tbtn tbtn--pe tbtn-block" data-role="block" data-icon="block" aria-label="格挡（按住）">
+          <svg viewBox="0 0 24 24" shape-rendering="crispEdges"><path d="M12 2l8 3v6c0 5.2-3.4 9.6-8 11-4.6-1.4-8-5.8-8-11V5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 5v12" stroke="currentColor" stroke-width="2"/></svg>
+        </button>
         <button class="tbtn tbtn--pe tbtn-down" data-role="sneak" data-icon="down" aria-label="下降/潜行">
           <svg viewBox="0 0 24 24" shape-rendering="crispEdges"><path d="M11 3h2v10h4l-5 7-5-7h4z" fill="currentColor"/></svg>
         </button>
@@ -76,7 +79,7 @@ export class TouchControls {
     joyZone.addEventListener('pointercancel', joyEnd);
 
     // 动作按钮
-    const bindHold = (role: string, key: 'jump' | 'sneak' | 'break' | 'place') => {
+    const bindHold = (role: string, key: 'jump' | 'sneak' | 'break' | 'place' | 'block') => {
       const el = this.root.querySelector(`[data-role="${role}"]`) as HTMLElement;
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -107,6 +110,7 @@ export class TouchControls {
     bindHold('sneak', 'sneak');
     bindHold('break', 'break');
     bindHold('place', 'place');
+    bindHold('block', 'block');
     (this.root.querySelector('[data-role="fly"]') as HTMLElement).addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -219,6 +223,17 @@ export class TouchControls {
       this.knob.style.transform = 'translate(-50%, -50%)';
     }
     this.root.style.display = v ? '' : 'none';
+  }
+
+  /**
+   * 格挡键可用性（P5-5）：只有手持盾牌才能格挡；未持盾时置灰并标记 aria-disabled。
+   * 输入本身仍由 Player + BlockGuard 每帧校验，这里只负责按钮状态。
+   */
+  setBlockEnabled(v: boolean) {
+    const btn = this.root.querySelector('[data-role="block"]') as HTMLElement;
+    btn.classList.toggle('disabled', !v);
+    btn.style.opacity = v ? '' : '0.35';
+    btn.setAttribute('aria-disabled', String(!v));
   }
 
   /** 放置键的语义：手持方块=放置，手持食物=进食，手持篮球=投掷，空手=禁用 */

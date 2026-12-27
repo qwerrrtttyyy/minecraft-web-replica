@@ -103,6 +103,8 @@ export interface PotSaveData {
 export interface ChestSaveData {
   pos: [number, number, number];
   slots: ([string, number] | null)[];
+  /** P5-4：结构箱已播种初始战利品的痕迹（旧档缺省即 false）；空箱靠它防读档重刷 */
+  seeded?: boolean;
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -264,6 +266,7 @@ const isChestSave = (v: unknown): boolean => {
     const y = (cell.pos as number[])[1];
     if (y < 0 || y >= WORLD_HEIGHT) return false;
     if (!Array.isArray(cell.slots) || cell.slots.length > 27 || !cell.slots.every(slotOk)) return false;
+    if (cell.seeded !== undefined && typeof cell.seeded !== 'boolean') return false;
   }
   return true;
 };

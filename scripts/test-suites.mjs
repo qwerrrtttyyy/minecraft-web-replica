@@ -105,6 +105,12 @@ export const SUITES = [
   { id: 'light', group: 'engine', cmd: 'npm run test:light', label: '天空光 / 方块光' },
   { id: 'mesher', group: 'engine', cmd: 'npm run test:mesher', label: '网格快照 / Greedy / 光照等价' },
   { id: 'mesher-hotspot', group: 'engine', cmd: 'npm run test:mesher-hotspot', label: '网格化热点基线' },
+  {
+    id: 'mesher-adjacency',
+    group: 'engine',
+    cmd: 'npm run test:mesher-adjacency',
+    label: '邻接位纯逻辑：面内边掩码 / aAdj 写入 / packMesh 往返 / 确定性',
+  },
   { id: 'section', group: 'engine', cmd: 'npm run test:section', label: '16³ section 调度' },
   { id: 'services', group: 'engine', cmd: 'npm run test:services', label: '容器 / 事件 / 插件 / 存档校验' },
   { id: 'diagnostics', group: 'engine', cmd: 'npm run test:diagnostics', label: '运行时诊断注入回归' },
@@ -193,7 +199,6 @@ export const SUITES = [
 
   // ---- 5. 内容 / 摄影 / 3D 实验 ----
   { id: '3d-experiments', group: 'content', cmd: 'npm run test:experiments3d', label: '3D 实验 23 项' },
-  { id: 'post-fx-logic', group: 'content', cmd: 'npm run test:post-fx-logic', label: '后处理三档纯逻辑' },
   {
     id: 'atmosphere',
     group: 'content',
@@ -207,6 +212,7 @@ export const SUITES = [
     label: '高度场光线追踪太阳阴影：列顶面扫描 / 越过区块接缝 / 阴影几何 / 昼夜门控',
   },
   { id: 'structure', group: 'content', cmd: 'npm run test:structure', label: '静态结构 21 项' },
+  { id: 'structure-loot', group: 'content', cmd: 'npm run test:structure-loot', label: '结构战利品箱 10 项' },
   { id: 'photo', group: 'content', cmd: 'npm run test:photo', label: '摄影模式 50 项' },
 
   // ---- 6. 玩法系统 ----
@@ -359,6 +365,12 @@ export const SUITES = [
     label: '基础体验还原 第二轮：经验曲线 / 等级进度 / 矿石与击杀经验 / 生存状态机 xp / 存档校验',
   },
   {
+    id: 'enchanting',
+    group: 'gameplay',
+    cmd: 'npm run test:enchanting',
+    label: '附魔台与铁砧：确定性三选一 / 等级与青金石消耗 / 修理合并成本递增 / 存档往返',
+  },
+  {
     id: 'chest',
     group: 'gameplay',
     cmd: 'npm run test:chest',
@@ -392,7 +404,6 @@ export const MANUAL = {
   'test:armor': 'test:equipment 的兼容别名，同一脚本不重复跑',
   'test:content': '旧内容回归需要 three 运行时依赖，历史上未挂链；补了单组入口，验证通过前不进全量',
   'test:jei:vitest': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
-  'test:post-fx-logic': 'test:vitest 的子集（include 覆盖 test/**/*.test.ts），不重复跑',
   'test:coverage':
     'test:vitest 的覆盖率变体（vitest run --coverage），CI 阶段 4 用 --group engine --coverage 产出 lcov，本地全量仍走 test:vitest',
   'test:experiment': '手动 3D 实验，非回归断言',
@@ -401,6 +412,8 @@ export const MANUAL = {
   'test:experiments3d': 'Vitest 直吃 TS 源码；verify / CI / 清单同一入口',
   'test:experiment-perf': '同页 A/B/A′ 受控实验，非回归断言，不挂 verify',
   'test:experiment-atmosphere': '手动光影受控实验（同页 legacy/refined 翻转 + 噪声底），非回归断言',
+  'test:glass-adjacency': '浏览器冒烟（需先构建），P4-E 玻璃邻接 aAdj 运行时验证，未挂 verify',
+  'test:grass-overlay': '浏览器冒烟（需先构建），P4-F 草侧 overlay 运行时验证，未挂 verify',
   'test:smoke:xvfb': 'Xvfb 变体；CI 由 browser 组外层 xvfb-run 提供',
 };
 
@@ -411,6 +424,7 @@ export const TOOLS = [
   'test/test.mjs',
   'test/tuning-baseline.mjs',
   'test/tuning-nodebench.mjs',
+  'test/quality-baseline.mjs',
   'test/mesher-fixture.ts',
 
   'test/experiment-post.mjs',

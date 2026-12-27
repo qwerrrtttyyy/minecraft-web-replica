@@ -167,10 +167,7 @@ try {
   await page.goto(URL_UNDER_TEST, { waitUntil: 'load' });
   await page.evaluateOnNewDocument(() => {
     localStorage.clear();
-    localStorage.setItem(
-      'minecraft-ts-options-v1',
-      JSON.stringify({ quality: 'high', dynamicResolution: false, renderDistance: 4, landscapeMode: false }),
-    );
+    localStorage.setItem('minecraft-ts-options-v1', JSON.stringify({ renderDistance: 4, landscapeMode: false }));
     sessionStorage.setItem('mc-ts-new-seed', '2026');
     sessionStorage.setItem('mc-ts-new-mode', 'creative');
   });
@@ -245,7 +242,7 @@ try {
           }
         }
         return {
-          scale: mc.engine.qualityScale,
+          scale: 1, // 1.6.11 P2 起无动态分辨率 / 画质档位，恒定全分辨率直出
           verts,
           triangles: mc.engine.renderer?.info?.render?.triangles ?? -1,
           calls: mc.engine.renderer?.info?.render?.calls ?? -1,

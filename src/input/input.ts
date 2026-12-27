@@ -36,7 +36,6 @@ export class Input {
   sneakHeld = false;
   breakHeld = false;
   placeHeld = false;
-
   /** 动作 → KeyboardEvent.code 映射，可运行时重绑定并持久化 */
   private bindings: KeyBindings;
   private keys = new Set<string>();
@@ -56,6 +55,7 @@ export class Input {
   private padSprint = false;
   private padBreak = false;
   private padPlace = false;
+  private padBlock = false;
   /** 手柄是否连接过（用于一次性 toast 提示） */
   private gamepadNotified = false;
   onGamepadConnected: ((label: string) => void) | null = null;
@@ -70,6 +70,7 @@ export class Input {
   private touchSneak = false;
   private touchBreak = false;
   private touchPlace = false;
+  private touchBlock = false;
   /** 指针锁定不可用时（iframe / 无头环境）退化为拖拽视角 */
   private lockFailed = false;
   private dragging = false;
@@ -291,6 +292,7 @@ export class Input {
     this.touchSneak = false;
     this.touchBreak = false;
     this.touchPlace = false;
+    this.touchBlock = false;
     this.clearPadState();
   }
 
@@ -305,11 +307,12 @@ export class Input {
     this.lookY += dy;
   }
 
-  setTouchButtons(opts: { jump?: boolean; sneak?: boolean; break?: boolean; place?: boolean }) {
+  setTouchButtons(opts: { jump?: boolean; sneak?: boolean; break?: boolean; place?: boolean; block?: boolean }) {
     if (opts.jump !== undefined) this.touchJump = opts.jump;
     if (opts.sneak !== undefined) this.touchSneak = opts.sneak;
     if (opts.break !== undefined) this.touchBreak = opts.break;
     if (opts.place !== undefined) this.touchPlace = opts.place;
+    if (opts.block !== undefined) this.touchBlock = opts.block;
   }
 
   pushEdge(e: InputEdge) {
@@ -390,6 +393,14 @@ export class Input {
     return this.placeHeld || this.touchPlace || this.padPlace;
   }
 
+  /**
+   * 格挡按住：键盘 block 绑定（从 keys 实时读取，重绑定后立即生效）
+   * / 触控按钮 / 手柄（本批手柄未映射，保持 false）。
+   */
+  get block(): boolean {
+    return this.keys.has(this.bindings.block) || this.touchBlock || this.padBlock;
+  }
+
   /** 供调试面板 / 自动化测试判断当前是否处于拖拽降级 */
   get pointerLockFailed(): boolean {
     return this.lockFailed;
@@ -423,7 +434,7 @@ export class Input {
     this.padLookX = this.padLookY = 0;
     this.padMoveX = this.padMoveZ = 0;
     this.padJump = this.padSneak = this.padSprint = false;
-    this.padBreak = this.padPlace = false;
+    this.padBreak = this.padPlace = this.padBlock = false;
   }
 
   /**

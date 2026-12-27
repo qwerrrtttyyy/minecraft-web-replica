@@ -305,9 +305,9 @@ describe('装备配方', () => {
       .split('')
       .map((c) => symbols[c] ?? null);
 
-  it('50 件装备各有配方，产物与 EQUIPMENT 一致（铜工具 4 + 铜锄 1 + 青铜工具 4 + 青铜锄 1 + 青铜甲 4）', () => {
+  it('51 件装备各有配方，产物与 EQUIPMENT 一致（铜工具 4 + 铜锄 1 + 青铜工具 4 + 青铜锄 1 + 青铜甲 4 + 盾牌 1）', () => {
     const equipRecipes = CRAFTING_RECIPES.filter((r) => !!EQUIPMENT[r.id]);
-    expect(equipRecipes.length).toBe(50);
+    expect(equipRecipes.length).toBe(51);
     for (const r of equipRecipes) {
       expect(r.result.material).toBe(`item:${r.id}`);
       expect(ITEMS[r.id]).toBeTruthy();

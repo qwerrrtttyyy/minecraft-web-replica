@@ -71,6 +71,9 @@
 | wire     | `wire.ts`     | 所有跨模块事件订阅与回调接线（fire:ignite/extinguish、block:break 熔炉掉落/花瓣、plant:bloom、geo 事件、冷暖/天气/系统与 sky/chunks/hud 联动等）    | —                                                                                                                                                                   |
 | frame    | `frame.ts`    | 把各系统 update 注册到 scheduler（各 scheduler.add 调用）                                                                                           | —                                                                                                                                                                   |
 
+> 后续变更（本文档为当时设计快照）：`PostFX` 于 1.6.11 P1、`quality governor` 与相关画质档位接线
+> 于 1.6.11 P2 整体移除，`base` / `ctx` 不再持有对应字段。
+
 `main.ts` 剩余职责（composition root，预计 <200 行）：
 
 1. 创建 uiRoot、orientation gate

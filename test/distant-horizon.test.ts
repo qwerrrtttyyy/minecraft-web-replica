@@ -38,12 +38,12 @@ describe('distant-horizon', () => {
 
     // == 2) 预算账本 ==
     ok(
-      'mod 分配器起点后移到 378（含原版还原 / 绘画台 / 村民职业与工作站 / 动态海洋 365~376 / 箱子 377）',
-      MOD_BLOCK_ID_START === 378,
+      'mod 分配器起点后移到 380（含原版还原 / 绘画台 / 村民职业与工作站 / 动态海洋 365~376 / 箱子 377 / 附魔台与铁砧 378~379）',
+      MOD_BLOCK_ID_START === 380,
       `${MOD_BLOCK_ID_START}`,
     );
-    ok('内置最大 id 为 377（箱子收尾）', Math.max(...reg.all().map((d) => d.id)) === 377);
-    ok('内置方块总数为 341', reg.all().length === 341, `${reg.all().length}`);
+    ok('内置最大 id 为 379（附魔台 / 铁砧收尾）', Math.max(...reg.all().map((d) => d.id)) === 379);
+    ok('内置方块总数为 343', reg.all().length === 343, `${reg.all().length}`);
 
     // == 3) 群系配置 ==
     const dr = BIOME_PROFILES.distant_ridge;

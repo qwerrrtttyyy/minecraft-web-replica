@@ -91,6 +91,9 @@ botany 会种树、粒子在动。**不把这些停掉，任何两帧画面都�
 
 ### E2 抗锯齿分档
 
+> 1.6.11 P2 起 SSAA 已撤销：`?aa` 只剩 `off|msaa`，像素比恒定，不可运行时改倍率。
+> 以下数据为历史记录（存档性质，不再复测）。
+
 **假设**：`?aa=` 三档可切换，MSAA / SSAA 都能被观测到画面差异与帧率代价。
 
 **结果**：
@@ -107,7 +110,7 @@ botany 会种树、粒子在动。**不把这些停掉，任何两帧画面都�
 - MSAA 页 `mc.engine.aaMode === 'msaa'` 且 `gl.getContextAttributes().antialias === true`，
   帧率 8.93 → 7.00，像素差集中在边缘（MAD 0.160、61 个采样）→ 硬件 MSAA 生效。
 
-**结论**：成立。默认 `?aa=off`；MSAA 是「要边缘质量」的选项，SSAA 是「要最好质量、填充率换」的选项。
+**结论**：当时成立。默认 `?aa=off`；MSAA 是「要边缘质量」的选项。SSAA 已由 1.6.11 P2 移除（画面恒全分辨率直出）。
 
 > 诚实标注：SwiftShader 是软件渲染，`renderMs` 只反映 CPU 侧成本，MSAA 的真实带宽代价在
 > 真 GPU 上才会完全显现；这里的帧率数字**只在同一页内做相对比较**才有意义。
@@ -527,7 +530,7 @@ npm run test:experiments3d
 （`post-exp-results.json` + 逐轮截图）。 chromium + SwiftShader，1280×760。
 
 **设置**：固定种子 2026、创造模式、渲染距离 4；画质钉死 `high` 且关闭动态分辨率
-（四轮同分辨率，MAD 才可解释）。同页 ABBA：`off#1 → vanilla → off#2 → vivid`，
+（四轮同分辨率，MAD 才可解释；该注入口径随 P2 移除，本段为历史记录）。同页 ABBA：`off#1 → vanilla → off#2 → vivid`，
 三个场景（白昼 / 夜晚火光 / 湖泊，湖泊口径见 §12），每轮采集整帧 160×90 签名、平均亮度、
 颜色数、2 秒帧率与 `qualityScale`（全程 = 1）。下表为白昼 / 夜晚两组，数据为 rebase 到 main #76/#77 后的复测值。
 
@@ -551,6 +554,11 @@ npm run test:experiments3d
   真机帧率需在目标设备人工复测（脚本口径只固定分辨率，不覆盖 governor 形态）。
 
 ## 12. 水面升级受控实验（PR-B，2026-12-05）
+
+> **现状加注（P3，2026-12-25）**：本节是历史受控实验记录，数据保留存档、不再复现。
+> 此后 P1 移除了后处理链与 `uVivid` 片元路径，P2 移除了 `uOceanQuality` 门控，
+> P3 又删除了 `?water=legacy` 参数与细腻着色；文中 `vivid / uVivid / ?water=legacy`
+> 等口径在当前构建已不存在，水面只有唯一的顶点波形实现。
 
 承接 §11 的脚本与口径（`test/experiment-post.mjs` 已扩展），追加湖泊场景验证
 「灵动视效」水面配方，并用 `test:visual` 做门控语义断言。

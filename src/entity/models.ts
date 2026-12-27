@@ -9,6 +9,7 @@ import {
   sharedMappedLambert,
   sharedSphereGeometry,
 } from './modelResources';
+import { applyPostureLayer, type PostureSample } from './posture';
 
 /**
  * 角色与生物模型：原版风格的盒装模型 + 程序化皮肤纹理。
@@ -145,8 +146,12 @@ export class PlayerModel {
 
 export interface MobModel {
   group: THREE.Group;
-  /** 第三参仅篮球使用：自旋角速度，用于分格线的轻微摆动 */
-  animate(phase: number, moving: boolean, spin?: { x: number; y: number; z: number }): void;
+  /**
+   * 第三参仅篮球使用：自旋角速度，用于分格线的轻微摆动。
+   * 第四参为姿态采样（P4-B）：接入姿态的 builder 在其上叠加 attack / hurt / work 变换；
+   * 省略不看第四参的旧 builder 完全不受影响（回落到原有腿摆）。
+   */
+  animate(phase: number, moving: boolean, spin?: { x: number; y: number; z: number }, pose?: PostureSample): void;
   /** 可选：在岗开关（村民用）。实体的在岗判定变化时调用，模型据此切换工作动作 */
   setWorking?(on: boolean): void;
 }
@@ -182,12 +187,13 @@ export function buildPig(): MobModel {
   group.add(body, head, snout, eyeL, eyeR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.7 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       legs[2].rotation.x = -s;
       legs[3].rotation.x = s;
+      if (pose) applyPostureLayer(pose, { body, head, legs });
     },
   };
 }
@@ -224,12 +230,13 @@ export function buildSheep(): MobModel {
   group.add(body, head, woolCap, eyeL, eyeR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.65 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       legs[2].rotation.x = -s;
       legs[3].rotation.x = s;
+      if (pose) applyPostureLayer(pose, { body, head, legs });
     },
   };
 }
@@ -279,12 +286,15 @@ export function buildSkeleton(): MobModel {
   group.add(body, head, eyeL, eyeR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.72 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       arms[0].rotation.x = -Math.PI / 2.1 + Math.sin(phase * 0.5) * 0.12;
       arms[1].rotation.x = -Math.PI / 2.1 - Math.sin(phase * 0.5) * 0.12;
+      if (pose) {
+        applyPostureLayer(pose, { body, head, legs, arms, armRestX: [-Math.PI / 2.1, -Math.PI / 2.1] });
+      }
     },
   };
 }
@@ -330,12 +340,15 @@ export function buildZombie(): MobModel {
   group.add(body, head, eyeL, eyeR, mouth);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.72 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       arms[0].rotation.x = -Math.PI / 2.1 + Math.sin(phase * 0.5) * 0.12;
       arms[1].rotation.x = -Math.PI / 2.1 - Math.sin(phase * 0.5) * 0.12;
+      if (pose) {
+        applyPostureLayer(pose, { body, head, legs, arms, armRestX: [-Math.PI / 2.1, -Math.PI / 2.1] });
+      }
     },
   };
 }
@@ -382,12 +395,13 @@ export function buildHorse(): MobModel {
   group.add(body, neck, head, muzzle, maneBox, tail, earL, earR, eyeL, eyeR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.55 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       legs[2].rotation.x = -s;
       legs[3].rotation.x = s;
+      if (pose) applyPostureLayer(pose, { body, head, legs });
     },
   };
 }
@@ -430,12 +444,13 @@ export function buildBison(): MobModel {
   group.add(body, hump, head, beard, hornL, hornR, eyeL, eyeR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.45 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       legs[2].rotation.x = -s;
       legs[3].rotation.x = s;
+      if (pose) applyPostureLayer(pose, { body, head, legs });
     },
   };
 }
@@ -477,12 +492,13 @@ export function buildAlpaca(): MobModel {
   group.add(body, neck, head, muzzle, earL, earR, eyeL, eyeR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.6 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       legs[2].rotation.x = -s;
       legs[3].rotation.x = s;
+      if (pose) applyPostureLayer(pose, { body, head, legs });
     },
   };
 }
@@ -529,12 +545,13 @@ export function buildFox(): MobModel {
   group.add(body, head, snout, nose, earL, earR, tail, tailBase, eyeL, eyeR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.8 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       legs[2].rotation.x = -s;
       legs[3].rotation.x = s;
+      if (pose) applyPostureLayer(pose, { body, head, legs, extras: [tail] });
     },
   };
 }
@@ -577,12 +594,13 @@ export function buildCow(): MobModel {
   group.add(body, patch, head, muzzle, hornL, hornR, eyeL, eyeR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.6 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       legs[2].rotation.x = -s;
       legs[3].rotation.x = s;
+      if (pose) applyPostureLayer(pose, { body, head, legs });
     },
   };
 }
@@ -618,10 +636,11 @@ export function buildChicken(): MobModel {
   group.add(body, head, beak, comb, wattle, eyeL, eyeR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.8 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
+      if (pose) applyPostureLayer(pose, { body, head, legs });
     },
   };
 }
@@ -661,12 +680,13 @@ export function buildRabbit(): MobModel {
   group.add(body, head, earL, earR, tail, eyeL, eyeR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.85 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       legs[2].rotation.x = -s;
       legs[3].rotation.x = s;
+      if (pose) applyPostureLayer(pose, { body, head, legs, extras: [earL, earR] });
     },
   };
 }
@@ -720,13 +740,14 @@ export function buildElk(): MobModel {
   group.add(body, rump, neck, head, snout);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.72 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       legs[2].rotation.x = -s;
       legs[3].rotation.x = s;
       head.rotation.x = moving ? Math.sin(phase * 2) * 0.035 : 0;
+      if (pose) applyPostureLayer(pose, { body, head, legs });
     },
   };
 }
@@ -769,13 +790,14 @@ export function buildContinentBison(): MobModel {
   group.add(body, shoulders, head, muzzle);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.55 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       legs[2].rotation.x = -s;
       legs[3].rotation.x = s;
       head.rotation.x = moving ? -0.08 : 0;
+      if (pose) applyPostureLayer(pose, { body, head, legs });
     },
   };
 }
@@ -828,13 +850,14 @@ export function buildSnowLeopard(): MobModel {
   group.add(body, chest, head, tail);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.78 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       legs[2].rotation.x = -s;
       legs[3].rotation.x = s;
       tail.rotation.z = Math.sin(phase * 0.8) * 0.16;
+      if (pose) applyPostureLayer(pose, { body, head, legs, extras: [tail] });
     },
   };
 }
@@ -874,11 +897,12 @@ export function buildGoldenEagle(): MobModel {
   group.add(body, head, beak, tail, wingL, wingR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const flap = Math.sin(phase * 4.2) * 0.5;
       wingL.rotation.z = 0.18 + flap;
       wingR.rotation.z = -0.18 - flap;
       tail.rotation.x = 0.18 + (moving ? Math.sin(phase * 2) * 0.08 : 0);
+      if (pose) applyPostureLayer(pose, { body, head, wings: [wingL, wingR], extras: [tail] });
     },
   };
 }
@@ -911,12 +935,13 @@ export function buildCreeper(): MobModel {
   group.add(body, head, eyeL, eyeR, mouth);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.7 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       legs[2].rotation.x = -s;
       legs[3].rotation.x = s;
+      if (pose) applyPostureLayer(pose, { body, head, legs });
     },
   };
 }
@@ -959,11 +984,12 @@ export function buildSpider(): MobModel {
   group.add(abdomen, head);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.5 : 0;
       legs.forEach((leg, i) => {
         leg.rotation.x = (i % 2 ? -s : s) * 0.6;
       });
+      if (pose) applyPostureLayer(pose, { body: abdomen, head, legs, legSigns: [1, -1] });
     },
   };
 }
@@ -998,10 +1024,11 @@ export function buildSquid(): MobModel {
   group.add(mantle, head, eyeL, eyeR, pupilL, pupilR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       tentacles.forEach((t, i) => {
         t.rotation.x = Math.sin(phase * (moving ? 1.6 : 0.7) + i) * 0.22;
       });
+      if (pose) applyPostureLayer(pose, { body: mantle, head, extras: tentacles });
     },
   };
 }
@@ -1070,7 +1097,7 @@ export function buildBee(): MobModel {
   group.add(body, belly, head, eyeL, eyeR, sting, wingL, wingR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       // 翅膀扇动频率远高于步行动画；悬停时也保持扇动
       const flap = Math.sin(phase * 8.5) * 0.75;
       wingL.rotation.z = 0.38 + flap;
@@ -1080,6 +1107,7 @@ export function buildBee(): MobModel {
       legs.forEach((leg, i) => {
         leg.rotation.x = moving ? Math.sin(phase * 2.2 + i) * 0.25 : 0;
       });
+      if (pose) applyPostureLayer(pose, { body, head, wings: [wingL, wingR], legs });
     },
   };
 }
@@ -1128,13 +1156,16 @@ export function buildCrab(): MobModel {
   group.add(body, top, clawL, clawR, eyeStalkL, eyeStalkR, eyeL, eyeR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const open = moving ? Math.sin(phase * 6) * 0.25 : Math.sin(phase * 1.2) * 0.06;
       clawL.rotation.y = open;
       clawR.rotation.y = -open;
       legs.forEach((leg, i) => {
         leg.rotation.x = moving ? Math.sin(phase * 5 + i) * 0.35 : 0;
       });
+      if (pose) {
+        applyPostureLayer(pose, { body, legs, arms: [clawL, clawR], extras: [eyeStalkL, eyeStalkR] });
+      }
     },
   };
 }
@@ -1183,11 +1214,12 @@ export function buildParrot(): MobModel {
   group.add(body, belly, head, beak, eyeL, eyeR, tail, wingL, wingR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const flap = Math.sin(phase * 7) * 0.7;
       wingL.rotation.z = 0.35 + flap;
       wingR.rotation.z = -0.35 - flap;
       tail.rotation.x = 0.3 + (moving ? Math.sin(phase * 3.5) * 0.08 : 0);
+      if (pose) applyPostureLayer(pose, { body, head, wings: [wingL, wingR], extras: [tail] });
     },
   };
 }
@@ -1237,13 +1269,14 @@ export function buildVulture(): MobModel {
   group.add(body, back, neck, head, beak, eyeL, eyeR, tail, wingL, wingR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       // 盘旋感：缓慢大振幅 + 轻微整体侧倾
       const flap = Math.sin(phase * 3.2) * 0.45;
       wingL.rotation.z = 0.28 + flap;
       wingR.rotation.z = -0.28 - flap;
       group.rotation.z = Math.sin(phase * 0.9) * 0.08;
       tail.rotation.x = 0.22 + (moving ? Math.sin(phase * 1.6) * 0.06 : 0);
+      if (pose) applyPostureLayer(pose, { body, head, wings: [wingL, wingR], extras: [tail] });
     },
   };
 }
@@ -1298,12 +1331,13 @@ export function buildSeagull(): MobModel {
   group.add(body, head, beak, eyeL, eyeR, tail, wingL, wingR, legL, legR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       // 飞行时大幅扑翼；地面漫步时小幅抖翼与摆尾
       const flap = moving ? Math.sin(phase * 8) * 0.65 : Math.sin(phase * 2.2) * 0.08;
       wingL.rotation.z = 0.18 + flap;
       wingR.rotation.z = -0.18 - flap;
       tail.rotation.x = 0.2 + (moving ? Math.sin(phase * 3) * 0.12 : 0);
+      if (pose) applyPostureLayer(pose, { body, head, wings: [wingL, wingR], extras: [tail] });
     },
   };
 }
@@ -1365,7 +1399,7 @@ export function buildScorpion(): MobModel {
   group.add(body, backSeg, head, clawL, clawR, eyeL, eyeR, venom, sting);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       // 尾干整体起伏：戒备时高高弓起
       const arch = Math.sin(phase * 2.4) * 0.12;
       for (let k = 0; k < tailSegs.length; k++) {
@@ -1379,6 +1413,9 @@ export function buildScorpion(): MobModel {
       legs.forEach((leg, i) => {
         leg.rotation.x = moving ? Math.sin(phase * 7 + i * 0.9) * 0.4 : 0;
       });
+      if (pose) {
+        applyPostureLayer(pose, { body, head, legs, arms: [clawL, clawR], extras: tailSegs });
+      }
     },
   };
 }
@@ -1467,8 +1504,9 @@ export function buildFish(body: number, belly: number, fin: number, opts: { puff
     group.add(torso, bellyMesh, tail, eyeL, eyeR, pupilL, pupilR);
     return {
       group,
-      animate(phase, moving) {
+      animate(phase, moving, _spin, pose) {
         tail.rotation.y = Math.sin(phase * (moving ? 2.2 : 0.9)) * 0.35;
+        if (pose) applyPostureLayer(pose, { body: torso, extras: [tail] });
       },
     };
   }
@@ -1499,10 +1537,11 @@ export function buildFish(body: number, belly: number, fin: number, opts: { puff
   group.add(headM, torso, bellyMesh, dorsal, tail, finL, finR, eyeL, eyeR, pupilL, pupilR);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       tail.rotation.y = Math.sin(phase * (moving ? 2.4 : 1.0)) * 0.45;
       finL.rotation.x = Math.sin(phase * 1.4) * 0.25;
       finR.rotation.x = -Math.sin(phase * 1.4) * 0.25;
+      if (pose) applyPostureLayer(pose, { body: torso, head: headM, extras: [tail, finL, finR] });
     },
   };
 }
@@ -1627,7 +1666,7 @@ export function buildVillager(profession?: string): MobModel {
   let working = false;
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.55 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
@@ -1640,6 +1679,8 @@ export function buildVillager(profession?: string): MobModel {
         arms[0].rotation.x = -0.95 + s * 0.15;
         arms[1].rotation.x = -0.95 - s * 0.15;
       }
+      // 手臂不交给姿态层：村民的在岗动作已由既有 setWorking 分支负责，叠加会互相覆盖
+      if (pose) applyPostureLayer(pose, { body, head, legs });
     },
     setWorking(on) {
       working = on;
@@ -1731,12 +1772,13 @@ export function buildTrader(): MobModel {
   group.add(body, skirt, belt, head, nose, hoodTop, hoodBrim, blindfold, strap);
   return {
     group,
-    animate(phase, moving) {
+    animate(phase, moving, _spin, pose) {
       const s = moving ? Math.sin(phase) * 0.5 : 0;
       legs[0].rotation.x = s;
       legs[1].rotation.x = -s;
       arms[0].rotation.x = s * 0.2;
       arms[1].rotation.x = -s * 0.2;
+      if (pose) applyPostureLayer(pose, { body, head, legs, arms, armRestX: [0, 0] });
     },
   };
 }

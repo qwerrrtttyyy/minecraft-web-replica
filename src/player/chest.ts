@@ -21,6 +21,11 @@ export interface ChestSlot {
 export interface ChestSave {
   pos: [number, number, number];
   slots: ([string, number] | null)[];
+  /**
+   * P5-4：结构箱「已播种过初始战利品」标记。
+   * 空箱默认不落盘，但结构箱必须留痕——否则玩家拿空后存档读档会再刷一次同样的战利品。
+   */
+  seeded?: boolean;
 }
 
 const cellKey = (x: number, y: number, z: number) => `${x},${y},${z}`;
@@ -29,8 +34,20 @@ const emptySlots = (): (ChestSlot | null)[] => Array.from({ length: CHEST_SLOTS 
 
 export class ChestStore {
   readonly cells = new Map<string, (ChestSlot | null)[]>();
+  /** 结构箱播种痕迹（key 与 cells 同一口径）；空箱靠它避免读档重刷 */
+  private readonly seededCells = new Set<string>();
 
   constructor(private readonly keyOf: (x: number, y: number, z: number) => string = cellKey) {}
+
+  /** 该坐标的结构箱是否已经播种过初始战利品 */
+  isSeeded(x: number, y: number, z: number): boolean {
+    return this.seededCells.has(this.keyOf(x, y, z));
+  }
+
+  /** 标记结构箱已播种（幂等；内容由调用方写入） */
+  markSeeded(x: number, y: number, z: number): void {
+    this.seededCells.add(this.keyOf(x, y, z));
+  }
 
   /** 取（必要时创建）某坐标箱子的 27 格槽位 */
   cell(x: number, y: number, z: number): (ChestSlot | null)[] {
@@ -93,6 +110,8 @@ export class ChestStore {
     const key = this.keyOf(x, y, z);
     const slots = this.cells.get(key);
     this.cells.delete(key);
+    // 方块已被破坏，播种痕迹一并失效（该坐标若被重放箱子，编辑差分会拦住补货）
+    this.seededCells.delete(key);
     return slots ?? [];
   }
 
@@ -117,11 +136,14 @@ export class ChestStore {
   serialize(): ChestSave[] {
     const out: ChestSave[] = [];
     for (const [key, slots] of this.cells) {
-      if (!slots.some((s) => s)) continue;
+      const seeded = this.seededCells.has(key);
+      // 空箱默认不落盘；播种过的结构箱例外（留痕防读档重刷）
+      if (!seeded && !slots.some((s) => s)) continue;
       const [x, y, z] = key.split(',').map(Number) as [number, number, number];
       out.push({
         pos: [x, y, z],
         slots: slots.map((s) => (s ? [s.material, s.count] : null)),
+        ...(seeded ? { seeded: true as const } : {}),
       });
     }
     return out;
@@ -136,6 +158,7 @@ export class ChestStore {
         if (s) slots[i] = { material: s[0], count: s[1] };
       }
       this.cells.set(key, slots);
+      if (c.seeded) this.seededCells.add(key);
     }
   }
 }

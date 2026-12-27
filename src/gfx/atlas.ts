@@ -1272,6 +1272,21 @@ function builtinPainters(): Record<string, Painter> {
         if (rng() < 0.4) p.set(x, depth, jitter(gray(0x6b9a3e), rng, 8));
       }
     },
+    // 草侧 overlay（P4-F）：叠在 grass_side 上的半透明草裙。顶部不透明，
+    // 底沿逐列锯齿状淡出；像素画成灰度，由 shader 按群系色图染色，
+    // 与草顶 / 草侧条带共用同一套灰阶语言。alpha=0 区域完全不参与混合。
+    grass_side_overlay: (p, rng) => {
+      for (let x = 0; x < TILE; x++) {
+        const depth = 5 + ((rng() * 5) | 0); // 5..9：比底层条带垂得更深
+        for (let y = 0; y < depth; y++) {
+          const last = y === depth - 1;
+          p.set(x, y, jitter(gray(0x7ba848), rng, 10), last ? 150 : 255);
+        }
+        // 边界像素半透明，底沿呈现锯齿状过渡而非一刀切
+        if (rng() < 0.35) p.set(x, depth, jitter(gray(0x6b9a3e), rng, 8), 90);
+        if (rng() < 0.5) p.set(x, 1, jitter(gray(0x8fbe57), rng, 8));
+      }
+    },
     stone: stoneBase,
     cobblestone: (p, rng) => {
       fillNoise(p, rng, 0x565656, 6);
@@ -6274,6 +6289,129 @@ export class TextureAtlas {
         p.set(cx, cy - 4, 0xfffaf0);
       }
       shadeEdges(p, 0.9);
+    });
+
+    // ---- 附魔台与铁砧（1.6.11-alpha.1 P5-3）：5 张，追加在全部既有纹理之后，tile 索引只追加 ----
+    // 附魔台顶面：黑曜石包边 + 红布台面 + 摊开的魔导书
+    this.painters.set('enchanting_table_top', (p, rng) => {
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          p.set(x, y, jitter(edge ? 0x241a2e : 0x8c2f39, rng, edge ? 8 : 10));
+        }
+      }
+      // 摊开的书：左右两页 + 书脊
+      rect(p, 4, 4, 4, 7, 0xf0e6cc);
+      rect(p, 9, 4, 4, 7, 0xe8dcbd);
+      rect(p, 7, 4, 2, 7, 0xb89b62);
+      for (let y = 6; y <= 9; y++) {
+        p.set(5, y, 0x8a7a58);
+        p.set(6, y, 0x9aa0ac);
+        p.set(10, y, 0x8a7a58);
+        p.set(11, y, 0x9aa0ac);
+      }
+      // 四角铆钉
+      for (const [x, y] of [
+        [2, 2],
+        [13, 2],
+        [2, 13],
+        [13, 13],
+      ] as const)
+        p.set(x, y, 0x6a5a8a);
+    });
+    // 附魔台侧面：黑曜石体 + 上部红布垂边 + 青色符文点
+    this.painters.set('enchanting_table_side', (p, rng) => {
+      fillNoise(p, rng, 0x2c2138, 9);
+      blob(p, rng, 0x1e1626, 8, 4);
+      rect(p, 0, 0, TILE, 3, 0x8c2f39);
+      for (let x = 0; x < TILE; x += 3) p.set(x, 2, 0x5c1f28);
+      for (const [x, y] of [
+        [3, 8],
+        [8, 6],
+        [12, 10],
+        [5, 12],
+      ] as const)
+        p.set(x, y, 0x6fd8e0);
+      shadeEdges(p, 0.92);
+    });
+    // 铁砧顶面：亮钢工作台 + 右侧尖角
+    this.painters.set('anvil_top', (p, rng) => {
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const horn = x >= 12 && y >= 4 && y <= 11;
+          const hex = horn ? 0x9aa2ae : x <= 1 || y <= 1 || x >= 14 || y >= 14 ? 0x565e6a : 0x8b95a2;
+          p.set(x, y, jitter(hex, rng, 7));
+        }
+      }
+      rect(p, 2, 2, 12, 12, 0xaab4c0);
+      rect(p, 2, 2, 12, 2, 0xc6d0dc);
+      shadeEdges(p, 0.9);
+    });
+    // 铁砧底座：梯形座 + 深色脚
+    this.painters.set('anvil_base', (p, rng) => {
+      fillNoise(p, rng, 0x6a727e, 8);
+      for (let y = 0; y < TILE; y++) {
+        const inset = y >= 6 ? (y >= 11 ? 3 : 1) : 0;
+        for (let x = inset; x < TILE - inset; x++) p.set(x, y, jitter(0x7d8592, rng, 7));
+      }
+      rect(p, 0, 14, TILE, 2, 0x4a515c);
+      shadeEdges(p, 0.9);
+    });
+    // 铁砧侧面：经典轮廓（顶板 / 收腰 / 底座）
+    this.painters.set('anvil_side', (p, rng) => {
+      fillNoise(p, rng, 0x565e6a, 8);
+      rect(p, 0, 1, TILE, 4, 0x9aa2ae);
+      rect(p, 4, 5, 8, 5, 0x7d8592);
+      rect(p, 2, 10, 12, 4, 0x6a727e);
+      rect(p, 1, 14, 14, 2, 0x4a515c);
+      rect(p, 0, 1, TILE, 1, 0xc6d0dc);
+      shadeEdges(p, 0.92);
+    });
+    // 盾牌（P5-5）：木面 + 铁包边 + 中央铁凸台，末位追加的自绘 tile。
+    // 形状取经典 16×16 盾形：上宽下尖；不做复杂建模，手持复用既有物品平面渲染。
+    this.painters.set('shield', (p, rng) => {
+      p.clear();
+      const rows: [number, number, number][] = [
+        [0, 5, 10],
+        [1, 3, 12],
+        [2, 2, 13],
+        [3, 2, 13],
+        [4, 2, 13],
+        [5, 2, 13],
+        [6, 2, 13],
+        [7, 2, 13],
+        [8, 2, 13],
+        [9, 2, 13],
+        [10, 3, 12],
+        [11, 4, 11],
+        [12, 5, 10],
+        [13, 6, 9],
+        [14, 7, 8],
+      ];
+      for (const [y, x0, x1] of rows) {
+        for (let x = x0 + 1; x < x1; x++) {
+          // 竖向木板 + 板缝，横向明暗交错出一点手工感
+          const seam = x % 4 === 2;
+          const base = seam ? 0x6e451f : y % 3 === 1 ? 0x96642f : 0x8a5a2b;
+          p.set(x, y, jitter(base, rng, 6));
+        }
+        // 左右铁包边
+        p.set(x0, y, jitter(0xb9c0cc, rng, 8));
+        p.set(x1, y, jitter(0x9aa2ae, rng, 8));
+      }
+      // 顶边与底尖封口
+      rect(p, 5, 0, 6, 1, 0xb9c0cc);
+      p.set(7, 14, 0x9aa2ae);
+      p.set(8, 14, 0xb9c0cc);
+      // 中央铁凸台：外圈深色、芯部亮色
+      for (let y = 5; y <= 9; y++) {
+        const xs = y === 5 || y === 9 ? [7, 8] : [6, 7, 8, 9];
+        for (const x of xs) {
+          const core = y >= 6 && y <= 8 && (x === 7 || x === 8);
+          p.set(x, y, jitter(core ? 0xe6ebf2 : 0x8b939f, rng, 8));
+        }
+      }
+      shadeEdges(p, 0.94);
     });
 
     let i = 0;

@@ -4,6 +4,7 @@ import { resolveGeneratorVersion } from './generatorVersion';
 import { ISLAND_SPAWN_GUARD, type IslandSample, islandFieldAt } from './islandField';
 import { Noise } from './noise';
 import { PlanetTopology } from './planet';
+import { type StructureLootKind, structureChestAnchor } from './structureLoot';
 import {
   BRONZE_RUIN_PALETTE,
   buildLamp,
@@ -27,6 +28,7 @@ import {
   STRUCTURE_DEPTH,
   STRUCTURE_KINDS,
   STRUCTURE_SALT,
+  type StructureKind,
   type StructureTemplate,
   TROPIC_RUIN_PALETTE,
   VILLAGE,
@@ -327,6 +329,8 @@ export class DefaultGenerator implements IWorldGenerator {
       // 沙漠与绿洲：绿洲棕榈（树干 / 树苗共用同一纹理名）
       oasisPalm: id('oasis_palm'),
       oasisPalmSapling: id('oasis_palm_sapling'),
+      // P5-4：结构战利品箱锚点专用（不在任何结构模板里，故不进 STRUCTURE_BLOCK_NAMES）
+      chest: id('chest'),
     };
     // 结构模板按方块名解析；Worker 用同一份全量 id 表复刻，缺方块时该方块静默跳过
     for (const name of STRUCTURE_BLOCK_NAMES) this.ids[name] = id(name);
@@ -1640,6 +1644,8 @@ export class DefaultGenerator implements IWorldGenerator {
 
           // 模板形状固定：所有区块对同一 (gx,gz) 写同一份方块，跨区块接缝自然一致
           this.writeTemplate(ctx, data, shape, wx, wz, baseY);
+          // P5-4：结构箱锚点在既有放置流程末端写入（不改布局、跨区块裁剪与模板同款）
+          this.placeStructureChest(kind, wx, wz, baseY, ctx, data);
         }
       }
     }
@@ -1707,6 +1713,86 @@ export class DefaultGenerator implements IWorldGenerator {
       if (!blockId) continue;
       data[idx(lx, y, lz)] = blockId;
     }
+  }
+
+  /**
+   * P5-4：把结构箱锚点写成箱子方块（无锚点的种类直接跳过）。
+   * 只加一格、不动模板布局；裁剪规则与 writeTemplate 一致，保证跨区块接缝相同。
+   */
+  private placeStructureChest(
+    kind: StructureKind,
+    wx: number,
+    wz: number,
+    baseY: number,
+    ctx: GenContext,
+    data: Uint16Array,
+  ): void {
+    const anchor = structureChestAnchor(kind);
+    if (!anchor) return;
+    const chestId = this.ids.chest;
+    if (!chestId) return;
+    const lx = wx + anchor.dx - ctx.x0;
+    const lz = wz + anchor.dz - ctx.z0;
+    const y = baseY + anchor.dy;
+    if (lx < 0 || lx >= CS || lz < 0 || lz >= CS || y < 1 || y >= H) return;
+    data[ctx.idx(lx, y, lz)] = chestId;
+  }
+
+  /**
+   * P5-4：查询世界坐标是否为本生成器放置的结构箱锚点（供初始战利品池路由）。
+   *
+   * 调用方以「该格确实是箱子且没有玩家编辑」为前提——那个前提已经蕴含结构确实落地，
+   * 因此这里不重复做群系 / 坡度 / 海床等放置合法性判定，只做几何匹配，避免第二份判定漂移。
+   * 遍历顺序与 STRUCTURE_KINDS 一致：不同结构的锚点重叠时，后生成的种类覆盖先者，
+   * 与 stageStructures 的写入顺序保持一致。
+   */
+  structureChestKindAt(x: number, y: number, z: number): StructureLootKind | null {
+    let found: StructureLootKind | null = null;
+    for (const kind of STRUCTURE_KINDS) {
+      const anchor = structureChestAnchor(kind);
+      if (!anchor) continue;
+      if (this.structureAnchorMatches(kind, anchor, x, y, z)) found = kind as StructureLootKind;
+    }
+    return found;
+  }
+
+  /** 锚点匹配：候选格反推 + 原点哈希复算 + baseY 复算 */
+  private structureAnchorMatches(
+    kind: StructureKind,
+    anchor: { dx: number; dy: number; dz: number },
+    x: number,
+    y: number,
+    z: number,
+  ): boolean {
+    const cell = STRUCTURE_CELL[kind];
+    const salt = STRUCTURE_SALT[kind];
+    // wx ∈ [gx*cell+1, gx*cell+cell-2]，锚点世界坐标再 +dx，反解候选格区间
+    const gx0 = Math.floor((x - anchor.dx - (cell - 2)) / cell);
+    const gx1 = Math.floor((x - anchor.dx - 1) / cell);
+    const gz0 = Math.floor((z - anchor.dz - (cell - 2)) / cell);
+    const gz1 = Math.floor((z - anchor.dz - 1) / cell);
+    for (let gz = gz0; gz <= gz1; gz++) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const hgx = this.planet.wrapGrid(gx, cell);
+        const hgz = this.planet.wrapGrid(gz, cell);
+        if (this.hash2i(hgx, hgz, salt) >= STRUCTURE_CHANCE[kind]) continue;
+        const wx = gx * cell + 1 + ((this.hash2i(hgx, hgz, salt + 1) * (cell - 2)) | 0);
+        const wz = gz * cell + 1 + ((this.hash2i(hgx, hgz, salt + 2) * (cell - 2)) | 0);
+        if (wx + anchor.dx !== x || wz + anchor.dz !== z) continue;
+        if (this.structureChestBaseY(kind, wx, wz) + anchor.dy !== y) continue;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 与放置路径同口径的基面高度：水下看海床，其余看地表减深度 */
+  private structureChestBaseY(kind: StructureKind, wx: number, wz: number): number {
+    if (kind === 'shipwreck' || kind === 'ocean_ruins') {
+      const seabed = this.base(wx, wz).height;
+      return Math.max(2, kind === 'shipwreck' ? seabed - 1 : seabed);
+    }
+    return this.height(wx, wz) - STRUCTURE_DEPTH[kind];
   }
 
   /**
@@ -1882,6 +1968,8 @@ export class DefaultGenerator implements IWorldGenerator {
       if (!blockId) continue;
       data[idx(lx, y, lz)] = blockId;
     }
+    // P5-4：水下结构同样在模板写完后挂箱（锚点为舱内空气格，不干扰水体）
+    this.placeStructureChest(kind, wx, wz, baseY, ctx, data);
     if (kind === 'ocean_ruins') {
       // 中央供氧柱：模板里已有 baseY+1/+2 两格，这里接到海面下沿
       const colId = this.ids.bubble_column;

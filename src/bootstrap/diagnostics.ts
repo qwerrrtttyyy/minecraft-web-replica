@@ -6,12 +6,10 @@
  */
 
 import type { Engine } from '../core/engine';
-import type { Options } from '../core/options';
 import type { GameMode } from '../core/types';
 import { RELEASE, VERSION } from '../core/version';
 import { type DiagnosticReport, type DiagnosticSnapshot, DiagnosticsRunner } from '../diagnostics/RuntimeDiagnostics';
 import type { EntityManager } from '../entity/entity';
-import type { QualityGovernor } from '../gfx/qualityGovernor';
 import type { Sky } from '../gfx/sky';
 import type { Input } from '../input/input';
 import type { PhotoMode } from '../photo/PhotoMode';
@@ -37,7 +35,6 @@ import type { SystemParts } from './systems';
 export interface DiagnosticsDeps {
   engine: Engine;
   input: Input;
-  settings: Options;
   registry: BlockRegistry;
   world: World;
   chunks: ChunkManager;
@@ -52,7 +49,6 @@ export interface DiagnosticsDeps {
   wind: WindSystem;
   botany: Botany;
   wasm: WasmRuntime;
-  qualityGovernor: QualityGovernor;
   systems: SystemParts;
   services: {
     events: { stats: () => { subscribers: number; channels: unknown[]; emitted: Record<string, number> } };
@@ -101,7 +97,6 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
   const {
     engine,
     input,
-    settings,
     registry,
     world,
     chunks,
@@ -116,7 +111,6 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
     wind,
     botany,
     wasm,
-    qualityGovernor,
     systems,
     services,
     seed,
@@ -311,15 +305,11 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
       distantCache = distant;
       distantAt = performance.now();
     }
-    const qstats = qualityGovernor.stats();
     const errStats = errors?.summary();
     const logStats = log?.stats();
     return [
       `Minecraft TS ${RELEASE} (${VERSION}) · three.js r170`,
-      `FPS: ${engine.fps}  DrawCalls: ${info.calls}  三角形: ${(info.triangles / 1000).toFixed(1)}k  分辨率: ${Math.round(engine.qualityScale * 100)}%` +
-        (settings.quality === 'auto'
-          ? `  动态: ${Math.round(qstats.scale * 100)}%/${qstats.effectiveTargetFps}fps 目标 (p75 ${qstats.p75.toFixed(1)}ms, 屏幕${qstats.displayHz || '?'}Hz)`
-          : ''),
+      `FPS: ${engine.fps}  DrawCalls: ${info.calls}  三角形: ${(info.triangles / 1000).toFixed(1)}k  像素比: ${engine.renderer.getPixelRatio().toFixed(2)}`,
       `XYZ: ${p.x.toFixed(2)} / ${p.y.toFixed(2)} / ${p.z.toFixed(2)}` +
         (world.planet.enabled ? `  规范: ${world.planet.wrapBlock(p.x)}, ${world.planet.wrapBlock(p.z)}` : ''),
       `区块: ${world.planet.wrapChunk(Math.floor(p.x / 16))}, ${world.planet.wrapChunk(Math.floor(p.z / 16))}  朝向: ${facing}` +

@@ -44,6 +44,10 @@ function makeConfig(reg, greedy, mergeEmissive = true) {
       const v0 = Math.floor(i / 16) / 16;
       return [u0, v0, u0 + 1 / 16, v0 + 1 / 16];
     },
+    // P4-F：让 hotspot fixture 走真实配置路径（overlay tile 存在）
+    hasTile() {
+      return true;
+    },
   };
   return buildMeshConfig(reg, atlas, greedy, 1, mergeEmissive);
 }
@@ -73,14 +77,15 @@ function makeMeshSet() {
 }
 
 /**
- * 输出序列化格式（护栏 wire format，顺序写死，后续优化不得改）：
+ * 输出序列化格式（护栏 wire format，顺序写死；新增顶点通道须同步追加，不得插队）：
  *   通道：opaque, emissive, transparent, water
- *   属性：positions, uvs, shade, lights, tile, tints, sways, indices
+ *   属性：positions, uvs, shade, lights, tile, tints, climate, sways, adj, indices
  * 只拼接各 packed TypedArray 的精确字节区间；null 通道不占位。
  * stats.ms 是计时数据，不进哈希。
+ * P4-E：追加 adj（每顶点 1 字节邻接掩码）后哈希基线改变，但结构量（顶点数）不变。
  */
 const CHANNEL_ORDER = ['opaque', 'emissive', 'transparent', 'water'];
-const ATTR_ORDER = ['positions', 'uvs', 'shade', 'lights', 'tile', 'tints', 'sways', 'indices'];
+const ATTR_ORDER = ['positions', 'uvs', 'shade', 'lights', 'tile', 'tints', 'climate', 'sways', 'adj', 'indices'];
 
 function serializeMesh(out) {
   const { mesh } = packMesh(out);

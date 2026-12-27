@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "root": {
+    "type": "randomSelector",
+    "name": "elk_root",
+    "children": [
+      {
+        "type": "action",
+        "name": "wander",
+        "nodeType": "Wander",
+        "speed": 1.25,
+        "idleMin": 2,
+        "idleMax": 4,
+        "walkMin": 3,
+        "walkMax": 6
+      },
+      {
+        "type": "action",
+        "name": "graze",
+        "nodeType": "EatGrass",
+        "duration": 3.5
+      }
+    ]
+  }
+}

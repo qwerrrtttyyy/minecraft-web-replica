@@ -3,7 +3,7 @@
  *
  * 三个待验证的改动（详见 docs/EXPERIMENTS.md）：
  *   E1 顶点属性打包：每顶点 60 B → 44 B。像素上应当零差异，收益是显存与带宽。
- *   E2 抗锯齿分档：?aa=off|msaa|ssaa。像素必须有差异，代价是帧率。
+ *   E2 抗锯齿分档：?aa=off|msaa（SSAA 已于 1.6.11 P2 撤销）。MSAA 像素必须有差异，代价是帧率。
  *   E3 自发光并入不透明通道（aTint=2）：?emerge=1 为默认，?emerge=0 保留旧通道。
  *
  * 对照设计 —— 核心原则：**每个变量只在同一页内翻转**。
@@ -13,7 +13,7 @@
  *
  *   A  emerge=0, pixelRatio=1.0   对照（第 1 轮渲染行为）
  *   B  emerge=1, pixelRatio=1.0   E3
- *   C  emerge=1, pixelRatio=1.5   E2 / SSAA（等价于 ?aa=ssaa 的像素比）
+ *   C  emerge=1, pixelRatio=1.5   原始 renderer 超采样成本参考（非产品档位，仅测填充率代价）
  *   D  emerge=1, pixelRatio=1.0   回到 B，测量噪声底
  *   M  ?aa=msaa, emerge=1, pr=1.0 E2 / MSAA（跨页，需场景闸门）
  *

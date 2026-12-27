@@ -9,13 +9,21 @@
 import * as THREE from 'three';
 import { AIService } from '../ai/AIService';
 import {
+  alpacaBehavior,
   beeBehavior,
+  bisonBehavior,
+  chickenBehavior,
+  cowBehavior,
   crabBehavior,
   creeperBehavior,
+  elkBehavior,
   fishBehavior,
+  foxBehavior,
   goldenEagleBehavior,
+  horseBehavior,
   parrotBehavior,
   pigBehavior,
+  rabbitBehavior,
   scorpionBehavior,
   seagullBehavior,
   sheepBehavior,
@@ -32,6 +40,7 @@ import { SoundBus } from '../ai/sensors';
 import { type MobSoundKind, mobSoundVolume } from '../audio/mobVoice';
 import { hostileCapOf } from '../core/options';
 import { NEW_MOBS } from '../core/tuning';
+import type { BlockId } from '../core/types';
 import { registerBasketball } from '../entity/basketball';
 import { DropManager } from '../entity/droppedItem';
 import { EntityManager } from '../entity/entity';
@@ -42,7 +51,7 @@ import type { PrimedTnt } from '../entity/tnt';
 import { mobXp } from '../player/experience';
 import { boxIntersectsBlock } from '../player/physics';
 import { Player } from '../player/player';
-import { MAX_HEALTH } from '../player/survival';
+import { MAX_HEALTH, parseKey } from '../player/survival';
 import { PaintingStore } from '../world/paintings';
 import type { BaseParts } from './base';
 import type { BootstrapCtx } from './ctx';
@@ -71,7 +80,7 @@ export function buildEntities(
   const { engine, services } = ctx;
   const { atlas, isMobile, sound, particles } = base;
   const { world, registry } = worldParts;
-  const { survival, hotbar } = survivalParts;
+  const { survival, hotbar, enchanting, toolEquipment } = survivalParts;
   const { events } = services;
   const { seed, saved, gameMode } = launch;
   const { settings } = ctx;
@@ -145,6 +154,16 @@ export function buildEntities(
   aiService.registerType('villager', villagerBehavior);
   // 1.6.3 流浪商人：只在到访落点附近徘徊
   aiService.registerType('trader', traderBehavior);
+  // P5-7 被动生物行为树：牛 / 鸡 / 兔 / 马 / 羊驼（走停 + 觅食 + 受击逃开）、
+  // 狐狸（怕人远离）、麋鹿 / 野牛（走停 + 觅食；受击与愤怒仍由实体层既有计时接管）
+  aiService.registerType('cow', cowBehavior);
+  aiService.registerType('chicken', chickenBehavior);
+  aiService.registerType('rabbit', rabbitBehavior);
+  aiService.registerType('horse', horseBehavior);
+  aiService.registerType('alpaca', alpacaBehavior);
+  aiService.registerType('fox', foxBehavior);
+  aiService.registerType('elk', elkBehavior);
+  aiService.registerType('bison', bisonBehavior);
 
   // 画仓库：1.6.9 绘画台与画系统
   const paintings = new PaintingStore();
@@ -165,6 +184,9 @@ export function buildEntities(
     isMobile,
   );
   player.paintings = paintings;
+  // P5-5：格挡扣盾牌耐久 / 读「横扫之刃」附魔等级，与 core:tools / 附魔台共用状态实例
+  player.equipment = toolEquipment;
+  player.enchanting = enchanting;
 
   // 可见掉落物：拾取回写生存背包；几何与材质由 DropManager 内部共享缓存
   const drops = new DropManager({
@@ -181,12 +203,26 @@ export function buildEntities(
   const arrows = new ArrowManager(engine.scene, atlas, world, entities, events, particles);
   player.dropManager = drops;
   player.arrowManager = arrows;
+
+  // 死亡掉落（原版体验还原工程 PR-3）：keepInventory 关闭时把背包内容物变成可见掉落物，
+  // 而不是直接清空。位置散布复用 DropManager 的确定性 scatterOffset（同 seed+source+index
+  // 永远同一组偏移），不引入 Math.random。
+  events.on('survival:death', ({ keepInventory, lost }) => {
+    if (keepInventory || !lost || lost.length === 0) return;
+    const p = player.pos;
+    for (const { key, count } of lost) {
+      const stack = parseKey(key);
+      const name = stack.kind === 'item' ? `item:${stack.id}` : registry.get(stack.id as BlockId).name;
+      drops.spawn(name, count, p.x, p.y + 0.4, p.z, 'death');
+    }
+  });
   // 怪物箭矢命中玩家：玩家 AABB 与受击结算在这里接入（箭矢管理器不直接依赖生存模块）
   arrows.playerTarget = {
     pos: player.pos,
     width: player.width,
     height: player.height,
-    onHit: (damage: number) => survival.damage(damage, '骷髅的箭', true, 'attack'),
+    onHit: (damage: number, fromX: number, fromZ: number) =>
+      player.receiveAttack(damage, '骷髅的箭', 'attack', fromX, fromZ),
   };
   player.extensions = services.extensions;
 
