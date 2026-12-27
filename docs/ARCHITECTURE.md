@@ -796,7 +796,8 @@ HUD 视频页「画面效果」循环行、URL `?post=` 覆盖同步移除；旧
 一并移除；chunkManager 只保留动态海洋顶点波形（多频浪 + 潮汐）这一套唯一实现，
 P2 起恒定完整波形、无低档回退分支（原 `uOceanQuality` 门控已删）。P3 进一步删除
 `?water=legacy` URL 解析占位与 `waterUniforms` 中失去消费者的太阳方向 / 反射色字段，
-水面只剩 `uTide` / `uWaveAmp` / `uCurrentDir` 三个 uniform。
+P3 后续又清掉同样无 shader 消费者的 `uCurrentDir`（每帧 `currentAt()` 洋流采样一并移除），
+水面只剩 `uTide` / `uWaveAmp` 两个 uniform。
 
 ### 8.12 电影级视觉增强（v1.6.7「焕然一新」，并入灵动视效）—— 已于 1.6.11 整体移除
 
