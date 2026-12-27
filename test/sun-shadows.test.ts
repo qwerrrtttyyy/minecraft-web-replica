@@ -145,7 +145,7 @@ describe('SunShadowField', () => {
     expect(field.heightAt(0, 0)).toBe(21);
   });
 
-  it('填图成本守卫：9×9 区块（两万列级）单次 < 15ms', () => {
+  it('填图成本守卫：9×9 区块（两万列级）min-of-5 < 50ms', () => {
     const chunks: FakeChunk[] = [];
     for (let i = 0; i < 81; i++) {
       const c = makeChunk();
@@ -155,9 +155,7 @@ describe('SunShadowField', () => {
       chunks.push(c);
     }
     const field = new SunShadowField();
-    let best = Infinity;
-    for (let round = 0; round < 5; round++) {
-      const t0 = performance.now();
+    const build = () => {
       field.begin(0.5, 0.5);
       for (let i = 0; i < chunks.length; i++) {
         field.fillChunk(
@@ -168,10 +166,21 @@ describe('SunShadowField', () => {
         );
       }
       field.end();
+    };
+    // TST-007：预热 + min-of-5 + 实测 10 倍以上阈值 + 环境变量覆盖；只防数量级退化
+    // 本机实测约 1~3ms，默认阈值 50ms ≈ 实测的 10 倍以上；慢设备可调 MC_SUN_SHADOW_LIMIT_MS
+    const LIMIT_MS = Number(process.env.MC_SUN_SHADOW_LIMIT_MS ?? 50);
+    build();
+    let best = Infinity;
+    for (let round = 0; round < 5; round++) {
+      const t0 = performance.now();
+      build();
       best = Math.min(best, performance.now() - t0);
     }
-    // 实测约 1~3ms；阈值只防数量级退化（与 test:ai:perf / test:desert-perf 同一口径）
-    expect(best).toBeLessThan(15);
+    expect(
+      best,
+      `9×9 区块填图 min-of-5=${best.toFixed(2)}ms 超过 ${LIMIT_MS}ms（只防数量级退化，MC_SUN_SHADOW_LIMIT_MS 可覆盖）`,
+    ).toBeLessThan(LIMIT_MS);
   });
 });
 
