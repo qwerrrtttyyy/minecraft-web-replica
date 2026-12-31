@@ -1630,6 +1630,9 @@ export class ChunkManager implements System {
     const start = performance.now();
     const maxItems = unlimited ? Number.POSITIVE_INFINITY : MAX_APPLY_PER_FRAME;
     let applied = 0;
+    // 每 N 个已应用项才读一次时钟，降低热路径上的 performance.now() 调用频率。
+    let appliedSinceTimeCheck = 0;
+    const TIME_CHECK_INTERVAL = 4;
     while (applied < maxItems) {
       const item = this.applyQueue.takeNearest(x, z);
       if (!item) break;
@@ -1647,9 +1650,12 @@ export class ChunkManager implements System {
       this.applyPacked(item.key, item.cx, item.sy, item.cz, item.mesh);
       this.accumulate(item.stats, firstOfColumn);
       applied++;
-      if (!unlimited && performance.now() - start >= budgetMs) {
-        if (this.applyQueue.size > 0) this.applyStats.budgetMisses++;
-        break;
+      if (!unlimited && ++appliedSinceTimeCheck >= TIME_CHECK_INTERVAL) {
+        appliedSinceTimeCheck = 0;
+        if (performance.now() - start >= budgetMs) {
+          if (this.applyQueue.size > 0) this.applyStats.budgetMisses++;
+          break;
+        }
       }
     }
     this.applyStats.applied += applied;
