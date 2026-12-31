@@ -7,17 +7,19 @@
  * - **按秒过期**：用注入的绝对时钟（秒），不做帧计数，暂停 / 掉帧都不影响时长。
  * - **可刷新**：重复授予覆盖为新的到期时间（范围内持续存在 → 每拍续期）。
  *
- * 当前只有潮涌核心在用（`haste` / `waterBreathing`）；信标等后续内容复用同一容器，
- * 新 id 往 `BuffId` 里追加即可。
+ * 当前使用者：潮涌核心（`haste` / `waterBreathing`）、信标（`haste` / `regeneration`）；
+ * 后续内容复用同一容器，新 id 往 `BuffId` 里追加即可。
  */
 
 export type BuffId =
-  /** 急迫：挖掘耗时减半（潮涌核心） */
+  /** 急迫：挖掘耗时减半（潮涌核心 / 信标） */
   | 'haste'
   /** 水下呼吸：延缓溺水（潮涌核心） */
-  | 'waterBreathing';
+  | 'waterBreathing'
+  /** 生命恢复：缓慢回血（四级信标金字塔） */
+  | 'regeneration';
 
-export const BUFF_IDS: readonly BuffId[] = ['haste', 'waterBreathing'];
+export const BUFF_IDS: readonly BuffId[] = ['haste', 'waterBreathing', 'regeneration'];
 
 export class Buffs {
   /** buff id → 到期时刻（绝对秒） */

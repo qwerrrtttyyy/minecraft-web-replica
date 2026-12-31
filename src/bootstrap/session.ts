@@ -1694,7 +1694,8 @@ export class GameSession {
 
   debugHooks(): Record<string, unknown> {
     const { world, chunks, sky, registry, journey } = this.worldParts;
-    const { player, entities, drops, arrows, falling, tntList, paintings, itemFrames, armorStands } = this.entityParts;
+    const { player, entities, drops, arrows, falling, tntList, paintings, itemFrames, armorStands, beacons } =
+      this.entityParts;
     const { survival, smelting, cooking } = this.survivalParts;
     const { chests } = this.survivalParts;
     const {
@@ -1708,6 +1709,7 @@ export class GameSession {
       paintingRenderer,
       itemFrameRenderer,
       armorStandRenderer,
+      beaconBeamRenderer,
     } = this.systemParts;
     const { engine, input, atlas, sound, particles, services, weatherParticles } = this.base;
     const { hud } = this;
@@ -1737,9 +1739,12 @@ export class GameSession {
       paintings,
       itemFrames,
       armorStands,
+      /** P8-A 信标：仓库 / 光束渲染器直出，供冒烟脚本断言激活与光柱产物 */
+      beacons,
       paintingRenderer,
       itemFrameRenderer,
       armorStandRenderer,
+      beaconBeamRenderer,
       saveSnapshot: () => self.collectSave(),
       atlas,
       registry,

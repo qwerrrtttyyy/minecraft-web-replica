@@ -67,6 +67,7 @@ export function registerFrameSystems(deps: FrameDeps): void {
     paintingRenderer,
     itemFrameRenderer,
     armorStandRenderer,
+    beaconBeamRenderer,
     geoQueue,
     geoDamageAcc,
     applyGeoWrite,
@@ -376,6 +377,15 @@ export function registerFrameSystems(deps: FrameDeps): void {
     update: (dt) => {
       // P6 盔甲架：revision 事件驱动，静止时只有一次整数比较
       armorStandRenderer.update(dt);
+    },
+  });
+  scheduler.add({
+    name: 'beaconBeams',
+    phase: 'simulate',
+    priority: 4,
+    update: (dt) => {
+      // P8-A 信标：revision 驱动重建 + 光柱呼吸透明度；无激活信标时近零开销
+      beaconBeamRenderer.update(dt);
     },
   });
   scheduler.add({

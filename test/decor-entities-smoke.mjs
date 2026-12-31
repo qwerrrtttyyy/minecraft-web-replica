@@ -202,7 +202,43 @@ try {
     JSON.stringify(probe3.counts),
   );
 
-  ok('装饰实体链路无 pageerror / console.error', errors.length === 0, errors.slice(0, 3).join(' | '));
+  // P8-A 信标：高空浮台搭 3×3 铜块金字塔 + 顶端信标（避开地形遮挡），激活后出现光柱
+  await page.evaluate(() => {
+    const mc = window.__mc;
+    const p = mc.player.pos;
+    const px = Math.floor(p.x);
+    const pz = Math.floor(p.z);
+    const y = 150; // 远高于地表与树冠，保证头顶无遮挡
+    const copper = mc.registry.byNameGet('copper_block').id;
+    const beaconId = mc.registry.byNameGet('beacon').id;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) mc.world.setBlock(px + 8 + dx, y, pz + dz, copper);
+    }
+    mc.world.setBlock(px + 8, y + 1, pz, beaconId);
+  });
+  await page
+    .waitForFunction(() => window.__mc.beacons.size >= 1 && window.__mc.beaconBeamRenderer.count >= 1, {
+      timeout: 15000,
+    })
+    .catch(() => {});
+  const probe4 = await page.evaluate(() => {
+    const mc = window.__mc;
+    const [first] = mc.beacons.all();
+    return {
+      size: mc.beacons.size,
+      beams: mc.beaconBeamRenderer.count,
+      level: first?.level ?? -1,
+      active: first?.active ?? false,
+    };
+  });
+  ok(
+    '信标被扫描发现且激活（1 层铜块金字塔）',
+    probe4.size === 1 && probe4.active && probe4.level === 1,
+    JSON.stringify(probe4),
+  );
+  ok('激活信标渲染出光柱', probe4.beams >= 1, `beams=${probe4.beams}`);
+
+  ok('装饰实体 / 信标链路无 pageerror / console.error', errors.length === 0, errors.slice(0, 3).join(' | '));
 } finally {
   await browser.close();
 }

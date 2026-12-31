@@ -16,6 +16,7 @@ import type { EventService } from '../services/events';
 import type { ExtensionRegistry } from '../services/plugins/extensions';
 import { altitudeSprintAllowed, clampPlayerY } from '../world/altitude';
 import { type ArmorStandStore, parseArmorStandItem, raycastArmorStands } from '../world/armorStands';
+import type { BeaconStore } from '../world/beacon';
 import { AIR, type BlockDefinition, type BlockRegistry, needsSupport } from '../world/blocks';
 import type { Botany } from '../world/botany';
 import type { BuffId, Buffs } from '../world/buffs';
@@ -137,6 +138,8 @@ export class Player implements System, PhysicsBody {
    * 时钟用 world.time（逻辑秒），暂停 / 掉帧不影响时长。
    */
   buffs: Buffs | null = null;
+  /** P8-A 信标仓库（区块轮询发现 + 激活状态查询）；未注入时行为不变 */
+  beacons: BeaconStore | null = null;
   /** 距上次扫描附近潮涌核心的剩余冷却（秒） */
   private conduitScanCooldown = 0;
   /** 潮涌核心冒泡粒子的累加器（秒） */
@@ -860,6 +863,8 @@ export class Player implements System, PhysicsBody {
 
     // P7-2 潮涌核心：水下扫描附近核心，续期 haste / waterBreathing
     this.updateConduitBuffs(dt);
+    // P8-A 信标：周期扫描区块发现信标，续期范围内增益
+    this.updateBeaconBuffs(dt);
 
     this.updateCamera(dt, hSpeed);
 
@@ -1857,6 +1862,21 @@ export class Player implements System, PhysicsBody {
       this.conduitBubbleAcc = 0;
       this.particles.burst(best.x + 0.5, best.y + 0.9, best.z + 0.5, [0.62, 0.9, 0.86], 3, 0.18, 0.7);
     }
+  }
+
+  /**
+   * P8-A 信标增益：仓库内部节流轮询已加载区块发现信标；玩家位于某枚激活信标的
+   * 作用球内时续期 haste（四级金字塔追加 regeneration）。
+   * 与潮涌核心同口径：只续期不持久化，离开范围即自然过期。
+   */
+  private updateBeaconBuffs(dt: number): void {
+    if (!this.beacons) return;
+    this.beacons.update(dt);
+    if (!this.buffs) return;
+    const near = this.beacons.nearest(this.pos.x, this.pos.y + 1, this.pos.z);
+    if (!near) return;
+    this.buffs.grant('haste', 2);
+    if (near.level >= 4) this.buffs.grant('regeneration', 2);
   }
 
   /** 空手右键蓄能植物：采集花蜜 / 额外作物，植物保留并消耗能量 */

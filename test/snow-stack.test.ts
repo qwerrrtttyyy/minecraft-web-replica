@@ -3,7 +3,7 @@
  *
  * 覆盖：
  * 1. 层级家族纯函数：1↔8 边界、升级 / 降级 / 满层钳制；
- * 2. 变体注册账本：id 381..387 末位追加、hidden、仅满层实心、后续 mod 从 389 起；
+ * 2. 变体注册账本：id 381..387 末位追加、hidden、仅满层实心、后续 mod 从 390 起；
  * 3. 网格化：几何高度 = level × 1/8，8 层与整格等价，Greedy 顶面合并；
  * 4. 生成衔接：地形仍只写基础 snow_layer，不产生任何变体；
  * 5. 融化逐层退降：高温 / 热源下一拍退一层直至清空，单调不跳层；
@@ -98,10 +98,10 @@ describe('雪层层级 · 登记账本', () => {
     expect(reg.byNameGet('snow_layer')!.solid).toBe(false);
   });
 
-  it('内置段输出不变（345），变体之后的 mod 分配从 389 起（末位追加语义）', () => {
+  it('内置段输出不变（346），变体之后的 mod 分配从 390 起（末位追加语义）', () => {
     const bare = new BlockRegistry();
     registerBuiltinBlocks(bare);
-    expect(bare.all().length).toBe(345);
+    expect(bare.all().length).toBe(346);
     const modBare = bare.register({
       name: 'my_mod:first',
       label: '首个',
@@ -115,9 +115,9 @@ describe('雪层层级 · 登记账本', () => {
       sound: 'stone',
       tiles: { top: 'stone', bottom: 'stone', side: 'stone' },
     });
-    // 分配器常量起点已顺延到 389（雪层家族 380~387 + 潮涌核心 388）；
-    // 此处裸表（仅内置）首个 mod 同样落在 389。
-    expect(modBare.id).toBe(389);
+    // 分配器常量起点已顺延到 390（雪层家族 380~387 + 潮涌核心 388 + 信标 389）；
+    // 此处裸表（仅内置）首个 mod 同样落在 390。
+    expect(modBare.id).toBe(390);
 
     const reg = makeRegistry();
     const mod = reg.register({
@@ -133,7 +133,7 @@ describe('雪层层级 · 登记账本', () => {
       sound: 'stone',
       tiles: { top: 'stone', bottom: 'stone', side: 'stone' },
     });
-    expect(mod.id).toBe(389);
+    expect(mod.id).toBe(390);
   });
 
   it('重复注册幂等（同注册表二次调用不抛错、不新增）', () => {

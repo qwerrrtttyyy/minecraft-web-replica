@@ -205,6 +205,8 @@ export const ITEMS: Record<string, ItemDefinition> = {
   armor_stand: { name: 'armor_stand', label: '盔甲架', tile: 'armor_stand' },
   /** P7-2 潮涌核心：手持右键水格放入水体（需实心底面），激活后范围增益 */
   conduit: { name: 'conduit', label: '潮涌核心', tile: 'conduit' },
+  /** P8-A 信标：矿物块金字塔顶端放置、头顶无遮挡即激活，范围内增益（详见 world/beacon.ts） */
+  beacon: { name: 'beacon', label: '信标', tile: 'beacon' },
   ...EQUIP_ITEMS,
 };
 
@@ -256,7 +258,7 @@ export interface SurvivalContext {
   inBubbleColumn?: boolean;
   /** 1.7.0 大陆：脚部海拔；缺省 0，旧测试与插件调用保持原有消耗 */
   altitude?: number;
-  /** P7-2 状态效果查询（潮涌核心等授予）；缺省视为无任何 buff */
+  /** P7-2 状态效果查询（潮涌核心 / 信标等授予）；缺省视为无任何 buff */
   hasBuff?: (id: BuffId) => boolean;
 }
 
@@ -289,6 +291,8 @@ export class SurvivalState {
 
   private exhaustion = 0;
   private regenAcc = 0;
+  /** P8-A 信标「生命恢复」累加器（秒）：独立于饱食回血，不消耗饥饿 */
+  private beaconRegenAcc = 0;
   private starveAcc = 0;
   private drownAcc = 0;
   private iframes = 0;
@@ -531,6 +535,7 @@ export class SurvivalState {
     this.deathCause = '';
     this.exhaustion = 0;
     this.regenAcc = 0;
+    this.beaconRegenAcc = 0;
     this.starveAcc = 0;
     this.drownAcc = 0;
     this.iframes = 1.5;
@@ -625,6 +630,18 @@ export class SurvivalState {
     } else {
       this.regenAcc = 0;
     }
+    // P8-A 信标（四级金字塔）：生命恢复，1 点 / 2.5s（原版 Regeneration I 口径），
+    // 与饱食回血分开累计，也不产生饥饿消耗——信标是外部能源。
+    if (ctx.hasBuff?.('regeneration')) {
+      this.beaconRegenAcc += dt;
+      if (this.beaconRegenAcc >= 2.5) {
+        this.beaconRegenAcc = 0;
+        this.heal(1);
+      }
+    } else {
+      this.beaconRegenAcc = 0;
+    }
+
     if (this.hunger <= 0) {
       this.starveAcc += dt;
       if (this.starveAcc >= 4) {

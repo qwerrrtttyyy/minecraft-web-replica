@@ -562,6 +562,29 @@ randomSelector(Wander, EatGrass)]」，速度沿用 `core/tuning.ts`；走停与
   无激活光柱等一次性演出；范围判定为球体而非圆柱。新增 `src/world/conduit.ts` +
   `test/conduit.test.ts`（可放置点 / 悬空拒绝 / 球面边界，4 项）。
 
+#### P8-A · 信标（beacon）
+
+> 地面版增益来源：金字塔供能、头顶净空激活，光柱直冲天际；默认授予急迫，四级金字塔追加生命恢复。
+
+- **方块 / 配方**：内置末位追加 `beacon`（id 389，`lightEmission 15`，mod 起点顺延到 390，容量 65146）；
+  无序配方 `glass×5 + obsidian×3 + conch`（原版 5 玻璃 + 3 黑曜石 + 下界之星，以「海螺」作海洋之心替代），
+  背包 / 工作台均可做。
+- **金字塔**：1~4 层同心方形（3×3 / 5×5 / 7×7 / 9×9），层数由下往上逐层校验完整性与是否被挖缺；
+  材料取项目内既有矿物块 `copper_block` / `bronze_block` / `sulfur_block` / `salt_block`
+  （本工程无铁 / 金 / 钻石 / 绿宝石 / 下界合金块，属简化替代）。
+- **激活口径**：金字塔至少一层，且信标所在列从顶部直到建筑高度上限**无任何不透明方块**
+  （玻璃等 `opaque=false` 不遮挡）。遮挡即熄灭、无光柱；重新净空自动恢复。
+- **增益**：作用半径 20 / 30 / 40 / 50 格球体（随金字塔等级），范围内续期 `haste`（挖掘减半）；
+  四级追加 `regeneration`，按原版 Regeneration I 口径每 2.5s 回 1 点，独立于饱食回血且不耗饥饿。
+- **发现机制**：`BeaconStore` 事件驱动（`block:place` / `block:break` 即时增删）+ 0.25s 节流轮询
+  （每次扫 3 个已加载区块，读档恢复兜底）；`revision` 驱动光束渲染器按需重建。
+- **表现**：`src/gfx/beaconBeam.ts` 双层半透明盒体光柱（外 0x8fd8ff / 内 0xeafcff，共享单位几何缩放），
+  呼吸透明度、无后处理，符合 vanilla-max「纯色几何 + 最高质量直出」口径。
+- **明确取舍**：无效果选择面板（原版 GUI 选 primary / secondary），默认固定「急迫 + 四级再生」，
+  选择持久化与 speed / 跳跃 / 力量 / 抗性接线留待 P8-B；范围判定为球体而非圆柱；无信标底座 GUI / 无激活音效。
+  新增 `src/world/beacon.ts`、`src/gfx/beaconBeam.ts`、`test/beacon.test.ts`（层数 / 净空 / 半径 /
+  仓库扫描，6 项）；装饰实体冒烟追加信标激活 + 光柱断言（10 项）。
+
 ### 性能账本
 
 > 口径：以下为各阶段提交记录的实测值，P6 末次采集见下。bench p95 在 SwiftShader 软件渲染下跨采集波动较大，
