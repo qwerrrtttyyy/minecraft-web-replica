@@ -44,14 +44,25 @@
    Pages 线上红、后续 PR 全部被冲突阻塞，最终只能整体 revert 回绿版。
    **现场保存 = 切分支提交或 stash，绝不是 main 上的一个 WIP commit。**
 5. **Pages 只在 verify 绿后部署**：`.github/workflows/pages.yml` 必须通过
-   `workflow_run` 监听 `verify` 成功事件才部署（跨 workflow 不能用 `needs`）。
+   `workflow_run` 监听 `verify` 成功事件才部署（跨 workflow 不能用 `needs`），且必须是
+   `push` 到 `main` 触发（排除 PR `head_sha`）。`pages.yml` 已移除 `workflow_dispatch`
+   绕过入口；重发历史提交用 GitHub「Re-run jobs」重跑对应 main verify。`build` 还会核对
+   目标 sha 等于 `origin/main` 最新 sha，避免较早提交晚完成 verify 后把线上回滚到旧版。
    分支保护的 required check 可被维护者绕过，单靠它不足以保证线上绿——
-   2026-11-21 已经发生过一次绕过。
+   2026-11-21 已经发生过一次绕过；`npm run check:ci` 会机械拦截上述配置退化。
+6. **main push 的 verify 不被后续合并取消**：`verify.yml` 的 concurrency 对 PR 仍按 ref 取消旧跑，
+   但对 `push` 按 `github.sha` 分组且 `cancel-in-progress` 为 false，保证每次 main 合并都有完整
+   `verify` 结论（GIT-002），且不会因新提交取消而让 Pages 一直等不到绿灯。
 
 ## 已知技术债
 
 - **Node 版本（v1.6.8 已升级 20 → 22）**：CI 与三个工作流（verify / pages / showcase）统一
-  `node-version: '22'`，`package.json.engines.node` 为 `>=22`。历史 TS2345 的根因是
+  `node-version: '22'`（由本地复合 action `./.github/actions/setup-node-deps` 封装
+  `actions/setup-node@v7` + `npm ci`），`package.json.engines.node` 为 `>=22`。
+  工作流与复合 action 的官方 Action 已升级至 node24 运行时主版本（checkout@v7 / setup-node@v7 /
+  upload-artifact@v7 / configure-pages@v6 / upload-pages-artifact@v5 / deploy-pages@v5），
+  消除了旧 v4 系列的 Node 20 弃用告警；`check:ci` 会拦截回退到低主版本。
+  历史 TS2345 的根因是
   `Uint8Array<ArrayBufferLike>` 不兼容 `BufferSource`，已通过显式 `as ArrayBuffer`
   收窄修复（`src/wasm/kernel.ts` 的 `compileRaw`、`src/services/plugins/carriers/index.ts`
   的 `toBytes` 返回 `Uint8Array<ArrayBuffer>`），Node 22 下 `typecheck` / `build` 全绿。

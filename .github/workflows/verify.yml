@@ -9,10 +9,11 @@ on:
 permissions:
   contents: read
 
-# 同一分支的旧运行在新提交到达后没有意义：取消旧运行，只保留最新提交的结果。
+# PR 新提交取消同分支未完成的旧运行；main push 按提交 sha 分组且不取消在途运行，
+# 保证 GIT-002 每次 main 合并都有完整回归结果，且 Pages 能收到已验证提交的 verify 成功事件。
 concurrency:
-  group: verify-${{ github.ref }}
-  cancel-in-progress: true
+  group: verify-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 # MC_HEADLESS / MC_GL 是全站统一的；CHROME_PATH 由复合 action 探测后写入 GITHUB_ENV。
 env:
@@ -25,16 +26,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci
+      - uses: actions/checkout@v7
+      - name: 准备 Node 22 与锁定依赖
+        uses: ./.github/actions/setup-node-deps
       # 阶段与 scripts/test-suites.mjs 的分组一一对应，顺序即 GROUPS 顺序。
       # 每段只调用统一执行器，命令链只在清单里维护一份，不在这里复制；
       # npm run check:ci 校验阶段与分组一一对应（缺阶段 / 错位 / 绕过执行器都会 FAIL）。
-      # 阶段 1（gate）执行 check:rules / check:docs / check:version 等静态门禁。
       - name: 阶段 1/7 · 静态门禁（gate）
         run: node scripts/run-verify.mjs --group gate
       - name: 阶段 2/7 · 构建与快照（build）
@@ -50,43 +47,44 @@ jobs:
         run: node scripts/run-verify.mjs --group gameplay
       - name: 上传阶段验证结果
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: verify-results
           path: test/artifacts
           if-no-files-found: ignore
-      # R4 覆盖率第一阶段：阶段 4 已产出 coverage/lcov.info，作为产物可下载；
-      # 阈值门禁待基线稳定后分目录引入，届时在本步骤前追加判定。
+          retention-days: 14
       - name: 上传覆盖率 lcov 报告
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-report
           path: coverage
+          if-no-files-found: ignore
+          retention-days: 14
 
   # 阶段 7：浏览器实景与上面并行，单独准备 Xvfb / Mesa / Chrome。
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
+      - uses: actions/checkout@v7
+      # 先装依赖再跑 prepare-browser-env：兜底 Chrome 下载使用 lockfile 内的 @puppeteer/browsers。
+      - name: 准备 Node 22 与锁定依赖
+        uses: ./.github/actions/setup-node-deps
       - name: 准备浏览器环境（Xvfb / Mesa / Chrome）
         uses: ./.github/actions/prepare-browser-env
-      - run: npm ci
       # 浏览器实景依赖阶段 2 构建出的 dist/index.html：独立 job 里先跑 build 组做前置
       # （不带阶段号，避免与 verify job 的阶段 2 重复计数）。
       - name: 前置构建（build，供浏览器实景使用）
         run: node scripts/run-verify.mjs --group build
-      # 浏览器测试在 Xvfb 下以 headful + Mesa llvmpipe 运行，要求 100% PASS。
+      # 浏览器测试在 Xvfb 下以 headful + Mesa llvmpipe 运行，要求 100% PASS（不加盲重试掩盖真缺陷）。
       - name: 阶段 7/7 · 浏览器实景（browser，Xvfb + Mesa llvmpipe）
         run: xvfb-run -a -s "-screen 0 1280x760x24" node scripts/run-verify.mjs --group browser
       - name: 上传实景截图与结果
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-artifacts
           path: test/artifacts
+          if-no-files-found: ignore
+          retention-days: 14
