@@ -8,7 +8,9 @@
  * - 激活：金字塔至少一层且信标头顶整列无**不透明**方块（玻璃等可透光不算遮挡；
  *   与原版一致，任何实心方块挡住天空都会让信标熄灭）。
  * - 作用半径：等级 1~4 = 20 / 30 / 40 / 50 格球体（与潮涌核心同口径的球面，不是圆柱）。
- * - 增益：默认授予 haste；四级金字塔额外授予 regeneration（P8-B 再补选择面板与迅捷 / 抗性等）。
+ * - 增益（P8-B）：第一效果在 `haste` / `speed` / `resistance` / `jumpBoost` / `strength`
+ *   中选择（默认 haste）；四级金字塔解锁第二效果 `regeneration`（默认开启，可关）。
+ *   均为一级强度（原版信标也就一级），选择按坐标持久化，重进世界沿用。
  *
  * `BeaconStore` 负责「发现场景里的信标」：事件驱动（放置 / 破坏即时生效）+ 对已加载区块做
  * 轮询补偿（读档后无人触发事件，靠轮询把信标找回来）。轮询每次只扫少量区块，摊薄成本。
@@ -34,6 +36,52 @@ export function beaconRange(level: number): number {
 
 /** 金字塔可用矿物块（本工程既有方块，替代原版矿物块） */
 export const PYRAMID_BLOCKS: readonly string[] = ['copper_block', 'bronze_block', 'sulfur_block', 'salt_block'];
+
+/** 第一效果候选（信标面板可选；与 BuffId 对应字符串一致） */
+export const BEACON_PRIMARY_EFFECTS = ['haste', 'speed', 'resistance', 'jumpBoost', 'strength'] as const;
+export type BeaconPrimary = (typeof BEACON_PRIMARY_EFFECTS)[number];
+
+/** 第二效果候选：仅生命恢复（不做原版的「强化第一效果」分支） */
+export const BEACON_SECONDARY_EFFECTS = ['regeneration'] as const;
+export type BeaconSecondary = (typeof BEACON_SECONDARY_EFFECTS)[number];
+
+export interface BeaconSelection {
+  primary: BeaconPrimary;
+  /** 四级金字塔可选生命恢复；null = 不启用第二效果 */
+  secondary: BeaconSecondary | null;
+}
+
+/** 新信标的默认选择：急迫 + 满级时生命恢复 */
+export function defaultBeaconSelection(level: number): BeaconSelection {
+  return { primary: 'haste', secondary: level >= BEACON_MAX_LEVEL ? 'regeneration' : null };
+}
+
+export function isBeaconPrimary(v: unknown): v is BeaconPrimary {
+  return typeof v === 'string' && (BEACON_PRIMARY_EFFECTS as readonly string[]).includes(v);
+}
+
+export function isBeaconSecondary(v: unknown): v is BeaconSecondary | null {
+  return v === null || (typeof v === 'string' && (BEACON_SECONDARY_EFFECTS as readonly string[]).includes(v));
+}
+
+/** 信标选择快照（P8-B）：键为 "x,y,z"，值为选择 */
+export interface BeaconsSave {
+  v: 1;
+  cells: [string, BeaconSelection][];
+}
+
+/** 结构校验：坏条目由上层逐条丢弃（存档仍可载入） */
+export function isBeaconsSave(v: unknown): v is BeaconsSave {
+  if (!isPlainRecord(v) || v.v !== 1 || !Array.isArray(v.cells)) return false;
+  return v.cells.every((c) => {
+    if (!Array.isArray(c) || c.length !== 2 || typeof c[0] !== 'string') return false;
+    const sel = c[1];
+    return isPlainRecord(sel) && isBeaconPrimary(sel.primary) && isBeaconSecondary(sel.secondary);
+  });
+}
+
+const isPlainRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const PYRAMID_SET = new Set<string>(PYRAMID_BLOCKS);
 
@@ -98,6 +146,8 @@ export function beaconInfoAt(world: World, registry: BlockRegistry, x: number, y
 
 export class BeaconStore {
   private readonly entries = new Map<string, BeaconInfo>();
+  /** P8-B：坐标键 → 玩家选择（缺省 = 按当前等级推导默认值） */
+  private readonly selections = new Map<string, BeaconSelection>();
   private acc = 0;
   private cursor = 0;
   private readonly beaconId: number;
@@ -117,13 +167,20 @@ export class BeaconStore {
     events?.on('block:break', ({ x, y, z, block }) => {
       if (block !== this.beaconId) return;
       const key = beaconKey(x, y, z);
-      if (this.entries.delete(key)) this.revision++;
+      const hadEntry = this.entries.delete(key);
+      const hadSel = this.selections.delete(key);
+      if (hadEntry || hadSel) this.revision++;
     });
   }
 
   /** 已发现的信标数（含未激活；调试 / 冒烟口径） */
   get size(): number {
     return this.entries.size;
+  }
+
+  /** 按坐标取条目（面板等需要精确位置的调用；未发现返回 null） */
+  at(x: number, y: number, z: number): BeaconInfo | null {
+    return this.entries.get(beaconKey(x, y, z)) ?? null;
   }
 
   all(): BeaconInfo[] {
@@ -177,6 +234,47 @@ export class BeaconStore {
     const prev = this.entries.get(key);
     if (prev && prev.level === info.level && prev.active === info.active && prev.topY === info.topY) return;
     this.entries.set(key, info);
+    this.revision++;
+  }
+
+  // ---------- P8-B 效果选择 ----------
+
+  /** 该信标当前生效的选择；无记录时按当前金字塔等级推导默认值 */
+  selectionAt(x: number, y: number, z: number): BeaconSelection {
+    const stored = this.selections.get(beaconKey(x, y, z));
+    if (stored) return { ...stored };
+    const level = this.entries.get(beaconKey(x, y, z))?.level ?? 0;
+    return defaultBeaconSelection(level);
+  }
+
+  /** 面板写入；二级效果在未满级时收敛为 null */
+  setSelection(x: number, y: number, z: number, sel: BeaconSelection): BeaconSelection {
+    const level = this.entries.get(beaconKey(x, y, z))?.level ?? 0;
+    const next: BeaconSelection = {
+      primary: isBeaconPrimary(sel.primary) ? sel.primary : 'haste',
+      secondary: level >= BEACON_MAX_LEVEL && sel.secondary === 'regeneration' ? 'regeneration' : null,
+    };
+    const key = beaconKey(x, y, z);
+    const prev = this.selections.get(key);
+    if (prev && prev.primary === next.primary && prev.secondary === next.secondary) return next;
+    this.selections.set(key, next);
+    this.revision++;
+    return next;
+  }
+
+  /** 存档快照：逐条保存显式选择；未记录的信标读档后按当前等级推导默认值 */
+  serialize(): BeaconsSave {
+    const cells: [string, BeaconSelection][] = [];
+    for (const [key, sel] of this.selections) cells.push([key, { ...sel }]);
+    return { v: 1, cells };
+  }
+
+  /** 读档恢复：仅接受合法条目，未知坐标先记下，信标被发现后照常生效 */
+  restore(save: BeaconsSave): void {
+    for (const [key, sel] of save.cells) {
+      if (!isBeaconPrimary(sel.primary) || !isBeaconSecondary(sel.secondary)) continue;
+      this.selections.set(key, { primary: sel.primary, secondary: sel.secondary });
+    }
     this.revision++;
   }
 

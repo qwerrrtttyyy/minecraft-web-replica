@@ -16,7 +16,7 @@ import type { EventService } from '../services/events';
 import type { ExtensionRegistry } from '../services/plugins/extensions';
 import { altitudeSprintAllowed, clampPlayerY } from '../world/altitude';
 import { type ArmorStandStore, parseArmorStandItem, raycastArmorStands } from '../world/armorStands';
-import type { BeaconStore } from '../world/beacon';
+import { BEACON_MAX_LEVEL, type BeaconStore } from '../world/beacon';
 import { AIR, type BlockDefinition, type BlockRegistry, needsSupport } from '../world/blocks';
 import type { Botany } from '../world/botany';
 import type { BuffId, Buffs } from '../world/buffs';
@@ -572,6 +572,8 @@ export class Player implements System, PhysicsBody {
 
     let speed = this.fly ? (this.sprinting ? 22 : 11) : this.sneaking ? 1.4 : this.sprinting ? 5.8 : 4.3;
     if (this.inWater && !this.fly) speed *= 0.55;
+    // P8-B 信标「迅捷 I」：全模式移动速度 +30%（飞行同样受益，与状态效果口径一致）
+    if (this.buffs?.has('speed')) speed *= 1.3;
     // 举盾移动减速（wiki 盾牌口径；由 COMBAT.blockMoveScale 控制）
     if (this.guard.isActive) speed *= COMBAT.blockMoveScale;
 
@@ -609,7 +611,7 @@ export class Player implements System, PhysicsBody {
         suspended: this.fly || this.inWater,
       });
       if (resolved.jump) {
-        this.vel.y = JUMP_VEL;
+        this.vel.y = this.jumpVelocity();
         this.onGround = false;
         this.coyote = resolved.coyote;
         input.consumeJumpBuffer();
@@ -651,7 +653,7 @@ export class Player implements System, PhysicsBody {
         !this.world.isSolidAt(px, py + 1, pz) &&
         !this.world.isSolidAt(px, py + 2, pz)
       ) {
-        this.vel.y = JUMP_VEL;
+        this.vel.y = this.jumpVelocity();
       }
     }
 
@@ -1177,6 +1179,8 @@ export class Player implements System, PhysicsBody {
     // P5-3：附魔台 / 铁砧（手持物品也可开，优先于放置方块）
     if (this.tryEnchantingTable()) return;
     if (this.tryAnvil()) return;
+    // P8-B 信标：右键打开效果选择面板（创造 / 生存都可配置）
+    if (this.tryBeacon()) return;
     // 手持画右键墙面：挂画
     if (this.tryHangPainting()) return;
     // P6 手持展示框右键竖直墙面：挂框
@@ -1253,6 +1257,16 @@ export class Player implements System, PhysicsBody {
     if (!hit || !this.survival.isSurvival) return false;
     if (this.registry.get(hit.block).name !== 'anvil') return false;
     this.events.emit('anvil:open', { x: hit.x, y: hit.y, z: hit.z });
+    this.swing();
+    return true;
+  }
+
+  /** 右键信标 → 发出 beacon:open，由组装根装配效果选择面板（P8-B） */
+  private tryBeacon(): boolean {
+    const hit = this.target;
+    if (!hit) return false;
+    if (this.registry.get(hit.block).name !== 'beacon') return false;
+    this.events.emit('beacon:open', { x: hit.x, y: hit.y, z: hit.z });
     this.swing();
     return true;
   }
@@ -1864,9 +1878,14 @@ export class Player implements System, PhysicsBody {
     }
   }
 
+  /** 起跳初速：P8-B 信标「跳跃提升 I」+25%（普通起跳与自动上台阶共用同一口径） */
+  private jumpVelocity(): number {
+    return this.buffs?.has('jumpBoost') ? JUMP_VEL * 1.25 : JUMP_VEL;
+  }
+
   /**
    * P8-A 信标增益：仓库内部节流轮询已加载区块发现信标；玩家位于某枚激活信标的
-   * 作用球内时续期 haste（四级金字塔追加 regeneration）。
+   * 作用球内时按面板选择续期效果（默认急迫，四级追加生命恢复）。
    * 与潮涌核心同口径：只续期不持久化，离开范围即自然过期。
    */
   private updateBeaconBuffs(dt: number): void {
@@ -1875,8 +1894,10 @@ export class Player implements System, PhysicsBody {
     if (!this.buffs) return;
     const near = this.beacons.nearest(this.pos.x, this.pos.y + 1, this.pos.z);
     if (!near) return;
-    this.buffs.grant('haste', 2);
-    if (near.level >= 4) this.buffs.grant('regeneration', 2);
+    const sel = this.beacons.selectionAt(near.x, near.y, near.z);
+    this.buffs.grant(sel.primary, 2);
+    // 第二效果仅在四级金字塔可选（未满级时 setSelection 已收敛为 null）
+    if (near.level >= BEACON_MAX_LEVEL && sel.secondary) this.buffs.grant(sel.secondary, 2);
   }
 
   /** 空手右键蓄能植物：采集花蜜 / 额外作物，植物保留并消耗能量 */
@@ -2167,6 +2188,8 @@ export class Player implements System, PhysicsBody {
         flying: this.fly,
       });
     if (crit) dmg *= COMBAT.critMultiplier;
+    // P8-B 信标「力量 I」：近战伤害 +30%（创造保持秒杀口径）
+    if (this.survival.isSurvival && this.buffs?.has('strength')) dmg *= 1.3;
     this.attackCooldown = this.survival.isSurvival ? attackTimeOf(toolId) : COMBAT.baseAttackTime;
     this.attackTimer = 0;
     target.entity.hurt(

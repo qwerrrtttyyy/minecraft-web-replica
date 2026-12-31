@@ -4,7 +4,16 @@
 import { describe, expect, it } from 'vitest';
 import { CHUNK_SIZE as CS } from '../src/core/types';
 import { EventService } from '../src/services/events/EventService';
-import { BEACON_MAX_LEVEL, BeaconStore, beaconInfoAt, beaconRange, pyramidLevel } from '../src/world/beacon';
+import {
+  BEACON_MAX_LEVEL,
+  BeaconStore,
+  type BeaconsSave,
+  beaconInfoAt,
+  beaconRange,
+  defaultBeaconSelection,
+  isBeaconsSave,
+  pyramidLevel,
+} from '../src/world/beacon';
 import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
 import { World } from '../src/world/world';
 
@@ -122,5 +131,70 @@ describe('信标 · 作用半径与仓库', () => {
     world.setBlock(8, 25, 8, 0);
     store.update(0.25, 8, 8);
     expect(store.nearest(8.5, 26.5, 8.5)).toBeNull();
+  });
+});
+
+describe('信标 · P8-B 效果选择', () => {
+  it('默认选择：1 层仅急迫；4 层追加生命恢复', () => {
+    const { reg, world, events, copper, beacon } = makeWorld();
+    const store = new BeaconStore(world, reg, events);
+    buildPyramid(world, copper, 8, 8, 25, 4);
+    world.setBlock(8, 26, 8, beacon);
+    events.emit('block:place', { x: 8, y: 26, z: 8, block: beacon });
+    expect(store.selectionAt(8, 26, 8)).toEqual({ primary: 'haste', secondary: 'regeneration' });
+    // 挖到只剩一层 → 默认推导立即变为无第二效果
+    world.setBlock(8, 24, 8, 0);
+    store.update(0.25, 8, 8);
+    expect(defaultBeaconSelection(store.at(8, 26, 8)?.level ?? 0).secondary).toBeNull();
+    expect(store.selectionAt(8, 26, 8).primary).toBe('haste');
+  });
+
+  it('面板写入生效；未满级时第二效果收敛为 null；破坏后清空', () => {
+    const { reg, world, events, copper, beacon } = makeWorld();
+    const store = new BeaconStore(world, reg, events);
+    buildPyramid(world, copper, 8, 8, 25, 1);
+    world.setBlock(8, 26, 8, beacon);
+    events.emit('block:place', { x: 8, y: 26, z: 8, block: beacon });
+    expect(store.setSelection(8, 26, 8, { primary: 'speed', secondary: 'regeneration' })).toEqual({
+      primary: 'speed',
+      secondary: null,
+    });
+    // 补齐四层后可启用生命恢复
+    buildPyramid(world, copper, 8, 8, 25, 4);
+    store.update(0.25, 8, 8);
+    expect(store.setSelection(8, 26, 8, { primary: 'speed', secondary: 'regeneration' })).toEqual({
+      primary: 'speed',
+      secondary: 'regeneration',
+    });
+    expect(store.selectionAt(8, 26, 8).primary).toBe('speed');
+    events.emit('block:break', { x: 8, y: 26, z: 8, block: beacon });
+    expect(store.selectionAt(8, 26, 8).primary).toBe('haste');
+  });
+
+  it('序列化 / 恢复往返；坏条目丢弃，合法字段通过校验', () => {
+    const { reg, world, events, copper, beacon } = makeWorld();
+    const store = new BeaconStore(world, reg, events);
+    buildPyramid(world, copper, 8, 8, 25, 4);
+    world.setBlock(8, 26, 8, beacon);
+    events.emit('block:place', { x: 8, y: 26, z: 8, block: beacon });
+    store.setSelection(8, 26, 8, { primary: 'strength', secondary: 'regeneration' });
+    const save = store.serialize();
+    expect(save.cells).toHaveLength(1);
+    const store2 = new BeaconStore(world, reg);
+    store2.restore(save);
+    expect(store2.selectionAt(8, 26, 8)).toEqual({ primary: 'strength', secondary: 'regeneration' });
+
+    const bad = {
+      v: 1,
+      cells: [
+        ['8,26,8', { primary: 'nope', secondary: null }],
+        ['x', { primary: 'haste', secondary: null }],
+      ],
+    };
+    expect(isBeaconsSave(bad)).toBe(false);
+    expect(isBeaconsSave({ v: 1, cells: [['8,26,8', { primary: 'jumpBoost', secondary: null }]] })).toBe(true);
+    const drop = new BeaconStore(world, reg);
+    drop.restore(bad as unknown as BeaconsSave);
+    expect(drop.selectionAt(8, 26, 8).primary).toBe('haste');
   });
 });

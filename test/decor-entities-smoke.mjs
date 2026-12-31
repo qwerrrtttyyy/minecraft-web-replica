@@ -215,6 +215,8 @@ try {
       for (let dz = -1; dz <= 1; dz++) mc.world.setBlock(px + 8 + dx, y, pz + dz, copper);
     }
     mc.world.setBlock(px + 8, y + 1, pz, beaconId);
+    // 调试直写不产生事件：显式补发放置事件（与玩家摆放同路径），避免依赖节流轮询的区块顺序
+    mc.events.emit('block:place', { x: px + 8, y: y + 1, z: pz, block: beaconId });
   });
   await page
     .waitForFunction(() => window.__mc.beacons.size >= 1 && window.__mc.beaconBeamRenderer.count >= 1, {
@@ -237,6 +239,82 @@ try {
     JSON.stringify(probe4),
   );
   ok('激活信标渲染出光柱', probe4.beams >= 1, `beams=${probe4.beams}`);
+
+  // P8-B 效果选择：脚边另建一座地面信标（半径内）→ 事件打开面板 → 点击「迅捷 I」→ Esc 关闭后增益真实生效
+  const groundPos = await page.evaluate(() => {
+    const mc = window.__mc;
+    const p = mc.player.pos;
+    const cx = Math.floor(p.x) + 6;
+    const cz = Math.floor(p.z);
+    const y = Math.floor(p.y) - 1;
+    const copper = mc.registry.byNameGet('copper_block').id;
+    const beaconId = mc.registry.byNameGet('beacon').id;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) mc.world.setBlock(cx + dx, y, cz + dz, copper);
+    }
+    mc.world.setBlock(cx, y + 1, cz, beaconId);
+    mc.events.emit('block:place', { x: cx, y: y + 1, z: cz, block: beaconId });
+    return { x: cx, y: y + 1, z: cz };
+  });
+  await page.waitForFunction(() => window.__mc.beacons.size >= 2, { timeout: 15000 }).catch(() => {});
+  await page.evaluate((pos) => {
+    const mc = window.__mc;
+    mc.events.emit('beacon:open', { x: pos.x, y: pos.y, z: pos.z });
+  }, groundPos);
+  await page
+    .waitForFunction(() => document.querySelector('.beacon-overlay')?.style.display !== 'none', { timeout: 5000 })
+    .catch(() => {});
+  const panelProbe = await page.evaluate(() => ({
+    open: document.querySelector('.beacon-overlay')?.style.display !== 'none',
+    sub: document.querySelector('.beacon-sub')?.textContent ?? '',
+    effects: [...document.querySelectorAll('.beacon-effect')].map((b) => b.textContent),
+    locked: !!document.querySelector('.beacon-locked'),
+    note: document.querySelector('.beacon-note')?.textContent ?? '',
+  }));
+  ok(
+    '信标面板打开并显示金字塔 / 半径状态',
+    panelProbe.open && panelProbe.sub.includes('金字塔 1/4') && panelProbe.sub.includes('半径 20 格'),
+    JSON.stringify(panelProbe),
+  );
+  ok(
+    '第一效果五选一；未满级第二效果锁定并提示',
+    panelProbe.effects.slice(0, 5).join(',') === '急迫 I,迅捷 I,抗性 I,跳跃提升 I,力量 I' &&
+      panelProbe.locked &&
+      panelProbe.note.includes('随存档保存'),
+    panelProbe.effects.join(','),
+  );
+
+  await page.evaluate(() => {
+    const btn = [...document.querySelectorAll('.beacon-effect')].find((b) => b.textContent === '迅捷 I');
+    btn.click();
+  });
+  const appliedProbe = await page.evaluate((pos) => {
+    const mc = window.__mc;
+    const sel = mc.beacons.selectionAt(pos.x, pos.y, pos.z);
+    const snap = mc.saveSnapshot();
+    return {
+      primary: sel.primary,
+      secondary: sel.secondary,
+      savedCells: snap.beacons?.cells?.length ?? -1,
+    };
+  }, groundPos);
+  ok(
+    '点击「迅捷 I」立即写入选择并进入存档快照',
+    appliedProbe.primary === 'speed' && appliedProbe.secondary === null && appliedProbe.savedCells >= 1,
+    JSON.stringify(appliedProbe),
+  );
+
+  await page.keyboard.press('Escape');
+  await sleep(600);
+  const closedProbe = await page.evaluate(() => ({
+    hidden: document.querySelector('.beacon-overlay')?.style.display === 'none',
+    hasSpeed: !!window.__mc.player.buffs?.has('speed'),
+  }));
+  ok(
+    'Esc 关闭面板并恢复游戏；范围内玩家获得迅捷',
+    closedProbe.hidden && closedProbe.hasSpeed,
+    JSON.stringify(closedProbe),
+  );
 
   ok('装饰实体 / 信标链路无 pageerror / console.error', errors.length === 0, errors.slice(0, 3).join(' | '));
 } finally {

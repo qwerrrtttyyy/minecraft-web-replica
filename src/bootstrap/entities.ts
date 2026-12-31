@@ -207,6 +207,8 @@ export function buildEntities(
   player.beacons = beacons;
   // P7-2 状态效果容器（潮涌核心等来源授予）；时钟用 world.time，瞬态不入存档
   player.buffs = new Buffs(() => world.time);
+  // P8-B：生存层只读查询效果（当前用于信标「抗性」减伤）
+  survival.buffs = player.buffs;
   // P5-13：踩踏留痕贴花渲染层（纯表现，不进存档）
   player.snowTracks = new SnowTracks(engine.scene);
   // P5-5：格挡扣盾牌耐久 / 读「横扫之刃」附魔等级，与 core:tools / 附魔台共用状态实例

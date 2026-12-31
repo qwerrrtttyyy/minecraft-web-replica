@@ -177,6 +177,7 @@ export async function boot(): Promise<void> {
     itemFrameRenderer: systemParts.itemFrameRenderer,
     armorStands: entityParts.armorStands,
     armorStandRenderer: systemParts.armorStandRenderer,
+    beacons: entityParts.beacons,
     sound: base.sound,
     events: base.services.events,
     hud: hudBundle.hud,
@@ -203,6 +204,7 @@ export async function boot(): Promise<void> {
     paintings: entityParts.paintings,
     itemFrames: entityParts.itemFrames,
     armorStands: entityParts.armorStands,
+    beacons: entityParts.beacons,
   });
   session.applyLandscape = landscape.apply;
 

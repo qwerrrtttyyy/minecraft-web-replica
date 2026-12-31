@@ -4,6 +4,7 @@ import { isKnownMaterial } from '../player/smelting';
 import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } from '../player/survival';
 import { isPlainRecord } from '../services/plugins/saveBag';
 import { type ArmorStandsSave, isArmorStandsSave } from '../world/armorStands';
+import { type BeaconsSave, isBeaconsSave } from '../world/beacon';
 import { MAX_BLOCK_ID } from '../world/blocks';
 import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
 import { type GeneratorVersionId, isGeneratorVersionId, resolveGeneratorVersion } from '../world/generatorVersion';
@@ -81,6 +82,8 @@ export interface SaveData {
   itemFrames?: ItemFramesSave;
   /** P6 盔甲架快照（摆放位置 + 朝向 + 架上物品键；旧档缺省即无架） */
   armorStands?: ArmorStandsSave;
+  /** P8-B 信标选择快照（坐标 → 第一 / 第二效果；旧档缺省即按等级推导默认值） */
+  beacons?: BeaconsSave;
   /** 插件数据袋：键为插件 id，内容由插件自理（旧档缺省即无插件数据） */
   plugins?: Record<string, unknown>;
   savedAt: number;
@@ -448,6 +451,8 @@ export function validateSave(data: unknown): data is SaveData {
   if (d.itemFrames !== undefined && !isItemFramesSave(d.itemFrames)) return false;
   // 盔甲架字段为可选（P6），旧档缺省仍通过；条目非法即整份存档判坏
   if (d.armorStands !== undefined && !isArmorStandsSave(d.armorStands)) return false;
+  // 信标选择字段为可选（P8-B），旧档缺省仍通过；条目非法即整份存档判坏
+  if (d.beacons !== undefined && !isBeaconsSave(d.beacons)) return false;
   if (d.plugins !== undefined && !isPlainRecord(d.plugins)) return false;
   return finite(d.savedAt);
 }

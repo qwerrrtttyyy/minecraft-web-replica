@@ -296,6 +296,11 @@ export class SurvivalState {
   private starveAcc = 0;
   private drownAcc = 0;
   private iframes = 0;
+  /**
+   * P8-B：外部状态效果查询（信标等来源授予，由组装根注入玩家 buffs）；未注入时视为无效果。
+   * 目前只用于「抗性 I」：受到伤害 -20%。
+   */
+  buffs: { has(id: BuffId): boolean } | null = null;
 
   constructor(
     private events: EventService,
@@ -490,6 +495,9 @@ export class SurvivalState {
       });
       amount = Math.max(0, payload.amount);
     }
+    // P8-B 信标「抗性 I」：在护甲 / 附魔管道结算后再减免 20%
+    // （饥饿 / 摔落等也一并减，属简化口径；原版对虚空与饥饿有例外）
+    if (this.buffs?.has('resistance')) amount *= 0.8;
     if (amount <= 0) return false;
     if (useIframes) this.iframes = 0.32;
     this.health = Math.max(0, this.health - amount);

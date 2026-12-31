@@ -7,8 +7,9 @@
  * - **按秒过期**：用注入的绝对时钟（秒），不做帧计数，暂停 / 掉帧都不影响时长。
  * - **可刷新**：重复授予覆盖为新的到期时间（范围内持续存在 → 每拍续期）。
  *
- * 当前使用者：潮涌核心（`haste` / `waterBreathing`）、信标（`haste` / `regeneration`）；
- * 后续内容复用同一容器，新 id 往 `BuffId` 里追加即可。
+ * 当前使用者：潮涌核心（`haste` / `waterBreathing`）、信标（`haste` / `speed` /
+ * `resistance` / `jumpBoost` / `strength` / `regeneration`）；后续内容复用同一容器，
+ * 新 id 往 `BuffId` 里追加即可。
  */
 
 export type BuffId =
@@ -16,10 +17,26 @@ export type BuffId =
   | 'haste'
   /** 水下呼吸：延缓溺水（潮涌核心） */
   | 'waterBreathing'
+  /** 迅捷：移动速度 +30%（信标） */
+  | 'speed'
+  /** 抗性：受到伤害 -20%（信标） */
+  | 'resistance'
+  /** 跳跃提升：起跳更高（信标） */
+  | 'jumpBoost'
+  /** 力量：近战伤害 +30%（信标） */
+  | 'strength'
   /** 生命恢复：缓慢回血（四级信标金字塔） */
   | 'regeneration';
 
-export const BUFF_IDS: readonly BuffId[] = ['haste', 'waterBreathing', 'regeneration'];
+export const BUFF_IDS: readonly BuffId[] = [
+  'haste',
+  'waterBreathing',
+  'speed',
+  'resistance',
+  'jumpBoost',
+  'strength',
+  'regeneration',
+];
 
 export class Buffs {
   /** buff id → 到期时刻（绝对秒） */
