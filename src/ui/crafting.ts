@@ -10,6 +10,7 @@ import {
 } from '../player/crafting';
 import type { BlockRegistry } from '../world/blocks';
 import { materialIcon, materialLabel } from './materialView';
+import { toggleLayer } from './transitions';
 
 /**
  * 合成界面（工作台 3×3 与个人合成格 2×2 共用同一套代码）。
@@ -68,6 +69,8 @@ function groupMembers(slot: string): string[] {
 }
 export class CraftingPanel {
   readonly root: HTMLElement;
+  /** 逻辑开合状态：与 DOM 显隐解耦（退场动画期间元素仍在屏幕上，但业务上已经关了） */
+  private openFlag = false;
   private titleEl!: HTMLElement;
   private gridEl!: HTMLElement;
   private resultEl!: HTMLElement;
@@ -142,7 +145,7 @@ export class CraftingPanel {
   }
 
   get isOpen() {
-    return this.root.style.display !== 'none';
+    return this.openFlag;
   }
 
   /** 打开合成界面。size: 2 = 个人合成格，3 = 工作台 */
@@ -152,7 +155,8 @@ export class CraftingPanel {
     this.cells = new Array(size * size).fill(null);
     this.selected = -1;
     this.buildGrid();
-    this.root.style.display = '';
+    this.openFlag = true;
+    toggleLayer(this.root, true);
     this.refresh();
   }
 
@@ -168,7 +172,8 @@ export class CraftingPanel {
     }
     this.cells = new Array(this.size * this.size).fill(null);
     this.selected = -1;
-    this.root.style.display = 'none';
+    this.openFlag = false;
+    toggleLayer(this.root, false);
   }
 
   private buildGrid() {

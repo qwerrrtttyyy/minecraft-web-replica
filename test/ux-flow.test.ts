@@ -52,6 +52,7 @@ const withDom = async <T>(fn: (dom: JSDOM) => Promise<T> | T): Promise<T> => {
 const installFakeAnimate = (dom: JSDOM) => {
   const calls: { keyframes: Keyframe[]; options: KeyframeAnimationOptions | undefined }[] = [];
   const pending: { resolve: () => void }[] = [];
+  let cancels = 0;
   const proto = dom.window.HTMLElement.prototype as unknown as { animate?: unknown };
   proto.animate = function animate(this: HTMLElement, keyframes: Keyframe[], options?: KeyframeAnimationOptions) {
     calls.push({ keyframes, options });
@@ -60,9 +61,17 @@ const installFakeAnimate = (dom: JSDOM) => {
       resolve = res;
     });
     pending.push({ resolve });
-    return { finished, cancel() {}, play() {}, pause() {}, finish() {} };
+    return {
+      finished,
+      cancel() {
+        cancels += 1;
+      },
+      play() {},
+      pause() {},
+      finish() {},
+    };
   };
-  return { calls, pending };
+  return { calls, pending, cancels: () => cancels };
 };
 
 /** 结束所有在飞的伪动画并冲刷微任务队列（不是时间断言，只是让 then 链跑完） */
@@ -144,6 +153,32 @@ describe('转场编排 · ScreenDirector', () => {
     }
   });
 
+  it('入场动画时间线停摆时，兜底定时器把层收成可见（不能停在 opacity 0）', async () => {
+    vi.useFakeTimers();
+    try {
+      await withDom(async (dom) => {
+        // 伪动画永不 resolve：模拟时间线停摆（后台标签页 / 极低帧率）
+        const fake = installFakeAnimate(dom);
+        const { ScreenDirector } = await import('../src/ui/transitions');
+        const root = dom.window.document.createElement('div');
+        const layer = dom.window.document.createElement('div');
+        root.appendChild(layer);
+        const director = new ScreenDirector(root as unknown as HTMLElement);
+
+        director.show(layer as unknown as HTMLElement);
+        assert.equal(fake.cancels(), 0, '动画进行中不该被取消');
+        vi.advanceTimersByTime(1500);
+        await Promise.resolve();
+        // 停在第一帧意味着 opacity 0：面板看不见，却照样挡住点击。
+        // 兜底定时器必须把动画收掉，元素回到基础样式（完全可见）。
+        assert.equal(fake.cancels(), 1, '时间线停摆时兜底定时器必须收掉入场动画');
+        assert.equal(layer.style.display, '', '层必须仍然可见');
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('交叉切换同时退掉旧层、亮起新层', async () => {
     await withDom(async (dom) => {
       const fake = installFakeAnimate(dom);
@@ -177,7 +212,7 @@ const buildHud = async (dom: JSDOM, extra: Record<string, unknown> = {}) => {
   const options = {
     uiRoot: dom.window.document.getElementById('ui')!,
     atlas,
-    registry: { get: () => ({}), all: () => [] },
+    registry: { get: () => ({}), all: () => [], byNameGet: () => undefined },
     hotbar: { slots: Array(9).fill(null), index: 0 },
     isMobile: false,
     onStart: noop,
@@ -244,6 +279,11 @@ const buildHud = async (dom: JSDOM, extra: Record<string, unknown> = {}) => {
       craft: noop,
       close: noop,
       onCellClick: noop,
+      getMaterials: () => [],
+      take: () => false,
+      giveBack: noop,
+      produce: () => false,
+      onCrafted: noop,
     },
     onCraftOpen: noop,
     onCampfireClose: noop,
@@ -372,5 +412,111 @@ describe('HUD · 流程信息', () => {
       assert.match(text, /2026/, '档案卡应显示种子');
       assert.match(text, /3 小时 13 分/, '档案卡应显示游玩时长');
     });
+  });
+});
+
+describe('覆盖层面板 · 状态与显隐解耦', () => {
+  it('逻辑开合状态立即翻转，DOM 显隐等退场动画结束', async () => {
+    await withDom(async (dom) => {
+      const fake = installFakeAnimate(dom);
+      const hud = await buildHud(dom);
+      const doc = dom.window.document;
+      const menu = doc.querySelector('.menu-overlay') as HTMLElement;
+
+      hud.showMenu(true);
+      assert.equal(hud.menuOpen, true);
+      assert.notEqual(menu.style.display, 'none');
+
+      hud.showMenu(false);
+      assert.equal(hud.menuOpen, false, '关闭后逻辑状态必须立即翻转');
+      assert.notEqual(menu.style.display, 'none', '退场动画期间元素仍在屏幕上');
+
+      await settle(fake);
+      assert.equal(menu.style.display, 'none', '退场结束后才真正隐藏');
+    });
+  });
+
+  it('退场期间遮罩让开指针：关掉面板后的第一次点击不会被吃掉', async () => {
+    await withDom(async (dom) => {
+      const fake = installFakeAnimate(dom);
+      const hud = await buildHud(dom);
+      const menu = dom.window.document.querySelector('.menu-overlay') as HTMLElement;
+
+      hud.showMenu(true);
+      assert.equal(menu.style.pointerEvents, '', '打开时必须能命中指针');
+
+      hud.showMenu(false);
+      assert.equal(menu.style.pointerEvents, 'none', '退场中必须让开指针');
+
+      await settle(fake);
+      hud.showMenu(true);
+      assert.equal(menu.style.pointerEvents, '', '再次打开必须恢复命中');
+    });
+  });
+
+  it('重复关闭不会打断正在进行的退场（不重播一遍动画）', async () => {
+    await withDom(async (dom) => {
+      const fake = installFakeAnimate(dom);
+      const hud = await buildHud(dom);
+      const menu = dom.window.document.querySelector('.menu-overlay') as HTMLElement;
+
+      hud.showMenu(true);
+      hud.showMenu(false);
+      const calls = fake.calls.length;
+      hud.showMenu(false);
+      assert.equal(fake.calls.length, calls, '已经在退场中就不该重播');
+
+      await settle(fake);
+      assert.equal(menu.style.display, 'none', '退场仍要正常收尾');
+    });
+  });
+
+  it('设置页关闭时级联收掉导入导出子面板', async () => {
+    await withDom(async (dom) => {
+      const fake = installFakeAnimate(dom);
+      const hud = await buildHud(dom);
+      hud.showOptions(true);
+      hud.showOptionsIO('export');
+      assert.equal(hud.optionsIOOpen, true);
+
+      hud.showOptions(false);
+      assert.equal(hud.optionsIOOpen, false, '子面板必须一起收掉，否则会留下关不掉的遮罩');
+
+      await settle(fake);
+      const io = dom.window.document.querySelector('.options-io-overlay') as HTMLElement;
+      assert.equal(io.style.display, 'none');
+    });
+  });
+
+  it('合成面板的开关状态同样与 DOM 显隐解耦', async () => {
+    await withDom(async (dom) => {
+      const fake = installFakeAnimate(dom);
+      const hud = await buildHud(dom);
+      const root = dom.window.document.querySelector('.crafting-overlay') as HTMLElement;
+
+      hud.showCrafting('工作台');
+      assert.equal(hud.craftingOpen, true);
+
+      hud.hideCrafting();
+      assert.equal(hud.craftingOpen, false, '关闭后逻辑状态必须立即翻转');
+      assert.notEqual(root.style.display, 'none', '退场动画期间元素仍在屏幕上');
+
+      await settle(fake);
+      assert.equal(root.style.display, 'none');
+    });
+  });
+});
+
+describe('转场档位 · 全屏层不露边', () => {
+  it('全屏层放大入场：缩到 1 以下会在边缘露出下层画面', async () => {
+    const { MOTION } = await import('../src/ui/transitions');
+    assert.equal(MOTION.screen.scale > 1, true, '全屏层必须从略大处落回原位');
+    assert.equal(MOTION.screen.shift, 0, '全屏层做位移同样会在边缘露出下层画面');
+  });
+
+  it('覆盖层只做透明度变化：遮罩跟着缩放也会露边', async () => {
+    const { MOTION } = await import('../src/ui/transitions');
+    assert.equal(MOTION.panel.scale, 1);
+    assert.equal(MOTION.panel.shift, 0);
   });
 });

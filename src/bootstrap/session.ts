@@ -986,14 +986,19 @@ export class GameSession {
             hud.showOptionsIO(false);
           } else if (hud.optionsOpen) {
             this.closeOptions();
+          } else if (hud.keybindOpen) {
+            // 按键设置与帮助页在标题屏也能打开，Esc 必须收得住：
+            // 之前它们只挂在「暂停中」分支里，标题屏上按 Esc 毫无反应，
+            // 玩家会被一层关不掉的面板卡在标题屏。
+            hud.showKeybinds(false);
+          } else if (hud.helpOpen) {
+            hud.showHelp(false);
           } else if (this.panels.isCampfireOpen()) this.panels.closeCampfire();
           else if (this.panels.isChestOpen()) this.panels.closeChest();
           else if (this.panels.tradePanel.isOpen) this.panels.closeTrade();
           else if (this.mode === 'playing') this.openMenu();
           else if (this.mode === 'paused') {
-            if (hud.keybindOpen) hud.showKeybinds(false);
-            else if (hud.helpOpen) hud.showHelp(false);
-            else if (hud.craftingOpen) this.closeCrafting();
+            if (hud.craftingOpen) this.closeCrafting();
             else if (this.panels.isJeiOpen()) this.panels.closeJei();
             else if (this.panels.panelHost.openId) this.panels.panelHost.close();
             else if (hud.paletteOpen) this.closePalette();

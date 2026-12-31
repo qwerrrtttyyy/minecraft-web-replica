@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * UX 流程截图：把「标题 → 创建世界 → 加载 → 游戏内 → 暂停 → 回标题」
+ * UX 流程截图：把「标题 → 创建世界 → 加载 → 游戏内 → 暂停 → 设置 → 回标题」
  * 这条主流程的关键界面各截一张，用于回归比对与评审沟通。
  *
  * 依赖：先跑 `npm run build`（脚本读 dist/index.html 单文件产物）。
@@ -115,6 +115,22 @@ await page.evaluate(() => window.__mc.openMenu());
 await sleep(700);
 await shot('ux-05-menu.png');
 
+// 5b. 设置页（覆盖层面板：遮罩淡入 + 面板自身入场位移）
+await page.evaluate(() => {
+  const btn = [...document.querySelectorAll('.menu-panel .mc-btn')].find((b) => (b.textContent ?? '').includes('设置'));
+  btn?.click();
+});
+await sleep(900);
+await shot('ux-06-options.png');
+// 关掉设置页回到菜单（验证覆盖层退场后菜单能正常回来）
+await page.evaluate(() => {
+  const btn = [...document.querySelectorAll('.options-panel .mc-btn-big')].find((b) =>
+    (b.textContent ?? '').includes('完成'),
+  );
+  btn?.click();
+});
+await sleep(900);
+
 // 6. 回标题（幕布转场 + 世界档案卡）
 await page.evaluate(() => {
   // 「保存并返回标题」直接挂在菜单面板下，不在 .menu-row 里
@@ -125,7 +141,7 @@ await page.evaluate(() => {
 });
 await page.waitForFunction(() => window.__mc?.mode === 'title', { timeout: 60000 });
 await sleep(2600);
-await shot('ux-06-title-save.png');
+await shot('ux-07-title-save.png');
 
 await browser.close();
 console.log('UX 截图完成：', out);

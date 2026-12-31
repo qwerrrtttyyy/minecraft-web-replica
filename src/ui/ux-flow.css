@@ -262,7 +262,30 @@
 }
 
 /* ============================================================================
- * §6 减少动效偏好
+ * §6 覆盖层面板（暂停菜单 / 设置 / 关于 / 方块库 / 帮助 / 按键设置 / 导入导出）
+ * ============================================================================ */
+
+/*
+ * 覆盖层的淡入淡出由 src/ui/transitions.ts 的 WAAPI 驱动（不用 CSS 类，
+ * 避免与既有三张样式表的动画互相覆盖），这里只补纯 CSS 能做的事：
+ * 死亡面板不是 .mc-panel，拿不到 .overlay .mc-panel 的入场动画，单独给它一条。
+ */
+.death-overlay .death-panel {
+  animation: mc-death-panel-in 240ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+@keyframes mc-death-panel-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* ============================================================================
+ * §7 减少动效偏好
  * ============================================================================ */
 
 @media (prefers-reduced-motion: reduce) {
@@ -272,5 +295,8 @@
   .loading-step,
   .loading-step-dot {
     transition: none;
+  }
+  .death-overlay .death-panel {
+    animation: none;
   }
 }

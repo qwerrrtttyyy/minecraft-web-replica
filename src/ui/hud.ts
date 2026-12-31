@@ -20,7 +20,7 @@ import { PLANET_SIZE_PRESETS, type WorldDescriptor, type WorldKind } from '../wo
 import { TERRAIN_MODE_OPTIONS, type TerrainMode, WORLD_TYPE_OPTIONS, type WorldType } from '../world/worldTypes';
 import { CampfirePanel } from './campfire';
 import { type CraftingHost, CraftingPanel } from './crafting';
-import { ScreenDirector } from './transitions';
+import { type MotionPreset, ScreenDirector, toggleLayer } from './transitions';
 
 type PlanetSize = NonNullable<Extract<WorldDescriptor, { type: 'planet' }>['size']>;
 
@@ -304,6 +304,13 @@ export class HUD {
   private saveCard!: HTMLElement;
   /** 转场编排：所有界面层的显隐动效统一走这里 */
   private director!: ScreenDirector;
+  /**
+   * 覆盖层面板的逻辑开合状态。
+   * 必须与 DOM 显隐解耦：退场动画期间元素还在屏幕上，但业务逻辑
+   * （Esc 优先级链 / 输入捕获 / 摄影准入）必须认为它已经关了，
+   * 否则玩家会被一层看不见的遮罩卡住。
+   */
+  private readonly overlayState = new WeakMap<HTMLElement, boolean>();
   /** 是否已经进过游戏：区分「启动进标题」与「从游戏回标题」两种转场 */
   private hasEnteredGame = false;
   /**
@@ -547,6 +554,32 @@ export class HUD {
       onClick();
     });
     return b;
+  }
+
+  /**
+   * 覆盖层面板的统一切换（暂停菜单 / 设置 / 关于 / 方块库 / 帮助 / 按键设置 /
+   * 导入导出 / 死亡 / 插件面板）。
+   *
+   * 逻辑开合状态立即翻转，视觉上的淡入淡出交给转场编排：
+   * - 业务逻辑读的是逻辑状态，不会被动画时长拖慢（自动化与 Esc 优先级链都依赖这一点）；
+   * - 退场期间遮罩不再命中指针，玩家关掉面板后的第一次点击不会被吃掉。
+   */
+  private setOverlay(el: HTMLElement, open: boolean, preset: MotionPreset = 'panel'): void {
+    const was = this.overlayState.get(el) === true;
+    this.overlayState.set(el, open);
+    if (open) {
+      if (was) {
+        // 已经是打开态：只保证 DOM 与逻辑一致，不重播入场动画
+        el.style.display = '';
+        el.style.pointerEvents = '';
+        return;
+      }
+      toggleLayer(el, true, preset);
+      return;
+    }
+    // 关闭：正在退场动画中时也要能安全重入（不能把正在进行的淡出打断成硬切）
+    if (!was && el.style.display === 'none') return;
+    toggleLayer(el, false, preset);
   }
 
   // ---------- 标题屏 ----------
@@ -902,19 +935,19 @@ export class HUD {
     this.createOrigin = fromTitle ? 'title' : 'game';
     this.createOpenFlag = true;
     if (fromTitle) {
-      this.director.swap(this.title, this.createScreen, 'panel');
+      this.director.swap(this.title, this.createScreen, 'screen');
     } else {
-      this.director.show(this.createScreen, 'panel');
+      this.director.show(this.createScreen, 'screen');
     }
   }
 
   hideCreateWorld() {
     this.createOpenFlag = false;
     if (this.createOrigin === 'title') {
-      this.director.swap(this.createScreen, this.title, 'panel');
+      this.director.swap(this.createScreen, this.title, 'screen');
       return;
     }
-    this.director.hide(this.createScreen, 'panel');
+    this.director.hide(this.createScreen, 'screen');
   }
 
   /** 创建世界页是否打开（Esc 优先级链用） */
@@ -1342,11 +1375,11 @@ export class HUD {
     this.pluginTitle.textContent = title;
     this.pluginBody.replaceChildren(root);
     this.pluginOnClose = onClose;
-    this.pluginOverlay.style.display = '';
+    this.setOverlay(this.pluginOverlay, true);
   }
 
   hidePluginPanel() {
-    this.pluginOverlay.style.display = 'none';
+    this.setOverlay(this.pluginOverlay, false);
     this.pluginBody.replaceChildren();
     this.pluginOnClose = null;
   }
@@ -1613,7 +1646,7 @@ export class HUD {
   }
 
   showMenu(v: boolean) {
-    this.menuOverlay.style.display = v ? '' : 'none';
+    this.setOverlay(this.menuOverlay, v);
   }
 
   // ---------- 设置页 ----------
@@ -2169,7 +2202,7 @@ export class HUD {
   /** 打开 / 关闭设置导入导出面板；mode=false 关闭 */
   showOptionsIO(mode: 'export' | 'import' | false) {
     if (mode === false) {
-      this.ioOverlay.style.display = 'none';
+      this.setOverlay(this.ioOverlay, false);
       return;
     }
     const exportMode = mode === 'export';
@@ -2178,12 +2211,12 @@ export class HUD {
     this.ioTextArea.value = exportMode ? this.opts.onExportOptions() : '';
     this.ioCopyBtn.style.display = exportMode ? '' : 'none';
     this.ioApplyBtn.style.display = exportMode ? 'none' : '';
-    this.ioOverlay.style.display = '';
+    this.setOverlay(this.ioOverlay, true);
     if (!exportMode) this.ioTextArea.focus();
   }
 
   get optionsIOOpen() {
-    return this.ioOverlay.style.display !== 'none';
+    return this.overlayState.get(this.ioOverlay) === true;
   }
 
   setTexturePackStatus(text: string) {
@@ -2251,8 +2284,10 @@ export class HUD {
   }
 
   showOptions(v: boolean) {
-    this.optionsOverlay.style.display = v ? '' : 'none';
-    if (!v) this.ioOverlay.style.display = 'none';
+    this.setOverlay(this.optionsOverlay, v);
+    // 设置页关闭时导入导出面板必须一起收掉：它是设置页的子面板，
+    // 留着就是一层关不掉的遮罩。
+    if (!v) this.setOverlay(this.ioOverlay, false);
     if (v) {
       this.syncOptions(this.opts.getOptions());
       // 重置过滤，保证打开时看到完整设置（Tab 状态保留便于连续调整）
@@ -2266,7 +2301,7 @@ export class HUD {
   }
 
   get optionsOpen() {
-    return this.optionsOverlay.style.display !== 'none';
+    return this.overlayState.get(this.optionsOverlay) === true;
   }
 
   // ---------- 关于本项目 ----------
@@ -2317,11 +2352,11 @@ export class HUD {
   }
 
   showAbout(v: boolean) {
-    this.aboutOverlay.style.display = v ? '' : 'none';
+    this.setOverlay(this.aboutOverlay, v);
   }
 
   get aboutOpen() {
-    return this.aboutOverlay.style.display !== 'none';
+    return this.overlayState.get(this.aboutOverlay) === true;
   }
 
   // ---------- 方块库 ----------
@@ -2418,7 +2453,7 @@ export class HUD {
   }
 
   showPalette(v: boolean) {
-    this.paletteOverlay.style.display = v ? '' : 'none';
+    this.setOverlay(this.paletteOverlay, v);
     if (v) {
       this.paletteSearch.value = '';
       this.fillPalette('');
@@ -2426,11 +2461,11 @@ export class HUD {
   }
 
   get paletteOpen() {
-    return this.paletteOverlay.style.display !== 'none';
+    return this.overlayState.get(this.paletteOverlay) === true;
   }
 
   get menuOpen() {
-    return this.menuOverlay.style.display !== 'none';
+    return this.overlayState.get(this.menuOverlay) === true;
   }
 
   // ---------- 合成 ----------
@@ -2493,15 +2528,15 @@ export class HUD {
     this.deathCause.textContent = cause ? `死因：${cause}` : '';
     const keep = this.opts.getOptions().keepInventory;
     this.deathNote.textContent = keep ? '物品会保留在背包里' : '物品已从背包掉落（原版规则）';
-    this.deathOverlay.style.display = '';
+    this.setOverlay(this.deathOverlay, true);
   }
 
   hideDeath() {
-    this.deathOverlay.style.display = 'none';
+    this.setOverlay(this.deathOverlay, false);
   }
 
   get deathOpen() {
-    return this.deathOverlay.style.display !== 'none';
+    return this.overlayState.get(this.deathOverlay) === true;
   }
 
   // ---------- 横屏模式：旋转设备提示 ----------
@@ -2621,11 +2656,11 @@ export class HUD {
   }
 
   showHelp(v: boolean) {
-    this.helpOverlay.style.display = v ? '' : 'none';
+    this.setOverlay(this.helpOverlay, v);
   }
 
   get helpOpen() {
-    return this.helpOverlay.style.display !== 'none';
+    return this.overlayState.get(this.helpOverlay) === true;
   }
 
   // ---------- 按键设置 ----------
@@ -2692,11 +2727,11 @@ export class HUD {
       this.keybindCapture = null;
       this.refreshKeybinds();
     }
-    this.keybindOverlay.style.display = v ? '' : 'none';
+    this.setOverlay(this.keybindOverlay, v);
   }
 
   get keybindOpen() {
-    return this.keybindOverlay.style.display !== 'none';
+    return this.overlayState.get(this.keybindOverlay) === true;
   }
 }
 

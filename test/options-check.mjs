@@ -255,6 +255,16 @@ try {
     .catch(() => {});
   ok('Esc 关闭设置页回到标题', await page.evaluate(() => !window.__mc.hud.optionsOpen && window.__mc.mode === 'title'));
 
+  // 标题屏的「操作说明」：Esc 必须收得住
+  // 之前 Esc 优先级链把帮助页只挂在「暂停中」分支里，标题屏上按 Esc 毫无反应，
+  // 玩家会被一层关不掉的面板卡在标题屏（只能刷新页面）。
+  await clickText(page, '.title-links .link-btn', '操作说明');
+  await page.waitForFunction('window.__mc.hud.helpOpen', { timeout: 10000 }).catch(() => {});
+  ok('标题屏可打开操作说明', await page.evaluate(() => window.__mc.hud.helpOpen));
+  await page.keyboard.press('Escape');
+  await page.waitForFunction('!window.__mc.hud.helpOpen', { timeout: 10000 }).catch(() => {});
+  ok('Esc 关闭标题屏的操作说明', await page.evaluate(() => !window.__mc.hud.helpOpen));
+
   // 进入游戏 → 菜单 → 设置
   await page.evaluate(() => {
     document.querySelector('.title-buttons .mc-btn')?.click();
