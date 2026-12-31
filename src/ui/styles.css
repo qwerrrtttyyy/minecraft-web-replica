@@ -1473,6 +1473,10 @@ img {
 }
 
 /* ============ 触控（N2：PE 风格圆角方形按钮 + 方形底盘摇杆） ============ */
+.touch-ui,
+.tbtn {
+  -webkit-touch-callout: none;
+}
 .touch-ui {
   position: absolute;
   inset: 0;
@@ -1480,7 +1484,7 @@ img {
 }
 .joy-zone {
   position: absolute;
-  left: 16px;
+  left: calc(16px + env(safe-area-inset-left));
   bottom: calc(108px + env(safe-area-inset-bottom));
   width: 148px;
   height: 148px;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { detectHost, type HostInfo } from '../platform/host';
 import { clamp, type System } from './types';
 
 /**
@@ -35,6 +36,7 @@ export class Engine {
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   readonly systems: System[] = [];
+  readonly host: HostInfo;
   readonly isMobile: boolean;
 
   paused = false;
@@ -68,9 +70,12 @@ export class Engine {
   private orientationTimer = 0;
 
   constructor(container: HTMLElement, options: EngineOptions = {}) {
-    // 粗指针优先；触摸设备再要求「无悬停」，避免触摸屏笔记本被当成手机
-    this.isMobile =
-      matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && matchMedia('(hover: none)').matches);
+    // Android WebView 壳直接识别为移动端；其余设备按粗指针 / 无悬停判断，
+    // 避免触摸屏笔记本被误判成手机。
+    this.host = detectHost(window, navigator);
+    const coarsePointer = matchMedia('(pointer: coarse)').matches;
+    const touchNoHover = navigator.maxTouchPoints > 0 && matchMedia('(hover: none)').matches;
+    this.isMobile = this.host.isAndroid || coarsePointer || touchNoHover;
     // MSAA 只能在创建上下文时决定，运行期改不了 —— 因此档位由启动参数选定
     this.aaMode = AA_MODES.includes(options.aa as AAMode) ? (options.aa as AAMode) : 'off';
     this.renderer = new THREE.WebGLRenderer({

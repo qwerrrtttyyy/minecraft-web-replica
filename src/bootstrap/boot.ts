@@ -292,7 +292,9 @@ export async function boot(): Promise<void> {
   };
   addEventListener('pagehide', unloadSave);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) return;
+    const hidden = document.hidden;
+    base.sound.setBackgrounded(hidden);
+    if (!hidden) return;
     if (session.mode === 'playing' || session.mode === 'paused') unloadSave();
     if (session.mode === 'playing') session.openMenu();
   });
