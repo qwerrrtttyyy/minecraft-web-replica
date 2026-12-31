@@ -1034,8 +1034,14 @@ try {
   });
   ok('死亡保留物品默认关闭', deathSetup.keep === false, JSON.stringify(deathSetup));
 
-  const killPlayer = () =>
-    page.evaluate(() => {
+  /**
+   * 持续伤害直至死亡。重生 / 受伤后的无敌帧按游戏时间衰减；软渲染（swiftshader）下
+   * 帧率只有个位数，1.5s 无敌帧折算成墙钟要十几秒，固定的 6s 窗口会让「第二次死亡」
+   * 必然超时（这是测试时序问题，不是产品回归）。先等 iframes 归零再开杀，窗口放宽到 45s。
+   */
+  const killPlayer = async () => {
+    await page.waitForFunction('window.__mc.survival.iframes <= 0', { timeout: 45000 }).catch(() => {});
+    await page.evaluate(() => {
       const iv = setInterval(() => {
         if (window.__mc.mode === 'dead') {
           clearInterval(iv);
@@ -1043,11 +1049,12 @@ try {
         }
         window.__mc.survival.damage(30, '测试致死');
       }, 120);
-      setTimeout(() => clearInterval(iv), 6000);
+      setTimeout(() => clearInterval(iv), 45000);
     });
+  };
 
   await killPlayer();
-  await page.waitForFunction('window.__mc.mode === "dead"', { timeout: 6000 }).catch(() => {});
+  await page.waitForFunction('window.__mc.mode === "dead"', { timeout: 45000 }).catch(() => {});
   ok('生命归零进入死亡状态', (await page.evaluate(() => window.__mc.mode)) === 'dead');
   ok('死亡界面显示', await page.$eval('.death-overlay', (el) => el.style.display !== 'none'));
   ok('死亡原因展示', (await page.$eval('.death-cause', (el) => el.textContent)).includes('测试致死'));
@@ -1086,7 +1093,7 @@ try {
     };
   });
   await killPlayer();
-  await page.waitForFunction('window.__mc.mode === "dead"', { timeout: 6000 }).catch(() => {});
+  await page.waitForFunction('window.__mc.mode === "dead"', { timeout: 45000 }).catch(() => {});
   const keepDead = await page.evaluate(() => ({
     apples: window.__mc.survival.countKey('i:apple'),
     inv: window.__mc.survival.inventory.size,
@@ -1148,8 +1155,9 @@ try {
       mc.world.setBlock(x, y, z, fire, false);
       return { x, y, z, health: mc.survival.health, fireEnabled };
     });
+    // 火焰按游戏时间节拍结算，低帧率软渲染下 8s 墙钟可能只推进几秒游戏时间；放宽到 20s。
     const burned = await page
-      .waitForFunction((c) => window.__mc.survival.health < c.health, { timeout: 8000, polling: 100 }, fireSetup)
+      .waitForFunction((c) => window.__mc.survival.health < c.health, { timeout: 20000, polling: 100 }, fireSetup)
       .then(() => true)
       .catch(() => false);
     const healthAfterFire = await page.evaluate(() => window.__mc.survival.health);
