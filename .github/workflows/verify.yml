@@ -32,6 +32,7 @@ jobs:
       # 阶段与 scripts/test-suites.mjs 的分组一一对应，顺序即 GROUPS 顺序。
       # 每段只调用统一执行器，命令链只在清单里维护一份，不在这里复制；
       # npm run check:ci 校验阶段与分组一一对应（缺阶段 / 错位 / 绕过执行器都会 FAIL）。
+      # 阶段 1（gate）经清单执行 check:rules / check:docs / check:version / check:tasks 等静态门禁。
       - name: 阶段 1/7 · 静态门禁（gate）
         run: node scripts/run-verify.mjs --group gate
       - name: 阶段 2/7 · 构建与快照（build）
