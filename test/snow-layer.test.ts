@@ -52,7 +52,7 @@ function hashData(data: Uint16Array): number {
 const idxOf = (lx: number, y: number, lz: number) => (y * CS + lz) * CS + lx;
 
 describe('薄雪层 · 登记与账本', () => {
-  it('id 末位追加为 380，形状 layer，非实心 / 不遮光 / 需支撑，mod 起点顺延到 381', async () => {
+  it('id 末位追加为 380，形状 layer，非实心 / 不遮光 / 需支撑，mod 起点顺延到 389', async () => {
     const reg = makeRegistry();
     const layer = reg.byNameGet('snow_layer');
     expect(layer).toBeDefined();
@@ -66,13 +66,13 @@ describe('薄雪层 · 登记与账本', () => {
     const { buildLightTables } = await import('../src/world/lightColumn');
     const tables = buildLightTables([layer!]);
     expect(tables.opacity[layer!.id]).toBe(0);
-    expect(MOD_BLOCK_ID_START).toBe(388);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 388 + 1);
+    expect(MOD_BLOCK_ID_START).toBe(389);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 389 + 1);
     // 既有最大内置 id 未被挤占
     expect(reg.byNameGet('anvil')?.id).toBe(379);
   });
 
-  it('mod 方块从 388 起分配，不与 snow_layer 家族（380~387）冲突', () => {
+  it('mod 方块从 389 起分配，不与 snow_layer 家族（380~387）及潮涌核心 388 冲突', () => {
     const reg = makeRegistry();
     const mod = reg.register({
       name: 'my_mod:frost_brick',
@@ -87,7 +87,7 @@ describe('薄雪层 · 登记与账本', () => {
       sound: 'stone',
       tiles: { top: 'stone', bottom: 'stone', side: 'stone' },
     });
-    expect(mod.id).toBe(388);
+    expect(mod.id).toBe(389);
   });
 });
 

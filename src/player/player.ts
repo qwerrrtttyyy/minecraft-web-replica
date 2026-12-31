@@ -18,7 +18,9 @@ import { altitudeSprintAllowed, clampPlayerY } from '../world/altitude';
 import { type ArmorStandStore, parseArmorStandItem, raycastArmorStands } from '../world/armorStands';
 import { AIR, type BlockDefinition, type BlockRegistry, needsSupport } from '../world/blocks';
 import type { Botany } from '../world/botany';
+import type { BuffId, Buffs } from '../world/buffs';
 import { COMPOST_VALUES, COMPOSTER_ID, harvestOf as composterHarvest, nextId as composterNext } from '../world/compost';
+import { CONDUIT_RANGE, canPlaceConduitAt } from '../world/conduit';
 import { rollDrops } from '../world/drops';
 import { type FrameItem, type ItemFrameStore, parseFrameItem, raycastItemFrames } from '../world/itemFrames';
 import {
@@ -50,7 +52,7 @@ import { blockXp } from './experience';
 import { FISHING_ROD, FISHING_XP, Fishing } from './fishing';
 import { resolveJump, tickCoyote } from './jumpFeel';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
-import { heldToolId, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
+import { heldToolId, MIN_MINE_TIME, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
 import { arrowDamageAt, arrowSpeedAt, drawScale, settleBowShotDamage } from './rangedRules';
 import { isAxeId, isShieldId, SHIELD_ID, settleShieldBlockDamage } from './shieldRules';
 import { itemDef, MAX_HUNGER, type Stack, type SurvivalState, stackKey } from './survival';
@@ -130,6 +132,15 @@ export class Player implements System, PhysicsBody {
   private armorStandDist = 0;
   /** P6 盔甲架仓库（放置 / 换物 / 转向 / 射线拾取）；未注入时行为不变 */
   armorStands: ArmorStandStore | null = null;
+  /**
+   * P7-2 状态效果容器（潮涌核心等来源授予）；瞬态不入存档。
+   * 时钟用 world.time（逻辑秒），暂停 / 掉帧不影响时长。
+   */
+  buffs: Buffs | null = null;
+  /** 距上次扫描附近潮涌核心的剩余冷却（秒） */
+  private conduitScanCooldown = 0;
+  /** 潮涌核心冒泡粒子的累加器（秒） */
+  private conduitBubbleAcc = 0;
   /**
    * P5-13 踩踏留痕渲染层（短时贴花环形池）；未注入时跳过视觉痕迹，
    * 雪声与雪雾粒子仍照常触发。
@@ -844,7 +855,11 @@ export class Player implements System, PhysicsBody {
       underwater: this.eyeInWater,
       inBubbleColumn: this.inBubbleColumn,
       altitude: this.pos.y,
+      hasBuff: (id: BuffId) => this.buffs?.has(id) ?? false,
     });
+
+    // P7-2 潮涌核心：水下扫描附近核心，续期 haste / waterBreathing
+    this.updateConduitBuffs(dt);
 
     this.updateCamera(dt, hSpeed);
 
@@ -928,7 +943,8 @@ export class Player implements System, PhysicsBody {
   private beginMining(def: BlockDefinition) {
     this.mineToolId = heldToolId(this.selectedStack());
     const r = resolveMining(this.extensions, def, this.mineToolId);
-    this.mineTime = r.time;
+    // P7-2 急迫（潮涌核心）：挖掘耗时减半；下限仍由 MIN_MINE_TIME 守住
+    this.mineTime = this.buffs?.has('haste') ? Math.max(MIN_MINE_TIME, r.time * 0.5) : r.time;
     this.mineHarvest = r.harvest;
   }
 
@@ -1139,6 +1155,8 @@ export class Player implements System, PhysicsBody {
     if (this.tryUseItemFrame()) return;
     // P6 盔甲架：准星已落在架上时，右键优先换物 / 转向（先于面板与放置）
     if (this.tryUseArmorStand()) return;
+    // P7-2 潮涌核心：手持时对水格放入（替代普通放置路径，必须泡在水里）
+    if (this.tryPlaceConduit()) return;
     // 堆肥桶优先：手持可堆肥物投放，或空手收取成熟肥料
     if (this.tryCompost()) return;
     // 喂食：手持繁殖食物对准可繁殖成体；喂错材料静默走原流程
@@ -1760,6 +1778,85 @@ export class Player implements System, PhysicsBody {
       this.dropManager?.spawn('armor_stand', 1, x + 0.5, y + 0.4, z + 0.5, 'armor_stand');
     }
     this.events.emit('armorStand:remove', { x, y, z });
+  }
+
+  // ---------- P7-2 潮涌核心 ----------
+
+  /**
+   * 沿视线找 REACH 内第一格水（被实心方块挡住则返回 null）。
+   * 与钓鱼选点同构，但半径用近战交互距离。
+   */
+  private conduitWaterCell(): { x: number; y: number; z: number } | null {
+    this.eyePosition(this.tmpEye);
+    this.viewDirection(this.tmpDir);
+    for (let d = 0.5; d <= REACH; d += 0.25) {
+      const x = Math.floor(this.tmpEye.x + this.tmpDir.x * d);
+      const y = Math.floor(this.tmpEye.y + this.tmpDir.y * d);
+      const z = Math.floor(this.tmpEye.z + this.tmpDir.z * d);
+      const def = this.registry.get(this.world.getBlock(x, y, z));
+      if (def.liquid) return { x, y, z };
+      if (def.solid) return null;
+    }
+    return null;
+  }
+
+  /** 手持潮涌核心右键：把核心放进视线内的水体（需正下方实心）。必须泡在水里，不能当普通方块放。 */
+  private tryPlaceConduit(): boolean {
+    const stack = this.selectedStack();
+    if (!stack || stack.kind !== 'item' || stack.id !== 'conduit') return false;
+    const cell = this.conduitWaterCell();
+    if (!cell) return false;
+    if (!canPlaceConduitAt(this.world, this.registry, cell.x, cell.y, cell.z)) return false;
+    const def = this.registry.byNameGet('conduit');
+    if (!def) return false;
+    if (this.survival.isSurvival && !this.survival.has(stack, 1)) return false;
+    if (this.survival.isSurvival && !this.survival.consume(stack, 1)) return false;
+    this.world.setBlock(cell.x, cell.y, cell.z, def.id);
+    this.events.emit('block:place', { x: cell.x, y: cell.y, z: cell.z, block: def.id });
+    this.sound.place(def.sound);
+    this.swing();
+    return true;
+  }
+
+  /**
+   * 在玩家周围 CONDUIT_RANGE 球内找最近的潮涌核心；找到则续期 haste / waterBreathing 并冒泡。
+   * 仅在水下扫描（增益服务水下活动），0.5s 节流。
+   */
+  private updateConduitBuffs(dt: number): void {
+    this.conduitScanCooldown -= dt;
+    if (!this.buffs) return;
+    if (this.conduitScanCooldown > 0) return;
+    this.conduitScanCooldown = 0.5;
+    if (!this.inWater && !this.eyeInWater) return;
+
+    const px = Math.floor(this.pos.x);
+    const py = Math.floor(this.pos.y);
+    const pz = Math.floor(this.pos.z);
+    let best: { x: number; y: number; z: number } | null = null;
+    let bestD = CONDUIT_RANGE * CONDUIT_RANGE;
+    const R = CONDUIT_RANGE;
+    for (let dx = -R; dx <= R; dx++) {
+      for (let dy = -R; dy <= R; dy++) {
+        for (let dz = -R; dz <= R; dz++) {
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > bestD) continue;
+          const x = px + dx;
+          const y = py + dy;
+          const z = pz + dz;
+          if (this.registry.get(this.world.getBlock(x, y, z)).name !== 'conduit') continue;
+          best = { x, y, z };
+          bestD = d2;
+        }
+      }
+    }
+    if (!best) return;
+    this.buffs.grant('haste', 2);
+    this.buffs.grant('waterBreathing', 2);
+    this.conduitBubbleAcc += dt;
+    if (this.conduitBubbleAcc >= 0.4) {
+      this.conduitBubbleAcc = 0;
+      this.particles.burst(best.x + 0.5, best.y + 0.9, best.z + 0.5, [0.62, 0.9, 0.86], 3, 0.18, 0.7);
+    }
   }
 
   /** 空手右键蓄能植物：采集花蜜 / 额外作物，植物保留并消耗能量 */

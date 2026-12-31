@@ -54,6 +54,7 @@ import { boxIntersectsBlock } from '../player/physics';
 import { Player } from '../player/player';
 import { MAX_HEALTH, parseKey } from '../player/survival';
 import { ArmorStandStore } from '../world/armorStands';
+import { Buffs } from '../world/buffs';
 import { ItemFrameStore } from '../world/itemFrames';
 import { PaintingStore } from '../world/paintings';
 import type { BaseParts } from './base';
@@ -198,6 +199,8 @@ export function buildEntities(
   player.paintings = paintings;
   player.itemFrames = itemFrames;
   player.armorStands = armorStands;
+  // P7-2 状态效果容器（潮涌核心等来源授予）；时钟用 world.time，瞬态不入存档
+  player.buffs = new Buffs(() => world.time);
   // P5-13：踩踏留痕贴花渲染层（纯表现，不进存档）
   player.snowTracks = new SnowTracks(engine.scene);
   // P5-5：格挡扣盾牌耐久 / 读「横扫之刃」附魔等级，与 core:tools / 附魔台共用状态实例

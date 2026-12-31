@@ -4,6 +4,7 @@ import type { EventService } from '../services/events';
 import { type DamageKind, EXTENSION_POINTS } from '../services/plugins/extensions';
 import { altitudeExhaustionScale } from '../world/altitude';
 import type { BlockRegistry } from '../world/blocks';
+import type { BuffId } from '../world/buffs';
 import { paintingIdOf } from '../world/paintings';
 import { EQUIPMENT } from './equipment';
 import { levelProgressOf, MAX_LEVEL, totalXpForLevel, xpToNextLevel } from './experience';
@@ -202,6 +203,8 @@ export const ITEMS: Record<string, ItemDefinition> = {
   item_frame: { name: 'item_frame', label: '展示框', tile: 'item_frame' },
   /** P6 盔甲架：放在实心块顶面，可右手持物 / 空手转向；生存模式取下必掉回物品 */
   armor_stand: { name: 'armor_stand', label: '盔甲架', tile: 'armor_stand' },
+  /** P7-2 潮涌核心：手持右键水格放入水体（需实心底面），激活后范围增益 */
+  conduit: { name: 'conduit', label: '潮涌核心', tile: 'conduit' },
   ...EQUIP_ITEMS,
 };
 
@@ -253,6 +256,8 @@ export interface SurvivalContext {
   inBubbleColumn?: boolean;
   /** 1.7.0 大陆：脚部海拔；缺省 0，旧测试与插件调用保持原有消耗 */
   altitude?: number;
+  /** P7-2 状态效果查询（潮涌核心等授予）；缺省视为无任何 buff */
+  hasBuff?: (id: BuffId) => boolean;
 }
 
 export class SurvivalState {
@@ -571,12 +576,18 @@ export class SurvivalState {
       this.breath = Math.min(MAX_BREATH, this.breath + dt * 6);
       this.drownAcc = 0;
     } else if (ctx.underwater) {
-      this.breath = Math.max(0, this.breath - dt);
-      if (this.breath <= 0) {
-        this.drownAcc += dt;
-        if (this.drownAcc >= 1) {
-          this.drownAcc = 0;
-          this.damage(2, '溺水', false, 'drown');
+      // P7-2 水下呼吸（潮涌核心）：持续回氧并清空溺水累积
+      if (ctx.hasBuff?.('waterBreathing')) {
+        this.breath = Math.min(MAX_BREATH, this.breath + dt * 8);
+        this.drownAcc = 0;
+      } else {
+        this.breath = Math.max(0, this.breath - dt);
+        if (this.breath <= 0) {
+          this.drownAcc += dt;
+          if (this.drownAcc >= 1) {
+            this.drownAcc = 0;
+            this.damage(2, '溺水', false, 'drown');
+          }
         }
       }
     } else {
