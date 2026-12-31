@@ -119,13 +119,23 @@
  * §3 创建世界页
  * ============================================================================ */
 
-/* 吸底栏：摘要与主行动一起钉在面板底部，滚动时始终可见 */
+/*
+ * 吸底栏：摘要与主行动一起钉在面板底部，滚动时始终可见。
+ *
+ * 负 margin 用来把吸底栏贴到面板边缘，所以面板左右内边距必须是单一真源：
+ * 写死 -22px 会在窄屏（面板内边距只有 16px）反被面板更宽——实测左右各溢出 3px。
+ */
+.create-panel {
+  --create-panel-pad: 22px;
+  padding-left: var(--create-panel-pad);
+  padding-right: var(--create-panel-pad);
+}
 .create-footer {
   position: sticky;
   bottom: 0;
   z-index: 1;
-  margin: 18px -22px -22px;
-  padding: 12px 22px 16px;
+  margin: 18px calc(-1 * var(--create-panel-pad)) calc(-1 * var(--create-panel-pad));
+  padding: 12px var(--create-panel-pad) 16px;
   background: #16161a;
   border-top: 2px solid #3a3a42;
 }
@@ -253,8 +263,35 @@
   .loading-tip {
     font-size: 11px;
   }
+  /* 窄屏面板内边距更小，吸底栏的负 margin 跟着走 */
+  .create-panel {
+    --create-panel-pad: 16px;
+  }
+  /*
+   * 窄屏下吸底栏原本占掉四成视口（摘要五格竖排 + 两个行动竖排，实测 351px / 844px），
+   * 表单几乎看不到。这里把摘要压成行内「标签 值」并让两个行动并排，
+   * 吸底栏高度降到约 140px。
+   */
   .create-summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 12px;
+  }
+  .create-summary-item {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 5px;
+  }
+  .create-summary-value {
+    font-size: 12px;
+  }
+  .create-actions {
+    flex-direction: row;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .create-actions .mc-btn-big {
+    flex: 1 1 auto;
   }
   .title-field-label {
     font-size: 10.5px;

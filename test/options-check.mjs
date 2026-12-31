@@ -825,6 +825,44 @@ try {
   await gotoTitle(mob);
   // N1：竖屏粗指针下旋转引导遮罩会拦截真实触摸，先按玩家路径点「仍要游玩」
   await mob.evaluate(() => document.querySelector('#rotate-gate .rotate-gate-play')?.click());
+
+  // N0：创建世界页的吸底栏（摘要 + 主行动）在窄屏
+  // - 不能溢出面板边缘：负 margin 写死 -22px 时，窄屏面板内边距只有 16px，
+  //   吸底栏会左右各溢出 3px；
+  // - 高度必须受控：原本摘要竖排五格 + 两个行动竖排，吸底栏占掉四成视口，
+  //   表单几乎看不到。
+  await clickText(mob, '.title-buttons .mc-btn', '创建新的世界');
+  await mob.waitForFunction(
+    () => {
+      const el = document.querySelector('.create-screen');
+      return !!el && getComputedStyle(el).display !== 'none';
+    },
+    { timeout: 20000 },
+  );
+  await sleep(500);
+  const mobCreate = await mob.evaluate(() => {
+    const panel = document.querySelector('.create-panel');
+    const footer = document.querySelector('.create-footer');
+    if (!panel || !footer) return null;
+    return {
+      // 用 offsetWidth / clientWidth / offsetHeight 这些「布局尺寸」，
+      // 不用 getBoundingClientRect：后者会把入场动画的 scale(0.97) 算进去，
+      // 低帧率环境下 44px 的命中区会被量成 42.7px，断言变成 flaky。
+      footerW: footer.offsetWidth,
+      panelInnerW: panel.clientWidth,
+      footerH: footer.offsetHeight,
+    };
+  });
+  ok(
+    '移动端创建页吸底栏与面板内容区等宽（不溢出面板边缘）',
+    !!mobCreate && Math.abs(mobCreate.footerW - mobCreate.panelInnerW) <= 1,
+    `footerW=${mobCreate?.footerW} panelInnerW=${mobCreate?.panelInnerW}`,
+  );
+  ok('移动端创建页吸底栏高度受控（≤260px）', !!mobCreate && mobCreate.footerH <= 260, `footerH=${mobCreate?.footerH}`);
+  await mob.screenshot({ path: path.join(OUT, 'options-mobile-create.png') });
+  await clickText(mob, '.create-actions .mc-btn', '返回');
+  await sleep(900);
+
   await clickText(mob, '.title-links .link-btn', '设置');
   await sleep(400);
   const mobUi = await mob.evaluate(() => {
@@ -865,6 +903,21 @@ try {
     '移动端触控目标达标（按钮≥44 / 滑杆≥36）',
     mobUi.btnH >= 44 && mobUi.sliderH >= 36,
     `btn=${mobUi.btnH} slider=${mobUi.sliderH}`,
+  );
+
+  // 分类标签（全部 / 常用 / 玩法 / 实验 / 开发者）是设置页唯一的分类入口，
+  // 原本只有 29px 高，手指点不准。
+  const mobTabs = await mob.evaluate(() => {
+    const tabs = [...document.querySelectorAll('.options-panel .opt-tab')];
+    return {
+      count: tabs.length,
+      minH: tabs.length ? Math.min(...tabs.map((t) => t.offsetHeight)) : 0,
+    };
+  });
+  ok(
+    '移动端设置页分类标签触控目标达标（≥44）',
+    mobTabs.count > 0 && mobTabs.minH >= 44,
+    `tabs=${mobTabs.count} minH=${mobTabs.minH}`,
   );
 
   // 移动端滚动到底部能点到「完成」
