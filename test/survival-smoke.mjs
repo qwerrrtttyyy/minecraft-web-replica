@@ -221,7 +221,7 @@ try {
           probe = { gen, mesh, dirty };
           lastChangeAt = performance.now();
         } else if (performance.now() - lastChangeAt > STALL_MS) {
-          return { gen, mesh, dirty, converged: false, stalled: true };
+          return { gen, mesh, dirty, converged: false, stalled: true, diag: mc.chunks.dirtyDiagnostics?.() };
         }
         await new Promise((r) => setTimeout(r, 200));
       }
@@ -231,12 +231,13 @@ try {
         dirty: mc.world.dirty.size,
         converged: false,
         stalled: false,
+        diag: mc.chunks.dirtyDiagnostics?.(),
       };
     });
     ok(
       '流式加载：生成的区块都有网格且队列收敛',
       q.converged && q.gen > 0,
-      `gen=${q.gen} mesh=${q.mesh} dirty=${q.dirty}${q.stalled ? ' 卡死（45s 无任何推进）' : ''}`,
+      `gen=${q.gen} mesh=${q.mesh} dirty=${q.dirty}${q.stalled ? ' 卡死（45s 无任何推进）' : ''}${q.diag ? ` diag=${JSON.stringify(q.diag)}` : ''}`,
     );
 
     const terra = await uiPage.evaluate(() => {
