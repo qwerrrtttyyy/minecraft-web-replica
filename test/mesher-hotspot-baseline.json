@@ -5,16 +5,16 @@
   "warmupRounds": 8,
   "greedy": true,
   "mergeEmissive": true,
-  "hash": "f308f71066103b3da35911d12749cbefc2c1503804d57f8369c863338f752455",
-  "msPerChunk": 0.7365580739583334,
+  "hash": "8cab60c7992645f4afe03d399ac01a0807768c0ba37facefe25091c3bdc5411e",
+  "msPerChunk": 0.518,
   "optimized": {
-    "msPerChunk": 0.7365580739583334,
+    "msPerChunk": 0.518,
     "speedupMultiplier": 6.95,
-    "hash": "f308f71066103b3da35911d12749cbefc2c1503804d57f8369c863338f752455",
+    "hash": "8cab60c7992645f4afe03d399ac01a0807768c0ba37facefe25091c3bdc5411e",
     "hashUnchanged": true,
     "targetMsPerChunk": 95.04,
     "targetMet": true,
-    "note": "B.1+B.2（FACE_GEOMS 预存法线 / isKnown 提升 / blockAt 标量化 / 合并 quad 向量标量）；B.3 合并两次扫描未实施（会改变特殊方块发射顺序，破坏逐字节一致；目标已超额达成）"
+    "note": "B.1+B.2（FACE_GEOMS 预存法线 / isKnown 提升 / blockAt 标量化 / 合并 quad 向量标量）；B.3 合并两次扫描未实施（会改变特殊方块发射顺序，破坏逐字节一致；目标已超额达成）。P4-G 薄雪层后重录：结构量 opaque 134812→137140；本字段仅作同机代理指标，实测受并发负载影响在 0.5~1.1 ms/段间波动"
   },
   "toVerify": {
     "p95Ms": 33,

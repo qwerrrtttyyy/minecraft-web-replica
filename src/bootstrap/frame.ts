@@ -61,9 +61,12 @@ export function registerFrameSystems(deps: FrameDeps): void {
     wind,
     atmosphere,
     botany,
+    snowMelt,
     flowerParticles,
     leafParticles,
     paintingRenderer,
+    itemFrameRenderer,
+    armorStandRenderer,
     geoQueue,
     geoDamageAcc,
     applyGeoWrite,
@@ -339,12 +342,40 @@ export function registerFrameSystems(deps: FrameDeps): void {
     },
   });
   scheduler.add({
+    name: 'snowMelt',
+    phase: 'simulate',
+    priority: 6,
+    update: (dt) => {
+      // 暂停 / 死亡 / 加载时不推进薄雪融化；联机访客由宿主同步结果
+      if (session.mode !== 'playing') return;
+      if (worldSimulationPolicy.simulateWorldSystems) snowMelt.update(dt, player.pos);
+    },
+  });
+  scheduler.add({
     name: 'paintings',
     phase: 'simulate',
     priority: 4,
     update: (dt) => {
       // 事件驱动：没有画 / 没有变化时内部只做一次整数比较
       paintingRenderer.update(dt);
+    },
+  });
+  scheduler.add({
+    name: 'itemFrames',
+    phase: 'simulate',
+    priority: 4,
+    update: (dt) => {
+      // P6 展示框：与画同口径的事件驱动更新
+      itemFrameRenderer.update(dt);
+    },
+  });
+  scheduler.add({
+    name: 'armorStands',
+    phase: 'simulate',
+    priority: 4,
+    update: (dt) => {
+      // P6 盔甲架：revision 事件驱动，静止时只有一次整数比较
+      armorStandRenderer.update(dt);
     },
   });
   scheduler.add({

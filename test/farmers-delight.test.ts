@@ -68,10 +68,10 @@ describe('农夫乐事 · 方块与 id 账本', () => {
       'cutting_board',
     ].map((name) => reg.byNameGet(name)?.id);
     expect(ids).toEqual(Array.from({ length: 16 }, (_, i) => 333 + i));
-    expect(MOD_BLOCK_ID_START).toBe(380);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65156);
-    expect(reg.all().length).toBe(343);
-    expect(Math.max(...reg.all().map((b) => b.id))).toBe(379);
+    expect(MOD_BLOCK_ID_START).toBe(388);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65148);
+    expect(reg.all().length).toBe(344);
+    expect(Math.max(...reg.all().map((b) => b.id))).toBe(380);
   });
 
   it('作物是十字面且不可碰撞，厨房三件套是立方体', () => {
@@ -663,8 +663,8 @@ describe('农夫乐事 · 图集', () => {
       }
       expect(nonZero, `tile ${name} 像素为空`).toBeGreaterThan(20);
     }
-    // 独立实例化的图集只含内置 painter：502 + P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 + P4-F 草侧 overlay 1 = 509
-    // （另 36 张来自插件启动时 registerTile，合计 545 由 scripts/mod-schema.mjs 基线门禁单独守卫）
-    expect(atlas.tileCount).toBe(509);
+    // 独立实例化的图集只含内置 painter：502 + P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 + P4-F 草侧 overlay 1 = 509；P4-G 薄雪层 +1 = 510；
+    // P6 展示框 +1、盔甲架 +1 = 512（另 36 张来自插件启动时 registerTile，合计 548 由 scripts/mod-schema.mjs 基线门禁单独守卫）
+    expect(atlas.tileCount).toBe(512);
   });
 });

@@ -236,6 +236,7 @@ export class AIService {
       hazard: sensors.hazard,
       daylight: this.frameCtx.daylight,
       nearbyCount: sensors.nearby.length,
+      baby: comp.entity.baby === true,
     });
     const current = this.goals.get(comp.entity.id) ?? null;
     const goal = selectGoal(scored, current);

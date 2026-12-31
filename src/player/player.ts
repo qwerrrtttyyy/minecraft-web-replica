@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { SoundEngine } from '../audio/sound';
-import { COMBAT, RANGED } from '../core/tuning';
+import { COMBAT, FEEL, RANGED, SNOW_LAYER } from '../core/tuning';
 import { type BlockId, clamp, lerp, mulberry32, SEA_LEVEL, type System, WORLD_HEIGHT } from '../core/types';
 import { hashText } from '../core/village';
 import { BALL } from '../entity/basketball';
@@ -10,14 +10,17 @@ import type { Entity, EntityManager } from '../entity/entity';
 import { PlayerModel } from '../entity/models';
 import type { TextureAtlas } from '../gfx/atlas';
 import type { Particles } from '../gfx/particles';
+import type { SnowTracks } from '../gfx/snowTracks';
 import type { Input } from '../input/input';
 import type { EventService } from '../services/events';
 import type { ExtensionRegistry } from '../services/plugins/extensions';
 import { altitudeSprintAllowed, clampPlayerY } from '../world/altitude';
+import { type ArmorStandStore, parseArmorStandItem, raycastArmorStands } from '../world/armorStands';
 import { AIR, type BlockDefinition, type BlockRegistry, needsSupport } from '../world/blocks';
 import type { Botany } from '../world/botany';
 import { COMPOST_VALUES, COMPOSTER_ID, harvestOf as composterHarvest, nextId as composterNext } from '../world/compost';
 import { rollDrops } from '../world/drops';
+import { type FrameItem, type ItemFrameStore, parseFrameItem, raycastItemFrames } from '../world/itemFrames';
 import {
   type PaintingFace,
   type PaintingStore,
@@ -25,6 +28,8 @@ import {
   paintingItemName,
   raycastPaintings,
 } from '../world/paintings';
+import { isSnowLayerId, nextSnowLevelId, prevSnowLevelId, SNOW_LAYER_BASE_ID, snowLevelOf } from '../world/snowLayer';
+import { trampleSnowAt } from '../world/snowTrample';
 import type { RayHit, World } from '../world/world';
 import { BED_BLOCK } from './bedRules';
 import { BlockGuard } from './blockRules';
@@ -43,11 +48,12 @@ import { equipmentDef } from './equipment';
 import type { EquipmentState } from './equipmentState';
 import { blockXp } from './experience';
 import { FISHING_ROD, FISHING_XP, Fishing } from './fishing';
+import { resolveJump, tickCoyote } from './jumpFeel';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
 import { heldToolId, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
-import { arrowDamageAt, arrowSpeedAt, drawScale } from './rangedRules';
-import { isAxeId, isShieldId, SHIELD_BLOCK_COST, SHIELD_ID } from './shieldRules';
-import { itemDef, MAX_HUNGER, type Stack, type SurvivalState } from './survival';
+import { arrowDamageAt, arrowSpeedAt, drawScale, settleBowShotDamage } from './rangedRules';
+import { isAxeId, isShieldId, SHIELD_ID, settleShieldBlockDamage } from './shieldRules';
+import { itemDef, MAX_HUNGER, type Stack, type SurvivalState, stackKey } from './survival';
 import { isStuck, resolvePenetration, type SolidPredicate } from './unstuck';
 
 /** 快捷栏一格：方块或物品（生存模式会带数量） */
@@ -74,6 +80,11 @@ const ENTITY_REACH = 4.2;
 /** 屏震：幅度上限 + 时长，连击不叠加（见 shake） */
 const SHAKE_MAX = 0.24;
 const SHAKE_TIME = 0.32;
+/** 起跳反馈尘土 / 落地尘土的基色（纯表现，随粒子池确定性散布） */
+const DUST_COLOR: [number, number, number] = [0.66, 0.58, 0.45];
+/** 落地相机下沉（格）：按落地冲击缩放、上限克制；仅 viewBob 开启时生效 */
+const LAND_DIP_MAX = 0.05;
+const LAND_DIP_SCALE = 0.004;
 
 /**
  * 玩家控制器：物理、第一/第三人称相机、挖掘/放置/进食/攻击、手持物品动画。
@@ -105,9 +116,25 @@ export class Player implements System, PhysicsBody {
   paintingTarget: number | null = null;
   /** 上一帧准星到画的距离（与实体目标比较先后） */
   private paintingDist = 0;
-  /** 上一帧准星到画的距离（与实体目标比较先后） */
+  /** 准星下的展示框键（比它身后的方块更近时才有值）；展示框仓库由组装根注入 */
+  itemFrameTarget: string | null = null;
+  /** 上一帧准星到展示框的距离（与实体目标比较先后） */
+  private itemFrameDist = 0;
   /** 画仓库（挂墙 / 取下 / 射线拾取）；未注入时与无画的世界完全一致 */
   paintings: PaintingStore | null = null;
+  /** P6 展示框仓库（挂墙 / 换物 / 旋转 / 射线拾取）；未注入时行为不变 */
+  itemFrames: ItemFrameStore | null = null;
+  /** 准星下的盔甲架键（比它身后的方块更近时才有值）；盔甲架仓库由组装根注入 */
+  armorStandTarget: string | null = null;
+  /** 上一帧准星到盔甲架的距离（与实体目标比较先后） */
+  private armorStandDist = 0;
+  /** P6 盔甲架仓库（放置 / 换物 / 转向 / 射线拾取）；未注入时行为不变 */
+  armorStands: ArmorStandStore | null = null;
+  /**
+   * P5-13 踩踏留痕渲染层（短时贴花环形池）；未注入时跳过视觉痕迹，
+   * 雪声与雪雾粒子仍照常触发。
+   */
+  snowTracks: SnowTracks | null = null;
   /**
    * 联机访客注入（v6）：返回准星下的**远端**目标（生物 netId + 位置）。
    * 命中时本地不做伤害结算，改为经 `onRemoteAttack` 上报宿主仲裁。
@@ -174,6 +201,15 @@ export class Player implements System, PhysicsBody {
   private wasGround = false;
   private shakeAmp = 0;
   private shakeT = 0;
+  /** 土狼时间剩余（秒）：着地回满、离地衰减，起跳成功清零 */
+  private coyote = 0;
+  /** 落地相机下沉（格），viewBob 关闭时不生效 */
+  private landDip = 0;
+  /** 纯表现随机源（气泡柱 / 屏震）：mulberry32 固定流，不用 Math.random */
+  private fxRng = mulberry32(0x5eed00d1);
+  private fxRand(): number {
+    return this.fxRng();
+  }
   private moveEmitAcc = 0;
   private lastEmitX = 0;
   private lastEmitY = 0;
@@ -190,7 +226,7 @@ export class Player implements System, PhysicsBody {
   readonly guard = new BlockGuard();
   /** P5-5：手持耐久状态（与 core:tools / 铁砧共用同一实例），格挡消耗用；未注入时跳过扣耐久 */
   equipment: EquipmentState | null = null;
-  /** P5-5：附魔状态（与附魔台 / 铁砧共用），读「横扫之刃」等级 */
+  /** 附魔状态（与附魔台 / 铁砧共用）：读「横扫之刃」/「力量」等级 */
   enchanting: EnchantState | null = null;
   private fishingSeq = 0;
   private fishingPoint: { x: number; y: number; z: number } | null = null;
@@ -505,6 +541,9 @@ export class Player implements System, PhysicsBody {
     this.inBubbleColumn = feetDef.name === 'bubble_column' || eyeDef.name === 'bubble_column';
     // 入水即视为安全落地：否则高台跳水后游上岸，旧 fallVy 会在岸边结算伤害
     if (this.inWater) this.fallVy = 0;
+    // 飞行 / 水（含气泡柱、水草格）不是可站立面：清空提前跳跃缓冲，
+    // 避免跨状态把入水前的按键带进上岸后的第一次起跳
+    if ((this.fly || this.inWater) && jumpBuffered) input.consumeJumpBuffer();
 
     // 期望方向
     const s = Math.sin(this.yaw);
@@ -538,7 +577,7 @@ export class Player implements System, PhysicsBody {
         this.vel.y += 16 * dt;
         this.vel.y = Math.min(this.vel.y, 4.2);
         // 气泡反馈：随上升流散出细小气泡
-        if (Math.random() < dt * 14) {
+        if (this.fxRand() < dt * 14) {
           this.particles.burst(this.pos.x, this.pos.y + 0.6, this.pos.z, [0.72, 0.87, 1], 2, 0.22, 1.2, 0.7);
         }
       }
@@ -547,28 +586,42 @@ export class Player implements System, PhysicsBody {
     } else {
       this.vel.y -= GRAVITY * dt;
       this.vel.y = Math.max(this.vel.y, -46);
-      if (jumpBuffered && this.onGround) {
+      // 起跳许可（P5-11）：地面或土狼窗口内、输入有效才起跳；
+      // 飞行 / 水（含气泡柱、水草格）由 suspended 排除。不改变 JUMP_VEL 数值。
+      const resolved = resolveJump({
+        onGround: this.onGround,
+        coyote: this.coyote,
+        jumpSampled: jumpBuffered,
+        suspended: this.fly || this.inWater,
+      });
+      if (resolved.jump) {
         this.vel.y = JUMP_VEL;
         this.onGround = false;
+        this.coyote = resolved.coyote;
         input.consumeJumpBuffer();
         this.survival.exhaust(0.12);
+        this.jumpFeedback();
       }
     }
 
     this.wasGround = this.onGround;
     const res = moveBody(this.world, this, dt);
+    this.coyote = tickCoyote(this.onGround, this.coyote, dt, FEEL.coyoteSeconds);
     if (this.pos.y > WORLD_HEIGHT) {
       this.pos.y = clampPlayerY(this.pos.y);
       this.vel.y = Math.min(0, this.vel.y);
       this.fallVy = 0;
     }
 
-    // 摔落伤害
+    // 摔落伤害与落地反馈
+    const impact = this.fallVy;
     if (this.onGround && !this.wasGround) {
       // 约 3 格起算：v = sqrt(2 * 27 * 3) ≈ 12.7，避免 2 格小跳也掉血
-      if (!this.inWater && this.fallVy > 12.7) {
-        this.survival.damage((this.fallVy - 12) * 0.75, '摔落', true, 'fall');
+      if (!this.inWater && impact > 12.7) {
+        this.survival.damage((impact - 12) * 0.75, '摔落', true, 'fall');
       }
+      // 水 / 飞行中落地无尘土与镜头缓冲（游泳上岸由水声通道负责）
+      if (!this.inWater && !this.fly) this.landFeedback(impact);
       this.fallVy = 0;
     } else if (!this.onGround && this.vel.y < 0) {
       this.fallVy = Math.max(this.fallVy, -this.vel.y);
@@ -595,13 +648,21 @@ export class Player implements System, PhysicsBody {
       this.stepAcc += hSpeed * dt;
       if (this.stepAcc > 2.3) {
         this.stepAcc = 0;
-        const under = this.registry.get(
-          this.world.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y - 0.05), Math.floor(this.pos.z)),
+        const underId = this.world.getBlock(
+          Math.floor(this.pos.x),
+          Math.floor(this.pos.y - 0.05),
+          Math.floor(this.pos.z),
         );
+        const under = this.registry.get(underId);
         this.sound.step(under.sound);
+        // P5-13：踩踏雪面 —— 雪声增益 + 确定性雪雾 + 短时脚印贴花
+        if (isSnowLayerId(underId)) {
+          this.snowStepFeedback(underId, Math.floor(this.pos.y - 0.05));
+        }
       }
     }
-    if (res.landed) this.sound.step('dirt', 0.5);
+    // 硬着陆（速度 < -8）保留既有通道，增益随冲击增强；轻着陆只出尘土
+    if (res.landed) this.sound.step('dirt', clamp(0.35 + impact * 0.03, 0.35, 0.8));
 
     // 准星目标
     this.eyePosition(this.tmpEye);
@@ -621,7 +682,55 @@ export class Player implements System, PhysicsBody {
         )
       : null;
     this.paintingDist = pHit ? pHit.dist : 0;
-    this.paintingTarget = pHit && (!this.target || pHit.dist <= this.target.dist) ? pHit.id : null;
+    // P6 展示框与画共用「墙前空气格」射线口径，谁近谁优先
+    const fHit = this.itemFrames
+      ? raycastItemFrames(
+          this.itemFrames,
+          this.tmpEye.x,
+          this.tmpEye.y,
+          this.tmpEye.z,
+          this.tmpDir.x,
+          this.tmpDir.y,
+          this.tmpDir.z,
+          REACH,
+        )
+      : null;
+    this.itemFrameDist = fHit ? fHit.dist : 0;
+    // P6 盔甲架站在地面，与墙饰一起参与「谁近谁优先」的比较
+    const sHit = this.armorStands
+      ? raycastArmorStands(
+          this.armorStands,
+          this.tmpEye.x,
+          this.tmpEye.y,
+          this.tmpEye.z,
+          this.tmpDir.x,
+          this.tmpDir.y,
+          this.tmpDir.z,
+          REACH,
+        )
+      : null;
+    this.armorStandDist = sHit ? sHit.dist : 0;
+    this.paintingTarget =
+      pHit &&
+      (!this.target || pHit.dist <= this.target.dist) &&
+      (!fHit || pHit.dist <= fHit.dist) &&
+      (!sHit || pHit.dist <= sHit.dist)
+        ? pHit.id
+        : null;
+    this.itemFrameTarget =
+      fHit &&
+      (!this.target || fHit.dist <= this.target.dist) &&
+      (!pHit || fHit.dist <= pHit.dist) &&
+      (!sHit || fHit.dist <= sHit.dist)
+        ? fHit.key
+        : null;
+    this.armorStandTarget =
+      sHit &&
+      (!this.target || sHit.dist <= this.target.dist) &&
+      (!pHit || sHit.dist <= pHit.dist) &&
+      (!fHit || sHit.dist <= fHit.dist)
+        ? sHit.key
+        : null;
     const eHit = this.entities.raycast(this.tmpEye, this.tmpDir, ENTITY_REACH);
     const blockDist = this.target ? this.target.dist : 999;
     this.entityTarget = eHit && eHit.dist < Math.min(blockDist, ENTITY_REACH) ? eHit : null;
@@ -642,6 +751,28 @@ export class Player implements System, PhysicsBody {
       this.swing();
       this.attackTimer = 0;
       this.onRemoteAttack?.(remoteTarget);
+    } else if (
+      input.breaking &&
+      this.itemFrameTarget !== null &&
+      (!this.entityTarget || this.itemFrameDist < this.entityTarget.dist)
+    ) {
+      // P6 展示框挡在墙前面：左键先取框内物 / 取空框，不走挖掘计时
+      this.resetMining();
+      if (this.breakTimer <= 0) {
+        this.breakTimer = 0.24;
+        this.hitItemFrame();
+      }
+    } else if (
+      input.breaking &&
+      this.armorStandTarget !== null &&
+      (!this.entityTarget || this.armorStandDist < this.entityTarget.dist)
+    ) {
+      // P6 盔甲架挡在前面：左键先取架上物 / 取空架，不走挖掘计时
+      this.resetMining();
+      if (this.breakTimer <= 0) {
+        this.breakTimer = 0.24;
+        this.hitArmorStand();
+      }
     } else if (
       input.breaking &&
       this.paintingTarget !== null &&
@@ -732,6 +863,8 @@ export class Player implements System, PhysicsBody {
         this.events.emit('player:move', { position: { x: this.pos.x, y: this.pos.y, z: this.pos.z } });
       }
     }
+    // P5-13：贴花老化（纯表现，不进存档）
+    this.snowTracks?.update(dt);
   }
 
   // ---------- 挖掘 ----------
@@ -840,6 +973,44 @@ export class Player implements System, PhysicsBody {
       }
     }
 
+    // P6 触屏轻点：准星下的展示框先取物 / 取空框（与左键同口径）
+    if (this.itemFrames) {
+      const fHit = raycastItemFrames(
+        this.itemFrames,
+        this.tmpEye.x,
+        this.tmpEye.y,
+        this.tmpEye.z,
+        this.tmpDir.x,
+        this.tmpDir.y,
+        this.tmpDir.z,
+        REACH,
+      );
+      if (fHit && (!blockHit || fHit.dist <= blockHit.dist)) {
+        this.itemFrameTarget = fHit.key;
+        this.hitItemFrame();
+        return;
+      }
+    }
+
+    // P6 触屏轻点：准星下的盔甲架先取物 / 取空架（与左键同口径）
+    if (this.armorStands) {
+      const sHit = raycastArmorStands(
+        this.armorStands,
+        this.tmpEye.x,
+        this.tmpEye.y,
+        this.tmpEye.z,
+        this.tmpDir.x,
+        this.tmpDir.y,
+        this.tmpDir.z,
+        REACH,
+      );
+      if (sHit && (!blockHit || sHit.dist <= blockHit.dist)) {
+        this.armorStandTarget = sHit.key;
+        this.hitArmorStand();
+        return;
+      }
+    }
+
     if (!this.survival.isSurvival) {
       this.breakBlock();
       return;
@@ -897,6 +1068,21 @@ export class Player implements System, PhysicsBody {
       this.igniteTnt(hit.x, hit.y, hit.z);
       return;
     }
+    // P5-13：雪层层级 >1 时破坏只削掉最上层，并掉 1 个基础薄雪（按层回收雪量）。
+    // 1 层走下方通用破坏路径（直接清空 + 原掉落表）。
+    if (isSnowLayerId(def.id) && snowLevelOf(def.id) > 1) {
+      const level = snowLevelOf(def.id);
+      this.swing();
+      this.world.setBlock(hit.x, hit.y, hit.z, prevSnowLevelId(def.id));
+      this.events.emit('block:break', { x: hit.x, y: hit.y, z: hit.z, block: def.id });
+      const color = this.atlas.avgColor(def.tiles.side);
+      this.particles.burst(hit.x + 0.5, hit.y + level * SNOW_LAYER.heightStep * 0.5, hit.z + 0.5, color, 12, 0.35, 2.4);
+      this.sound.dig(def.sound, def.hardness);
+      if (this.mineHarvest) {
+        this.collectDrops({ ...def, drops: [{ name: 'snow_layer', count: 1 }] }, hit.x, hit.y, hit.z);
+      }
+      return;
+    }
     // 破坏前结算蓄能产物（花蜜 / 额外种子 / 浆果）
     const bonus = this.botany?.harvest(hit.x, hit.y, hit.z, 'break') ?? null;
     this.world.setBlock(hit.x, hit.y, hit.z, AIR);
@@ -949,6 +1135,10 @@ export class Player implements System, PhysicsBody {
 
   /** 右键 / 放置键：手持方块则放置，种子 / 浆果则种植，空手则采集蓄能植物 */
   useSelected() {
+    // P6 展示框：准星已落在框上时，右键优先换物 / 旋转（先于面板与放置）
+    if (this.tryUseItemFrame()) return;
+    // P6 盔甲架：准星已落在架上时，右键优先换物 / 转向（先于面板与放置）
+    if (this.tryUseArmorStand()) return;
     // 堆肥桶优先：手持可堆肥物投放，或空手收取成熟肥料
     if (this.tryCompost()) return;
     // 喂食：手持繁殖食物对准可繁殖成体；喂错材料静默走原流程
@@ -966,6 +1156,10 @@ export class Player implements System, PhysicsBody {
     if (this.tryAnvil()) return;
     // 手持画右键墙面：挂画
     if (this.tryHangPainting()) return;
+    // P6 手持展示框右键竖直墙面：挂框
+    if (this.tryPlaceItemFrame()) return;
+    // P6 手持盔甲架右实心块顶面：落地为架
+    if (this.tryPlaceArmorStand()) return;
     const stack = this.selectedStack();
     // 钓鱼竿的抛竿 / 收竿由按下边沿驱动（见 fishingPress），这里不重复处理
     if (stack && stack.kind === 'item' && stack.id === FISHING_ROD) return;
@@ -1150,7 +1344,15 @@ export class Player implements System, PhysicsBody {
     this.bowTimer = RANGED.bowCooldown;
     this.eyePosition(this.tmpEye);
     this.viewDirection(this.tmpDir);
-    this.arrowManager.shoot(this.tmpEye, this.tmpDir, arrowDamageAt(scale), { speed: arrowSpeedAt(scale) });
+    // P5-8：「力量」按弓的附魔等级乘算（effectTierOf 统一口径；未注入附魔状态 = 无附魔）
+    const power = this.enchanting ? effectTierOf(this.enchanting, 'i:bow', 'power') : 0;
+    this.arrowManager.shoot(this.tmpEye, this.tmpDir, arrowDamageAt(scale, power), { speed: arrowSpeedAt(scale) });
+    // P5-12a：发射一箭扣 1 点弓耐久（wiki 口径）；耗尽复用 equipment:broken 破损路径。
+    // 耐久在松开扳机时结算，与「力量」命中解耦（伤害随箭矢落地才结算）。
+    if (this.equipment && settleBowShotDamage(this.equipment, this.enchanting, this.world.generator.seed)) {
+      // 与自然损坏同路径：生存移除快捷栏同 id 栈；创造 consume 恒 true 不删物（无限弓）
+      this.survival.consume({ kind: 'item', id: 'bow' }, 1);
+    }
     this.swing();
     this.sound.click(880);
     this.survival.exhaust(RANGED.bowExhaust);
@@ -1338,6 +1540,228 @@ export class Player implements System, PhysicsBody {
     this.events.emit('painting:remove', { id, x, y, z });
   }
 
+  // ---------- P6 展示框 ----------
+
+  /** 框内物品键 → 掉落物名（方块走注册名，物品走 `item:` 前缀，与箱子 / 熔炉同口径） */
+  private frameDropName(item: FrameItem): string {
+    return item.kind === 'block' ? this.registry.get(item.id as number).name : `item:${item.id}`;
+  }
+
+  private spawnFrameItem(item: FrameItem, x: number, y: number, z: number): void {
+    if (!this.survival.isSurvival) return;
+    this.dropManager?.spawn(this.frameDropName(item), 1, x + 0.5, y + 0.2, z + 0.5, 'item_frame');
+  }
+
+  /**
+   * 手持展示框右键竖直墙面 → 在墙前空气格挂出空框。
+   * 校验：命中面是侧面、支撑方块实心、目标格非实心、该格无画（同格会与画框 z-fighting）、
+   * 该朝向没有别的框。与挂画同口径：扣物品失败必须回滚。
+   */
+  private tryPlaceItemFrame(): boolean {
+    const stack = this.selectedStack();
+    if (!stack || stack.kind !== 'item' || stack.id !== 'item_frame' || !this.itemFrames) return false;
+    const hit = this.target;
+    if (!hit || hit.ny !== 0 || !this.registry.isSolid(hit.block)) return false;
+    const x = hit.x + hit.nx;
+    const y = hit.y + hit.ny;
+    const z = hit.z + hit.nz;
+    if (y < 1 || y >= WORLD_HEIGHT) return false;
+    if (this.registry.get(this.world.getBlock(x, y, z)).solid) return false;
+    const face: PaintingFace | null =
+      hit.nx === 1 ? 0 : hit.nx === -1 ? 1 : hit.nz === 1 ? 2 : hit.nz === -1 ? 3 : null;
+    if (face === null) return false;
+    if (this.itemFrames.at(x, y, z, face)) return false;
+    if (this.paintings?.at(x, y, z, face)) return false;
+    if (this.survival.isSurvival && !this.survival.has(stack, 1)) return false;
+    const frame = this.itemFrames.place(x, y, z, face);
+    if (!frame) return false;
+    if (!this.survival.consume(stack, 1)) {
+      this.itemFrames.remove(frame.key); // 扣物品失败必须回滚，不能白挂
+      return false;
+    }
+    this.sound.place('wood');
+    this.swing();
+    this.events.emit('itemFrame:place', { x, y, z, face });
+    return true;
+  }
+
+  /**
+   * 右键准星下的展示框：
+   * - 手持其他物品 → 放入 / 替换（生存消耗 1，旧物掉出）；
+   * - 空手或手持展示框 → 旋转一级（45°，0..7 循环）。
+   */
+  private tryUseItemFrame(): boolean {
+    if (!this.itemFrames || this.itemFrameTarget === null) return false;
+    const key = this.itemFrameTarget;
+    const frame = this.itemFrames.get(key);
+    if (!frame) return false;
+    const stack = this.selectedStack();
+    if (stack && !(stack.kind === 'item' && stack.id === 'item_frame')) {
+      const nextKey = stackKey(stack);
+      if (frame.item === nextKey) return false;
+      if (this.survival.isSurvival && !this.survival.has(stack, 1)) return false;
+      const prev = this.itemFrames.setItem(key, nextKey);
+      if (this.survival.isSurvival && !this.survival.consume(stack, 1)) {
+        // 理论上 has 已拦住，双保险：扣失败则回滚换物
+        this.itemFrames.setItem(key, prev);
+        return false;
+      }
+      if (prev !== null) {
+        const oldItem = parseFrameItem(prev);
+        if (oldItem) this.spawnFrameItem(oldItem, frame.at.x, frame.at.y, frame.at.z);
+      }
+      this.sound.click(880);
+      this.swing();
+      this.events.emit('itemFrame:item', { x: frame.at.x, y: frame.at.y, z: frame.at.z });
+      return true;
+    }
+    if (!this.itemFrames.rotate(key)) return false;
+    this.sound.click(760);
+    this.swing();
+    this.events.emit('itemFrame:rotate', { x: frame.at.x, y: frame.at.y, z: frame.at.z });
+    return true;
+  }
+
+  /**
+   * 左键准星下的展示框：有物先取物（框保留），空框直接取下。
+   * 生存模式掉出对应物品，创造模式直接移除（与画同口径）。
+   */
+  private hitItemFrame(): void {
+    const key = this.itemFrameTarget;
+    if (key === null || !this.itemFrames) return;
+    const frame = this.itemFrames.get(key);
+    if (!frame) return;
+    const { x, y, z } = frame.at;
+    this.itemFrameTarget = null;
+    this.swing();
+    if (frame.item !== null) {
+      const item = parseFrameItem(frame.item);
+      this.itemFrames.setItem(key, null);
+      if (item) this.spawnFrameItem(item, x, y, z);
+      this.sound.dig('wood', 0.6);
+      return;
+    }
+    if (!this.itemFrames.remove(key)) return;
+    this.sound.dig('wood', 0.8);
+    this.particles.burst(x + 0.5, y + 0.5, z + 0.5, [0.55, 0.38, 0.2], 8, 0.3, 1.2);
+    if (this.survival.isSurvival) {
+      this.dropManager?.spawn('item_frame', 1, x + 0.5, y + 0.2, z + 0.5, 'item_frame');
+    }
+    this.events.emit('itemFrame:remove', { x, y, z });
+  }
+
+  // ---------- P6 盔甲架 ----------
+
+  /** 架上物品键 → 掉落物名（方块走注册名，物品走 `item:` 前缀，与展示框 / 箱子同口径） */
+  private standDropName(item: { kind: 'block' | 'item'; id: BlockId | string }): string {
+    return item.kind === 'block' ? this.registry.get(item.id as number).name : `item:${item.id}`;
+  }
+
+  private spawnStandItem(
+    item: { kind: 'block' | 'item'; id: BlockId | string },
+    x: number,
+    y: number,
+    z: number,
+  ): void {
+    if (!this.survival.isSurvival) return;
+    this.dropManager?.spawn(this.standDropName(item), 1, x + 0.5, y + 0.9, z + 0.5, 'armor_stand');
+  }
+
+  /**
+   * 手持盔甲架右键实心块顶面 → 在顶面上方两格空气处落架。
+   * 校验：命中面是顶面、支撑实心、基座格与其头顶格均为空气、无其他盔甲架占用。
+   * 与挂画 / 挂框同口径：扣物品失败必须回滚。
+   */
+  private tryPlaceArmorStand(): boolean {
+    const stack = this.selectedStack();
+    if (!stack || stack.kind !== 'item' || stack.id !== 'armor_stand' || !this.armorStands) return false;
+    const hit = this.target;
+    if (!hit || hit.ny !== 1 || !this.registry.isSolid(hit.block)) return false;
+    const x = hit.x;
+    const y = hit.y + 1;
+    const z = hit.z;
+    if (y < 1 || y + 1 >= WORLD_HEIGHT) return false;
+    if (this.registry.get(this.world.getBlock(x, y, z)).solid) return false;
+    if (this.registry.get(this.world.getBlock(x, y + 1, z)).solid) return false;
+    if (this.armorStands.occupies(x, y, z) || this.armorStands.occupies(x, y + 1, z)) return false;
+    if (this.survival.isSurvival && !this.survival.has(stack, 1)) return false;
+    const stand = this.armorStands.place(x, y, z);
+    if (!stand) return false;
+    if (!this.survival.consume(stack, 1)) {
+      this.armorStands.remove(stand.key); // 扣物品失败必须回滚，不能白放
+      return false;
+    }
+    this.sound.place('wood');
+    this.swing();
+    this.events.emit('armorStand:place', { x, y, z });
+    return true;
+  }
+
+  /**
+   * 右键准星下的盔甲架：
+   * - 手持其他物品 → 放入 / 替换到右手（生存消耗 1，旧物掉出）；
+   * - 空手或手持盔甲架 → 转向一级（45°，0..7 循环）。
+   */
+  private tryUseArmorStand(): boolean {
+    if (!this.armorStands || this.armorStandTarget === null) return false;
+    const key = this.armorStandTarget;
+    const stand = this.armorStands.get(key);
+    if (!stand) return false;
+    const stack = this.selectedStack();
+    if (stack && !(stack.kind === 'item' && stack.id === 'armor_stand')) {
+      const nextKey = stackKey(stack);
+      if (stand.item === nextKey) return false;
+      if (this.survival.isSurvival && !this.survival.has(stack, 1)) return false;
+      const prev = this.armorStands.setItem(key, nextKey);
+      if (this.survival.isSurvival && !this.survival.consume(stack, 1)) {
+        // 理论上 has 已拦住，双保险：扣失败则回滚换物
+        this.armorStands.setItem(key, prev);
+        return false;
+      }
+      if (prev !== null) {
+        const oldItem = parseArmorStandItem(prev);
+        if (oldItem) this.spawnStandItem(oldItem, stand.at.x, stand.at.y, stand.at.z);
+      }
+      this.sound.click(880);
+      this.swing();
+      this.events.emit('armorStand:item', { x: stand.at.x, y: stand.at.y, z: stand.at.z });
+      return true;
+    }
+    if (!this.armorStands.rotate(key)) return false;
+    this.sound.click(760);
+    this.swing();
+    this.events.emit('armorStand:rotate', { x: stand.at.x, y: stand.at.y, z: stand.at.z });
+    return true;
+  }
+
+  /**
+   * 左键准星下的盔甲架：有物先取物（架保留），空架直接取下。
+   * 生存模式掉出对应物品 / 架本身，创造模式直接移除（与画 / 展示框同口径）。
+   */
+  private hitArmorStand(): void {
+    const key = this.armorStandTarget;
+    if (key === null || !this.armorStands) return;
+    const stand = this.armorStands.get(key);
+    if (!stand) return;
+    const { x, y, z } = stand.at;
+    this.armorStandTarget = null;
+    this.swing();
+    if (stand.item !== null) {
+      const item = parseArmorStandItem(stand.item);
+      this.armorStands.setItem(key, null);
+      if (item) this.spawnStandItem(item, x, y, z);
+      this.sound.dig('wood', 0.6);
+      return;
+    }
+    if (!this.armorStands.remove(key)) return;
+    this.sound.dig('wood', 0.8);
+    this.particles.burst(x + 0.5, y + 0.9, z + 0.5, [0.72, 0.55, 0.3], 8, 0.3, 1.2);
+    if (this.survival.isSurvival) {
+      this.dropManager?.spawn('armor_stand', 1, x + 0.5, y + 0.4, z + 0.5, 'armor_stand');
+    }
+    this.events.emit('armorStand:remove', { x, y, z });
+  }
+
   /** 空手右键蓄能植物：采集花蜜 / 额外作物，植物保留并消耗能量 */
   private harvestPlant(): boolean {
     const hit = this.target;
@@ -1365,6 +1789,11 @@ export class Player implements System, PhysicsBody {
   private placeBlockDef(def: BlockDefinition, stack: Stack): boolean {
     const hit = this.target;
     if (!hit) return false;
+    // P5-13：手持基础薄雪、准星命中已有雪层 → 同格升层（不额外占用上方一格）。
+    // 已满 8 层时不拦截：回退通用路径，把新的一层放到整块上方（仍消耗物品）。
+    if (def.id === SNOW_LAYER_BASE_ID && isSnowLayerId(hit.block) && nextSnowLevelId(hit.block) !== null) {
+      return this.stackSnowLayer(hit.x, hit.y, hit.z, hit.block, stack);
+    }
     const x = hit.x + hit.nx;
     const y = hit.y + hit.ny;
     const z = hit.z + hit.nz;
@@ -1374,6 +1803,10 @@ export class Player implements System, PhysicsBody {
     if (existing.solid) return false;
     // 画占着的空气格不能塞方块（画是独立渲染实体，塞进去会被方块挡住）
     if (this.paintings && this.paintings.inCell(x, y, z).length > 0) return false;
+    // P6 展示框同理（框与背板占着这格，塞进实心方块会直接吞掉框的几何）
+    if (this.itemFrames && this.itemFrames.inCell(x, y, z).length > 0) return false;
+    // P6 盔甲架占着基座格或其头顶格（塞进实心方块会把架子埋掉）
+    if (this.armorStands && this.armorStands.occupies(x, y, z)) return false;
     if (boxIntersectsBlock(this.pos, this.width, this.height, x, y, z)) return false;
     if (def.id === AIR) return false;
     if (needsSupport(def.shape) && !this.world.isSolidAt(x, y - 1, z)) return false;
@@ -1387,6 +1820,36 @@ export class Player implements System, PhysicsBody {
     this.falling?.triggerColumn(x, y, z);
     this.sound.place(def.sound);
     this.swing();
+    return true;
+  }
+
+  /**
+   * P5-13 雪层升级：把当前格升到下一层 id（借 world.edits 自动持久化）。
+   * 满层返回 false；7→8 时若玩家 AABB 与新实心几何相交则拒绝（防自嵌）。
+   */
+  private stackSnowLayer(x: number, y: number, z: number, currentId: BlockId, stack: Stack): boolean {
+    const nextId = nextSnowLevelId(currentId);
+    if (nextId === null) return false;
+    const nextDef = this.registry.get(nextId);
+    if (nextDef.solid && boxIntersectsBlock(this.pos, this.width, this.height, x, y, z)) return false;
+    if (this.survival.isSurvival && !this.survival.consume(stack, 1)) return false;
+    this.world.setBlock(x, y, z, nextId);
+    this.events.emit('block:place', { x, y, z, block: nextId });
+    this.falling?.triggerColumn(x, y, z);
+    this.sound.place('cloth');
+    this.swing();
+    // 升层反馈：少量确定性雪雾（粒子数随层级略增），无贴花
+    const lv = snowLevelOf(nextId);
+    this.particles.burst(
+      x + 0.5,
+      y + lv * SNOW_LAYER.heightStep + 0.06,
+      z + 0.5,
+      [0.92, 0.95, 1],
+      Math.max(2, Math.round(SNOW_LAYER.mistCount / 2)),
+      SNOW_LAYER.mistSpread,
+      SNOW_LAYER.mistSpeed,
+      SNOW_LAYER.mistLife,
+    );
     return true;
   }
 
@@ -1523,14 +1986,16 @@ export class Player implements System, PhysicsBody {
     return this.survival.damage(res.amount, cause, true, kind);
   }
 
-  /** 一次成功格挡扣 1 点耐久；耗尽时破损并从背包移除一个（HUD 经 inventory:change 清格） */
+  /**
+   * 一次成功格挡扣 1 点耐久；耗尽时破损并从背包移除一个（HUD 经 inventory:change 清格）。
+   * P5-12a：本次扣除先走统一「耐久」豁免入口，与工具 / 护甲同口径、rolls 连续；
+   * 无附魔时不消耗计数也不改变原有扣除序列。
+   */
   private damageShieldOnBlock(): void {
     const eq = this.equipment;
     if (!eq) return;
-    const key = `i:${SHIELD_ID}`;
-    eq.initDurability(key, SHIELD_ID);
-    if (!eq.damageHeld(key, SHIELD_BLOCK_COST)) return;
-    // 创造模式 consume 恒 true，与自然损坏不同；但仍清掉快捷栏同 id 栈，避免「隐形盾牌」
+    if (!settleShieldBlockDamage(eq, this.enchanting, this.world.generator.seed)) return;
+    // 创造模式 consume 恒 true 不删物，下次格挡重新初始化耐久（无限盾）；生存模式移除 1 面
     this.survival.consume({ kind: 'item', id: SHIELD_ID }, 1);
   }
 
@@ -1636,10 +2101,67 @@ export class Player implements System, PhysicsBody {
     this.events.emit('hotbar:select', { index: this.hotbar.index, block: id });
   }
 
+  // ---------- 起跳 / 落地反馈（P5-11，纯表现不改数值） ----------
+
+  /**
+   * 蹬地反馈：脚下尘土 + 与地面材质一致的既有短促音效 + 一记很轻的屏震。
+   * 分别受「粒子效果 / 音效总开关 / 视角摇晃」既有设置约束；移动端同一路径。
+   */
+  private jumpFeedback(): void {
+    const under = this.registry.get(
+      this.world.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y - 0.05), Math.floor(this.pos.z)),
+    );
+    this.sound.step(under.sound, 0.2);
+    this.particles.burst(this.pos.x, this.pos.y + 0.08, this.pos.z, DUST_COLOR, 4, 0.3, 1.4, 0.25);
+    if (this.viewBob) this.shake(0.025);
+  }
+
+  /**
+   * 落地反馈：确定性尘土（粒子数随落点冲击缩放，无随机源）+ 克制相机下沉。
+   * 硬着陆另有增强后的既有落地音（见下方 res.landed）；水中 / 飞行排除。
+   */
+  private landFeedback(impact: number): void {
+    const n = Math.min(10, 3 + Math.floor(Math.max(0, impact)));
+    this.particles.burst(this.pos.x, this.pos.y + 0.05, this.pos.z, DUST_COLOR, n, 0.4, 1.6, 0.3);
+    this.landDip = Math.min(LAND_DIP_MAX, Math.max(0, impact) * LAND_DIP_SCALE);
+    if (this.viewBob) this.shake(Math.min(0.1, Math.max(0.03, impact * 0.006)));
+    // P5-13：落在雪面上追加雪声 / 雪雾 / 贴花（尘土仍保留，落地手感不变）
+    const underId = this.world.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y - 0.05), Math.floor(this.pos.z));
+    if (isSnowLayerId(underId)) this.snowStepFeedback(underId, Math.floor(this.pos.y - 0.05));
+  }
+
+  /**
+   * P5-13 踩踏雪面反馈：雪声增益 + 确定性雪雾（mulberry32 固定流散布）+ 短时脚印贴花。
+   * 全部数值集中在 SNOW_LAYER（stepGain / mist* / track*）。
+   */
+  private snowStepFeedback(underId: BlockId, surfaceCellY: number): void {
+    const s = SNOW_LAYER;
+    const level = snowLevelOf(underId);
+    const topY = surfaceCellY + level * s.heightStep;
+    // P5-15 踩踏形变：脚下雪层层级 -1（几何凹陷），与贴花 / 雪雾同时发生；环境口径不入库
+    trampleSnowAt(this.world, Math.floor(this.pos.x), surfaceCellY, Math.floor(this.pos.z));
+    this.sound.step('cloth', s.stepGain);
+    this.particles.burst(
+      this.pos.x,
+      topY + 0.06,
+      this.pos.z,
+      [0.9, 0.94, 1],
+      s.mistCount,
+      s.mistSpread,
+      s.mistSpeed,
+      s.mistLife,
+    );
+    this.snowTracks?.add(this.pos.x, topY, this.pos.z, this.yaw);
+  }
+
   // ---------- 相机 ----------
 
   private updateCamera(dt: number, hSpeed: number) {
     this.swingT = Math.min(1, this.swingT + dt / 0.26);
+    // 落地下沉：指数衰减（约 0.3s 内收尾）；视角摇晃关闭时不生效
+    if (!this.viewBob) this.landDip = 0;
+    this.landDip *= Math.exp(-9 * dt);
+    if (this.landDip < 0.001) this.landDip = 0;
     // 视角摇晃关闭期间清掉残留震动，避免重新开启时突然抖一下
     if (!this.viewBob && this.shakeT > 0) {
       this.shakeT = 0;
@@ -1651,8 +2173,8 @@ export class Player implements System, PhysicsBody {
     }
     // 快速收尾包络（outCubic）：起手干脆、衰减平滑，静止时幅度严格归零
     const env = this.shakeT > 0 ? (this.shakeT / SHAKE_TIME) ** 1.4 : 0;
-    const shakeX = this.viewBob ? this.shakeAmp * (Math.random() * 2 - 1) * env : 0;
-    const shakeY = this.viewBob ? this.shakeAmp * (Math.random() * 2 - 1) * env : 0;
+    const shakeX = this.viewBob ? this.shakeAmp * (this.fxRand() * 2 - 1) * env : 0;
+    const shakeY = this.viewBob ? this.shakeAmp * (this.fxRand() * 2 - 1) * env : 0;
 
     this.eyePosition(this.tmpEye);
     this.viewDirection(this.tmpDir);
@@ -1664,7 +2186,7 @@ export class Player implements System, PhysicsBody {
     if (this.cameraMode === 0) {
       this.camera.position.set(
         this.tmpEye.x + Math.cos(this.yaw) * bobX + shakeX,
-        this.tmpEye.y + bobY + shakeY,
+        this.tmpEye.y + bobY + shakeY - this.landDip,
         this.tmpEye.z - Math.sin(this.yaw) * bobX,
       );
       this.camera.rotation.order = 'YXZ';
@@ -1677,7 +2199,7 @@ export class Player implements System, PhysicsBody {
       if (hit) dist = Math.max(0.8, hit.dist - 0.25);
       this.camera.position.copy(this.tmpEye).addScaledVector(this.tmpV, dist);
       this.camera.position.x += shakeX;
-      this.camera.position.y += shakeY;
+      this.camera.position.y += shakeY - this.landDip;
       if (this.cameraMode === 1) {
         this.camera.lookAt(
           this.tmpEye.x + this.tmpDir.x * 6,

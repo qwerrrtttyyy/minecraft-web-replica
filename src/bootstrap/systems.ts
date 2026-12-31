@@ -9,7 +9,9 @@
 
 import { DESERT_BIOMES } from '../core/desertTuning';
 import { GEO } from '../core/tuning';
+import { ArmorStandRenderer } from '../gfx/armorStandRenderer';
 import { FlowerParticles } from '../gfx/flowerParticles';
+import { ItemFrameRenderer } from '../gfx/itemFrameRenderer';
 import { LeafParticles } from '../gfx/leafParticles';
 import { PaintingIcons } from '../gfx/paintingIcons';
 import { PaintingRenderer } from '../gfx/paintingRenderer';
@@ -31,6 +33,7 @@ import { GeologySystem } from '../world/geology';
 import { HeatSystem } from '../world/heat';
 import { HeatWaveSystem } from '../world/heatWave';
 import { SandStormSystem } from '../world/sandStorm';
+import { SnowMeltSystem } from '../world/snowMelt';
 import { WarmthSystem } from '../world/warmth';
 import { WeatherSystem } from '../world/weatherSystem';
 import { WindSystem } from '../world/wind';
@@ -61,11 +64,16 @@ export interface SystemParts {
   /** 氛围快照系统（感官沉浸层）：季相 / 湿气 / 雾 / 彩虹 / 声景 / BGM 的唯一真源 */
   atmosphere: AtmosphereSystem;
   botany: Botany;
+  snowMelt: SnowMeltSystem;
   flowerParticles: FlowerParticles;
   /** 秋风落叶粒子（只在秋相权重 > 0.05 时活跃） */
   leafParticles: LeafParticles;
   paintingRenderer: PaintingRenderer;
   paintingIcons: PaintingIcons;
+  /** P6 展示框渲染器（单 draw call，与画同构） */
+  itemFrameRenderer: ItemFrameRenderer;
+  /** P6 盔甲架渲染器（每架一 Group，revision 驱动重建） */
+  armorStandRenderer: ArmorStandRenderer;
   geoQueue: GeoWriteQueue;
   /** 瞬时水面坐标（geo 消退时写回 air） */
   geoTransient: GeoWrite[];
@@ -307,6 +315,17 @@ export function buildSystems(
   for (const rule of DESERT_PLANT_RULES) botany.registerRule(rule);
   botany.setWindProvider(() => wind.current);
 
+  // 薄雪层融化（P5-12b）：环境行为，只扫玩家周围已生成区块；
+  // 总闸随「天气与季节」，与寒冷 / 中暑同口径。
+  const snowMelt = new SnowMeltSystem({
+    world,
+    registry,
+    seed,
+    temperatureAt: (x, z) => generator.columnInfo?.(x, z)?.temperature ?? 0.5,
+    daylight: () => skyDaylight(),
+    isEnabled: () => settings.weather,
+  });
+
   // 花粉 / 花瓣粒子：只读 Botany 的花卉标记 + 图集平均色，不参与生态逻辑
   const flowerParticles = new FlowerParticles({
     scene: base.engine.scene,
@@ -366,6 +385,24 @@ export function buildSystems(
   });
   const paintingIcons = new PaintingIcons(entityParts.paintings);
 
+  // ---- P6 展示框：单 draw call 渲染器（背板 + 框内物品） ----
+  const itemFrameRenderer = new ItemFrameRenderer({
+    scene: ctx.engine.scene,
+    store: entityParts.itemFrames,
+    world,
+    registry,
+    atlas: base.atlas,
+    daylight: () => sky.daylight,
+  });
+
+  // ---- P6 盔甲架：每架一 Group，共享几何 / Lambert 材质 ----
+  const armorStandRenderer = new ArmorStandRenderer({
+    scene: ctx.engine.scene,
+    store: entityParts.armorStands,
+    registry,
+    atlas: base.atlas,
+  });
+
   return {
     fire,
     warmth,
@@ -382,10 +419,13 @@ export function buildSystems(
     wind,
     atmosphere,
     botany,
+    snowMelt,
     flowerParticles,
     leafParticles,
     paintingRenderer,
     paintingIcons,
+    itemFrameRenderer,
+    armorStandRenderer,
     geoQueue,
     geoTransient,
     geoDamageAcc,

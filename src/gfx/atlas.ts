@@ -1437,6 +1437,16 @@ function builtinPainters(): Record<string, Painter> {
       fillNoise(p, rng, 0xf2fafa, 3);
       blob(p, rng, 0xe4efef, 6, 2);
     },
+    // 薄雪层（P4-G）：比雪块略亮、颗粒更细，让 1/8 薄壳在雪原上仍能读出「一层」
+    snow_layer: (p, rng) => {
+      fillNoise(p, rng, 0xf7fcfd, 2);
+      blob(p, rng, 0xeaf4f6, 4, 2);
+      for (let i = 0; i < 10; i++) {
+        const x = (rng() * TILE) | 0;
+        const y = (rng() * TILE) | 0;
+        p.set(x, y, jitter(0xffffff, rng, 4));
+      }
+    },
     tnt_side: (p, rng) => {
       redTnt(p, rng);
       rect(p, 0, 3, TILE, 7, 0xe5dcc8);
@@ -6077,6 +6087,52 @@ export class TextureAtlas {
       p.set(10, 6, 0xf2d04b);
       p.set(11, 6, 0xf2d04b);
     });
+    // P6 展示框物品图标：皮革包边 + 空背板（与画物品同风格，中心留白表示可放任意物）
+    this.painters.set('item_frame', (p, rng) => {
+      p.clear();
+      for (let y = 2; y < 14; y++) {
+        for (let x = 2; x < 14; x++) {
+          const border = x === 2 || y === 2 || x === 13 || y === 13;
+          let hex = 0xefe6cf;
+          if (border) hex = x === 2 || y === 2 ? 0x8a5f38 : 0x5e3f22;
+          else if ((x + y) % 4 === 0) hex = 0xd8c9a3;
+          p.set(x, y, jitter(hex, rng, border ? 5 : 3));
+        }
+      }
+      // 四角铆钉
+      for (const [x, y] of [
+        [3, 3],
+        [12, 3],
+        [3, 12],
+        [12, 12],
+      ]) {
+        p.set(x, y, 0xc9b48a);
+      }
+    });
+    // P6 盔甲架物品图标：石座 + 木架小人（透明底，与展示框同风格）
+    this.painters.set('armor_stand', (p) => {
+      p.clear();
+      const wood = 0xc9a26a;
+      const woodDark = 0x8a5f38;
+      // 底座
+      for (let x = 4; x < 12; x++) {
+        p.set(x, 12, 0x8d8d8d);
+        p.set(x, 13, 0x6f6f6f);
+      }
+      // 双腿 + 躯干（整根立柱）
+      for (let y = 4; y < 12; y++) {
+        p.set(7, y, wood);
+        p.set(8, y, wood);
+      }
+      // 横臂
+      for (let x = 3; x < 13; x++) {
+        if (x % 2 === 0) p.set(x, 6, woodDark);
+      }
+      // 头
+      for (let y = 2; y < 4; y++) {
+        for (let x = 6; x < 10; x++) p.set(x, y, wood);
+      }
+    });
     // ---- 基础体验还原工程 第二轮（1.6.10-alpha.2）：箱子 2 张 + 钓鱼竿 1 张，末位追加 ----
     this.painters.set('chest_top', (p, rng) => {
       // 木板底纹 + 深色包边 + 金属角钉
@@ -6598,6 +6654,10 @@ export class TextureAtlas {
     } else if (def.shape === 'candle') {
       // 细柱：窄盒，略微下移让整体居中
       drawIsoBox(ctx, top, side, 0.375, 0.375, 0.5, cx, y0 + u * 0.5, u);
+    } else if (def.shape === 'layer') {
+      // 薄雪层（P5-13）：高度随层级放大，图标按地平线对齐（8 层 = 满格）。
+      const lh = Math.min((def.layerLevel ?? 1) * 0.125, 1);
+      drawIsoBox(ctx, top, side, 1, 1, lh, cx, y0 + u * (1 - lh), u);
     } else {
       drawIsoBox(ctx, top, side, 1, 1, 1, cx, y0, u);
     }
@@ -6698,9 +6758,14 @@ export class TextureAtlas {
           idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
         }
       }
-    } else if (def.shape === 'slab' || def.shape === 'candle') {
+    } else if (def.shape === 'slab' || def.shape === 'candle' || def.shape === 'layer') {
       // 子盒几何：按 bounds 缩放六个面，再整体居中（与 cube 的手持朝向一致）
-      const b = def.shape === 'slab' ? [0, 0, 0, 1, 0.5, 1] : [0.3125, 0, 0.3125, 0.6875, 0.5, 0.6875];
+      const b =
+        def.shape === 'slab'
+          ? [0, 0, 0, 1, 0.5, 1]
+          : def.shape === 'layer'
+            ? [0, 0, 0, 1, Math.min((def.layerLevel ?? 1) * 0.125, 1), 1]
+            : [0.3125, 0, 0.3125, 0.6875, 0.5, 0.6875];
       const ctr = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
       for (const face of FACES) {
         const tileName = face.axis === 1 ? (face.sign > 0 ? def.tiles.top : def.tiles.bottom) : def.tiles.side;

@@ -227,6 +227,11 @@ export class World {
   /** 累计生成次数 / 卸载后再次生成的次数（用于"区块生存"效果基准） */
   generatedCount = 0;
   regeneratedCount = 0;
+  /**
+   * 区块容器版本号：每次增删区块自增。全图扫描系统（雪融）用它判断缓存快照是否过期，
+   * 不必每拍重建；配合快照内区块的身份校验可跳过已卸载的陈旧条目。
+   */
+  chunkRevision = 0;
   private everGenerated = new Set<string>();
   /** everGenerated 的插入顺序：超上限时按 FIFO 淘汰，避免长时间漫游后 Set 无限增长 */
   private everGeneratedOrder: string[] = [];
@@ -319,6 +324,7 @@ export class World {
   /** 区块卸载（ChunkManager 视距裁剪）：必须让热路径缓存失效 */
   unloadChunk(key: string): void {
     this.chunks.delete(key);
+    this.chunkRevision++;
     this.cacheCx = Number.NaN;
   }
 
@@ -439,6 +445,7 @@ export class World {
       chunk.createdAt = this.time;
       chunk.lastTouch = this.time;
       this.chunks.set(key, chunk);
+      this.chunkRevision++;
       // M01：热路径缓存可能已把该 key 记成 null（未生成），插入后失效
       this.cacheCx = Number.NaN;
     }
@@ -466,6 +473,7 @@ export class World {
     chunk.createdAt = this.time;
     chunk.lastTouch = this.time;
     this.chunks.set(key, chunk);
+    this.chunkRevision++;
     // M01：热路径缓存可能已把该 key 记成 null（未生成），插入后失效
     this.cacheCx = Number.NaN;
     this.generatedCount++;

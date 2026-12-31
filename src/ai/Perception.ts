@@ -45,6 +45,8 @@ export interface SensedEntity {
   id: number;
   pos: Vec3;
   type?: { id: string };
+  /** 是否幼体：幼崽跟随只认成体同类 */
+  baby?: boolean;
 }
 
 /**
@@ -97,7 +99,7 @@ export class Perception {
       if (e.id === entity.id) continue;
       const d = this.distance(entity, e);
       if (d > radius) continue;
-      out.push({ id: e.id, typeId: e.type?.id ?? '', pos: { ...e.pos }, distance: d });
+      out.push({ id: e.id, typeId: e.type?.id ?? '', pos: { ...e.pos }, distance: d, baby: e.baby });
     }
     return out;
   }

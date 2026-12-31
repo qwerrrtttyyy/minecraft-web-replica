@@ -6,6 +6,7 @@
  * - 武器 / 工具：`<前缀>_<sword|pickaxe|axe|shovel|hoe>`
  * - 盔甲：`<前缀>_<helmet|chestplate|leggings|boots>`
  * - 盾牌：`shield`（P5-5，非工具 / 非盔甲，手持使用）
+ * - 弓：`bow`（P5-8，远程武器；为承载「力量」附魔而注册，不改既有条目）
  * - 前缀：wooden / stone / iron / golden / diamond / leather / copper / bronze（铜与青铜有 hoe）
  */
 
@@ -18,6 +19,7 @@ export type EquipKind =
   | 'shovel'
   | 'hoe'
   | 'shield'
+  | 'bow'
   | 'helmet'
   | 'chestplate'
   | 'leggings'
@@ -231,6 +233,17 @@ function buildEquipment(): Record<string, EquipmentDef> {
     kind: 'shield',
     material: 'iron',
     durability: COMBAT.blockDurability,
+  };
+  // 弓（P5-8）：远程武器，为「力量」附魔提供承载实体（原先只是普通物品）。
+  // 耐久 384 取自 wiki「Bow」；material 记为木只为复用铁砧修理材料表（木→木棍），
+  // 不代表材质档位。P5-12a 起发射一箭扣 1 点耐久（见 rangedRules.settleBowShotDamage）。
+  out.bow = {
+    id: 'bow',
+    label: '弓',
+    tile: 'bow',
+    kind: 'bow',
+    material: 'wood',
+    durability: 384,
   };
   return out;
 }

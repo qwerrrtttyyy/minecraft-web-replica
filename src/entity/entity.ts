@@ -18,6 +18,7 @@ import {
   PARROT,
   POPULATION,
   SCORPION,
+  SNOW_LAYER,
   TRADER,
   VILLAGER,
   VILLAGES,
@@ -31,6 +32,7 @@ import type { EventService } from '../services/events';
 import type { DropSpec } from '../world/blocks';
 import { dropHash, rollDrops } from '../world/drops';
 import { isFireNear } from '../world/fire';
+import { trampleSnowAt } from '../world/snowTrample';
 import { VILLAGE } from '../world/structures';
 import type { World } from '../world/world';
 import { airDragFactor, BALL, bounceSpin, bounceVy, magnusAcceleration, rollFriction, spinDecay } from './basketball';
@@ -274,6 +276,8 @@ export class Entity implements PhysicsBody {
   private blockedTime = 0;
   /** 侧移绕障剩余秒数：>0 时按侧向偏角移动 */
   private sidestepTimer = 0;
+  /** P5-15 踩踏形变：被动生物的位移累积，达到步距才踩实一次（避免每帧写库） */
+  private snowTrampleAcc = 0;
   /** 侧移方向（+1 / -1）：按实体 id 取奇偶，保持确定性 */
   private sidestepSign = 1;
   /** AI 运行时组件（行为树 + 黑板），由 AIService.attach 设置 */
@@ -754,6 +758,23 @@ export class Entity implements PhysicsBody {
     if (animating) {
       this.model.group.position.y += Math.abs(Math.sin(this.phase)) * (flyingNow ? 0.06 : 0.02);
     }
+
+    // P5-15 踩踏形变：被动陆生生物走过雪面留下真实凹陷（玩家同口径，见 player.snowStepFeedback）
+    this.trampleSnow(dt, animating, world);
+  }
+
+  /**
+   * P5-15：被动生物的踩踏形变。着地且真的在移动时按位移累积，每 SNOW_LAYER.mobTrampleStep
+   * 米踩实脚下一格雪（层级 -1）。敌对 / 水生 / 飞行单位不参与（对齐「被动生物」范围）。
+   */
+  private trampleSnow(dt: number, active: boolean, world: World): void {
+    if (!active || !this.onGround || this.hostile || this.type.aquatic || this.type.flying) {
+      return;
+    }
+    this.snowTrampleAcc += Math.hypot(this.vel.x, this.vel.z) * dt;
+    if (this.snowTrampleAcc < SNOW_LAYER.mobTrampleStep) return;
+    this.snowTrampleAcc = 0;
+    trampleSnowAt(world, Math.floor(this.pos.x), Math.floor(this.pos.y - 0.05), Math.floor(this.pos.z));
   }
 
   /**

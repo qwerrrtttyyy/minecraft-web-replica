@@ -1,4 +1,5 @@
 import { COMBAT } from '../core/tuning';
+import { type EnchantState, settleDurabilityLoss } from './enchanting';
 import { equipmentDef } from './equipment';
 
 /**
@@ -6,7 +7,8 @@ import { equipmentDef } from './equipment';
  *
  * - 盾牌是 EQUIPMENT 中的无槽位装备（kind 'shield'），item id / atlas tile 均为 `shield`；
  * - 斧类攻击用于触发 BlockGuard 的破防计时；
- * - 格挡固定消耗取自 COMBAT.blockCost（wiki 口径 1 点 / 次）。
+ * - 格挡固定消耗取自 COMBAT.blockCost（wiki 口径 1 点 / 次）；
+ * - P5-12a 起该次消耗走统一「耐久」豁免入口，与工具 / 护甲同口径。
  */
 
 export const SHIELD_ID = 'shield';
@@ -31,3 +33,19 @@ export function isAxeId(id: string | null | undefined): boolean {
 
 /** 一次成功格挡消耗的耐久（wiki 口径：固定 1 点） */
 export const SHIELD_BLOCK_COST = COMBAT.blockCost;
+
+/** 盾牌格挡结算依赖的耐久容器（EquipmentState 结构子集） */
+export interface ShieldDurabilityTarget {
+  initDurability(key: string, id: string): number;
+  damageHeld(key: string, amount?: number): boolean;
+}
+
+/**
+ * 一次成功格挡的耐久结算（P5-12a）：走统一「耐久」豁免入口，与工具 / 护甲同口径
+ * （L/(L+1)，rolls 连续持久化）；无附魔时逐字节等价于 `damageHeld(i:shield, 1)`。
+ *
+ * @returns true 表示本次格挡后盾牌损坏（调用方按既有破损路径清背包栈）
+ */
+export function settleShieldBlockDamage(eq: ShieldDurabilityTarget, ench: EnchantState | null, seed: number): boolean {
+  return settleDurabilityLoss(eq, ench, seed, SHIELD_ID, SHIELD_BLOCK_COST);
+}

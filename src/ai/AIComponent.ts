@@ -16,6 +16,8 @@ export interface EntityLike {
   hp?: number;
   maxHp?: number;
   onGround?: boolean;
+  /** 是否幼体（繁殖系统产生）：感知快照与目标层据此区分成体 / 幼崽 */
+  baby?: boolean;
   /** AI 运行时挂载点（由 AIService.attach 写入） */
   aiComponent?: AIComponent;
 }

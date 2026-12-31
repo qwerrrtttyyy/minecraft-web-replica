@@ -18,7 +18,7 @@ export type UVRect = [number, number, number, number];
 export interface MeshBlockDef {
   id: BlockId;
   name: string;
-  shape: 'cube' | 'cross' | 'slab' | 'candle';
+  shape: 'cube' | 'cross' | 'slab' | 'candle' | 'layer';
   opaque: boolean;
   cullSame: boolean;
   liquid: boolean;
@@ -31,6 +31,11 @@ export interface MeshBlockDef {
   seasonal?: boolean;
   /** 十字面植物的可视高度（0~1，默认 1）：只影响几何，不改变碰撞 */
   crossHeight: number;
+  /**
+   * 薄雪层几何高度（0~1，默认 0.125）：P5-13 层级堆叠按 layerLevel * heightStep 放大，
+   * 8 层 = 整块高。非 layer 形状为 0（不使用）。
+   */
+  layerHeight: number;
 }
 
 export const AIR_MESH_DEF: MeshBlockDef = {
@@ -45,6 +50,7 @@ export const AIR_MESH_DEF: MeshBlockDef = {
   tiles: { top: '', bottom: '', side: '' },
   tint: false,
   crossHeight: 1,
+  layerHeight: 0,
 };
 
 export const ZERO_UV: UVRect = [0, 0, 0, 0];

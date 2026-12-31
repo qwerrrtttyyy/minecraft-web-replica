@@ -140,7 +140,7 @@ const checks = [
   ['AGENTS 写明 28 种植物', /28 种/.test(agents), 'AGENTS 应写明 28 种植物'],
   ['AGENTS 写明新花卉 id 190~197', /190~197/.test(agents), 'AGENTS 应写明新花卉 id 190~197'],
   ['AGENTS 写明深邃之海段 id 201~229', /201~229/.test(agents), 'AGENTS 应写明深邃之海 id 段'],
-  ['AGENTS 写明下一个内置 id 从 380 起', /从 380 起|从 \*\*380\*\* 起/.test(agents), 'AGENTS 应写明新内置从 380 起'],
+  ['AGENTS 写明下一个内置 id 从 388 起', /从 388 起|从 \*\*388\*\* 起/.test(agents), 'AGENTS 应写明新内置从 388 起'],
   ['AGENTS 写明内置插件段 id 307~314', /307~314/.test(agents), 'AGENTS 应写明飘摇的植物 id 段 307~314'],
   ['AGENTS 写明荒芜的大陆段 id 256~280', /256~280/.test(agents), 'AGENTS 应写明荒芜的大陆 id 段'],
   ['AGENTS 写明沙漠与绿洲段 id 281~290', /281~290/.test(agents), 'AGENTS 应写明沙漠与绿洲 id 段'],
@@ -150,7 +150,13 @@ const checks = [
   ['AGENTS 写明村民职业与工作站段 id 359~364', /359~364/.test(agents), 'AGENTS 应写明村民职业与工作站 id 段 359~364'],
   ['AGENTS 写明动态海洋段 id 365~376', /365~376/.test(agents), 'AGENTS 应写明动态海洋 id 段 365~376'],
   ['AGENTS 写明基础体验箱子 id 377', /377/.test(agents), 'AGENTS 应写明箱子 id 377'],
-  ['AGENTS 写明 mod 起点顺延到 380', /380/.test(agents), 'AGENTS 应写明 mod 起点顺延到 380'],
+  ['AGENTS 写明雪面薄层 id 380', /380/.test(agents) && /snow_layer/.test(agents), 'AGENTS 应写明 snow_layer id 380'],
+  [
+    'AGENTS 写明薄雪层家族变体 id 381~387',
+    /381~387/.test(agents) && /snow_layer_2/.test(agents),
+    'AGENTS 应写明雪层变体段 381~387',
+  ],
+  ['AGENTS 写明 mod 起点顺延到 388', /MOD_BLOCK_ID_START = 388/.test(agents), 'AGENTS 应写明 mod 起点顺延到 388'],
   ['AGENTS 写明农夫乐事段 id 333~348', /333~348/.test(agents), 'AGENTS 应写明农夫乐事 id 段 333~348'],
   [
     'README 已登记 test:farmers-delight',
