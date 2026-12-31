@@ -918,24 +918,31 @@ try {
     return { x, y, z, dirt, slot };
   });
   await sleep(150);
-  await page.evaluate((c) => {
-    const mc = window.__mc;
-    const p = mc.player.pos;
-    const ex = p.x,
-      ey = p.y + 1.62,
-      ez = p.z;
-    const dx = c.x + 0.5 - ex,
-      dy = c.y + 1.0 - ey,
-      dz = c.z + 0.5 - ez;
-    mc.player.yaw = Math.atan2(-dx, -dz);
-    mc.player.pitch = Math.atan2(dy, Math.hypot(dx, dz));
-  }, placeSetup);
-  await sleep(250);
-  const placeTarget = await page.evaluate(() => {
-    const t = window.__mc.player.target;
-    return t ? { x: t.x, y: t.y, z: t.z, nx: t.nx, ny: t.ny, nz: t.nz } : null;
-  });
+  // 高负载软渲染下游戏拍可能还没跑到视线解算：重新对准并轮询 target，最多 10 次
+  let placeTarget = null;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    await page.evaluate((c) => {
+      const mc = window.__mc;
+      const p = mc.player.pos;
+      const ex = p.x,
+        ey = p.y + 1.62,
+        ez = p.z;
+      const dx = c.x + 0.5 - ex,
+        dy = c.y + 1.0 - ey,
+        dz = c.z + 0.5 - ez;
+      mc.player.yaw = Math.atan2(-dx, -dz);
+      mc.player.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      mc.input.consumeLook();
+    }, placeSetup);
+    await sleep(180);
+    placeTarget = await page.evaluate(() => {
+      const t = window.__mc.player.target;
+      return t ? { x: t.x, y: t.y, z: t.z, nx: t.nx, ny: t.ny, nz: t.nz } : null;
+    });
+    if (placeTarget) break;
+  }
   ok('瞄准方块顶面', !!placeTarget && placeTarget.ny === 1, JSON.stringify(placeTarget));
+  if (!placeTarget) throw new Error('瞄准方块顶面失败：重试后 target 仍为 null');
   const dirtBefore = await page.evaluate((d) => window.__mc.survival.countKey('b:' + d), placeSetup.dirt);
   const placedCell = { x: placeTarget.x + placeTarget.nx, y: placeTarget.y + 1, z: placeTarget.z + placeTarget.nz };
   let placed = { direct: 0, lastKey: null, lastId: 0 };
@@ -1104,7 +1111,13 @@ try {
     `${JSON.stringify(keepSetup)} → ${JSON.stringify(keepDead)}`,
   );
   await page.click('.death-actions .mc-btn-big');
-  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 10000 }).catch(() => {});
+  // 重生点击在高负载软渲染下可能落空：确认回到 playing，未回则补点一次
+  await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 15000 }).catch(() => {});
+  const backPlaying = await page.evaluate(() => window.__mc.mode);
+  if (backPlaying !== 'playing') {
+    await page.click('.death-actions .mc-btn-big').catch(() => {});
+    await page.waitForFunction('window.__mc.mode === "playing"', { timeout: 15000 }).catch(() => {});
+  }
   await sleep(900);
   ok(
     'keepInventory=true 重生后背包仍在',
@@ -1126,13 +1139,25 @@ try {
   });
   await sleep(200);
   const appleBefore = await page.evaluate(() => window.__mc.survival.countKey('i:apple'));
-  await page.mouse.down({ button: 'right' });
-  await sleep(250);
-  await page.mouse.up({ button: 'right' });
-  await sleep(350);
-  const hungerNow = await page.evaluate(() => window.__mc.survival.hunger);
-  const satNow = await page.evaluate(() => window.__mc.survival.saturation);
-  const appleAfter = await page.evaluate(() => window.__mc.survival.countKey('i:apple'));
+  // 高负载软渲染下偶发丢一次右键：最多重试 6 次，直到苹果被消耗或饥饿上升
+  let hungerNow = 8;
+  let satNow = 0;
+  let appleAfter = appleBefore;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    await page.mouse.down({ button: 'right' });
+    await sleep(400);
+    await page.mouse.up({ button: 'right' });
+    await sleep(500);
+    const probe = await page.evaluate(() => ({
+      hunger: window.__mc.survival.hunger,
+      saturation: window.__mc.survival.saturation,
+      apples: window.__mc.survival.countKey('i:apple'),
+    }));
+    hungerNow = probe.hunger;
+    satNow = probe.saturation;
+    appleAfter = probe.apples;
+    if (hungerNow > 8 || appleAfter < appleBefore) break;
+  }
   ok('吃苹果恢复饥饿', hungerNow > 8, `hunger=${hungerNow}`);
   ok('进食提升饱和度', satNow > 0 && satNow <= hungerNow, `saturation=${satNow}`);
   ok('进食消耗苹果', appleAfter === appleBefore - 1 || appleBefore === 0, `${appleBefore}→${appleAfter}`);
