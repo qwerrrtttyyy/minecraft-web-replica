@@ -125,7 +125,7 @@ describe('block-id-budget', () => {
 
     // ---- mod 方块自动分配器预算（命名空间注册，P0）----
     // 分配器从 390 起、上限 65535：区块数据是 Uint16Array，超过 65535 会被静默截断，
-    // 因此 MAX_BLOCK_ID 是唯一的硬边界（内置段 1~387 已被历次内容更新占满，含雪层变体）。
+    // 因此 MAX_BLOCK_ID 是唯一的硬边界（内置 id 前沿已到 389：雪层变体 381~387、潮涌核心 388、信标 389）。
     const { MOD_BLOCK_ID_START, MOD_BLOCK_ID_CAPACITY, MAX_BLOCK_ID } = await import('../src/world/blocks');
     ok('分配器起点为 390', MOD_BLOCK_ID_START === 390, `${MOD_BLOCK_ID_START}`);
     ok('分配器上限为 65535（16 位）', MAX_BLOCK_ID === 65535, `${MAX_BLOCK_ID}`);

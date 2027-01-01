@@ -203,10 +203,15 @@ export const ITEMS: Record<string, ItemDefinition> = {
   item_frame: { name: 'item_frame', label: '展示框', tile: 'item_frame' },
   /** P6 盔甲架：放在实心块顶面，可右手持物 / 空手转向；生存模式取下必掉回物品 */
   armor_stand: { name: 'armor_stand', label: '盔甲架', tile: 'armor_stand' },
-  /** P7-2 潮涌核心：手持右键水格放入水体（需实心底面），激活后范围增益 */
+  /**
+   * P7-2 潮涌核心：手持右键水格放入水体（需实心底面），激活后范围增益。
+   * 它是「物品形态」：放置走 Player.tryPlaceConduit 的专用水格校验，故必须在 ITEMS 登记，
+   * 否则合成产物 / 掉落拾取无法以 i:conduit 入包。
+   */
   conduit: { name: 'conduit', label: '潮涌核心', tile: 'conduit' },
-  /** P8-A 信标：矿物块金字塔顶端放置、头顶无遮挡即激活，范围内增益（详见 world/beacon.ts） */
-  beacon: { name: 'beacon', label: '信标', tile: 'beacon' },
+  // 注意：信标（beacon）刻意不登记在 ITEMS —— 它是普通方块，合成产物与掉落都必须是
+  // b:<id> 方块栈，才能走通用 doPlace 放置到金字塔顶。若在此登记同名物品，addDrop 会因
+  // itemDef 优先而把掉落物路由成 i:beacon，而物品形态没有放置处理器，导致信标无法放置 / 回收再放。
   ...EQUIP_ITEMS,
 };
 

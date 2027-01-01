@@ -614,6 +614,8 @@ export class GameSession {
     survival.spawn = sp;
     // 不再清场：keepInventory=false 的死亡掉落是真实掉落物，由自身生命周期管理（与原版一致）
     survival.respawn(sp);
+    // 状态效果是场景来源授予的瞬态值：死亡重生后清空，避免死亡界面期间时钟推进 / 冻结带来的残留
+    player.buffs?.clear();
     player.teleport(sp.x, sp.y + 0.2, sp.z);
     player.vel.set(0, 0, 0);
     this.hud.hideDeath();

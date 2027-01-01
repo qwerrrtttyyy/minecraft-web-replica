@@ -4,7 +4,7 @@ import { isKnownMaterial } from '../player/smelting';
 import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } from '../player/survival';
 import { isPlainRecord } from '../services/plugins/saveBag';
 import { type ArmorStandsSave, isArmorStandsSave } from '../world/armorStands';
-import { type BeaconsSave, isBeaconsSave } from '../world/beacon';
+import { type BeaconsSave, isBeaconsSave, sanitizeBeaconsSave } from '../world/beacon';
 import { MAX_BLOCK_ID } from '../world/blocks';
 import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
 import { type GeneratorVersionId, isGeneratorVersionId, resolveGeneratorVersion } from '../world/generatorVersion';
@@ -526,6 +526,13 @@ export function normalizeSave(raw: unknown): SaveData | null {
   const parsed = raw as Partial<SaveData>;
   if (typeof parsed.seed !== 'number') return null;
   if (parsed.version !== 3) return null;
+  // 信标选择是可选的增量字段：混入坏 cell 时按条目丢弃并保留整份存档，
+  // 而不是让一个坏坐标 / 坏效果把整档拖成 corrupt（与 BeaconStore.restore 同口径）。
+  if (parsed.beacons !== undefined) {
+    const cleaned = sanitizeBeaconsSave(parsed.beacons);
+    if (cleaned) parsed.beacons = cleaned;
+    else delete parsed.beacons;
+  }
   // 全量 schema 校验：坏档一律当作无存档，避免启动中途抛错卡死。
   // 这里只校验结构，不校验「材料是否已注册」——载档时 mod 还没注册，
   // 材料合法性由组装根在注册完成后调用 Smelting.degradeUnknownSlots 处理。

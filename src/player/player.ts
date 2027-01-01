@@ -142,8 +142,10 @@ export class Player implements System, PhysicsBody {
   beacons: BeaconStore | null = null;
   /** 距上次扫描附近潮涌核心的剩余冷却（秒） */
   private conduitScanCooldown = 0;
-  /** 潮涌核心冒泡粒子的累加器（秒） */
+  /** 潮涌核心冒泡粒子的累加器（秒，按帧累计真实经过时间） */
   private conduitBubbleAcc = 0;
+  /** 最近一次扫描找到的潮涌核心（供扫描间隔之间持续冒气泡）；null = 附近无核心 */
+  private conduitNear: { x: number; y: number; z: number } | null = null;
   /**
    * P5-13 踩踏留痕渲染层（短时贴花环形池）；未注入时跳过视觉痕迹，
    * 雪声与雪雾粒子仍照常触发。
@@ -1826,6 +1828,8 @@ export class Player implements System, PhysicsBody {
     const cell = this.conduitWaterCell();
     if (!cell) return false;
     if (!canPlaceConduitAt(this.world, this.registry, cell.x, cell.y, cell.z)) return false;
+    // 与通用放置路径同口径：不能把实心核心塞进玩家自身占据的水格（避免自嵌后靠脱困挤出）
+    if (boxIntersectsBlock(this.pos, this.width, this.height, cell.x, cell.y, cell.z)) return false;
     const def = this.registry.byNameGet('conduit');
     if (!def) return false;
     if (this.survival.isSurvival && !this.survival.has(stack, 1)) return false;
@@ -1838,15 +1842,34 @@ export class Player implements System, PhysicsBody {
   }
 
   /**
-   * 在玩家周围 CONDUIT_RANGE 球内找最近的潮涌核心；找到则续期 haste / waterBreathing 并冒泡。
-   * 仅在水下扫描（增益服务水下活动），0.5s 节流。
+   * 潮涌核心增益与表现：
+   * - 气泡粒子按帧累计真实时间（每 0.4s 一簇），目标来自最近一次 0.5s 节流扫描；
+   * - 扫描在玩家周围 CONDUIT_RANGE 球内找最近核心，找到则续期 haste / waterBreathing。
+   * 仅在水下扫描 / 冒泡（增益服务水下活动）。
    */
   private updateConduitBuffs(dt: number): void {
-    this.conduitScanCooldown -= dt;
     if (!this.buffs) return;
+
+    // 气泡计时必须每帧推进：旧实现把累加放在 0.5s 扫描分支里且只加一帧 dt，
+    // 导致要十几秒才凑够 0.4s（表现为几乎不冒泡）。
+    if (this.conduitNear && (this.inWater || this.eyeInWater)) {
+      this.conduitBubbleAcc += dt;
+      if (this.conduitBubbleAcc >= 0.4) {
+        this.conduitBubbleAcc = 0;
+        const c = this.conduitNear;
+        this.particles.burst(c.x + 0.5, c.y + 0.9, c.z + 0.5, [0.62, 0.9, 0.86], 3, 0.18, 0.7);
+      }
+    } else {
+      this.conduitBubbleAcc = 0;
+    }
+
+    this.conduitScanCooldown -= dt;
     if (this.conduitScanCooldown > 0) return;
     this.conduitScanCooldown = 0.5;
-    if (!this.inWater && !this.eyeInWater) return;
+    if (!this.inWater && !this.eyeInWater) {
+      this.conduitNear = null;
+      return;
+    }
 
     const px = Math.floor(this.pos.x);
     const py = Math.floor(this.pos.y);
@@ -1868,14 +1891,10 @@ export class Player implements System, PhysicsBody {
         }
       }
     }
+    this.conduitNear = best;
     if (!best) return;
     this.buffs.grant('haste', 2);
     this.buffs.grant('waterBreathing', 2);
-    this.conduitBubbleAcc += dt;
-    if (this.conduitBubbleAcc >= 0.4) {
-      this.conduitBubbleAcc = 0;
-      this.particles.burst(best.x + 0.5, best.y + 0.9, best.z + 0.5, [0.62, 0.9, 0.86], 3, 0.18, 0.7);
-    }
   }
 
   /** 起跳初速：P8-B 信标「跳跃提升 I」+25%（普通起跳与自动上台阶共用同一口径） */

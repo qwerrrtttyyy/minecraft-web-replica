@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { CHUNK_SIZE as CS } from '../src/core/types';
+import { normalizeSave } from '../src/save/save';
 import { EventService } from '../src/services/events/EventService';
 import {
   BEACON_MAX_LEVEL,
@@ -13,6 +14,7 @@ import {
   defaultBeaconSelection,
   isBeaconsSave,
   pyramidLevel,
+  sanitizeBeaconsSave,
 } from '../src/world/beacon';
 import { BlockRegistry, registerBuiltinBlocks } from '../src/world/blocks';
 import { World } from '../src/world/world';
@@ -196,5 +198,149 @@ describe('信标 · P8-B 效果选择', () => {
     const drop = new BeaconStore(world, reg);
     drop.restore(bad as unknown as BeaconsSave);
     expect(drop.selectionAt(8, 26, 8).primary).toBe('haste');
+  });
+});
+
+describe('信标 · 轮询稳定性与区块卸载', () => {
+  it('状态未变时重复轮询不 bump revision（光柱不应周期性重建）', () => {
+    const { reg, world, events, copper, beacon } = makeWorld();
+    const store = new BeaconStore(world, reg, events);
+    buildPyramid(world, copper, 8, 8, 25, 1);
+    world.setBlock(8, 26, 8, beacon);
+    events.emit('block:place', { x: 8, y: 26, z: 8, block: beacon });
+    const revAfterPlace = store.revision;
+    expect(store.size).toBe(1);
+    // 同一区块被反复轮询（单区块世界每拍扫 3 次），状态完全不变
+    for (let i = 0; i < 6; i++) store.update(0.25, 8, 8);
+    expect(store.size).toBe(1);
+    expect(store.revision).toBe(revAfterPlace);
+  });
+
+  it('chunk:unloaded 清除条目但保留选择；重新扫描后信标与选择都回来', () => {
+    const { reg, world, events, copper, beacon } = makeWorld();
+    const store = new BeaconStore(world, reg, events);
+    buildPyramid(world, copper, 8, 8, 25, 1);
+    world.setBlock(8, 26, 8, beacon);
+    events.emit('block:place', { x: 8, y: 26, z: 8, block: beacon });
+    store.setSelection(8, 26, 8, { primary: 'speed', secondary: null });
+    expect(store.size).toBe(1);
+
+    events.emit('chunk:unloaded', { cx: 0, cz: 0 });
+    expect(store.size).toBe(0);
+    // 选择是持久化偏好，不随区块卸载删除
+    expect(store.serialize().cells).toHaveLength(1);
+
+    // 区块重新加载并被轮询找回
+    store.update(0.25, 8, 8);
+    expect(store.size).toBe(1);
+    expect(store.selectionAt(8, 26, 8).primary).toBe('speed');
+  });
+});
+
+describe('信标 · 第二效果等级收敛与偏好保留', () => {
+  it('金字塔被挖低时生效值收敛为 null，但重新堆回四级后恢复此前的再生偏好', () => {
+    const { reg, world, events, copper, beacon } = makeWorld();
+    const store = new BeaconStore(world, reg, events);
+    buildPyramid(world, copper, 8, 8, 25, 4);
+    world.setBlock(8, 26, 8, beacon);
+    events.emit('block:place', { x: 8, y: 26, z: 8, block: beacon });
+
+    store.setSelection(8, 26, 8, { primary: 'speed', secondary: 'regeneration' });
+    expect(store.selectionAt(8, 26, 8)).toEqual({ primary: 'speed', secondary: 'regeneration' });
+
+    // 挖掉第二层一角 → 只剩 1 层；轮询刷新等级
+    world.setBlock(8, 24, 8, 0);
+    store.update(0.25, 8, 8);
+    expect(store.at(8, 26, 8)?.level).toBe(1);
+    expect(store.selectionAt(8, 26, 8)).toEqual({ primary: 'speed', secondary: null });
+
+    // 面板在未满级时点击第一效果：回传的 secondary 是收敛后的 null，
+    // 但仓库应保留此前的 regeneration 偏好，而不是永久抹掉。
+    expect(store.setSelection(8, 26, 8, { primary: 'speed', secondary: null })).toEqual({
+      primary: 'speed',
+      secondary: null,
+    });
+
+    // 补回第二层 → 恢复 4 级
+    world.setBlock(8, 24, 8, copper);
+    store.update(0.25, 8, 8);
+    expect(store.at(8, 26, 8)?.level).toBe(4);
+    expect(store.selectionAt(8, 26, 8)).toEqual({ primary: 'speed', secondary: 'regeneration' });
+  });
+
+  it('信标尚未被发现（读档先于扫描）时 selectionAt 原样返回存档选择', () => {
+    const { reg, world } = makeWorld();
+    const store = new BeaconStore(world, reg);
+    store.restore({ v: 1, cells: [['8,26,8', { primary: 'strength', secondary: 'regeneration' }]] });
+    expect(store.at(8, 26, 8)).toBeNull();
+    expect(store.selectionAt(8, 26, 8)).toEqual({ primary: 'strength', secondary: 'regeneration' });
+  });
+});
+
+describe('信标 · 存档容错清洗', () => {
+  it('sanitizeBeaconsSave 丢弃坏 cell、保留合法 cell；整体形状错误返回 null', () => {
+    const clean = sanitizeBeaconsSave({
+      v: 1,
+      cells: [
+        ['8,26,8', { primary: 'haste', secondary: null }],
+        ['9,26,9', { primary: 'nope', secondary: null }],
+        ['10,26,10', { primary: 'speed', secondary: 'bogus' }],
+        [42, { primary: 'speed', secondary: null }],
+      ],
+    });
+    expect(clean).toEqual({
+      v: 1,
+      cells: [['8,26,8', { primary: 'haste', secondary: null }]],
+    });
+    expect(sanitizeBeaconsSave({ v: 2, cells: [] })).toBeNull();
+    expect(sanitizeBeaconsSave({ v: 1 })).toBeNull();
+    expect(sanitizeBeaconsSave(null)).toBeNull();
+  });
+
+  function validSave() {
+    return {
+      version: 3 as const,
+      palette: ['stone'],
+      seed: 1,
+      mode: 'survival' as const,
+      edits: [],
+      player: { x: 1, y: 40, z: 1, yaw: 0, pitch: 0, fly: false },
+      survival: {
+        health: 20,
+        hunger: 20,
+        saturation: 20,
+        breath: 15,
+        inventory: [],
+        spawn: { x: 1, y: 40, z: 1 },
+      },
+      dayTime: 0.3,
+      hotbar: Array.from({ length: 9 }, () => null),
+      slot: 0,
+      settings: { sound: true, renderDistance: 5, sensitivity: 1, fov: 72 },
+      savedAt: 1700000000000,
+    };
+  }
+
+  it('normalizeSave：beacons 混入坏 cell 时整档仍合法且只保留好条目', () => {
+    const raw = validSave();
+    (raw as Record<string, unknown>).beacons = {
+      v: 1,
+      cells: [
+        ['8,26,8', { primary: 'haste', secondary: null }],
+        ['9,26,9', { primary: 'nope', secondary: null }],
+      ],
+    };
+    const normalized = normalizeSave(raw);
+    expect(normalized).not.toBeNull();
+    expect(normalized?.beacons?.cells).toHaveLength(1);
+    expect(normalized?.beacons?.cells[0]?.[0]).toBe('8,26,8');
+  });
+
+  it('normalizeSave：beacons 整体形状错误时丢弃该字段，不拖垮整份存档', () => {
+    const raw = validSave();
+    (raw as Record<string, unknown>).beacons = { v: 99, weird: true };
+    const normalized = normalizeSave(raw);
+    expect(normalized).not.toBeNull();
+    expect(normalized?.beacons).toBeUndefined();
   });
 });

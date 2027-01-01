@@ -70,7 +70,7 @@ export interface BeaconsSave {
   cells: [string, BeaconSelection][];
 }
 
-/** 结构校验：坏条目由上层逐条丢弃（存档仍可载入） */
+/** 结构校验：整个字段必须形状正确且每个 cell 合法（严格口径，供 schema 测试） */
 export function isBeaconsSave(v: unknown): v is BeaconsSave {
   if (!isPlainRecord(v) || v.v !== 1 || !Array.isArray(v.cells)) return false;
   return v.cells.every((c) => {
@@ -78,6 +78,25 @@ export function isBeaconsSave(v: unknown): v is BeaconsSave {
     const sel = c[1];
     return isPlainRecord(sel) && isBeaconPrimary(sel.primary) && isBeaconSecondary(sel.secondary);
   });
+}
+
+/**
+ * 容错清洗（读档 / 导入用）：
+ * - 完全不是 `{v:1, cells:[]}` 形状（含未来版本号）→ 返回 null，调用方应丢弃整个字段；
+ * - 形状正确但混入坏 cell → 逐条丢弃坏条目，保留合法条目，整份存档仍可载入。
+ * 与 BeaconStore.restore 的逐条跳过同口径，但把容错前移到 schema 校验之前，
+ * 避免一个坏 cell 触发 validateSave 整档判坏。
+ */
+export function sanitizeBeaconsSave(v: unknown): BeaconsSave | null {
+  if (!isPlainRecord(v) || v.v !== 1 || !Array.isArray(v.cells)) return null;
+  const cells: [string, BeaconSelection][] = [];
+  for (const c of v.cells) {
+    if (!Array.isArray(c) || c.length !== 2 || typeof c[0] !== 'string') continue;
+    const sel = c[1];
+    if (!isPlainRecord(sel) || !isBeaconPrimary(sel.primary) || !isBeaconSecondary(sel.secondary)) continue;
+    cells.push([c[0], { primary: sel.primary, secondary: sel.secondary }]);
+  }
+  return { v: 1, cells };
 }
 
 const isPlainRecord = (v: unknown): v is Record<string, unknown> =>
@@ -171,6 +190,25 @@ export class BeaconStore {
       const hadSel = this.selections.delete(key);
       if (hadEntry || hadSel) this.revision++;
     });
+    // 区块卸载：丢弃该区块列内的信标「条目」，避免远方已卸载区块的光柱 / 增益残留。
+    // selections 是玩家的显式选择（随存档持久化），刻意不随区块卸载清除。
+    events?.on('chunk:unloaded', ({ cx, cz }) => {
+      if (this.forgetChunk(cx, cz)) this.revision++;
+    });
+  }
+
+  /** 删除某区块列内的信标条目；返回是否真的删过（不触碰 selections） */
+  private forgetChunk(cx: number, cz: number): boolean {
+    const x0 = cx * CS;
+    const z0 = cz * CS;
+    let removed = false;
+    for (const [key, e] of this.entries) {
+      if (e.x >= x0 && e.x < x0 + CS && e.z >= z0 && e.z < z0 + CS) {
+        this.entries.delete(key);
+        removed = true;
+      }
+    }
+    return removed;
   }
 
   /** 已发现的信标数（含未激活；调试 / 冒烟口径） */
@@ -208,24 +246,29 @@ export class BeaconStore {
   private scanChunk(chunk: { cx: number; cz: number; data: Uint16Array }): void {
     const x0 = chunk.cx * CS;
     const z0 = chunk.cz * CS;
-    // 先清掉本区块的旧条目：仍存在的会被重新加回，顺带修正过期状态
+    const data = chunk.data;
+    const area = CS * CS;
+    // 先扫描区块数据：仍存在的信标交给 put() 做字段级比较，level/active/topY 没变就不 bump。
+    // 不能「先全删再全加」——那样每轮轮询都会无条件 bump 两次 revision，光柱会周期性全量重建。
+    const found = new Set<string>();
+    for (let i = 0; i < data.length; i++) {
+      if (data[i] !== this.beaconId) continue;
+      const x = x0 + (i % CS);
+      const z = z0 + (Math.floor(i / CS) % CS);
+      const y = Math.floor(i / area);
+      found.add(beaconKey(x, y, z));
+      this.put(x, y, z);
+    }
+    // 再清理「坐标落在本区块、但区块数据里已不存在」的旧条目（绕过 block:break 的改动兜底）。
     let removed = false;
     for (const [key, e] of this.entries) {
+      if (found.has(key)) continue;
       if (e.x >= x0 && e.x < x0 + CS && e.z >= z0 && e.z < z0 + CS) {
         this.entries.delete(key);
         removed = true;
       }
     }
     if (removed) this.revision++;
-    const data = chunk.data;
-    const area = CS * CS;
-    for (let i = 0; i < data.length; i++) {
-      if (data[i] !== this.beaconId) continue;
-      const x = x0 + (i % CS);
-      const z = z0 + (Math.floor(i / CS) % CS);
-      const y = Math.floor(i / area);
-      this.put(x, y, z);
-    }
   }
 
   private put(x: number, y: number, z: number): void {
@@ -239,27 +282,52 @@ export class BeaconStore {
 
   // ---------- P8-B 效果选择 ----------
 
-  /** 该信标当前生效的选择；无记录时按当前金字塔等级推导默认值 */
+  /**
+   * 该信标当前「实际生效」的选择；无记录时按当前金字塔等级推导默认值。
+   * 已发现但未满四级时，第二效果收敛为 null。尚未发现（读档先于区块扫描）时
+   * 原样返回存档偏好，保证存档往返不丢选择。
+   */
   selectionAt(x: number, y: number, z: number): BeaconSelection {
-    const stored = this.selections.get(beaconKey(x, y, z));
-    if (stored) return { ...stored };
-    const level = this.entries.get(beaconKey(x, y, z))?.level ?? 0;
-    return defaultBeaconSelection(level);
+    const key = beaconKey(x, y, z);
+    const stored = this.selections.get(key);
+    const entry = this.entries.get(key);
+    if (stored) {
+      if (entry && entry.level < BEACON_MAX_LEVEL) {
+        return { primary: stored.primary, secondary: this.effectiveSecondary(entry.level, stored.secondary) };
+      }
+      return { ...stored };
+    }
+    return defaultBeaconSelection(entry?.level ?? 0);
   }
 
-  /** 面板写入；二级效果在未满级时收敛为 null */
+  /** 按金字塔等级收敛第二效果：仅四级且偏好为 regeneration 时生效 */
+  private effectiveSecondary(level: number, preferred: BeaconSecondary | null): BeaconSecondary | null {
+    return level >= BEACON_MAX_LEVEL && preferred === 'regeneration' ? 'regeneration' : null;
+  }
+
+  /**
+   * 面板写入；返回值是按当前等级收敛后的「生效选择」。
+   * 四级时第二效果以本次入参为准（可显式关闭）；未满级时面板不渲染第二效果按钮，
+   * 入参 secondary 只是当前生效值（必为 null），此时保留玩家此前在四级写下的偏好，
+   * 避免点一下第一效果就把再生选择永久抹掉。
+   */
   setSelection(x: number, y: number, z: number, sel: BeaconSelection): BeaconSelection {
-    const level = this.entries.get(beaconKey(x, y, z))?.level ?? 0;
-    const next: BeaconSelection = {
-      primary: isBeaconPrimary(sel.primary) ? sel.primary : 'haste',
-      secondary: level >= BEACON_MAX_LEVEL && sel.secondary === 'regeneration' ? 'regeneration' : null,
-    };
     const key = beaconKey(x, y, z);
+    const level = this.entries.get(key)?.level ?? 0;
+    const primary = isBeaconPrimary(sel.primary) ? sel.primary : 'haste';
     const prev = this.selections.get(key);
-    if (prev && prev.primary === next.primary && prev.secondary === next.secondary) return next;
-    this.selections.set(key, next);
-    this.revision++;
-    return next;
+    let secondary: BeaconSecondary | null;
+    if (level >= BEACON_MAX_LEVEL) {
+      secondary = sel.secondary === 'regeneration' ? 'regeneration' : null;
+    } else {
+      secondary = prev?.secondary ?? (sel.secondary === 'regeneration' ? 'regeneration' : null);
+    }
+    const stored: BeaconSelection = { primary, secondary };
+    if (!prev || prev.primary !== stored.primary || prev.secondary !== stored.secondary) {
+      this.selections.set(key, stored);
+      this.revision++;
+    }
+    return { primary, secondary: this.effectiveSecondary(level, secondary) };
   }
 
   /** 存档快照：逐条保存显式选择；未记录的信标读档后按当前等级推导默认值 */

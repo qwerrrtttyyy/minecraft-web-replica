@@ -605,6 +605,25 @@ randomSelector(Wander, EatGrass)]」，速度沿用 `core/tuning.ts`；走停与
   新增 `src/ui/beacon.ts`、`test/beacon-effects.test.ts`（buff 目录 / 抗性减伤 / 再生 tick，3 项）；
   `test/beacon.test.ts` 追加选择模型、收敛与序列化往返（9 项）；装饰冒烟追加面板 / 快照 / 增益断言（14 项）。
 
+#### P8 评审修复（PR #140 review follow-up）
+
+- **信标改为纯方块形态（关键）**：原配方产物为 `item:beacon` 且 `ITEMS` 登记了同名物品，
+  但物品栈没有放置处理器，导致生存合成出的信标无法右键放置；挖掉已放置信标后，`addDrop`
+  又因 `itemDef` 优先把掉落物路由成 `i:beacon`，同样无法再放置。现配方产物改为裸方块名
+  `beacon`（解析为 `b:389`），并从 `ITEMS` 移除信标条目（潮涌核心保留物品形态，它有专用
+  水格放置处理器）。新增 `test/beacon-placement.test.ts` 走真实 `Player.useSelected()` 回归。
+- **BeaconStore 生命周期 / 性能**：监听 `chunk:unloaded` 清理已卸载区块的信标条目（选择保留），
+  避免远方卸载区块残留光柱；`scanChunk` 改为「先扫描比对、再清理消失项」，不再每轮先全删再全加，
+  消除状态未变时的 revision 抖动与光柱周期性全量重建。
+- **选择收敛**：`selectionAt` 对已发现但未满四级的信标把第二效果收敛为 null；`setSelection`
+  在未满级时保留玩家此前的再生偏好，避免点一下第一效果就把四级时写下的 regeneration 永久抹掉；
+  尚未发现（读档先于扫描）时原样返回存档选择，保证往返不丢。
+- **存档容错落地**：新增 `sanitizeBeaconsSave` 并在 `normalizeSave` 校验前清洗——坏 cell 逐条丢弃、
+  整份存档仍合法，整体形状错误（含未来版本号）才丢弃该字段，落实上文「坏条目跳过且整档合法」的口径。
+- **潮涌气泡节奏**：气泡累加移到每帧路径（旧实现放在 0.5s 扫描分支且只加一帧 dt，实测 ~20s 才冒一簇），
+  现按真实时间每 0.4s 一簇；潮涌放置补玩家 AABB 自嵌检查（与通用放置路径一致）。
+- **死亡重生**：`respawn()` 显式 `player.buffs.clear()`，瞬态效果不跨死亡残留。
+
 ### 性能账本
 
 > 口径：以下为各阶段提交记录的实测值，P6 末次采集见下。bench p95 在 SwiftShader 软件渲染下跨采集波动较大，
