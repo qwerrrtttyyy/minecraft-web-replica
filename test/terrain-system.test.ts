@@ -747,7 +747,8 @@ describe('terrain-system', () => {
             (p.waterPlants ?? []).every((pl) => !!reg.byNameGet(pl.name)) &&
             (p.floaters ?? []).every((pl) => !!reg.byNameGet(pl.name)) &&
             (p.flowerBeds?.plants ?? []).every((pl) => !!reg.byNameGet(pl.name)) &&
-            (p.cavePlants ?? []).every((pl) => !!reg.byNameGet(pl.name))
+            (p.cavePlants ?? []).every((pl) => !!reg.byNameGet(pl.name)) &&
+            (p.ceilingPlants ?? []).every((pl) => !!reg.byNameGet(pl.name))
           );
         }),
       );

@@ -745,6 +745,9 @@ export function buildStructure(kind: StructureKind, palette: StructurePalette): 
     put(6, 1, 2, 'cave_fern');
     put(3, 1, 6, 'stalagmite');
     put(6, 1, 4, 'stalactite');
+    put(2, 1, 3, 'cave_crystal_block');
+    put(3, 1, 2, 'cave_moss_block');
+    put(5, 1, 7, 'mushroom_cap_block');
     // 溶洞灯：西北与东南残垣上的暖光
     put(1, 1, 1, palette.light);
     put(7, 1, 7, palette.light);

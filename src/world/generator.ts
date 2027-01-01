@@ -310,6 +310,8 @@ export class DefaultGenerator implements IWorldGenerator {
       amethyst: id('amethyst_ore'),
       // 铜矿工艺：孔雀石是铜的伴生矿，绿色条带，直接掉粗铜
       malachite: id('malachite_ore'),
+      // 溶洞更新：方解石矿石（喀斯特群系限定矿脉，掉方解石碎片）
+      calciteOre: id('calcite_ore'),
       clay: id('clay'),
       ice: id('ice'),
       frostIce: id('frost_ice'),
@@ -357,6 +359,7 @@ export class DefaultGenerator implements IWorldGenerator {
       }));
       const flowerBedPlants = (p.flowerBeds?.plants ?? []).map((pl) => ({ id: id(pl.name), weight: pl.weight }));
       const cavePlants = (p.cavePlants ?? []).map((pl) => ({ id: id(pl.name), weight: pl.weight }));
+      const ceilingPlants = (p.ceilingPlants ?? []).map((pl) => ({ id: id(pl.name), weight: pl.weight }));
       resolved[biome] = {
         surface: id(p.surface),
         filler: id(p.filler),
@@ -379,6 +382,8 @@ export class DefaultGenerator implements IWorldGenerator {
         flowerBedTotal: flowerBedPlants.reduce((sum, pl) => sum + pl.weight, 0),
         cavePlants,
         cavePlantTotal: cavePlants.reduce((sum, pl) => sum + pl.weight, 0),
+        ceilingPlants,
+        ceilingPlantTotal: ceilingPlants.reduce((sum, pl) => sum + pl.weight, 0),
         caveChance: p.caveChance ?? 0,
         pumpkinChance: p.pumpkinChance ?? 0,
         strataIds: (p.strata ?? []).map(id),
@@ -1134,6 +1139,9 @@ export class DefaultGenerator implements IWorldGenerator {
       { id: I.tin, min: 10, max: 46, count: 9, size: 7, salt: 0xccd },
       // 铜矿工艺：孔雀石偏中浅层、与铜脉同层伴生，直接掉粗铜
       { id: I.malachite, min: 8, max: 44, count: 7, size: 6, salt: 0xdde },
+      // 溶洞更新：方解石矿脉只在喀斯特群系，独立序列不改旧矿脉随机数
+      { id: I.calciteOre, min: 8, max: 42, count: 9, size: 6, salt: 0xee1, biome: 'karst_peak' },
+      { id: I.calciteOre, min: 8, max: 42, count: 9, size: 6, salt: 0xee2, biome: 'karst_spring' },
     ];
     for (const v of veins) {
       if (v.id === 0) continue; // 自定义注册表缺少该方块时静默跳过
@@ -1157,9 +1165,15 @@ export class DefaultGenerator implements IWorldGenerator {
           // 限定群系的矿脉逐格校验，避免矿脉跨过群系边界（绿宝石不跑到山脚）
           if (!v.biome || this.biomeAt(ctx.x0 + px, ctx.z0 + pz) === v.biome) {
             const j = ctx.idx(px, py, pz);
-            // 恶地用彩色陶瓦代替石头，允许煤 / 铁等替换底部的陶瓦层（废弃矿井效果）
+            // 恶地用彩色陶瓦代替石头，允许煤 / 铁等替换底部的陶瓦层（废弃矿井效果）；
+            // 喀斯特群系地下被石灰岩 / 钙华 / 滴石 / 暗河石层理占满，同样允许矿脉替换岩层
             const top = data[j];
-            const writable = top === I.stone || (ctx.at(px, pz).biome === 'mesa' && top !== 0 && top !== I.bedrock);
+            const colBiome = ctx.at(px, pz).biome;
+            const karst = colBiome === 'karst_peak' || colBiome === 'karst_spring';
+            const writable =
+              top === I.stone ||
+              (colBiome === 'mesa' && top !== 0 && top !== I.bedrock) ||
+              (karst && top !== 0 && top !== I.bedrock && top !== I.water);
             if (writable) data[j] = v.id;
           }
           px += ((rng() * 3) | 0) - 1;
@@ -1359,6 +1373,29 @@ export class DefaultGenerator implements IWorldGenerator {
               let acc = 0;
               const rc = this.hash2i(wx, wz, 0xcb00);
               for (const pl of profile.cavePlants) {
+                acc += pl.weight;
+                if (rc >= acc) continue;
+                data[j] = pl.id;
+                break;
+              }
+              break;
+            }
+          }
+        }
+
+        // 洞顶悬挂植物（钟乳石 / 滴藤）：空气格上方有实心支撑才落格，独立于地面洞穴植物
+        if (profile.ceilingPlantTotal > 0 && h > SEA_LEVEL + 6 && this.hash2i(wx, wz, 0xce11) < profile.caveChance) {
+          const span = h - 8;
+          if (span > 1) {
+            for (let attempt = 0; attempt < 4; attempt++) {
+              const y = 5 + ((this.hash2i(wx, wz, 0xce21 + attempt) * span) | 0);
+              if (y < 3 || y >= h - 3) continue;
+              const j = idx(lx, y, lz);
+              const above = idx(lx, y + 1, lz);
+              if (data[j] !== 0 || data[above] === 0 || data[above] === I.water) continue;
+              let acc = 0;
+              const rc = this.hash2i(wx, wz, 0xce10);
+              for (const pl of profile.ceilingPlants) {
                 acc += pl.weight;
                 if (rc >= acc) continue;
                 data[j] = pl.id;

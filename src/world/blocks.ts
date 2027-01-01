@@ -44,6 +44,8 @@ export interface BlockDefinition {
    * 只影响渲染几何：矮花草不再顶满整格，花海层次更自然。
    */
   crossHeight?: number;
+  /** 倒挂十字面植物（钟乳石 / 滴藤）：几何从格顶向下悬垂，支撑要求来自上方 */
+  hanging?: boolean;
   /** 是否参与碰撞 */
   solid: boolean;
   /** 是否完全遮光（用于面剔除与环境光遮蔽） */
@@ -1975,9 +1977,15 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     crossHeight: 0.6,
   });
   cube('mushroom_cap_block', '菇盖块', {}, { id: 445, lightEmission: 4, sound: 'plant', hardness: 0.4 });
-  plant('stalactite', '钟乳石', undefined, { id: 446, crossHeight: 0.9, sound: 'stone', hardness: 0.5 });
+  plant('stalactite', '钟乳石', undefined, {
+    id: 446,
+    crossHeight: 0.9,
+    hanging: true,
+    sound: 'stone',
+    hardness: 0.5,
+  });
   plant('stalagmite', '石笋', undefined, { id: 447, crossHeight: 0.85, sound: 'stone', hardness: 0.5 });
-  plant('drip_vine', '滴藤', undefined, { id: 448, crossHeight: 0.9 });
+  plant('drip_vine', '滴藤', undefined, { id: 448, crossHeight: 0.9, hanging: true });
   plant('blind_reed', '盲苇', undefined, { id: 449, crossHeight: 1 });
   // 溶洞建材与光源（8）：溶洞灯 / 荧光灯 / 滴石砖三件 / 磨制暗河石 / 暗河石砖 / 溶洞珍珠块
   cube('cave_lantern', '溶洞灯', {}, { id: 450, lightEmission: 14, sound: 'glass', hardness: 0.4 });

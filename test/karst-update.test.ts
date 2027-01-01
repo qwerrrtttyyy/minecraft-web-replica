@@ -133,6 +133,14 @@ describe('karst-update', () => {
       ),
     );
     ok(
+      '钟乳石 / 滴藤为倒挂植物（hanging），石笋 / 溶洞苔 / 洞穴蕨为地生',
+      reg.byNameGet('stalactite')?.hanging === true &&
+        reg.byNameGet('drip_vine')?.hanging === true &&
+        reg.byNameGet('stalagmite')?.hanging !== true &&
+        reg.byNameGet('cave_moss')?.hanging !== true &&
+        reg.byNameGet('cave_fern')?.hanging !== true,
+    );
+    ok(
       '溶洞石材实心方块纹理三面齐全',
       [
         'limestone',
@@ -191,15 +199,37 @@ describe('karst-update', () => {
         BIOME_PROFILES.karst_spring.caveChance >= 0.4,
     );
     ok(
-      '两群系均配置地下溶洞植物（溶洞苔 / 晶簇 / 钟乳石 / 石笋 / 滴藤）',
+      '两群系均配置地下溶洞植物（溶洞苔 / 晶簇 / 石笋 / 晶块 / 苔块）',
       ['karst_peak', 'karst_spring'].every((b) => {
         const p = BIOME_PROFILES[b as keyof typeof BIOME_PROFILES];
         const names = (p.cavePlants ?? []).map((x) => x.name);
         return (
           p.caveChance > 0 &&
-          ['cave_moss', 'karst_crystal', 'stalactite', 'stalagmite', 'drip_vine'].every((n) => names.includes(n))
+          [
+            'cave_moss',
+            'cave_fern',
+            'cave_mushroom',
+            'karst_crystal',
+            'stalagmite',
+            'cave_crystal_block',
+            'cave_moss_block',
+          ].every((n) => names.includes(n))
         );
       }),
+    );
+    ok(
+      '两群系均配置洞顶悬挂植物（钟乳石 / 滴藤）',
+      ['karst_peak', 'karst_spring'].every((b) => {
+        const p = BIOME_PROFILES[b as keyof typeof BIOME_PROFILES];
+        const names = (p.ceilingPlants ?? []).map((x) => x.name);
+        return names.includes('stalactite') && names.includes('drip_vine');
+      }),
+    );
+    ok(
+      '喀斯特层理含滴石岩与暗河石（自然可采）',
+      BIOME_PROFILES.karst_peak.strata?.includes('dripstone_block') === true &&
+        BIOME_PROFILES.karst_spring.strata?.includes('dripstone_block') === true &&
+        BIOME_PROFILES.karst_spring.strata?.includes('river_stone') === true,
     );
     ok(
       '溶洞泉谷洞穴植物含盲苇，两群系均含既有荧光洞穴植物',
@@ -249,6 +279,32 @@ describe('karst-update', () => {
       if (pgen.columnInfo(0, z).biome !== pgen.columnInfo(13440, z).biome) seamOk = false;
     }
     ok('行星接缝两侧群系恒一致（含溶洞改写）', seamOk);
+    // 生成实证：固定 seed 在喀斯特群系附近 5×5 区块内确实产出岩层 / 矿脉 / 洞顶与地下植物
+    {
+      const { CHUNK_SIZE, WORLD_HEIGHT } = await import('../src/core/types');
+      const seen = new Set<string>();
+      for (const [tcx, tcz] of [
+        [-125, 24],
+        [-125, 35],
+      ]) {
+        for (let cx = tcx - 2; cx <= tcx + 2; cx++) {
+          for (let cz = tcz - 2; cz <= tcz + 2; cz++) {
+            const data = new Uint16Array(CHUNK_SIZE * CHUNK_SIZE * WORLD_HEIGHT);
+            gen.generateChunk(cx, cz, data);
+            for (let i = 0; i < data.length; i++) {
+              const id = data[i];
+              if (id >= 426 && id <= 457) seen.add(reg.get(id).name);
+            }
+          }
+        }
+      }
+      ok(
+        '生成实证：喀斯特岩层 / 方解石矿脉 / 溶洞植物与洞顶悬挂植物自然产出',
+        ['limestone', 'travertine', 'dripstone_block', 'river_stone', 'calcite_ore'].every((n) => seen.has(n)) &&
+          ['cave_moss', 'cave_fern', 'stalactite', 'karst_crystal'].some((n) => seen.has(n)),
+        [...seen].join(','),
+      );
+    }
 
     // ---- 3. 溶洞工艺闭环：熔炼 + 合成 + 物品 ----
     ok(
@@ -292,22 +348,32 @@ describe('karst-update', () => {
           ?.recipe.id === 'river_stone_bricks',
     );
     ok(
-      '溶洞灯 = 4 方解石碎片环绕溶洞苔块；荧光灯 = 碎片 + 珍珠 + 洞穴菇（无序）',
+      '溶洞灯 = 蝙蝠翼 + 方解石碎片 + 溶洞苔块；荧光灯 = 碎片 + 珍珠 + 甲虫壳（无序）',
       matchRecipe(
         [
           null,
-          'item:calcite_shard',
+          'item:bat_wing',
           null,
           'item:calcite_shard',
           'cave_moss_block',
           'item:calcite_shard',
           null,
-          'item:calcite_shard',
+          'item:bat_wing',
           null,
         ],
         3,
       )?.recipe.id === 'cave_lantern' &&
-        matchRecipe(['item:calcite_shard', 'item:cave_pearl', 'cave_mushroom'], 3)?.recipe.id === 'glow_lamp',
+        matchRecipe(['item:calcite_shard', 'item:cave_pearl', 'item:beetle_shell'], 3)?.recipe.id === 'glow_lamp',
+    );
+    ok(
+      '溶洞苔块 / 菇盖块 / 溶洞晶块可合成（消耗溶洞苔 / 洞穴菇 / 方解石碎片 + 溶洞珍珠）',
+      matchRecipe(['cave_moss', 'cave_moss', 'cave_moss', 'cave_moss'], 2)?.recipe.id === 'cave_moss_block' &&
+        matchRecipe(['cave_mushroom', 'cave_mushroom', 'cave_mushroom', 'cave_mushroom'], 2)?.recipe.id ===
+          'mushroom_cap_block' &&
+        matchRecipe(
+          ['item:calcite_shard', 'item:calcite_shard', 'item:calcite_shard', 'item:calcite_shard', 'item:cave_pearl'],
+          3,
+        )?.recipe.id === 'cave_crystal_block',
     );
     ok(
       '溶洞珍珠块 4 珠合成 / 拆解 4 珠',
@@ -317,12 +383,13 @@ describe('karst-update', () => {
         matchRecipe(['cave_pearl_block'], 1)?.result.count === 4,
     );
     ok(
-      '溶洞配方均不超出 2×2（除溶洞灯 3×3）且无重复 id',
+      '配方无重复 id，且溶洞灯 / 溶洞晶块需 3×3 工作台',
       (() => {
         const ids = CRAFTING_RECIPES.map((r) => r.id);
         if (new Set(ids).size !== ids.length) return false;
         const lantern = CRAFTING_RECIPES.find((r) => r.id === 'cave_lantern');
-        return !!lantern && !recipeFits(lantern, 2);
+        const crystal = CRAFTING_RECIPES.find((r) => r.id === 'cave_crystal_block');
+        return !!lantern && !recipeFits(lantern, 2) && !!crystal && !recipeFits(crystal, 2);
       })(),
     );
     ok(
@@ -392,7 +459,10 @@ describe('karst-update', () => {
         shapeBlocks.includes('stalagmite') &&
         shapeBlocks.includes('dripstone_block') &&
         shapeBlocks.includes('limestone') &&
-        shapeBlocks.includes('river_stone'),
+        shapeBlocks.includes('river_stone') &&
+        shapeBlocks.includes('cave_crystal_block') &&
+        shapeBlocks.includes('cave_moss_block') &&
+        shapeBlocks.includes('mushroom_cap_block'),
     );
     ok(
       '溶洞厅模板方块全部已注册',

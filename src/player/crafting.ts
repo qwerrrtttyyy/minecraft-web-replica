@@ -867,15 +867,39 @@ export const CRAFTING_RECIPES: Recipe[] = [
   {
     id: 'cave_lantern',
     label: '溶洞灯',
-    pattern: [' C ', 'CGC', ' C '],
-    key: { C: 'item:calcite_shard', G: 'cave_moss_block' },
+    pattern: [' B ', 'CGC', ' B '],
+    key: { B: 'item:bat_wing', C: 'item:calcite_shard', G: 'cave_moss_block' },
     result: { material: 'cave_lantern', count: 1 },
   },
   {
     id: 'glow_lamp',
     label: '荧光灯',
-    shapeless: ['item:calcite_shard', 'item:cave_pearl', 'cave_mushroom'],
+    shapeless: ['item:calcite_shard', 'item:cave_pearl', 'item:beetle_shell'],
     result: { material: 'glow_lamp', count: 1 },
+  },
+  {
+    id: 'cave_moss_block',
+    label: '溶洞苔块',
+    shapeless: ['cave_moss', 'cave_moss', 'cave_moss', 'cave_moss'],
+    result: { material: 'cave_moss_block', count: 1 },
+  },
+  {
+    id: 'mushroom_cap_block',
+    label: '菇盖块',
+    shapeless: ['cave_mushroom', 'cave_mushroom', 'cave_mushroom', 'cave_mushroom'],
+    result: { material: 'mushroom_cap_block', count: 1 },
+  },
+  {
+    id: 'cave_crystal_block',
+    label: '溶洞晶块',
+    shapeless: [
+      'item:calcite_shard',
+      'item:calcite_shard',
+      'item:calcite_shard',
+      'item:calcite_shard',
+      'item:cave_pearl',
+    ],
+    result: { material: 'cave_crystal_block', count: 1 },
   },
   {
     id: 'cave_pearl_block',

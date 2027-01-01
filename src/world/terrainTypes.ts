@@ -270,6 +270,8 @@ export interface BiomeProfile {
   };
   /** 地下弱光植物权重（荧光苔 / 月光花 / 荧光蕨） */
   cavePlants?: readonly { name: string; weight: number }[];
+  /** 洞穴顶部悬挂植物权重（钟乳石 / 滴藤）：在空气格上方有实心支撑的洞顶放置 */
+  ceilingPlants?: readonly { name: string; weight: number }[];
   /** 地下弱光植物每列命中概率（0 关闭） */
   caveChance?: number;
   /** 地表生成南瓜的概率（0 关闭） */
@@ -1254,18 +1256,22 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     cactusChance: 0,
     caneChance: 0,
     trees: [{ species: 'oak', weight: 1 }],
-    strata: ['limestone', 'limestone', 'travertine', 'limestone', 'stone'],
+    strata: ['limestone', 'limestone', 'travertine', 'limestone', 'dripstone_block', 'stone'],
     cavePlants: [
-      { name: 'cave_moss', weight: 0.3 },
-      { name: 'cave_fern', weight: 0.25 },
-      { name: 'cave_mushroom', weight: 0.18 },
+      { name: 'cave_moss', weight: 0.28 },
+      { name: 'cave_fern', weight: 0.24 },
+      { name: 'cave_mushroom', weight: 0.17 },
       { name: 'karst_crystal', weight: 0.12 },
-      { name: 'stalactite', weight: 0.1 },
       { name: 'stalagmite', weight: 0.1 },
-      { name: 'drip_vine', weight: 0.08 },
+      { name: 'cave_crystal_block', weight: 0.05 },
+      { name: 'cave_moss_block', weight: 0.06 },
       { name: 'moonflower', weight: 0.05 },
       { name: 'glow_moss', weight: 0.05 },
       { name: 'glow_fern', weight: 0.04 },
+    ],
+    ceilingPlants: [
+      { name: 'stalactite', weight: 0.55 },
+      { name: 'drip_vine', weight: 0.45 },
     ],
     caveChance: 0.32,
     shallowPatch: { chance: 0.1, name: 'travertine' },
@@ -1284,19 +1290,23 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     cactusChance: 0,
     caneChance: 0,
     trees: [{ species: 'oak', weight: 1 }],
-    strata: ['limestone', 'limestone', 'travertine', 'limestone', 'stone'],
+    strata: ['limestone', 'limestone', 'river_stone', 'travertine', 'limestone', 'dripstone_block', 'stone'],
     cavePlants: [
-      { name: 'cave_moss', weight: 0.28 },
-      { name: 'cave_fern', weight: 0.24 },
-      { name: 'cave_mushroom', weight: 0.2 },
+      { name: 'cave_moss', weight: 0.26 },
+      { name: 'cave_fern', weight: 0.22 },
+      { name: 'cave_mushroom', weight: 0.19 },
       { name: 'karst_crystal', weight: 0.14 },
-      { name: 'stalactite', weight: 0.12 },
       { name: 'stalagmite', weight: 0.12 },
-      { name: 'drip_vine', weight: 0.1 },
+      { name: 'cave_crystal_block', weight: 0.05 },
+      { name: 'cave_moss_block', weight: 0.07 },
       { name: 'blind_reed', weight: 0.05 },
       { name: 'moonflower', weight: 0.05 },
       { name: 'glow_moss', weight: 0.05 },
       { name: 'glow_fern', weight: 0.04 },
+    ],
+    ceilingPlants: [
+      { name: 'stalactite', weight: 0.5 },
+      { name: 'drip_vine', weight: 0.5 },
     ],
     caveChance: 0.4,
     shallowPatch: { chance: 0.08, name: 'travertine' },
@@ -1345,6 +1355,8 @@ export interface ResolvedProfile {
   flowerBedTotal: number;
   cavePlants: { id: number; weight: number }[];
   cavePlantTotal: number;
+  ceilingPlants: { id: number; weight: number }[];
+  ceilingPlantTotal: number;
   caveChance: number;
   pumpkinChance: number;
   strataIds: number[];

@@ -149,7 +149,9 @@ tile（内置 509→510）。
 溶洞矿脉与晶簇（`calcite_ore` / `cave_crystal_block` / `karst_crystal`）、溶洞生态（`cave_moss_block` /
 `cave_moss` / `cave_fern` / `cave_mushroom` / `mushroom_cap_block` / `stalactite` / `stalagmite` / `drip_vine` /
 `blind_reed`）与光源（`cave_lantern` / `glow_lamp` / `cave_pearl_block`）。配套方解石 / 溶洞珍珠 / 发光菇 /
-蝙蝠翼 / 甲虫壳物品链、洞穴蝙蝠与溶洞甲虫、溶洞厅结构与溶洞水文调度，详见 CHANGELOG 的「溶洞更新」条目。
+蝙蝠翼 / 甲虫壳物品链、洞穴蝙蝠与溶洞甲虫、溶洞厅结构与溶洞水文调度；溶洞灯 = 蝙蝠翼 + 方解石碎片 +
+溶洞苔块（3×3），荧光灯 = 方解石碎片 + 溶洞珍珠 + 甲虫壳（无序），溶洞苔块 / 菇盖块 / 溶洞晶块可合成；
+钟乳石 / 滴藤为倒挂十字面植物（需上方支撑）。详见 CHANGELOG 的「溶洞更新」条目。
 
 ### 植物杂交与品系
 
