@@ -286,6 +286,12 @@ export const SUITES = [
     label: '沙漠与绿洲每拍成本守卫（蔓延 + 热应激 + 沙暴，开 / 关对照 min-of-5）',
   },
   {
+    id: 'planet-update',
+    group: 'gameplay',
+    cmd: 'npm run test:planet-update',
+    label: '行星式内容更新：方块段 / 星象群系 / 星铁闭环 / 生物 / 星辉遗迹 / 天象调度',
+  },
+  {
     id: 'geology',
     group: 'gameplay',
     cmd: 'npm run test:geology',

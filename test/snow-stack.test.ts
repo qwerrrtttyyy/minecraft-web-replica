@@ -98,10 +98,10 @@ describe('雪层层级 · 登记账本', () => {
     expect(reg.byNameGet('snow_layer')!.solid).toBe(false);
   });
 
-  it('内置段输出不变（344），变体之后的 mod 分配从 388 起（末位追加语义）', () => {
+  it('内置段输出不变（380），变体之后的 mod 分配从 424 起（末位追加语义）', () => {
     const bare = new BlockRegistry();
     registerBuiltinBlocks(bare);
-    expect(bare.all().length).toBe(344);
+    expect(bare.all().length).toBe(380);
     const modBare = bare.register({
       name: 'my_mod:first',
       label: '首个',
@@ -115,9 +115,9 @@ describe('雪层层级 · 登记账本', () => {
       sound: 'stone',
       tiles: { top: 'stone', bottom: 'stone', side: 'stone' },
     });
-    // 分配器常量起点已顺延到 388（雪层家族 380~387 由 registerSnowLayerVariants 占用）；
-    // 此处裸表（仅内置）首个 mod 同样落在 388。
-    expect(modBare.id).toBe(388);
+    // 分配器常量起点已顺延到 424（雪层家族 380~387 与行星式 388~423 由历次内容更新占用）；
+    // 此处裸表（仅内置）首个 mod 同样落在 424。
+    expect(modBare.id).toBe(424);
 
     const reg = makeRegistry();
     const mod = reg.register({
@@ -133,7 +133,7 @@ describe('雪层层级 · 登记账本', () => {
       sound: 'stone',
       tiles: { top: 'stone', bottom: 'stone', side: 'stone' },
     });
-    expect(mod.id).toBe(388);
+    expect(mod.id).toBe(424);
   });
 
   it('重复注册幂等（同注册表二次调用不抛错、不新增）', () => {
@@ -249,7 +249,9 @@ describe('雪层层级 · 生成与融化衔接', () => {
       const data = new Uint16Array(CS * CS * WORLD_HEIGHT);
       gen.generateChunk(cx, cz, data);
       for (let i = 0; i < data.length; i++) {
-        if (data[i] > SNOW_LAYER_BASE_ID) throw new Error(`生成出现了变体 id ${data[i]}`);
+        // 只禁雪层变体（381~387）；1.6.12 起行星式内容更新（388+）也会合法生成
+        if (data[i] > SNOW_LAYER_BASE_ID && data[i] <= SNOW_LAYER_BASE_ID + 7)
+          throw new Error(`生成出现了变体 id ${data[i]}`);
       }
     }
   });

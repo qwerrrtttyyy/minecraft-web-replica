@@ -182,8 +182,8 @@ describe('ocean', () => {
       }
     }
     ok(
-      'MARINE_BIOMES 恰为 4 个海洋细分群系',
-      MARINE_BIOMES.length === 4 && MARINE_BIOMES.every((b) => BIOME_PROFILES[b]),
+      'MARINE_BIOMES 为 4 个海洋细分群系 + 行星式的星辉礁',
+      MARINE_BIOMES.length === 5 && MARINE_BIOMES.every((b) => BIOME_PROFILES[b]),
     );
     ok(
       '珊瑚礁装饰全部由配置表驱动（coralPatch 5 色 + shallowPatch 贝砂）',
