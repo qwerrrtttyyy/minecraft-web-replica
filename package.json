@@ -168,13 +168,20 @@
     "termux:info": "scripts/termux-env.sh info",
     "termux:clean": "scripts/termux-env.sh clean",
     "termux:reset": "scripts/termux-env.sh reset",
+    "termux:build": "scripts/termux-env.sh build",
+    "termux:build-web": "scripts/termux-env.sh build-web",
+    "termux:verify": "scripts/termux-env.sh verify",
+    "termux:dev": "scripts/termux-env.sh dev",
+    "termux:publish": "scripts/termux-env.sh publish",
+    "termux:size": "scripts/termux-env.sh size",
     "termux:launch": "scripts/termux-launch.sh",
     "termux:serve": "scripts/termux-launch.sh --serve",
     "termux:daemon": "scripts/termux-launch.sh --daemon",
     "termux:stop": "scripts/termux-launch.sh --stop",
     "termux:status": "scripts/termux-launch.sh --status",
     "termux:restart": "scripts/termux-launch.sh --restart",
-    "termux:wake": "scripts/termux-launch.sh --daemon --wake-lock --port 8080"
+    "termux:wake": "scripts/termux-launch.sh --daemon --wake-lock --port 8080",
+    "termux:qr": "scripts/termux-launch.sh --serve --qr --port 8080"
   },
   "dependencies": {
     "qr-creator": "^1.0.0",
