@@ -137,7 +137,7 @@
     "test:smoke": "node test/survival-smoke.mjs",
     "test:smoke:xvfb": "xvfb-run -a -s \"-screen 0 1280x760x24\" env MC_HEADLESS=0 MC_GL=desktop node test/survival-smoke.mjs",
     "test:snapshot-retired": "node test/snapshot-retired-check.cjs",
-    "test:survival-buckets": "vitest run test/buckets.test.ts test/survival-deep.test.ts",
+    "test:survival-buckets": "vitest run test/buckets.test.ts test/survival-deep.test.ts test/books-enchanting.test.ts test/death-drops.test.ts",
     "test:snowpeak": "vitest run test/snowpeak.test.ts",
     "test:soundscape": "vitest run test/soundscape.test.ts",
     "test:sun-shadows": "vitest run test/sun-shadows.test.ts",
