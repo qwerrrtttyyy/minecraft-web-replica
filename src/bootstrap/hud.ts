@@ -39,7 +39,7 @@ import type { SurvivalState } from '../player/survival';
 import type { SaveData } from '../save/save';
 import { downloadSave, pickSaveFile } from '../save/save';
 import type { CraftingHost } from '../ui/crafting';
-import { HUD } from '../ui/hud';
+import { HUD, type SaveSummary } from '../ui/hud';
 import type { WasmRuntime } from '../wasm/runtime';
 import type { BlockRegistry } from '../world/blocks';
 import type { Botany } from '../world/botany';
@@ -92,6 +92,10 @@ export interface HudCommands {
   markDirty: () => void;
   setDebugOn: (v: boolean) => void;
   toast: (msg: string) => void;
+  /** 标题屏「世界档案卡」：当前存档摘要，无存档时返回 null */
+  saveSummary: () => SaveSummary | null;
+  /** 本次世界的上下文文案（模式 · 种子 · 形态）：加载页副标题用 */
+  worldContext: () => string;
 }
 
 export interface UiMutableState {
@@ -317,6 +321,8 @@ export function buildHud(deps: HudDeps): HudBundle {
     isMobile,
     generatorVersionText,
     craftingHost,
+    getSaveSummary: () => cmd.saveSummary(),
+    getWorldContext: () => cmd.worldContext(),
     onCampfireClose: () => cmd.closeCampfire(),
     onStart: (cont, chosen, descriptor) => {
       if (cont) {

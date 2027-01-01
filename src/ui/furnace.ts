@@ -2,6 +2,7 @@ import type { TextureAtlas } from '../gfx/atlas';
 import { type FurnaceCell, type Slot, SMELT_SECONDS } from '../player/smelting';
 import { itemDef } from '../player/survival';
 import type { BlockRegistry } from '../world/blocks';
+import { toggleLayer } from './transitions';
 
 /**
  * 熔炉烧炼界面：输入 / 燃料 / 输出三槽 + 火焰与箭头进度。
@@ -32,6 +33,8 @@ export interface FurnaceHost {
 
 export class FurnacePanel {
   readonly root: HTMLElement;
+  /** 逻辑开合状态：与 DOM 显隐解耦（退场动画期间元素仍在屏幕上，但业务上已经关了） */
+  private openFlag = false;
   private inputEl!: HTMLElement;
   private fuelEl!: HTMLElement;
   private outputEl!: HTMLElement;
@@ -98,17 +101,19 @@ export class FurnacePanel {
   }
 
   get isOpen() {
-    return this.root.style.display !== 'none';
+    return this.openFlag;
   }
 
   show(title = '熔炉') {
     this.titleEl.textContent = title;
-    this.root.style.display = '';
+    this.openFlag = true;
+    toggleLayer(this.root, true);
     this.refresh();
   }
 
   hide() {
-    this.root.style.display = 'none';
+    this.openFlag = false;
+    toggleLayer(this.root, false);
   }
 
   /** 由主循环在打开期间调用：刷新三槽 / 火焰 / 箭头 / 背包 */

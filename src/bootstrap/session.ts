@@ -29,7 +29,7 @@ import { consoleSink, type NetCapabilities, TOKENS, type UiCapabilities } from '
 import { type ErrorReportBundle, formatErrorReportText } from '../services/logging/ErrorReporter';
 import { PluginSaveBag } from '../services/plugins/saveBag';
 import { ENTITY_KIND } from '../services/replay/entitySync';
-import type { HUD } from '../ui/hud';
+import type { HUD, SaveSummary } from '../ui/hud';
 import { type ArmorStandStore, isArmorStandsSave } from '../world/armorStands';
 import { type BeaconStore, isBeaconsSave } from '../world/beacon';
 import type { ColdWavePhase } from '../world/coldWave';
@@ -286,11 +286,40 @@ export class GameSession {
         state.debugOn = v;
       },
       toast: (msg) => this.hud.toast(msg),
+      saveSummary: () => this.saveSummary(),
+      worldContext: () => this.worldContext(),
     } satisfies HudCommands);
 
     // ---- 事件接线（原 boot 中散落的横切订阅）----
     this.wireEvents();
   }
+
+  /**
+   * 标题屏「世界档案卡」的数据源：没有存档时返回 null。
+   * 只读当前存档，不触发任何写入。
+   */
+  private saveSummary = (): SaveSummary | null => {
+    const saved = this.saved;
+    if (!saved) return null;
+    return {
+      mode: saved.mode,
+      seed: saved.seed,
+      playTime: saved.playTime ?? 0,
+      worldLabel: saved.world?.type === 'planet' ? '行星式世界' : '经典无限',
+    };
+  };
+
+  /** 本次世界的上下文文案：加载页副标题（「生存模式 · 种子 2026 · 经典无限」） */
+  private worldContext = (): string => {
+    const mode = this.survivalParts.survival.mode === 'creative' ? '创造模式' : '生存模式';
+    const shape =
+      this.launch.worldDescriptor.type === 'planet'
+        ? '行星式世界'
+        : this.launch.worldType === 'flat'
+          ? '超平坦'
+          : '经典无限';
+    return `${mode} · 种子 ${this.launch.seed} · ${shape}`;
+  };
 
   // ---------------------------------------------------------------- 状态机
 
@@ -981,21 +1010,30 @@ export class GameSession {
             photo.exit();
             break;
           }
-          if (hud.aboutOpen) {
+          if (hud.createOpen) {
+            // 创建页是盖在标题或游戏之上的模态：Esc 先关它，
+            // 否则玩家会带着一层关不掉的遮罩回到游戏里
+            hud.hideCreateWorld();
+          } else if (hud.aboutOpen) {
             hud.showAbout(false);
           } else if (hud.optionsIOOpen) {
             hud.showOptionsIO(false);
           } else if (hud.optionsOpen) {
             this.closeOptions();
+          } else if (hud.keybindOpen) {
+            // 按键设置与帮助页在标题屏也能打开，Esc 必须收得住：
+            // 之前它们只挂在「暂停中」分支里，标题屏上按 Esc 毫无反应，
+            // 玩家会被一层关不掉的面板卡在标题屏。
+            hud.showKeybinds(false);
+          } else if (hud.helpOpen) {
+            hud.showHelp(false);
           } else if (this.panels.isCampfireOpen()) this.panels.closeCampfire();
           else if (this.panels.isBeaconOpen()) this.panels.closeBeacon();
           else if (this.panels.isChestOpen()) this.panels.closeChest();
           else if (this.panels.tradePanel.isOpen) this.panels.closeTrade();
           else if (this.mode === 'playing') this.openMenu();
           else if (this.mode === 'paused') {
-            if (hud.keybindOpen) hud.showKeybinds(false);
-            else if (hud.helpOpen) hud.showHelp(false);
-            else if (hud.craftingOpen) this.closeCrafting();
+            if (hud.craftingOpen) this.closeCrafting();
             else if (this.panels.isJeiOpen()) this.panels.closeJei();
             else if (this.panels.panelHost.openId) this.panels.panelHost.close();
             else if (hud.paletteOpen) this.closePalette();
@@ -1668,6 +1706,9 @@ export class GameSession {
     const { chunks } = this.worldParts;
     const { player, entities } = this.entityParts;
     const { hud } = this;
+    // 启动期先收起标题屏：加载页独占画面，生成结束后标题再淡入，
+    // 避免「标题被半透明加载层压着 → 加载层消失 → 标题又淡入一次」的两段式抖动。
+    hud.showTitle(false);
     hud.setLoading(0, '生成地形…');
     await chunks.initialLoad(0, 0, this.worldParts.startupRadius, (p) => hud.setLoading(p * 0.92));
     this.startupResidentCount = chunks.residentCount;
@@ -1879,7 +1920,9 @@ export class GameSession {
     const { highlight, crack } = this.panels;
 
     // 昼夜强度写进区块 shader；基值由 Sky 按太阳高度给出，天气变暗因子与实体光共用同一函数
-    const daylight = sky.lightBase * weather.darknessFactor();
+    // 区块光与实体光必须乘同一个天气因子（sky.ts 的契约）：
+    // 天气快照每帧写入，但 Sky.update 读的是上一帧那份，两边各取一份会在天气切换帧差出一大截。
+    const daylight = sky.lightBase * sky.weatherFactorUsed;
     chunks.lightUniform.value = daylight;
     chunks.sunTint.value.copy(sky.sunTint);
     // 高度场光线追踪太阳阴影：方向与强度每帧跟随太阳，高度场本身按 1s / 移动 8 格重建。

@@ -226,6 +226,12 @@ export const SUITES = [
 
   // ---- 6. 玩法系统 ----
   { id: 'feel', group: 'gameplay', cmd: 'npm run test:feel', label: '跳跃缓冲 / 挖掘裂痕' },
+  {
+    id: 'ux-flow',
+    group: 'gameplay',
+    cmd: 'npm run test:ux-flow',
+    label: 'UX 流程与动效：转场契约 / 屏幕流转 / 流程信息',
+  },
   { id: 'botany', group: 'gameplay', cmd: 'npm run test:botany', label: '植物随机刻 34 组' },
   { id: 'plant-energy', group: 'gameplay', cmd: 'npm run test:plant-energy', label: '植物内在能量 55 组' },
   { id: 'crossbreed', group: 'gameplay', cmd: 'npm run test:crossbreed', label: '杂交品系 18 项' },
