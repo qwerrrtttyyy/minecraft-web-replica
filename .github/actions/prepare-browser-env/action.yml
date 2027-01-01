@@ -17,7 +17,9 @@ runs:
         sudo apt-get install -y xvfb libgl1-mesa-dri mesa-utils ${{ inputs.extra-packages }}
     # Ubuntu 官方源的 chromium 是 snap 过渡包（2:1snap1-*），在 runner 上能否启动全看运气：
     # puppeteer 会卡在「等待 WS endpoint URL」直到 30s 超时（曾导致主分支连续挂）。
-    # 因此按优先级取用稳定来源：镜像自带 google-chrome > Chrome for Testing > 兜底 apt。
+    # 因此按优先级取用稳定来源：镜像自带 google-chrome > Chrome for Testing（用 lockfile 内
+    # @puppeteer/browsers，不再 npx --yes 拉最新未锁定版本）> 兜底 apt。
+    # 前置：调用方需先运行 ./.github/actions/setup-node-deps 完成 npm ci。
     - name: 准备可用的 Chromium
       shell: bash
       run: |
@@ -28,12 +30,18 @@ runs:
           echo "使用镜像自带 google-chrome：$CHROME_BIN"
         else
           echo "镜像无 google-chrome，安装 Chrome for Testing"
-          npx --yes @puppeteer/browsers install chrome@stable --path "$HOME/.cache/pptr-browsers"
-          CHROME_BIN="$(find "$HOME/.cache/pptr-browsers" -type f -name chrome | head -1)"
+          if ! npx --no-install @puppeteer/browsers install chrome@stable --path "$HOME/.cache/pptr-browsers"; then
+            echo "Chrome for Testing 下载失败，转入 apt 兜底" >&2
+          else
+            CHROME_BIN="$(find "$HOME/.cache/pptr-browsers/chrome" -type f -path '*/chrome-linux*/chrome' 2>/dev/null | sort -V | tail -1)"
+          fi
         fi
         if [ -z "$CHROME_BIN" ] || [ ! -x "$CHROME_BIN" ]; then
           echo "前述来源不可用，兜底安装 apt chromium-browser（可能仍失败）" >&2
           sudo apt-get update && sudo apt-get install -y chromium-browser
+          CHROME_BIN=/usr/bin/chromium-browser
+        fi
+        if [ ! -x "$CHROME_BIN" ]; then
           CHROME_BIN=/usr/bin/chromium
         fi
         echo "CHROME_PATH=$CHROME_BIN" >> "$GITHUB_ENV"
