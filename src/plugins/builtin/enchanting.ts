@@ -7,8 +7,7 @@ import {
   enchantmentDef,
   protectionReduction,
   sharpnessBonus,
-  unbreakingRoll,
-  unbreakingSkips,
+  unbreakingSkip,
 } from '../../player/enchanting';
 import { equipmentDef, toolKindOf } from '../../player/equipment';
 import { blockToolRule } from '../../player/toolRules';
@@ -36,20 +35,19 @@ import {
  *  - player:used-tool（+10，早于 core:tools 扣耐久）：耐久豁免 L/(L+1)（wiki「Unbreaking」），
  *    用持久化的确定性计数掷点，命中则在载荷上置 skipDurability，core:tools 据此跳过本次扣除。
  *
- * 玩家 key：当前版本没有全局联机玩家 id，统一取 'local'（维度仍完整保留在哈希里，
- * 将来接入链路 selfId 时只需替换这一个常量）。
+ * 玩家 key 与掷点序列统一走 `unbreakingSkip` / `UNBREAKING_PLAYER_KEY`（P5-9 起护甲受击等
+ * 其他损耗路径复用同一入口，保证同一件装备跨路径 roll 序列一致）。
  *
  * 状态随世界存档（SaveData.plugins 袋）；装备损坏（耐久耗尽）时清掉对应记录，
  * 避免同 id 新装备继承旧附魔。
  */
 const BAG_KEY = 'core:enchanting';
-const PLAYER_KEY = 'local';
 
 export const enchantingPlugin: PluginDefinition = {
   manifest: {
     id: 'core:enchanting',
     version: '1.0.0',
-    description: '附魔台与铁砧：锋利加伤 / 效率采集 / 保护减伤 / 耐久豁免，附魔随世界存档',
+    description: '附魔台与铁砧：锋利加伤 / 效率采集 / 保护减伤 / 耐久豁免 / 力量箭伤，附魔随世界存档',
     permissions: [],
   },
   setup(ctx: PluginContext) {
@@ -115,12 +113,7 @@ export const enchantingPlugin: PluginDefinition = {
       EXTENSION_POINTS.PLAYER_USED_TOOL,
       'core:enchanting',
       (payload) => {
-        const level = effectLevel(ench.enchantMap(payload.key), 'unbreaking');
-        if (level <= 0) return;
-        const rolls = ench.bumpRolls(payload.key);
-        if (unbreakingSkips(level, unbreakingRoll(d.seed, PLAYER_KEY, payload.key, rolls))) {
-          payload.skipDurability = true;
-        }
+        if (unbreakingSkip(ench, d.seed, payload.key)) payload.skipDurability = true;
       },
       10,
     );

@@ -6,6 +6,8 @@
  * 摇杆映射移动/视角、按钮映射跳跃/蹲/破坏/放置/切槽/菜单。
  */
 
+import { FEEL } from '../core/tuning';
+import { jumpBufferActive } from '../player/jumpFeel';
 import {
   ACTION_KEYS,
   DEFAULT_BINDINGS,
@@ -407,14 +409,14 @@ export class Input {
   }
 
   /**
-   * 每帧帧首采样一次跳跃：按下沿记录时间戳，落地前 ≤120ms 的提前输入仍算数。
+   * 每帧帧首采样一次跳跃：按下沿记录时间戳，落地前 jumpBufferSeconds 内的提前输入仍算数。
    * 持续按住依旧返回 true（保留原版「按住连跳」行为），缓冲只补提前量。
    */
   sampleJump(now = performance.now()): boolean {
     const down = this.jump;
     if (down && !this.jumpPrev) this.jumpPressedAt = now;
     this.jumpPrev = down;
-    return down || now - this.jumpPressedAt <= 120;
+    return jumpBufferActive(down, this.jumpPressedAt, now, FEEL.jumpBufferSeconds);
   }
 
   /** 起跳成功后清掉缓冲，避免一次提前按键在落地瞬间连跳多次 */

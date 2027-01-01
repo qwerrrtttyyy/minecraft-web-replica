@@ -34,6 +34,7 @@ import { GeologySystem } from '../world/geology';
 import { HeatSystem } from '../world/heat';
 import { HeatWaveSystem } from '../world/heatWave';
 import { SandStormSystem } from '../world/sandStorm';
+import { SnowMeltSystem } from '../world/snowMelt';
 import { WarmthSystem } from '../world/warmth';
 import { WeatherSystem } from '../world/weatherSystem';
 import { WindSystem } from '../world/wind';
@@ -100,6 +101,8 @@ export interface CoreSystemParts {
   /** 氛围快照系统（感官沉浸层）：季相 / 湿气 / 雾 / 彩虹 / 声景 / BGM 的唯一真源 */
   atmosphere: AtmosphereSystem;
   botany: Botany;
+  /** 薄雪层融化（P5-12b）：环境行为，只扫玩家周围已生成区块 */
+  snowMelt: SnowMeltSystem;
   geoQueue: GeoWriteQueue;
   /** 瞬时水面坐标（geo 消退时写回 air） */
   geoTransient: GeoWrite[];
@@ -335,6 +338,16 @@ export function buildCoreSystems(deps: CoreSystemDeps): CoreSystemParts {
   for (const rule of DESERT_PLANT_RULES) botany.registerRule(rule);
   botany.setWindProvider(() => wind.current);
 
+  // 薄雪层融化（P5-12b）：总闸随「天气与季节」，与寒冷 / 中暑同口径
+  const snowMelt = new SnowMeltSystem({
+    world,
+    registry,
+    seed,
+    temperatureAt: (x, z) => generator.columnInfo?.(x, z)?.temperature ?? 0.5,
+    daylight: () => clockDaylight(),
+    isEnabled: () => settings.weather,
+  });
+
   const fire = new FireSystem({
     world,
     registry,
@@ -361,6 +374,7 @@ export function buildCoreSystems(deps: CoreSystemDeps): CoreSystemParts {
     wind,
     atmosphere,
     botany,
+    snowMelt,
     geoQueue,
     geoTransient,
     geoDamageAcc,

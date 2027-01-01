@@ -30,10 +30,12 @@ import { type ErrorReportBundle, formatErrorReportText } from '../services/loggi
 import { PluginSaveBag } from '../services/plugins/saveBag';
 import { ENTITY_KIND } from '../services/replay/entitySync';
 import type { HUD } from '../ui/hud';
+import { type ArmorStandStore, isArmorStandsSave } from '../world/armorStands';
 import type { ColdWavePhase } from '../world/coldWave';
 import type { GeneratorVersionId } from '../world/generatorVersion';
 import { clearTransientWrites, eruptionWrites, type GeoWrite, quakeWrites, tsunamiWrites } from '../world/geoHazards';
 import type { GeoPhase } from '../world/geology';
+import { type ItemFrameStore, isItemFramesSave } from '../world/itemFrames';
 import { isPaintingsSave, type PaintingStore } from '../world/paintings';
 import { normalizeWorldDescriptor, type WorldDescriptor } from '../world/planet';
 import { sunShadowStrength } from '../world/sunShadows';
@@ -65,6 +67,8 @@ export interface SessionDeps {
   cmd: HudCommands;
   wasm: import('../wasm/runtime').WasmRuntime;
   paintings: PaintingStore;
+  itemFrames: ItemFrameStore;
+  armorStands: ArmorStandStore;
 }
 
 export class GameSession {
@@ -81,6 +85,8 @@ export class GameSession {
   readonly state: UiMutableState;
   readonly wasm: SessionDeps['wasm'];
   readonly paintings: PaintingStore;
+  readonly itemFrames: ItemFrameStore;
+  readonly armorStands: ArmorStandStore;
   readonly diagnostics: DiagnosticsBundle;
   /** 开发者工具面板（由 boot.ts 在会话创建后附加，可能为 null） */
   devTools: DevToolsPanel | null = null;
@@ -136,6 +142,8 @@ export class GameSession {
       cmd,
       wasm,
       paintings,
+      itemFrames,
+      armorStands,
     } = deps;
 
     this.base = base;
@@ -151,6 +159,8 @@ export class GameSession {
     this.state = state;
     this.wasm = wasm;
     this.paintings = paintings;
+    this.itemFrames = itemFrames;
+    this.armorStands = armorStands;
     this.saved = launch.saved;
     this.gameMode = launch.gameMode;
     this.loadWarning = launch.loadWarning;
@@ -757,6 +767,9 @@ export class GameSession {
       cookingPots: { v: 1, cells: this.survivalParts.cooking.serialize() },
       chests: { v: 1, cells: this.survivalParts.chests.serialize() },
       paintings: this.paintings.serialize(),
+      // P6 展示框：位置 + 框内物品键 + 旋转，与画同口径随档持久
+      itemFrames: this.itemFrames.serialize(),
+      armorStands: this.armorStands.serialize(),
       // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
       plugins: this.mode === 'title' ? this.saved?.plugins : this.collectPluginData(),
       savedAt: Date.now(),
@@ -823,6 +836,18 @@ export class GameSession {
       // 画仓库字段为可选（绘画台与画，1.6.9），旧档缺省仍通过；条目非法即整份存档判坏
       if (!isPaintingsSave(normalized.paintings)) {
         console.warn('[save] 导入降级：无效的画仓库快照');
+      }
+    }
+    if (normalized.itemFrames) {
+      // 展示框字段为可选（P6），旧档缺省仍通过；条目非法即整份存档判坏
+      if (!isItemFramesSave(normalized.itemFrames)) {
+        console.warn('[save] 导入降级：无效的展示框快照');
+      }
+    }
+    if (normalized.armorStands) {
+      // 盔甲架字段为可选（P6），旧档缺省仍通过；条目非法即整份存档判坏
+      if (!isArmorStandsSave(normalized.armorStands)) {
+        console.warn('[save] 导入降级：无效的盔甲架快照');
       }
     }
     await this.launch.provider.save(normalized);
@@ -1556,6 +1581,13 @@ export class GameSession {
     if (saved?.paintings) {
       this.paintings.restore(saved.paintings);
     }
+    // P6 展示框：与画同口径，旧档缺省即无框
+    if (saved?.itemFrames) {
+      this.itemFrames.restore(saved.itemFrames);
+    }
+    if (saved?.armorStands) {
+      this.armorStands.restore(saved.armorStands);
+    }
   }
 
   /** 载入告警（存档过旧 / 损坏 / 熔炉降级），启动末尾以 toast 展示 */
@@ -1662,10 +1694,21 @@ export class GameSession {
 
   debugHooks(): Record<string, unknown> {
     const { world, chunks, sky, registry, journey } = this.worldParts;
-    const { player, entities, drops, arrows, falling, tntList } = this.entityParts;
+    const { player, entities, drops, arrows, falling, tntList, paintings, itemFrames, armorStands } = this.entityParts;
     const { survival, smelting, cooking } = this.survivalParts;
     const { chests } = this.survivalParts;
-    const { weather, cold, coldWave, geology, geoQueue, botany, fire } = this.systemParts;
+    const {
+      weather,
+      cold,
+      coldWave,
+      geology,
+      geoQueue,
+      botany,
+      fire,
+      paintingRenderer,
+      itemFrameRenderer,
+      armorStandRenderer,
+    } = this.systemParts;
     const { engine, input, atlas, sound, particles, services, weatherParticles } = this.base;
     const { hud } = this;
     const self = this;
@@ -1690,6 +1733,14 @@ export class GameSession {
       input,
       hud,
       entities,
+      /** P6 装饰实体：仓库 / 渲染器直出，供冒烟脚本断言摆放、渲染产物与存档快照 */
+      paintings,
+      itemFrames,
+      armorStands,
+      paintingRenderer,
+      itemFrameRenderer,
+      armorStandRenderer,
+      saveSnapshot: () => self.collectSave(),
       atlas,
       registry,
       sound,
@@ -1834,7 +1885,8 @@ export class GameSession {
       player.target &&
       hlShape !== 'cross' &&
       hlShape !== 'slab' &&
-      hlShape !== 'candle'
+      hlShape !== 'candle' &&
+      hlShape !== 'layer'
         ? player.target
         : null;
 

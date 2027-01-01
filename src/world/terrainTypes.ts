@@ -281,6 +281,27 @@ export interface BiomeProfile {
 /** 深邃之海：4 个海洋细分群系。浅滩黏土等「海洋级共享规则」用这张小表判断 */
 export const MARINE_BIOMES: readonly BiomeId[] = ['deep_ocean', 'coral_reef', 'kelp_forest', 'frozen_ocean'];
 
+/**
+ * 薄雪覆盖群系（P4-G）：属于寒冷气候、地表会被薄雪层覆盖的群系。
+ *
+ * 规则细节在 generator.stageSnowLayer：地表为完整实心方块、且不是冰雪家族时，
+ * 在装饰阶段之后追加一层 1/8 高的薄雪（snow_layer）。已有整块雪 / 冰地表的群系
+ * （alpine / snowpeak / cloud_peaks / glacier 等）由「非冰雪」判定自然跳过，
+ * 因此既有雪原表现不变；列表包含它们只是显式声明气候归属。
+ */
+export const SNOW_COVER_BIOMES: readonly BiomeId[] = [
+  'snowy_tundra',
+  'snowy_taiga',
+  'alpine',
+  'snowpeak',
+  'cloud_peaks',
+  'glacier',
+  'frozen_ocean',
+  'distant_ridge',
+  'continental_forest',
+  'continental_plateau',
+];
+
 export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
   ocean: {
     surface: 'sand',

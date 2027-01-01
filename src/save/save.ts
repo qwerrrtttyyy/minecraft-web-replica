@@ -3,9 +3,11 @@ import { isKnownDish, isKnownPotMaterial } from '../player/cooking';
 import { isKnownMaterial } from '../player/smelting';
 import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } from '../player/survival';
 import { isPlainRecord } from '../services/plugins/saveBag';
+import { type ArmorStandsSave, isArmorStandsSave } from '../world/armorStands';
 import { MAX_BLOCK_ID } from '../world/blocks';
 import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
 import { type GeneratorVersionId, isGeneratorVersionId, resolveGeneratorVersion } from '../world/generatorVersion';
+import { type ItemFramesSave, isItemFramesSave } from '../world/itemFrames';
 import { isPaintingsSave, type PaintingsSave } from '../world/paintings';
 import { isPlanetSize, type PlanetJourneySave, type WorldDescriptor } from '../world/planet';
 import { isTerrainMode, isWorldType, type TerrainMode, type WorldType } from '../world/worldTypes';
@@ -75,6 +77,10 @@ export interface SaveData {
   };
   /** 画仓库快照（1.6.9：像素 RLE + 可选挂墙位置；旧档缺省即无画） */
   paintings?: PaintingsSave;
+  /** P6 展示框快照（摆放位置 + 框内物品键 + 旋转；旧档缺省即无框） */
+  itemFrames?: ItemFramesSave;
+  /** P6 盔甲架快照（摆放位置 + 朝向 + 架上物品键；旧档缺省即无架） */
+  armorStands?: ArmorStandsSave;
   /** 插件数据袋：键为插件 id，内容由插件自理（旧档缺省即无插件数据） */
   plugins?: Record<string, unknown>;
   savedAt: number;
@@ -438,6 +444,10 @@ export function validateSave(data: unknown): data is SaveData {
   if (d.chests !== undefined && !isChestSave(d.chests)) return false;
   // 画仓库字段为可选（绘画台与画，1.6.9），旧档缺省仍通过；条目非法即整份存档判坏
   if (d.paintings !== undefined && !isPaintingsSave(d.paintings)) return false;
+  // 展示框字段为可选（P6），旧档缺省仍通过；条目非法即整份存档判坏
+  if (d.itemFrames !== undefined && !isItemFramesSave(d.itemFrames)) return false;
+  // 盔甲架字段为可选（P6），旧档缺省仍通过；条目非法即整份存档判坏
+  if (d.armorStands !== undefined && !isArmorStandsSave(d.armorStands)) return false;
   if (d.plugins !== undefined && !isPlainRecord(d.plugins)) return false;
   return finite(d.savedAt);
 }

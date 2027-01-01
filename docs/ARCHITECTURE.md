@@ -1045,7 +1045,8 @@ id 字典序），`list()` 暴露 priority。内置扩展包现含 16 条生态�
 `EnchantmentId`），状态经 `EnchantState.enchantMap('i:<itemId>')` 读取，缺失 / 非法归一为 0。
 数值公式集中在 `src/player/enchanting.ts` 并注明 wiki 出处：锋利 `0.5×(L+1)`（仅剑）、
 效率 `+(1+L²)` 附加挖掘效率（仅工具类别与方块匹配时）、保护 EPF 每点 4% / 总上限 20（80%）、
-耐久 `L/(L+1)` 豁免。箭矢伤害目前没有附魔路径（弓不是 `EQUIPMENT`、无 Power 附魔），待拍板。
+耐久 `L/(L+1)` 豁免（含护甲四槽与 used-tool 统一入口 `unbreakingSkip`）。弓已纳入 `EQUIPMENT`
+（kind `bow`），`power` 附魔仅弓可出，箭伤倍率 = 1 + 0.25×(L+1)（wiki「Power」）。
 
 **联机插件**（`core:multiplayer`，v1.7.1-alpha.1 起）：经 `PanelHost.register` 挂暂停菜单
 「联机」面板，协议与会话在 `src/services/replay/`（传输 / 信令 / 会话 / 宿主聚合 /

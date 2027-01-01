@@ -1,12 +1,15 @@
 /**
- * 运行系统层（浏览器装配路径）：在核心环境系统之上接表现件——花粉 / 落叶粒子与画渲染器。
+ * 运行系统层（浏览器装配路径）：在核心环境系统之上接表现件——花粉 / 落叶粒子、
+ * 画 / 展示框 / 盔甲架渲染器。
  *
- * 纯逻辑部分已抽到 `bootstrap/coreSystems.ts`（P0 headless 服务端共用），本模块只负责
- * 「场景相关的组装」：各系统的 enabled 初值、跨系统延迟求值闭包与核心层完全一致，
- * 表现件按设置初始化，运行期由 bootstrap/frame.ts 的表现钩子驱动。
+ * 纯逻辑部分已抽到 `bootstrap/coreSystems.ts`（headless 服务端共用），本模块只负责
+ * 「场景相关的组装」：跨系统延迟求值闭包与核心层完全一致，表现件按设置初始化，
+ * 运行期由 bootstrap/frame.ts 的表现钩子 / 调度注册驱动。
  */
 
+import { ArmorStandRenderer } from '../gfx/armorStandRenderer';
 import { FlowerParticles } from '../gfx/flowerParticles';
+import { ItemFrameRenderer } from '../gfx/itemFrameRenderer';
 import { LeafParticles } from '../gfx/leafParticles';
 import { PaintingIcons } from '../gfx/paintingIcons';
 import { PaintingRenderer } from '../gfx/paintingRenderer';
@@ -27,6 +30,10 @@ export interface SystemParts extends CoreSystemParts {
   leafParticles: LeafParticles;
   paintingRenderer: PaintingRenderer;
   paintingIcons: PaintingIcons;
+  /** P6 展示框渲染器（单 draw call，与画同构） */
+  itemFrameRenderer: ItemFrameRenderer;
+  /** P6 盔甲架渲染器（每架一 Group，revision 驱动重建） */
+  armorStandRenderer: ArmorStandRenderer;
 }
 
 export interface SystemHooks {
@@ -117,11 +124,29 @@ export function buildSystems(
   });
   const paintingIcons = new PaintingIcons(entityParts.paintings);
 
+  // ---- P6 展示框 / 盔甲架：事件驱动的实体表现渲染器 ----
+  const itemFrameRenderer = new ItemFrameRenderer({
+    scene: ctx.engine.scene,
+    store: entityParts.itemFrames,
+    world,
+    registry,
+    atlas: base.atlas,
+    daylight: () => sky.daylight,
+  });
+  const armorStandRenderer = new ArmorStandRenderer({
+    scene: ctx.engine.scene,
+    store: entityParts.armorStands,
+    registry,
+    atlas: base.atlas,
+  });
+
   return {
     ...core,
     flowerParticles,
     leafParticles,
     paintingRenderer,
     paintingIcons,
+    itemFrameRenderer,
+    armorStandRenderer,
   };
 }

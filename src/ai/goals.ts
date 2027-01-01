@@ -11,6 +11,7 @@ export type GoalKind =
   | 'home'
   | 'sleep'
   | 'social'
+  | 'follow'
   | 'wander'
   | 'custom';
 
@@ -43,6 +44,8 @@ export interface GoalInput {
   nearbyCount: number;
   /** 饥饿度 0（饱）~1（饿），没有该机制时留空 */
   hunger?: number;
+  /** 是否幼体：被动幼崽优先跟随成年同类（P5-10） */
+  baby?: boolean;
 }
 
 /** 敌对生物类型：这些类型才有战斗 / 避险目标。 */
@@ -115,6 +118,8 @@ export function scoreGoals(input: GoalInput): Goal[] {
     }
     // 群体社交
     goals.push({ kind: 'social', score: input.nearbyCount > 0 ? 15 + 5 * Math.min(input.nearbyCount, 3) : 5, ttl: 4 });
+    // 幼崽跟随：压过觅食 / 回家 / 社交，幼崽先认亲再干活
+    if (input.baby) goals.push({ kind: 'follow', score: 40, ttl: 1 });
   }
 
   // 游荡：兜底目标，永远存在

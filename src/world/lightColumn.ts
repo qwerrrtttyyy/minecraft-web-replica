@@ -19,7 +19,7 @@ const H = WORLD_HEIGHT;
 
 /** 光照计算需要的方块属性表，按方块 id 索引（长度 65536，未注册 id 按空气处理） */
 export interface LightTables {
-  /** 遮光代价：空气 1、不透明 16、液体 2、其余 1（与 LightEngine.opacity 同义） */
+  /** 竖直列材质吸收：空气 / 光照直通 0、不透明 16、液体 2、其余 1（BFS 距离衰减另见 LightEngine.opacity） */
   opacity: Uint8Array;
   /** 发光强度 0~15 */
   emit: Uint8Array;
@@ -45,14 +45,14 @@ export interface ColumnLightPre {
 
 /** 按注册表构建两张表；只在配置变化时重建一次 */
 export function buildLightTables(
-  defs: Iterable<{ id: number; opaque: boolean; liquid: boolean; lightEmission: number }>,
+  defs: Iterable<{ id: number; opaque: boolean; liquid: boolean; lightEmission: number; lightPass?: boolean }>,
 ): LightTables {
   // 未注册 id 走 registry.get 的默认值（空气）：遮光 1、不发光
   const opacity = new Uint8Array(65536).fill(1);
   const emit = new Uint8Array(65536);
   for (const d of defs) {
     if (d.id < 0 || d.id > 65535) continue;
-    opacity[d.id] = d.opaque ? 16 : d.liquid ? 2 : 1;
+    opacity[d.id] = d.lightPass ? 0 : d.opaque ? 16 : d.liquid ? 2 : 1;
     emit[d.id] = d.lightEmission;
   }
   opacity[0] = 1;

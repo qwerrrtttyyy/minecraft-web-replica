@@ -1,3 +1,4 @@
+import { enchantMapKeyOf, unbreakingSkip } from '../../player/enchanting';
 import { equipmentDef } from '../../player/equipment';
 import { EquipmentState } from '../../player/equipmentState';
 import { TOKENS } from '../../services';
@@ -20,6 +21,7 @@ import { createArmorBar, createArmorPanel } from './armorPanel';
  *  - 减伤只作用于攻击 / 爆炸（combat:damage-incoming 管道，每点 4%、20 点封顶 80%）；
  *    冻伤 / 摔落 / 溺水 / 饥饿等环境伤害一律不参与（旧口径的 freeze 单一特例收紧为白名单）；
  *  - 受击后每个甲槽扣 max(1, floor(原伤害 / 4)) 点耐久（原伤害取管道入参），坏甲自动离槽；
+ *    每槽独立走 P5-9 的耐久豁免（`unbreakingSkip`，与 used-tool 共用 roll 序列）；
  *  - keepInventory=false 死亡清空甲槽（与背包清空同口径）；
  *  - 持久化改走 SaveData.plugins 袋（save:collect / save:restore）：装备随世界走，
  *    旧 ctx.storage('equipment') 一次性迁移后删除，核心存档仍不含装备字段。
@@ -42,6 +44,8 @@ export const armorPlugin: PluginDefinition = {
     const d = ctx.services.require(TOKENS.BuiltinDeps);
     // P5-3：与保护附魔共用同一实例，否则读不到已穿甲的附魔；旧测试未注入时自建兜底
     const equipment = d.armorEquipment ?? new EquipmentState(ctx.events);
+    // P5-9：耐久豁免读同一 EnchantState（附魔记录按 i:<id> 存，穿戴前后同键）
+    const ench = d.enchanting ?? null;
 
     // ---- 背包变动：盔甲类物品进背包时初始化耐久（幂等，已有则不覆盖） ----
     ctx.events.on('inventory:change', ({ key, count }) => {
@@ -104,7 +108,12 @@ export const armorPlugin: PluginDefinition = {
       if (kind !== 'attack' && kind !== 'explosion') return;
       const original = lastIncoming > 0 ? lastIncoming : amount;
       lastIncoming = 0;
-      equipment.damageArmor(Math.max(1, Math.floor(original / 4)));
+      const perSlot = Math.max(1, Math.floor(original / 4));
+      // P5-9：每个甲槽独立判定「耐久」豁免；无附魔时不消耗 roll，行为与此前完全一致
+      equipment.damageArmor(
+        perSlot,
+        ench ? (_slot, id) => unbreakingSkip(ench, d.seed, enchantMapKeyOf(id)) : undefined,
+      );
     });
 
     // 坏甲离槽时销毁对应背包耐久条目：同 id 的新甲不得继承旧耐久

@@ -135,11 +135,29 @@ const FACE_GEOMS: FaceGeom[] = FACES.map((face) => {
 const isPlainCube = (def: MeshBlockDef) =>
   def.shape === 'cube' && !def.liquid && !def.transparentPass && def.lightEmission === 0;
 
+/**
+ * Greedy 合并资格：普通立方体 + 薄雪层。
+ * 薄雪层顶面的四角顶点与整立方体同公式（corners[*][1] = 1 → y = by + 1），
+ * 因此顶面可以安全走贪心合并；侧面 / 底面由特殊路径逐面输出。
+ */
+const isGreedable = (def: MeshBlockDef) => isPlainCube(def) || def.shape === 'layer';
+
 /** 盒几何 bounds：x0,y0,z0,x1,y1,z1（方块局部坐标） */
 type BoxBounds = [number, number, number, number, number, number];
 const FULL_BOUNDS: BoxBounds = [0, 0, 0, 1, 1, 1];
 /** 半高板（营火 / 灯笼）：底面贴地，顶面半格 */
 const SLAB_BOUNDS: BoxBounds = [0, 0, 0, 1, 0.5, 1];
+/** 薄雪层（P4-G，1 层基线高度；供缺字段旧配置兜底） */
+const LAYER_BASE_HEIGHT = 0.125;
+/**
+ * 薄雪层（P4-G / P5-13）：贴地薄壳，高度 = layerLevel * SNOW_LAYER.heightStep。
+ * 层级变体由 snowLayer.ts 在启动时注册（id 381..387）；8 层时高 1 = 整块高，
+ * 与碰撞的实心口径一致。bounds 高度钳到 [0,1]。
+ */
+function layerBounds(def: MeshBlockDef): BoxBounds {
+  const h = def.layerHeight > 0 ? Math.min(def.layerHeight, 1) : LAYER_BASE_HEIGHT;
+  return [0, 0, 0, 1, h, 1];
+}
 /** 细蜡烛：窄柱，半格高 */
 const CANDLE_BOUNDS: BoxBounds = [0.3125, 0, 0.3125, 0.6875, 0.5, 0.6875];
 
@@ -668,8 +686,10 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       return;
     }
     if (def.shape === 'slab' || def.shape === 'candle') {
-      const bounds = def.shape === 'slab' ? SLAB_BOUNDS : def.shape === 'candle' ? CANDLE_BOUNDS : FULL_BOUNDS;
+      const bounds = def.shape === 'slab' ? SLAB_BOUNDS : CANDLE_BOUNDS;
       emitBox(bx, by, bz, def, bounds);
+    } else if (def.shape === 'layer') {
+      emitBox(bx, by, bz, def, layerBounds(def));
     } else {
       for (let fi = 0; fi < FACE_GEOMS.length; fi++) {
         const fg = FACE_GEOMS[fi];
@@ -696,7 +716,10 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       for (let lx = 0; lx < CS; lx++) {
         const id = src.getId(lx, y, lz);
         if (id === 0) continue;
-        if (isPlainCube(src.def(id))) continue;
+        const def = src.def(id);
+        if (isPlainCube(def)) continue;
+        // 薄雪层全部六个面都走贪心合并（顶面与侧面同公式，见下方 bounds 缩放）
+        if (def.shape === 'layer') continue;
         emitBlock(lx, y, lz);
       }
 
@@ -711,7 +734,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
   /** 与 mask 并行的群系气候（aClimate 打包值）：合并判定必须同时相等，见下方注释 */
   let maskClimate = new Int32Array(1);
   for (const fg of FACE_GEOMS) {
-    const { face, uAxis, vAxis, uDir, vDir, origin, nx, ny, nz } = fg;
+    const { face, uAxis, vAxis, uDir, vDir, nx, ny, nz } = fg;
     // 竖向轴的尺寸取当前 section 的高度，其余两轴仍是 16
     const dimU = uAxis === 1 ? yCount : CS;
     const dimV = vAxis === 1 ? yCount : CS;
@@ -719,7 +742,6 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     const stride = dimU * dimV;
     const lastU = dimU - 1;
     const lastV = dimV - 1;
-    const [ox, oy, oz] = origin;
     // 面内切线向量只与面有关：原实现在每个合并 quad 上清零并写 duV/dvV 数组，
     // 这里提到 face 级常量标量，顶点循环直接读标量。
     const duX = uAxis === 0 ? uDir : 0,
@@ -748,7 +770,7 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
           const id = src.getId(bx, by, bz);
           if (id === 0) continue;
           const def = src.def(id);
-          if (!isPlainCube(def)) continue;
+          if (!isGreedable(def)) continue;
           const nid = src.getId(bx + nx, by + ny, bz + nz);
           if (!faceVisible(def, src.def(nid), isKnown(bx + nx, by + ny, bz + nz) ?? true)) continue;
           const ao = computeAOInto(src, bx, by, bz, face, def, aoCheck);
@@ -767,7 +789,17 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
             cornerBlock[0] !== cornerBlock[2] ||
             cornerBlock[0] !== cornerBlock[3]
           ) {
-            emitFace(bx, by, bz, def, face, ao, cornerSky, cornerBlock);
+            emitFace(
+              bx,
+              by,
+              bz,
+              def,
+              face,
+              ao,
+              cornerSky,
+              cornerBlock,
+              def.shape === 'layer' ? layerBounds(def) : undefined,
+            );
             continue;
           }
           // 光照不一致的面不合并：合并后 GPU 会在整个 quad 上插值同一份光，
@@ -843,9 +875,16 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
           // 合并 quad 的顶点仍按绝对 y 写出，由 publish() 统一减去 yBase
           const by = (uAxis === 1 ? bu : vAxis === 1 ? bv : L) + yBase;
           const bz = uAxis === 2 ? bu : vAxis === 2 ? bv : L;
-          const baseX = bx + ox,
-            baseY = by + oy,
-            baseZ = bz + oz;
+          // 子盒几何（薄雪层 1/8 高）：面的原点是「面原点角」按 bounds 缩放后的位置，
+          // 沿 u / v 的推进距离再按该轴 bounds 尺寸缩放；整立方体时 size 全为 1、
+          // 偏移全为 0，公式与原来逐位一致。
+          const [ox, oy, oz] = face.corners[0];
+          const bb = def.shape === 'layer' ? layerBounds(def) : FULL_BOUNDS;
+          const sxn = bb[3] - bb[0],
+            syn = bb[4] - bb[1],
+            szn = bb[5] - bb[2];
+          const su = bb[3 + uAxis] - bb[uAxis];
+          const sv = bb[3 + vAxis] - bb[vAxis];
           const bright = face.shade * AO_LEVELS[ao];
           const flags = flagsFor(def);
           const climate = isFoliageFlag(flags) ? keyClim : NEUTRAL_PACKED_CLIMATE;
@@ -860,9 +899,9 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
             const c = face.corners[i];
             const ww = c[3] * w;
             const hh = c[4] * h;
-            qx[i] = baseX + duX * ww + dvX * hh;
-            qy[i] = baseY + duY * ww + dvY * hh;
-            qz[i] = baseZ + duZ * ww + dvZ * hh;
+            qx[i] = bx + bb[0] + sxn * ox + duX * ww * su + dvX * hh * sv;
+            qy[i] = by + bb[1] + syn * oy + duY * ww * su + dvY * hh * sv;
+            qz[i] = bz + bb[2] + szn * oz + duZ * ww * su + dvZ * hh * sv;
             qu[i] = cu(ww);
             qv[i] = cu(hh);
             qb[i] = bright;

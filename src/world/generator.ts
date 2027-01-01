@@ -57,6 +57,7 @@ import {
   type IWorldGenerator,
   MARINE_BIOMES,
   type ResolvedProfile,
+  SNOW_COVER_BIOMES,
   TERRAIN_STAGES,
   type TerrainOptions,
   type TerrainStage,
@@ -83,6 +84,8 @@ interface GenContext {
   idx: (x: number, y: number, z: number) => number;
   at: (lx: number, lz: number) => ColumnInfo;
   groundAt: (wx: number, wz: number) => number;
+  /** 结构足迹列（lz*CS+lx）：薄雪层跳过这些列，避免落在屋内 / 屋顶 */
+  structureColumns: Set<number>;
 }
 
 const CACHE_LIMIT = 8192;
@@ -309,6 +312,11 @@ export class DefaultGenerator implements IWorldGenerator {
       ice: id('ice'),
       frostIce: id('frost_ice'),
       thinIce: id('thin_ice'),
+      packedIce: id('packed_ice'),
+      blueIce: id('blue_ice'),
+      // P4-G：薄雪层本体与需要跳过的整块雪（地表已是雪被的列不再加薄壳）
+      snowLayer: id('snow_layer'),
+      snowBlock: id('snow'),
       cactus: id('cactus'),
       cane: id('sugar_cane'),
       seagrass: id('seagrass'),
@@ -777,6 +785,8 @@ export class DefaultGenerator implements IWorldGenerator {
   generateChunk(cx: number, cz: number, data: Uint16Array): void {
     const ctx = this.buildContext(cx, cz);
     for (const stage of this.stageNames) this.runStage(stage, ctx, data);
+    // P4-G：薄雪层在全部阶段（含结构）之后追加，只落在仍然空着的合法地表
+    this.stageSnowLayer(ctx, data);
   }
 
   private runStage(stage: TerrainStage, ctx: GenContext, data: Uint16Array): void {
@@ -827,6 +837,7 @@ export class DefaultGenerator implements IWorldGenerator {
         if (gx >= 0 && gx < GRID && gz >= 0 && gz < GRID) return heights[gz * GRID + gx];
         return Math.min(H - 2, this.base(wx, wz).height + this.flowerLift(wx, wz, this.biomeAt(wx, wz)));
       },
+      structureColumns: new Set<number>(),
     };
   }
 
@@ -1487,6 +1498,50 @@ export class DefaultGenerator implements IWorldGenerator {
   }
 
   /**
+   * P4-G 薄雪层：在全部生成阶段之后追加一层 1/8 高的 snow_layer。
+   *
+   * 判定（全部为确定性输入，不使用任何随机数）：
+   * - 群系属于 SNOW_COVER_BIOMES（寒冷气候）；
+   * - 列在海平面以上、且上方两格之一未被占用（h+1 为空）；
+   * - 地表不是冰雪家族 / 水（已有整块雪被的列不再加薄壳，既有雪原表现不变）；
+   * - 不在结构足迹内（避免屋内地板 / 屋顶被盖薄雪，也避免结构削高后留悬空层）。
+   *
+   * 放在阶段末尾而非装饰里，是为了让结构整平 / 清除后的最终地表决定薄雪落点。
+   */
+  private stageSnowLayer(ctx: GenContext, data: Uint16Array): void {
+    const I = this.ids;
+    const layerId = I.snowLayer;
+    if (!layerId) return;
+    const { at, idx } = ctx;
+    const frozenTop = new Set<number>([I.water, I.snowBlock, I.ice, I.frostIce, I.thinIce, I.packedIce, I.blueIce]);
+    for (let lz = 0; lz < CS; lz++) {
+      for (let lx = 0; lx < CS; lx++) {
+        if (ctx.structureColumns.has(lz * CS + lx)) continue;
+        const c = at(lx, lz);
+        if (!SNOW_COVER_BIOMES.includes(c.biome)) continue;
+        const h = c.height;
+        if (h < SEA_LEVEL || h + 1 >= H) continue;
+        const top = data[idx(lx, h, lz)];
+        if (top === 0 || frozenTop.has(top)) continue;
+        if (data[idx(lx, h + 1, lz)] !== 0) continue;
+        data[idx(lx, h + 1, lz)] = layerId;
+      }
+    }
+  }
+
+  /** 标记结构足迹列（只标记落在本区块的部分），供薄雪层跳过 */
+  private markFootprint(ctx: GenContext, wx: number, wz: number, width: number, depth: number): void {
+    const { x0, z0 } = ctx;
+    for (let dz = 0; dz < depth; dz++) {
+      for (let dx = 0; dx < width; dx++) {
+        const lx = wx + dx - x0;
+        const lz = wz + dz - z0;
+        if (lx >= 0 && lx < CS && lz >= 0 && lz < CS) ctx.structureColumns.add(lz * CS + lx);
+      }
+    }
+  }
+
+  /**
    * 花圃取样：检查本列附近的候选花圃中心，返回命中的花卉 id（0 表示不在花圃内）。
    * 中心与花色全部由世界坐标哈希决定，区块生成顺序不影响结果。
    */
@@ -1619,6 +1674,7 @@ export class DefaultGenerator implements IWorldGenerator {
             }
           }
           if (unsuitable) continue;
+          this.markFootprint(ctx, wx, wz, shape.width, shape.depth);
 
           if (
             kind === 'village_house' ||
@@ -1901,12 +1957,14 @@ export class DefaultGenerator implements IWorldGenerator {
 
     const well = buildWell(palette);
     const wellY = this.surfaceHeight(layout.cx, layout.cz);
+    this.markFootprint(ctx, layout.cx - 1, layout.cz - 1, well.width, well.depth);
     this.flattenFootprint(ctx, data, well, layout.cx - 1, layout.cz - 1, wellY, cobble);
     this.writeTemplate(ctx, data, well, layout.cx - 1, layout.cz - 1, wellY);
 
     const lamp = buildLamp();
     for (const l of layout.lamps) {
       const y = this.surfaceHeight(l.x, l.z);
+      this.markFootprint(ctx, l.x, l.z, lamp.width, lamp.depth);
       this.flattenFootprint(ctx, data, lamp, l.x, l.z, y, cobble);
       this.writeTemplate(ctx, data, lamp, l.x, l.z, y);
     }
@@ -1916,6 +1974,7 @@ export class DefaultGenerator implements IWorldGenerator {
       const shape = buildStation(station.profession);
       if (!shape) continue;
       const y = this.surfaceHeight(station.x, station.z);
+      this.markFootprint(ctx, station.x, station.z, shape.width, shape.depth);
       this.flattenFootprint(ctx, data, shape, station.x, station.z, y, cobble);
       this.writeTemplate(ctx, data, shape, station.x, station.z, y);
     }
@@ -1924,6 +1983,7 @@ export class DefaultGenerator implements IWorldGenerator {
       const shape = rotateStructure(buildStructure('village_house', palette), slot.rot);
       const c = centerOf(slot);
       const baseY = this.surfaceHeight(c.x, c.z);
+      this.markFootprint(ctx, slot.x, slot.z, shape.width, shape.depth);
       this.flattenFootprint(ctx, data, shape, slot.x, slot.z, baseY, this.ids[palette.floor]);
       this.writeTemplate(ctx, data, shape, slot.x, slot.z, baseY);
     }

@@ -1,3 +1,4 @@
+import { SNOW_LAYER } from '../core/tuning';
 import { CHUNK_SIZE, SECTION_HEIGHT, WORLD_HEIGHT } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
 import { GRASS_OVERLAY_TILE } from './adjacency';
@@ -36,6 +37,7 @@ const toMeshDef = (d: {
   tint?: boolean;
   seasonal?: boolean;
   crossHeight?: number;
+  layerLevel?: number;
 }): MeshBlockDef => ({
   id: d.id,
   name: d.name,
@@ -49,6 +51,8 @@ const toMeshDef = (d: {
   tint: d.tint ?? false,
   seasonal: d.seasonal ?? false,
   crossHeight: d.crossHeight ?? 1,
+  // P5-13：层级变体几何高度 = layerLevel * heightStep；缺省按基础 1 层处理。
+  layerHeight: d.layerLevel ? d.layerLevel * SNOW_LAYER.heightStep : SNOW_LAYER.heightStep,
 });
 
 /** 构建低频配置。revision 由调用方维护，方块/纹理注册变化时必须重建。 */

@@ -27,7 +27,7 @@ import type { FlammableEntry, FoodValueEntry } from './tuning';
 export const MOD_ID_RE = /^[a-z0-9][a-z0-9._:-]{1,63}$/;
 
 /** 合法方块形状（与 `BLOCK_SHAPES` 同源，这里显式列一份供静态校验用） */
-export const MOD_BLOCK_SHAPES: readonly BlockShape[] = ['cube', 'cross', 'slab', 'candle'];
+export const MOD_BLOCK_SHAPES: readonly BlockShape[] = ['cube', 'cross', 'slab', 'candle', 'layer'];
 
 /** 合法音效材质 */
 export const MOD_SOUND_MATERIALS: readonly SoundMaterial[] = [

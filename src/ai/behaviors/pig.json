@@ -11,6 +11,30 @@
     "walkMax": 4
   },
   "goals": {
+    "follow": {
+      "type": "selector",
+      "name": "follow_or_wander",
+      "children": [
+        {
+          "type": "action",
+          "name": "follow_kin",
+          "nodeType": "FollowKin",
+          "speed": 1.5,
+          "maxDist": 8,
+          "duration": 6
+        },
+        {
+          "type": "action",
+          "name": "wander_fallback",
+          "nodeType": "Wander",
+          "speed": 1.15,
+          "idleMin": 1.5,
+          "idleMax": 3.5,
+          "walkMin": 2,
+          "walkMax": 4
+        }
+      ]
+    },
     "forage": {
       "type": "action",
       "name": "graze",

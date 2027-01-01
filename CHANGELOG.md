@@ -274,6 +274,15 @@
 - **文档**：ARCHITECTURE §8.3.2 补 P4-F 段落（族语义表 / 合并约束 / 兜底）；
   TESTING 登记两项新测试；MOD-SYSTEM 图集占用 545。
 
+#### P4-G · 雪面薄层（真实方块 snow_layer）
+
+> vanilla-max 收尾批：新增 `snow_layer`（id 380 末位追加，形状 `layer`）：贴地 1/8 高开口薄壳，
+> 底面被支撑剔除；Greedy 全六面按子盒 bounds 缩放合并。生成限寒冷群系（`SNOW_COVER_BIOMES`）、
+> 海平面以上、地表实心非冰雪、上方为空且不在结构足迹，纯确定性；旧档无数据即无薄雪。
+> 踩踏留痕 / 多层堆叠当时未做（融化已由 P5-12b 实现；两者后由 P5-13 补上，见该节）；非实心（行走高度不变，
+> 脚部没入 1/8）；雪层不吸收天空光但 BFS 仍按格衰减（新增 lightPass 机制的偏离）。
+> 内置 tile 509→510、mod 起点 380→381（P5-13 顺延至 388）。
+
 ### HUD 与 UI
 
 #### P4-A · HUD 原版布局（hearts 居左 / 鸡腿居右夹快捷栏 / 护甲图标排）
@@ -399,9 +408,8 @@
 - **耐久**：沿用 P5-3 确定性掷点（`unbreakingRoll(seed, playerKey, key, rolls)`，rolls 随存档
   持久化），豁免概率统一为 `L/(L+1)`（wiki「Unbreaking」工具 / 武器口径）；core:tools 据
   `skipDurability` 跳过本次扣除。
-- **未完成（待拍板）**：箭矢伤害加成。wiki 中 Sharpness 不作用于弓，远程伤害附魔是 Power；
-  本项目弓是普通物品（不在 EQUIPMENT）、没有可附魔的远程武器，接入需新增 Power / 把弓纳入
-  装备表，触及物品 / 图鉴 / 配方与附魔池，成本超出本批范围，已在 features / ARCHITECTURE 标注。
+- **未完成（已于同版本 P5-8 收口）**：箭矢伤害加成。wiki 中 Sharpness 不作用于弓，远程伤害附魔是 Power；
+  本项目弓原为普通物品（不在 EQUIPMENT）、无可附魔的远程武器——P5-8 已将弓纳入装备并接入 Power。
 - **测试与文档**：新增 `test/enchanting-effects.test.ts`（18 项）：四条公式边界、效果读取接口、
   锋利 / 效率 / 保护 / 耐久的管道用例（含无附魔 = 原值、错工具不加速、EPF 叠加、确定性豁免
   逐次核对与存档往返）；features 生存篇 / ARCHITECTURE / MOD-SYSTEM 同步读取口径与公式出处。
@@ -448,6 +456,141 @@ randomSelector(Wander, EatGrass)]」，速度沿用 `core/tuning.ts`；走停与
   运行逐帧序列一致（确定性）、受击逃开 / 狐怕人 / 啄食语义、回落兼容与改动文件无 `Math.random`；
   mob / ai / feel / ranged 等既有套件全绿；ARCHITECTURE §8.15 同步行为树清单与要点。
 
+#### P5-8 · 弓与力量 Power（远程附魔路径打通）
+
+> vanilla-max 收尾批：弓注册入 `EQUIPMENT`（新 kind `bow`、耐久 384，wiki「Bow」口径），
+> 复用 `eligibleEnchantments` / `effectTierOf` 通路；附魔表末位追加 `power`（仅弓、V 级），
+> `arrowDamageAt(scale, L)` 乘算：倍率 = 1 + 0.25×(L+1)（wiki「Power」每级 +25%×(L+1)，
+> I~V = +50%~+150%；半心向上取整按项目浮点口径省略）。满蓄 5 → 7.5/8.75/10/11.25/12.5，
+> 低蓄力同乘。弓获得耐久上限与铁砧修理/合并能力但不消耗耐久（拉弦不扣）。
+
+#### P5-9 · 护甲耐久与 Unbreaking
+
+> vanilla-max 收尾批：确认耐久系统存在（EquipmentState 管 4 甲槽 + 背包耐久，护甲受击走
+> `survival:damage`→`damageArmor`，不经 used-tool）。新增统一入口 `unbreakingSkip` +
+> `UNBREAKING_PLAYER_KEY`（used-tool 一并复用，跨路径共用 roll 序列），四甲片独立判定
+> `L/(L+1)` 豁免。盾牌格挡损耗（blockCost）按分工未接，建议后续复用同一入口。
+
+#### P5-10 · 幼崽跟随（FollowKin 原语）
+
+> vanilla-max 收尾批：新增 action `FollowKin`（注册于 BehaviorTree），只读 `ctx.sensors.nearby`
+> 既有 4-tick 节流快照（半径 8），内部 recheckSec=0.5s 低频重选，其余帧朝缓存点写移动意图；
+> 只认同类成体，无同类/全幼崽/超半径/超时返回 Failure 并清零移动，追上 stopDist 站定；
+> 参数在 `tuning.ts BREED.follow`（JSON 可覆盖）。接入牛/鸡/兔/猪/羊五物种（BREED_FOODS），
+> 每份 JSON 加 `goals.follow = selector[FollowKin, Wander回落]`，scoreGoals 为 baby 追加 follow(40)。
+> 简化：无亲子数据，母兽≈最近成年同类；脱离 8 格即放弃跟随。实测 60 实体（半幼崽）同屏
+> 单帧 ≈0.23 ms（min-of-5，约 3.8µs/实体/tick）。
+
+#### P5-11 · 跳跃手感优化（缓冲 / 土狼时间）与起跳落地反馈
+
+> vanilla-max 续批：微创新两块——Minecraft Java 原版没有跳跃缓冲与土狼时间，属社区通行手感改进；
+> 只改「何时允许起跳」，不动 JUMP_VEL / GRAVITY / 跳跃距离等数值。新增 `src/player/jumpFeel.ts`
+> （resolveJump / tickCoyote / jumpBufferActive），参数入 `tuning.ts FEEL`：`jumpBufferSeconds=0.12`、
+> `coyoteSeconds=0.10`（置 0 即关闭）；土狼着地回满、离地衰减、起跳清零。飞行与入水清空缓冲，
+> 项目无梯子 / 骑乘，无击退浮空态（receiveAttack 仅伤害 / 格挡）。
+> 反馈表现（轻量、尊重既有粒子 / 音效 / viewBob 开关）：起跳脚下尘土 + 地面材质短促音 +
+> 0.025 屏震；落地尘土随冲击增量 + 既有落地音增益 0.35~0.8 + 下沉 ≤0.05 格；粒子散布改用
+> mulberry32 确定源（视觉姿态，不进存档）。移动端同路径生效。
+
+#### P5-12a · 盾牌格挡耐久与弓的拉弦耐久
+
+> vanilla-max 续批：新增 `settleDurabilityLoss`（初始化 → `unbreakingSkip` → `damageHeld`，rolls 连续），
+> `shieldRules.settleShieldBlockDamage` / `rangedRules.settleBowShotDamage` 分别接 Player 格挡与
+> `fireBow`；无附魔不耗 roll、逐次行为同旧版。弓先射箭再扣 1 耐久（沿用工具「结算后损耗」口径），
+> 耗尽走 `equipment:broken` + 清格并 toast「弓已损坏」；创造模式不做门控（损坏后重置＝无限），
+> 与盾牌同口径。种子取 `world.generator.seed`（与插件 d.seed 同值，跨路径序列一致）。
+> 弓作近战 / 挖掘工具时仍经 used-tool 扣耐久（heldToolId 涉及联机协议字段，未动）。
+
+#### P5-12b · 雪层融化（确定性消失）
+
+> vanilla-max 续批：新增 `SnowMeltSystem`（frame simulate priority 6，仅 playing ＋模拟世界）：
+> 温度 >0.15 且天空光 ≥9 才可能融化（对齐原版量级；地下 / 浓阴不化），直射（白天＋天空光 ≥14）
+> 概率 ×1.6、阴影 ×0.55，基础值随超出幅度 0.1→0.9；火 / 营火 / 灶台 / 灯笼 / 蜡烛切比雪夫半径 1
+> 内必化（项目无岩浆块）。每 0.5s 一拍：聚焦点半径 2 chunk 内的区块走独立游标优先轮换
+> （4 块 / 拍），余下额度（2 块 / 拍）给全局轮换游标扫描全图已生成区块——远端薄雪同样随
+> 温度 / 日照融化，对齐原版口径（单拍评估 ≤256、融化 ≤64）。全量快照按坐标排序缓存，仅在
+> `World.chunkRevision` 变化且距上次重建 ≥0.1s 时重排；快照滞后期间用 `getChunk(...) === chunk`
+> 身份校验跳过已卸载 / 被替换的条目。实测 512 候选饱和 ≈0.7 ms/拍（`SNOW_MELT` 可调）。
+> 无逐格运行状态：`(seed,x,y,z,tickIndex)` 整数哈希重掷，同种子同推进逐格复现；读档后 tickIndex
+> 归零（后续节奏或与不间断运行不同）；写库 record=false，走 system 源联机广播。纯消失无粒子音效（可选后补）；踩踏形变未做。
+
+#### P5-13 · 雪层多层堆叠与踩踏留痕
+
+> vanilla-max 续批：层级编码进方块 id（380=1 层 … 387=8 层，末位追加；沿用堆肥桶「等级即 id」
+> 先例，借 world.edits 持久化，不动 Chunk 主存储），mod 起点顺延到 388、容量 65148。几何高度 =
+> layerLevel × SNOW_LAYER.heightStep（1/8 每层）；只有满 8 层（=整块高）参与碰撞，1~7 层维持
+> 非实心（沿用 P4-G 偏离）。交互：手持薄雪点已有雪层原地升层、满 8 层回退在上方新放一层；破坏
+> 削一层并掉 1 个雪；融化按家族最上层逐层退降；生成仍只写 380。踩踏：脚步 / 落地触发 cloth
+> 雪声（0.12）+ 确定性雪雾 + 短时脚印贴花（96 槽环形池、单 draw call、8s 淡出、纯表现不进存档）。
+> 持久脚印需 per-cell 状态（改动面过大）未做。实测贴花池 update ≈0.00033 ms/帧、mesher hotspot
+> hash 与基线一致。新增 `src/world/snowLayer.ts`、`src/gfx/snowTrackState.ts` / `snowTracks.ts`、
+> `test/snow-stack.test.ts`。
+
+#### P5-15 · 雪层踩踏形变（真实凹陷）
+
+> vanilla-max 续批：踩过雪面会让它真实凹陷——层级 -1（8→7→…→1→空气），复用 `prevSnowLevelId`
+> 换 id，不需要 per-cell 高度状态，也不动 Chunk 主存储 / 网格带宽。触发点与贴花同处：玩家踏步
+> （既有 2.3m 步距）与落地；被动陆生生物按位移累积每 1.6m 踩实一次（`SNOW_LAYER.mobTrampleStep`），
+> 敌对 / 水生 / 飞行单位不参与。写库走环境通道（record=false），与融化 / 贴花同口径：不进玩家
+> 编辑差分、不入存档，重载后由生成器复原（原版会保留，本分支明确取舍）。新增
+> `src/world/snowTrample.ts`、`test/snow-trample.test.ts`（逐级降层 / 非雪不动 / 差分口径三项）。
+
+#### P6-1 · 展示框（item frame）
+
+> vanilla-max 第六阶段首项：把「挂墙展示任意物品」补上。结构照画（painting）的三件套——纯逻辑仓库 +
+> 单 draw call 批量渲染器 + 存档快照；位置即身份（`(x,y,z,face)` 为主键），框内物品存背包键
+> （`b:<id>` / `i:<name>`），不复制堆叠数据。口径与裁剪如下：
+
+- **放置**：手持 `item_frame` 右键竖直墙面，在墙前空气格挂出空框（与挂画同校验：侧面 / 支撑实心 /
+  目标格非实心 / 该格该向无框）；同格已有画时拒绝（画框与框背板同深度会 z-fighting）。合成配方按原版
+  口径：8 木棍围边 + 1 皮革 → 1 个（3×3 工作台）。
+- **交互**：右键框——手持其他物品放入 / 替换（生存消耗 1，旧物掉出），空手或手持展示框则旋转一级
+  （45°，0..7 循环）；左键——有物先取物（框保留），空框直接取下；支撑方块被破坏（挖掘 / 爆炸统一走
+  `block:break`）→ 框内物品与空框一并掉出。创造模式一律不掉落，与画同口径。
+- **渲染**：`ItemFrameRenderer` 预分配缓冲、`revision` 事件驱动重建、光照公式与区块 shader 同源
+  （天空光 × 日照 / 方块光，0.5s 节流）；动态图集 32 槽（槽 0 背板纹理，其余为框内物品图标，直接用
+  `TextureAtlas.itemIcon` 落槽），整批一次 draw call。
+- **存档**：`SaveData.itemFrames`（v:1，`{at:[x,y,z,face], k?, rot?}`），可选字段旧档缺省即无框；
+  坏条目（位置重复 / 物品键非法 / rot 越界）逐条丢弃而不是崩档，与画仓库同一原则。
+- **明确取舍**：只挂竖直墙面（不挂地板 / 天花板）；框内旋转不区分空框 / 有物；背板与物品为单层四边形，
+  不做厚度几何。新增 `src/world/itemFrames.ts`、`src/gfx/itemFrameRenderer.ts`、
+  `test/item-frames.test.ts`（仓库语义 / 存档往返与降级 / 射线口径共 13 项）。
+
+#### P6-2 · 盔甲架（armor stand）
+
+> 与展示框同构的地面装饰实体：纯逻辑仓库 + 每架一组共享几何渲染器 + 存档快照；位置即身份
+> （`(x,y,z)` 为主键），右手持物存背包键（`b:<id>` / `i:<name>`）。口径与裁剪如下：
+
+- **放置**：手持 `armor_stand` 右键实心块顶面，在顶面上方两格空气处落架（校验：命中面是顶面 /
+  支撑实心 / 基座格与其头顶格均非实心 / 无其他架占用）；合成配方取原版近似（6 木棍 + 1 石头
+  → 1 个；本工程无石台阶，用整石代替）。方块不能塞进被架占用的格子。
+- **交互**：右键架——手持其他物品放入右手 / 替换（生存消耗 1，旧物掉出），空手或手持盔甲架则转向
+  一级（45°，0..7 循环）；左键——有物先取物（架保留），空架直接取下；支撑方块被破坏（挖掘 /
+  爆炸统一走 `block:break`）→ 架上物品与架空架一并掉出。创造模式一律不掉落。
+- **渲染**：`ArmorStandRenderer` 按 `revision` 全量重建（每架一个 Group：石座 + 双腿 + 躯干 +
+  双臂 + 头，共享 BoxGeometry / Lambert），手持物为按 tile 缓存的 CanvasTexture 平面（`alphaTest`
+  裁边），整架绕 y 轴随 yaw 旋转。
+- **存档**：`SaveData.armorStands`（v:1，`{at:[x,y,z], yaw?, k?}`），可选字段旧档缺省即无架；坏条目
+  （位置重复 / 物品键非法 / yaw 越界）逐条丢弃而不是崩档，与画 / 展示框同一原则。
+- **明确取舍**：只有「站立」形态，没有坐姿 / 躺姿等姿态；手臂固定微张，不随物品类型改变持物
+  姿势；不做盾牌 / 双持等槽位扩展（右手单槽）。新增 `src/world/armorStands.ts`、
+  `src/gfx/armorStandRenderer.ts`、`test/armor-stands.test.ts`（仓库语义 / 存档往返与降级 /
+  射线口径共 15 项）。
+
+#### P6-3 · 装饰实体运行时冒烟
+
+> 补上三件套的浏览器侧覆盖缺口：此前画 / 展示框 / 盔甲架只有逻辑层单测，渲染产物与存档快照
+> 没有自动化断言。新增 `test/decor-entities-smoke.mjs`（8 项）并挂进 browser 组阶段 7。
+
+- 摆放链路：在玩家前方搭浮空石台 + 竖直石墙，经 `debugHooks` 直接调用三个仓库（画 `create`/`place`、
+  展示框 `place`/`setItem`、盔甲架 `place`），不依赖玩家输入模拟。
+- 渲染产物：断言画 / 展示框两个批量渲染器真的产出几何（`mesh.visible` + `drawRange` 非零），
+  展示框放入物品后四边形数 +1（背板之外多一片物品）；盔甲架场景内 Group 数与仓库条数一致
+  （渲染器新增公开 `count` 只读访问器，避免脚本摸私有字段）。
+- 存档快照：`saveSnapshot()`（`debugHooks` 新增，直出 `collectSave()`）须包含 `paintings` /
+  `itemFrames` / `armorStands` 三字段，条数与仓库一致，画的已挂标记 `at` 不丢。
+- 调试口径：`debugHooks` 追加 `paintings` / `itemFrames` / `armorStands` 与三个渲染器句柄。
+
 ### 性能账本
 
 > 口径：以下为各阶段提交记录的实测值，P6 末次采集见下。bench p95 在 SwiftShader 软件渲染下跨采集波动较大，
@@ -460,6 +603,8 @@ randomSelector(Wander, EatGrass)]」，速度沿用 `core/tuning.ts`；走停与
 | 草侧 overlay | P4-F 族位复用   | 顶点布局仍 53 B；极端 16×16 纯草平台 mesher 0.95 → 1.05 ms/段（+8.4%）、顶点 24 → 264；混合 hotspot 不变 |
 | bench p95    | P4-F 相邻对照   | warmup 183.3 → 166.6、idle 199.9 → 166.7、walk 200 → 200、look 300 → 300.1 ms                            |
 | AI 开销      | P5-7            | 60 个新被动树实体同屏 ≈ 0.1 ms/帧（min-of-5，约 1.7 µs / 实体 / tick，预算 2 ms）                        |
+| 雪面生成     | P4-G            | hotspot opaque 顶点 134812→137244（+1.8%），透明/水通道不变；合成满覆雪段 6→11 quads                     |
+| 幼崽跟随     | P5-10           | 60 实体（半幼崽）同屏 ≈ 0.23 ms/帧（min-of-5，约 3.8 µs / 实体 / tick）                                  |
 
 **P6 末次帧指纹**（2026-12-26T08:15:59Z，seed 2026，SwiftShader）：三帧整帧 meanLum
 day 88.576 / dusk 65.562 / night 16.557；bench p95 warmup / idle / walk / look =
@@ -479,9 +624,11 @@ maxΔ 11.37 / 8.32 / 13.66；P0 长间隔为 76 / 92 / 61 格、maxΔ 21.46 / 22
 - **铁砧（P5-3）**：合并 / 修理成本为项目内近似公式；单次超过 39 级显示「过于昂贵」。
 - **结构战利品（P5-4）**：六种固定结构各 1 箱；池按 wiki 近似裁剪，未复刻原版幸运 / 附魔 / 稀有特殊条目。
 - **盾牌 / 格挡（P5-5）**：联机斧类破防仅宿主侧生效（DAMAGE 帧无 toolId，协议不改）；创造模式不消耗耐久。
-- **附魔效果（P5-6）**：弓不在 EQUIPMENT、无可附魔远程武器，Power / 箭矢加成未接入；保护仍只对 attack /
-  explosion 生效（沿用项目白名单）。
+- **附魔效果（P5-6）**：保护仍只对 attack / explosion 生效（沿用项目白名单）；弓的 Power 接入与护甲 Unbreaking 已由 P5-8/P5-9 收口（见上），盾牌格挡损耗亦已由 P5-12a 纳入豁免。
 - **被动 AI（P5-7）**：未接目标层（避免粘滞）；受击逃开为距离界守卫而非计时器；未挂 AI 的实体保留实体层硬编码漫步兜底。
+- **雪面薄层（P4-G/P5-13）**：融化已实现（P5-12b）、多层堆叠（1~8 层，层级编码进 id 380~387）
+  与短时脚印贴花已实现；持久脚印 / 踩踏形变未做；1~7 层非实心（不抬升玩家，脚部没入）；
+  雪层不吸收天空光但 BFS 仍按格衰减。
 - **性能兜底（P2）**：撤销动态分辨率后未补 governor 类运行时降档，性能靠内部优化；本期未做新的兜底机制。
 - **全局**：所有新增内容不使用 `Math.random`，随机性一律来自既有确定性哈希 / 种子口径。
 

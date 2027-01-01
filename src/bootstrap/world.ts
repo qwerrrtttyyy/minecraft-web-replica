@@ -12,6 +12,7 @@ import { BlockRegistry, registerBuiltinBlocks } from '../world/blocks';
 import { ChunkManager } from '../world/chunkManager';
 import { DefaultGenerator } from '../world/generator';
 import { PlanetJourney } from '../world/planet';
+import { registerSnowLayerVariants } from '../world/snowLayer';
 import { World } from '../world/world';
 import type { BaseParts } from './base';
 import type { BootstrapCtx } from './ctx';
@@ -56,6 +57,8 @@ export function buildWorld(ctx: BootstrapCtx, base: BaseParts, launch: LaunchSta
 
   const registry = new BlockRegistry();
   registerBuiltinBlocks(registry);
+  // P5-13：内置段之后末位追加雪层层级变体（id 381..387），不改动内置账本与 mod 起点。
+  registerSnowLayerVariants(registry);
 
   // 必须把 launch 解析出的生成器版本传给地形层：HUD 显示版本号只是展示层，
   // 真正决定旧档新区块走哪套算法的是 DefaultGenerator 的 generatorVersion 选项。

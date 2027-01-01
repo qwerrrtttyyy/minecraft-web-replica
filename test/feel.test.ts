@@ -4,7 +4,9 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { FEEL } from '../src/core/tuning';
+import { jumpBufferActive, resolveJump, tickCoyote } from '../src/player/jumpFeel';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 void __dirname;
@@ -150,4 +152,75 @@ describe('feel', () => {
 
     if (typeof failures !== 'undefined' && failures > 0) throw new Error(`${failures} assertions failed`);
   }, 120000);
+});
+
+describe('P5-11 跳跃手感（落地缓冲 + 土狼时间）', () => {
+  it('窗口参数为秒且默认值落在常见 80~120ms 量级', () => {
+    expect(FEEL.jumpBufferSeconds).toBe(0.12); // ≈ 7 帧 @60fps
+    expect(FEEL.coyoteSeconds).toBe(0.1); // ≈ 6 帧 @60fps
+  });
+
+  it('缓冲：窗口内生效、窗口外失效、按住恒真', () => {
+    expect(jumpBufferActive(false, 1000, 1100, 0.12)).toBe(true); // 提前 100ms
+    expect(jumpBufferActive(false, 1000, 1121, 0.12)).toBe(false); // 提前 121ms
+    expect(jumpBufferActive(true, 1000, 5000, 0.12)).toBe(true); // 持续按住保留连跳
+  });
+
+  it('缓冲为 0 时关闭（仅当帧按住有效）', () => {
+    expect(jumpBufferActive(false, 1000, 1000, 0)).toBe(false);
+    expect(jumpBufferActive(false, 1000, 1001, 0)).toBe(false);
+    expect(jumpBufferActive(true, 1000, 1001, 0)).toBe(true);
+  });
+
+  it('地面起跳并清零土狼，避免同一次输入连跳', () => {
+    const r = resolveJump({ onGround: true, coyote: 0, jumpSampled: true, suspended: false });
+    expect(r.jump).toBe(true);
+    expect(r.coyote).toBe(0);
+  });
+
+  it('土狼窗口内允许起跳、出窗不允许', () => {
+    const inWindow = resolveJump({ onGround: false, coyote: 0.05, jumpSampled: true, suspended: false });
+    expect(inWindow.jump).toBe(true);
+    expect(inWindow.coyote).toBe(0);
+    const outWindow = resolveJump({ onGround: false, coyote: 0, jumpSampled: true, suspended: false });
+    expect(outWindow.jump).toBe(false);
+  });
+
+  it('异常状态排除：水 / 飞行 / 气泡柱等 suspended 一律不起跳', () => {
+    for (const suspended of [true]) {
+      expect(resolveJump({ onGround: true, coyote: 0, jumpSampled: true, suspended }).jump).toBe(false);
+      expect(resolveJump({ onGround: false, coyote: 0.1, jumpSampled: true, suspended }).jump).toBe(false);
+      // 土狼存量不被消耗
+      expect(resolveJump({ onGround: false, coyote: 0.1, jumpSampled: true, suspended }).coyote).toBe(0.1);
+    }
+  });
+
+  it('土狼推进：着地回满、离地衰减、置 0 关闭', () => {
+    expect(tickCoyote(true, 0.01, 1 / 60, 0.1)).toBeCloseTo(0.1);
+    expect(tickCoyote(false, 0.1, 0.05, 0.1)).toBeCloseTo(0.05);
+    expect(tickCoyote(false, 0.01, 0.05, 0.1)).toBe(0);
+    expect(tickCoyote(true, 0, 1 / 60, 0)).toBe(0);
+    expect(tickCoyote(false, 0.1, 0.2, 0.1)).toBe(0); // 高处坠落超过窗口后不得起跳
+  });
+
+  it('确定性：同一输入序列两次判定完全一致', () => {
+    const frames = [
+      { onGround: true, coyote: 0, jumpSampled: true, suspended: false },
+      { onGround: false, coyote: 0.1, jumpSampled: false, suspended: false },
+      { onGround: false, coyote: 0.1, jumpSampled: true, suspended: false },
+      { onGround: false, coyote: 0.09, jumpSampled: true, suspended: false },
+      { onGround: false, coyote: 0, jumpSampled: true, suspended: false },
+      { onGround: false, coyote: 0, jumpSampled: true, suspended: true },
+      { onGround: true, coyote: 0.1, jumpSampled: true, suspended: false },
+    ];
+    const run = () => {
+      let coyote = 0;
+      return frames.map((f) => {
+        const r = resolveJump({ ...f, coyote });
+        coyote = tickCoyote(f.onGround, r.coyote, 1 / 60, FEEL.coyoteSeconds);
+        return r.jump;
+      });
+    };
+    expect(run()).toEqual(run());
+  });
 });

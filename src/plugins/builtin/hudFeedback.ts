@@ -80,12 +80,17 @@ export const hudFeedbackPlugin: PluginDefinition = {
 
     ctx.events.on('entity:hurt', () => d.buzz(12));
 
-    // P5-5：盾牌耐久耗尽破损时给出明确反馈（工具 / 盔甲损坏暂不弹提示）。
-    // 创造模式consume 不删物品、下次格挡会重新初始化耐久，等同于无限盾，故不弹「已损坏」。
+    // P5-5 / P5-12a：盾牌、弓耐久耗尽破损时给出明确反馈（工具 / 盔甲损坏暂不弹提示）。
+    // 创造模式 consume 不删物品、下次使用会重新初始化耐久，等同于无限使用，故不弹「已损坏」。
     ctx.events.on('equipment:broken', ({ id, source }) => {
-      if (source !== 'held' || id !== 'shield' || !d.survival.isSurvival) return;
-      d.hud.toast('盾牌已损坏');
-      d.buzz(60);
+      if (source !== 'held' || !d.survival.isSurvival) return;
+      if (id === 'shield') {
+        d.hud.toast('盾牌已损坏');
+        d.buzz(60);
+      } else if (id === 'bow') {
+        d.hud.toast('弓已损坏');
+        d.buzz(60);
+      }
     });
   },
 };
