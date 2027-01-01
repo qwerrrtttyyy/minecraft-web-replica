@@ -221,7 +221,7 @@ try {
           probe = { gen, mesh, dirty };
           lastChangeAt = performance.now();
         } else if (performance.now() - lastChangeAt > STALL_MS) {
-          return { gen, mesh, dirty, converged: false, stalled: true };
+          return { gen, mesh, dirty, converged: false, stalled: true, diag: mc.chunks.dirtyDiagnostics?.() };
         }
         await new Promise((r) => setTimeout(r, 200));
       }
@@ -231,12 +231,13 @@ try {
         dirty: mc.world.dirty.size,
         converged: false,
         stalled: false,
+        diag: mc.chunks.dirtyDiagnostics?.(),
       };
     });
     ok(
       '流式加载：生成的区块都有网格且队列收敛',
       q.converged && q.gen > 0,
-      `gen=${q.gen} mesh=${q.mesh} dirty=${q.dirty}${q.stalled ? ' 卡死（45s 无任何推进）' : ''}`,
+      `gen=${q.gen} mesh=${q.mesh} dirty=${q.dirty}${q.stalled ? ' 卡死（45s 无任何推进）' : ''}${q.diag ? ` diag=${JSON.stringify(q.diag)}` : ''}`,
     );
 
     const terra = await uiPage.evaluate(() => {
@@ -1041,24 +1042,16 @@ try {
   });
   ok('死亡保留物品默认关闭', deathSetup.keep === false, JSON.stringify(deathSetup));
 
-  /**
-   * 持续伤害直至死亡。重生 / 受伤后的无敌帧按游戏时间衰减；软渲染（swiftshader）下
-   * 帧率只有个位数，1.5s 无敌帧折算成墙钟要十几秒，固定的 6s 窗口会让「第二次死亡」
-   * 必然超时（这是测试时序问题，不是产品回归）。先等 iframes 归零再开杀，窗口放宽到 45s。
-   */
-  const killPlayer = async () => {
-    await page.waitForFunction('window.__mc.survival.iframes <= 0', { timeout: 45000 }).catch(() => {});
-    await page.evaluate(() => {
-      const iv = setInterval(() => {
-        if (window.__mc.mode === 'dead') {
-          clearInterval(iv);
-          return;
-        }
-        window.__mc.survival.damage(30, '测试致死');
-      }, 120);
-      setTimeout(() => clearInterval(iv), 45000);
+  // 本段验证死亡结算（掉落 / 保留背包）而非无敌帧机制：重生带 1.5s 模拟时间无敌帧（iframes），
+  // 软件渲染下引擎 dt 截断 0.05 会把 1.5s 模拟时间拉长到 7~10s 墙钟；旧版 6s 墙钟 setInterval
+  // 会在无敌期结束前停刀（人没死），被背包未变的恒真断言掩盖后点击隐藏的重生按钮崩溃。
+  // 测试致死直接传 useIframes=false 绕过无敌帧一次致死，不依赖机器帧率。
+  // 合并说明：killPlayer 采用 PR #141 的 useIframes=false 一次致死（比等待无敌帧归零 + 轮询
+  // 更彻底且不依赖帧率）；下方死亡等待窗口保留 PR #140 放宽后的 45s 上限（仅上限，死亡后立即返回）。
+  const killPlayer = () =>
+    page.evaluate(() => {
+      window.__mc.survival.damage(30, '测试致死', false);
     });
-  };
 
   await killPlayer();
   await page.waitForFunction('window.__mc.mode === "dead"', { timeout: 45000 }).catch(() => {});
@@ -1102,12 +1095,16 @@ try {
   await killPlayer();
   await page.waitForFunction('window.__mc.mode === "dead"', { timeout: 45000 }).catch(() => {});
   const keepDead = await page.evaluate(() => ({
+    mode: window.__mc.mode,
     apples: window.__mc.survival.countKey('i:apple'),
     inv: window.__mc.survival.inventory.size,
   }));
   ok(
     'keepInventory=true 死亡保留背包',
-    keepSetup.keep === true && keepDead.apples === keepSetup.apples && keepDead.inv === keepSetup.inv,
+    keepDead.mode === 'dead' &&
+      keepSetup.keep === true &&
+      keepDead.apples === keepSetup.apples &&
+      keepDead.inv === keepSetup.inv,
     `${JSON.stringify(keepSetup)} → ${JSON.stringify(keepDead)}`,
   );
   await page.click('.death-actions .mc-btn-big');
