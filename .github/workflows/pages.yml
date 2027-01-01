@@ -1,14 +1,13 @@
 name: pages
 
-# P2：线上世界只允许在 verify 全绿后部署。
-# verify 与 pages 是两个独立 workflow，跨 workflow 不能用 needs，
-# 因此用 workflow_run 监听 verify 的完成事件，并在 conclusion=success 时才部署。
+# GIT-006：线上世界只允许在 verify 全绿后部署。
+# 不设 workflow_dispatch 绕过口子：重发历史提交请用 GitHub 的「Re-run jobs」重跑对应 main verify，
+# 由其成功后再次触发本 workflow 的 workflow_run。
 on:
   workflow_run:
     workflows: ["verify"]
     types: [completed]
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,33 +20,51 @@ concurrency:
 
 jobs:
   build:
-    # 手动触发始终允许；自动触发仅在 verify 成功时放行
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    # 必须是 main 分支 push 触发的 verify 全绿（排除 pull_request 的 merge sha 或失败/取消运行）。
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' }}
     runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.freshness.outputs.deploy }}
     steps:
       # 部署 verify 验证过的那个提交，而不是触发时的分支最新提交
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci
+          ref: ${{ github.event.workflow_run.head_sha }}
+      # 防乱序回滚：main push 不取消在途 verify（见 verify.yml concurrency），较早提交的 verify
+      # 可能更晚才绿；只有目标 sha 仍是 origin/main 最新提交时才真正发布，避免旧版覆盖新版。
+      - id: freshness
+        name: 校验被验证提交仍为 main 最新
+        run: |
+          target="${{ github.event.workflow_run.head_sha }}"
+          remote="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ -n "$remote" ] && [ "$target" = "$remote" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::跳过过期部署：被验证提交 $target 不是当前 main 最新提交 $remote"
+          fi
+      - name: 准备 Node 22 与锁定依赖
+        if: steps.freshness.outputs.deploy == 'true'
+        uses: ./.github/actions/setup-node-deps
       # Pages 用多文件产物：three.js 独立分包命中长缓存，首屏可并行拉取
       - name: 构建多文件页面
+        if: steps.freshness.outputs.deploy == 'true'
         run: npm run build:web
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+        if: steps.freshness.outputs.deploy == 'true'
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.freshness.outputs.deploy == 'true'
         with:
           path: dist-web
+          retention-days: 1
 
   deploy:
     needs: build
+    if: needs.build.result == 'success' && needs.build.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
