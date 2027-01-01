@@ -264,7 +264,7 @@ describe('协议 v10（CHAT / RESUME / 成员在线态）', () => {
   it('MEMBERS 可带 connected 在线态，旧格式缺省仍可解码', () => {
     const withStatus = [
       { id: 'g1', name: '甲', connected: true },
-      { id: 'g2', name: '乙', connected: false },
+      { id: 'g2', name: '乙', connected: false, muted: true },
     ];
     const decoded = decodeMembersMessage(decodeMessage(encodeMembersMessage(MESSAGE_TYPE.MEMBERS, withStatus))!);
     expect(decoded).toEqual(withStatus);
@@ -526,6 +526,193 @@ describe('房间聊天（宿主权威身份 + 限流 + 本地聊天史）', () =
   });
 });
 
+describe('聊天历史回放与成员禁言（v10 续作）', () => {
+  it('宿主保留最近聊天史，新成员加入 / 续传时回放；禁言成员发言被丢弃', async () => {
+    const { LoopbackBus } = await import('../src/services/replay/transport');
+    const bus = new LoopbackBus();
+    const { host: hostT, peers } = bus.star('host', ['g1', 'g2']);
+    let clock = 0;
+    const host = new HostSession({
+      transport: hostT,
+      hostName: '房主',
+      chatMinIntervalMs: 0,
+      chatHistoryLimit: 10,
+      now: () => clock,
+      peerTimeoutMs: 0,
+    });
+
+    // g1 先加入并聊天
+    const g1Seen: string[] = [];
+    const g1 = new GuestSession({
+      transport: peers[0],
+      world: stubWorld().world,
+      peerId: 'g1',
+      clientId: 'c-1',
+      name: '甲',
+      onChat: (m) => g1Seen.push(`${m.name}:${m.text}`),
+    });
+    g1.start();
+    await tick();
+    clock += 1;
+    g1.sendChat('第一条');
+    await tick();
+    clock += 1;
+    host.publishChatText('房主公告');
+    await tick();
+    expect(g1Seen).toEqual(['甲:第一条', '房主:房主公告']);
+    expect(host.chatLog.map((m) => m.text)).toEqual(['第一条', '房主公告']);
+
+    // g2 后加入：WELCOME 后收到聊天史回放
+    const g2Seen: { name: string; text: string; mid?: string }[] = [];
+    const g2 = new GuestSession({
+      transport: peers[1],
+      world: stubWorld().world,
+      peerId: 'g2',
+      clientId: 'c-2',
+      name: '乙',
+      onChat: (m) => g2Seen.push({ name: m.name, text: m.text, ...(m.mid ? { mid: m.mid } : {}) }),
+    });
+    g2.start();
+    await tick();
+    expect(g2Seen.map((m) => `${m.name}:${m.text}`)).toEqual(['甲:第一条', '房主:房主公告']);
+    expect(g2Seen.every((m) => typeof m.mid === 'string' && m.mid.length > 0)).toBe(true);
+
+    // 聊天史环上限：超过 10 条只留最近 10 条
+    for (let i = 0; i < 12; i++) {
+      clock += 1;
+      host.publishChatText(`公告 ${i}`);
+    }
+    expect(host.chatLog).toHaveLength(10);
+    expect(host.chatLog[0].text).toBe('公告 2');
+
+    // 禁言 g2：成员快照带 muted，g2 本端 sendChat 被拦；伪造直发帧也被宿主丢弃并计数
+    expect(host.setMuted('g2', true)).toBe(true);
+    await tick();
+    expect(host.memberList.find((m) => m.id === 'g2')?.muted).toBe(true);
+    expect(g2.muted).toBe(true);
+    expect(g2.sendChat('我被禁言了')).toBeNull();
+    const beforeDrop = host.droppedChatCount;
+    peers[1].send(encodeChatMessage(MESSAGE_TYPE.CHAT, { id: 'g2', name: '乙', text: '绕过客户端', mid: 'x:1' }));
+    await tick();
+    expect(host.droppedChatCount).toBe(beforeDrop + 1);
+    expect(g1Seen.some((line) => line.includes('绕过客户端'))).toBe(false); // 未被禁言消息污染
+
+    // 解除禁言后可正常发言；非成员 / 不存在成员返回 false
+    expect(host.setMuted('g2', false)).toBe(true);
+    await tick();
+    expect(g2.muted).toBe(false);
+    clock += 1;
+    expect(g2.sendChat('解禁了')).not.toBeNull();
+    await tick();
+    expect(g1Seen.at(-1)).toBe('乙:解禁了');
+    expect(host.setMuted('nobody', true)).toBe(false);
+
+    void host;
+    void g1;
+  });
+
+  it('续传（RESUME）时聊天史再次回放，接收端按 mid 去重', async () => {
+    const hostSide = new HostSideTransport();
+    const h = new HostSession({ transport: hostSide, chatMinIntervalMs: 0, chatHistoryLimit: 5 });
+    const ep1 = new SwitchTransport('g1');
+    hostSide.attachGuest('g1', ep1);
+    const seen1: { text: string; mid?: string }[] = [];
+    const g1 = new GuestSession({
+      transport: ep1,
+      world: stubWorld().world,
+      peerId: 'g1',
+      clientId: 'c-9',
+      name: '甲',
+      onChat: (m) => seen1.push({ text: m.text, ...(m.mid ? { mid: m.mid } : {}) }),
+    });
+    g1.start();
+    await tick();
+    expect(h.publishChatText('历史一')?.text).toBe('历史一');
+    await tick();
+    expect(seen1).toHaveLength(1);
+
+    // 断线保留座位 → 新通道同 clientId 续传
+    ep1.close();
+    h.suspendPeer('g1');
+    const ep2 = new SwitchTransport('g1');
+    hostSide.attachGuest('g1', ep2);
+    const seen2: { text: string; mid?: string }[] = [];
+    const g2 = new GuestSession({
+      transport: ep2,
+      world: stubWorld().world,
+      peerId: 'g1',
+      clientId: 'c-9',
+      name: '甲',
+      onChat: (m) => seen2.push({ text: m.text, ...(m.mid ? { mid: m.mid } : {}) }),
+    });
+    g2.resume(g1.resumePoint);
+    await tick();
+    expect(seen2.map((m) => m.text)).toEqual(['历史一']);
+    // 同一 mid 与首次一致 → 链路层 chatLog 去重后不会出现重复消息
+    expect(seen2[0].mid).toBe(seen1[0].mid);
+  });
+
+  it('链路层禁言：仅宿主可调用；status.members 带 muted，访客自禁言状态透出', async () => {
+    const { host, guest } = makeLinks({ hostName: '房主', chatMinIntervalMs: 0 });
+    host.hostRoom(stubWorld().world, { name: '房主' });
+    guest.joinRoom(stubWorld().world, '', { name: '小明' });
+    await tick();
+    const memberId = host.status().members[0]?.id ?? '';
+    expect(memberId).not.toBe('');
+
+    // 权限边界：访客不能禁言任何人
+    expect(guest.mutePeer(memberId, true)).toBe(false);
+    expect(host.isPeerMuted(memberId)).toBe(false);
+
+    expect(host.mutePeer(memberId, true)).toBe(true);
+    expect(host.isPeerMuted(memberId)).toBe(true);
+    await tick();
+    expect(host.status().members[0]?.muted).toBe(true);
+    // 访客侧成员表也收到 muted（测试假传输下成员 id 为 transport 来源 'guest'，与自报 peerId 不同）
+    expect(guest.status().members.find((m) => m.id === memberId)?.muted).toBe(true);
+
+    expect(host.mutePeer(memberId, false)).toBe(true);
+    await tick();
+    expect(host.status().members[0]?.muted).toBeUndefined();
+    expect(guest.mutePeer('host')).toBe(false);
+    guest.dispose();
+    host.dispose();
+  });
+
+  it('失联判定热路径不逐帧读时钟：泵采样时才把帧活动折算成 lastHeard', async () => {
+    const hostSide = new HostSideTransport();
+    let clockCalls = 0;
+    let now = 0;
+    const host = new HostSession({
+      transport: hostSide,
+      peerTimeoutMs: 500,
+      now: () => {
+        clockCalls += 1;
+        return now;
+      },
+    });
+    const ep = new SwitchTransport('g1');
+    hostSide.attachGuest('g1', ep);
+    const g1 = new GuestSession({ transport: ep, world: stubWorld().world, peerId: 'g1', clientId: 'c-1', name: '甲' });
+    g1.start();
+    await tick();
+    clockCalls = 0;
+
+    // 连续 50 帧高频进度上报：不应触发任何时钟读取
+    for (let i = 0; i < 50; i++) ep.send(encodeControl(MESSAGE_TYPE.PROGRESS, { have: 0 }));
+    await tick();
+    expect(clockCalls).toBe(0);
+
+    // 泵在 t=100 采样：有帧活动 → lastHeard 记为 100，不超时
+    now = 100;
+    expect(host.pollTimeouts(now)).toEqual([]);
+    // 之后完全静默：t=500 未超时（500-100=400 <= 500），t=601 超时（501 > 500）
+    expect(host.pollTimeouts(500)).toEqual([]);
+    expect(host.pollTimeouts(601)).toEqual(['g1']);
+    void g1;
+  });
+});
+
 describe('连接治理（链路泵：断线保留 / 心跳超时 / 座位过期 / 访客重连）', () => {
   it('断线保留座位、宽限期到期清空成员与表现表', async () => {
     let clock = 0;
@@ -705,6 +892,29 @@ describe('联机面板 v10（聊天与重连入口）', () => {
     expect(link.getChatLog()).toHaveLength(1);
     expect(document.querySelector('.mp-chat-log')?.textContent).toContain('房主：测试聊天');
     expect(input.value).toBe('');
+    link.dispose();
+  });
+
+  it('被禁言的访客：聊天输入禁用并提示；成员行显示禁言标记', () => {
+    const link = new MultiplayerLink({ pumpIntervalMs: 0, transportFactory: () => new SwitchTransport('guest') });
+    const panel = makePanel(link);
+    const internals = panel as unknown as { refresh: () => void };
+    link.joinRoom(stubWorld().world, '', { name: '小明' });
+    const original = link.status.bind(link);
+    const spy = vitest.spyOn(link, 'status').mockImplementation(() => ({
+      ...original(),
+      role: 'guest',
+      roleName: '访客',
+      selfMuted: true,
+      members: [{ id: link.selfId, name: '小明', connected: true, muted: true }],
+    }));
+    internals.refresh();
+    const input = document.querySelector<HTMLInputElement>('.mp-chat-input')!;
+    expect(input.disabled).toBe(true);
+    expect(input.placeholder).toBe('你已被房主禁言');
+    const notes = [...document.querySelectorAll('.cooking-note')].map((e) => e.textContent ?? '').join(' ');
+    expect(notes).toContain('已禁言');
+    spy.mockRestore();
     link.dispose();
   });
 

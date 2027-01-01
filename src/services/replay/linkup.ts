@@ -74,8 +74,8 @@ export interface LinkStatus {
   /** 被丢弃的坏帧计数（两端协议版本不符时会持续增长） */
   readonly rejected: number;
   readonly roleName: string;
-  /** 在线成员（多访客；不含宿主）；v10 起可带 connected 标记重连中座位 */
-  readonly members: readonly { id: string; name: string; connected?: boolean }[];
+  /** 在线成员（多访客；不含宿主）；v10 起可带 connected / muted 标记 */
+  readonly members: readonly { id: string; name: string; connected?: boolean; muted?: boolean }[];
   /** 已建立的 peer 通道（含默认 peer），用于面板区分信令槽位 */
   readonly peers: readonly string[];
   /** 人数上限（未开房为 0） */
@@ -88,6 +88,8 @@ export interface LinkStatus {
   readonly reconnecting: readonly string[];
   /** v10：访客最近一次 RESUME_OK 是否沿用旧座位（未续传为 false） */
   readonly resumed: boolean;
+  /** v10：访客本端是否被房主禁言 */
+  readonly selfMuted: boolean;
   readonly logs: readonly string[];
 }
 
@@ -466,6 +468,7 @@ export class MultiplayerLink {
       resumeGraceMs: this.resumeGraceMs,
       peerTimeoutMs: this.peerTimeoutMs,
       chatMinIntervalMs: this.chatMinIntervalMs,
+      chatHistoryLimit: this.chatHistoryLimit,
       now: this.clock,
       onChat: (msg) => this.recordChat(msg),
       onPeerMigrated: (oldId, newId) => this.migratePeerTables(oldId, newId),
@@ -863,6 +866,25 @@ export class MultiplayerLink {
     this.pings.delete(peerId);
     this.log(`已移出 ${peerId}：${reason}`);
     return true;
+  }
+
+  /**
+   * v10：房主禁言 / 解除禁言指定访客（权威边界同 kickPeer：仅宿主可调用）。
+   * 被禁言访客的聊天帧由宿主丢弃并计数；成员快照会带 muted 标记广播全房间。
+   */
+  mutePeer(peerId: string, muted = true): boolean {
+    if (!this.isActive || !this.host) {
+      this.log('只有房主可以禁言成员');
+      return false;
+    }
+    const ok = this.host.setMuted(peerId, muted);
+    if (ok) this.log(`${muted ? '已禁言' : '已解除禁言'} ${peerId}`);
+    return ok;
+  }
+
+  /** v10：指定成员是否被禁言（宿主侧查询权威状态；访客侧返回 false） */
+  isPeerMuted(peerId: string): boolean {
+    return this.host?.isMuted(peerId) ?? false;
   }
 
   // ---------- v6 联机拾取 ----------
@@ -1359,13 +1381,14 @@ export class MultiplayerLink {
       buffered: this.host?.bufferedEdits ?? 0,
       rejected: (this.host?.rejected ?? 0) + (this.guest?.rejected ?? 0),
       roleName: role === 'host' ? '宿主' : role === 'guest' ? '访客' : '未连接',
-      members: this.host?.memberList ?? [],
+      members: this.host ? this.host.memberList : (this.guest?.memberList ?? []),
       peers: this.hostTransport?.peerIds ?? [],
       capacity,
       outbound: this.hostTransport?.outboundStats() ?? null,
       slowPeers: this.host ? [...this.host.slowPeers()] : [],
       reconnecting: this.host ? this.host.reconnectingPeers : [],
       resumed: this.guest?.resumedInfo?.resumed ?? false,
+      selfMuted: this.guest?.muted ?? false,
       logs: [...this.logs],
     };
   }

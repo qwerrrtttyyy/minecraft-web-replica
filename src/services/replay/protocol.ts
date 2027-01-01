@@ -277,6 +277,8 @@ export interface RoomMember {
    * 旧对端不发送该字段，解码后缺省（按在线处理）。
    */
   readonly connected?: boolean;
+  /** v10：房主禁言标记；缺省（未禁言）时不发送 */
+  readonly muted?: boolean;
 }
 
 /** 编码成员快照控制帧（body 为 JSON 成员数组）。 */
@@ -300,10 +302,12 @@ export function decodeMembersMessage(msg: DecodedMessage): RoomMember[] | null {
         return null;
       }
       const connected = (item as RoomMember).connected;
+      const muted = (item as RoomMember).muted;
       members.push({
         id: (item as RoomMember).id,
         name: (item as RoomMember).name,
         ...(typeof connected === 'boolean' ? { connected } : {}),
+        ...(typeof muted === 'boolean' ? { muted } : {}),
       });
     }
     return members;

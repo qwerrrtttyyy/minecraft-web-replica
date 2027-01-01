@@ -153,6 +153,8 @@ export const DEFAULT_PEER_TIMEOUT_MS = 15_000;
 export const DEFAULT_CHAT_MIN_INTERVAL_MS = 150;
 /** 宿主自己的聊天发送者名称（可被 hostName 覆盖） */
 export const HOST_NAME = '宿主';
+/** v10：宿主保留的聊天史条数（加入 / 续传时回放给新成员） */
+export const DEFAULT_CHAT_HISTORY_LIMIT = 50;
 
 /**
  * 慢 peer 阈值（PR-4）：编辑水位落后宿主超过这个值就认定它消费不过来，
@@ -224,6 +226,8 @@ export interface HostSessionOptions {
   readonly peerTimeoutMs?: number;
   /** v10：单个访客聊天的防刷屏最小间隔（毫秒）；默认 150ms */
   readonly chatMinIntervalMs?: number;
+  /** v10：宿主保留并回放的聊天史条数；默认 50 */
+  readonly chatHistoryLimit?: number;
   /** v10：注入时钟（毫秒）；单测可传假时钟验证宽限期与限流 */
   readonly now?: () => number;
   /** v10：宿主把访客聊天重写为权威身份后广播时回调（供链路记录聊天史） */
@@ -271,12 +275,20 @@ export class HostSession {
   private readonly clientIds = new Map<string, string>();
   /** v10：最近一次收到任意帧的时刻（失联判定） */
   private readonly lastHeard = new Map<string, number>();
+  /** v10：热路径优化——逐帧只记录递增帧号，泵采样时再换算 lastHeard，避免每帧读时钟 */
+  private frameSeq = 0;
+  private readonly lastFrameSeen = new Map<string, number>();
+  private readonly lastHeardFrame = new Map<string, number>();
   /** v10：每个 peer 上次被接受的聊天时刻（限流） */
   private readonly lastChatAt = new Map<string, number>();
+  /** v10：聊天史环（最近 N 条）与禁言集合 */
+  private readonly chatHistory: ChatBody[] = [];
+  private readonly mutedPeers = new Set<string>();
   private readonly hostName: string;
   private readonly resumeGraceMs: number;
   private readonly peerTimeoutMs: number;
   private readonly chatMinIntervalMs: number;
+  private readonly chatHistoryLimit: number;
   private readonly clock: () => number;
   private readonly onChat: HostSessionOptions['onChat'];
   private readonly onPeerMigrated: HostSessionOptions['onPeerMigrated'];
@@ -301,6 +313,7 @@ export class HostSession {
     this.resumeGraceMs = opts.resumeGraceMs ?? DEFAULT_RESUME_GRACE_MS;
     this.peerTimeoutMs = opts.peerTimeoutMs ?? DEFAULT_PEER_TIMEOUT_MS;
     this.chatMinIntervalMs = opts.chatMinIntervalMs ?? DEFAULT_CHAT_MIN_INTERVAL_MS;
+    this.chatHistoryLimit = opts.chatHistoryLimit ?? DEFAULT_CHAT_HISTORY_LIMIT;
     this.clock = opts.now ?? (() => performance.now());
     this.onChat = opts.onChat;
     this.onPeerMigrated = opts.onPeerMigrated;
@@ -414,7 +427,48 @@ export class HostSession {
       id,
       name,
       connected: !this.disconnectedAt.has(id),
+      ...(this.mutedPeers.has(id) ? { muted: true } : {}),
     }));
+  }
+
+  /** v10：宿主保留的聊天史快照（最近 N 条，按时间顺序） */
+  get chatLog(): readonly ChatBody[] {
+    return this.chatHistory;
+  }
+
+  /** v10：某成员当前是否被禁言 */
+  isMuted(peerId: string): boolean {
+    return this.mutedPeers.has(peerId);
+  }
+
+  /**
+   * v10：房主禁言 / 解除禁言。被禁言访客的 CHAT 帧会被宿主静默丢弃并计数；
+   * 立即广播成员快照让全房间看到禁言标记。非成员返回 false。
+   */
+  setMuted(peerId: string, muted = true): boolean {
+    if (!this.members.has(peerId)) return false;
+    if (muted) this.mutedPeers.add(peerId);
+    else this.mutedPeers.delete(peerId);
+    if (!this.closed) this.transport.send(encodeMembersMessage(MESSAGE_TYPE.MEMBERS, this.memberList));
+    return true;
+  }
+
+  /** v10：记住一条聊天史（环状裁剪） */
+  private rememberChat(msg: ChatBody): void {
+    this.chatHistory.push(msg);
+    if (this.chatHistory.length > this.chatHistoryLimit) {
+      this.chatHistory.splice(0, this.chatHistory.length - this.chatHistoryLimit);
+    }
+  }
+
+  /** v10：把聊天史定向回放给新加入 / 重连的访客（按 mid 去重由接收端负责） */
+  private replayChatHistory(peerId: string): void {
+    if (this.chatHistory.length === 0) return;
+    for (const msg of this.chatHistory) {
+      const frame = encodeChatMessage(MESSAGE_TYPE.CHAT, msg);
+      if (this.transport.sendTo) this.transport.sendTo(peerId, frame);
+      else this.transport.send(frame);
+    }
   }
 
   /** v10：被限流丢弃的访客聊天计数 */
@@ -447,6 +501,9 @@ export class HostSession {
     this.disconnectedAt.delete(peerId);
     this.lastChatAt.delete(peerId);
     this.lastHeard.delete(peerId);
+    this.lastFrameSeen.delete(peerId);
+    this.lastHeardFrame.delete(peerId);
+    this.mutedPeers.delete(peerId);
     const clientId = [...this.clientIds.entries()].find(([, id]) => id === peerId)?.[0];
     if (clientId) this.clientIds.delete(clientId);
     if (this.closed) return;
@@ -478,6 +535,9 @@ export class HostSession {
       this.resyncCooldown.delete(peerId);
       this.lastChatAt.delete(peerId);
       this.lastHeard.delete(peerId);
+      this.lastFrameSeen.delete(peerId);
+      this.lastHeardFrame.delete(peerId);
+      this.mutedPeers.delete(peerId);
       for (const [clientId, id] of [...this.clientIds]) {
         if (id === peerId) this.clientIds.delete(clientId);
       }
@@ -495,6 +555,14 @@ export class HostSession {
    */
   pollTimeouts(now = this.clock(), timeoutMs = this.peerTimeoutMs): string[] {
     if (timeoutMs <= 0) return [];
+    // 热路径优化：把「上次泵之后收到过帧」的成员统一记为 now，避免每帧读时钟
+    for (const peerId of this.members.keys()) {
+      const seenFrame = this.lastFrameSeen.get(peerId) ?? 0;
+      if (seenFrame > (this.lastHeardFrame.get(peerId) ?? 0)) {
+        this.lastHeardFrame.set(peerId, seenFrame);
+        this.lastHeard.set(peerId, now);
+      }
+    }
     const out: string[] = [];
     for (const peerId of this.members.keys()) {
       if (this.disconnectedAt.has(peerId)) continue;
@@ -520,6 +588,7 @@ export class HostSession {
       text: clean,
       mid: `${this.selfId}:${this.chatCounter}`,
     };
+    this.rememberChat(msg);
     this.transport.send(encodeChatMessage(MESSAGE_TYPE.CHAT, msg));
     return msg;
   }
@@ -527,6 +596,7 @@ export class HostSession {
   /** v10：广播一条已构造好的权威聊天消息（供链路 / 测试直接使用） */
   publishChat(msg: ChatBody): void {
     if (this.closed) return;
+    this.rememberChat(msg);
     this.transport.send(encodeChatMessage(MESSAGE_TYPE.CHAT, msg));
   }
 
@@ -551,6 +621,9 @@ export class HostSession {
     move(this.disconnectedAt);
     move(this.lastChatAt);
     move(this.lastHeard);
+    move(this.lastFrameSeen);
+    move(this.lastHeardFrame);
+    if (this.mutedPeers.delete(oldPeerId)) this.mutedPeers.add(newPeerId);
     for (const [cid, id] of [...this.clientIds]) {
       if (id === oldPeerId) this.clientIds.set(cid, newPeerId);
     }
@@ -589,6 +662,7 @@ export class HostSession {
     const owner = this.clientIds.get(body.clientId);
     if (!owner || owner === from || !this.members.has(owner)) this.clientIds.set(body.clientId, from);
     this.lastHeard.set(from, this.clock());
+    this.lastHeardFrame.set(from, this.lastFrameSeen.get(from) ?? 0);
     const head = this.log.head;
     const have = Math.max(0, Math.min(head, Math.floor(body.have)));
     this.reported.set(from, have);
@@ -602,14 +676,16 @@ export class HostSession {
     if (this.transport.sendTo) this.transport.sendTo(from, encodeResumeOkMessage(MESSAGE_TYPE.RESUME_OK, ok));
     else this.transport.send(encodeResumeOkMessage(MESSAGE_TYPE.RESUME_OK, ok));
     this.transport.send(encodeMembersMessage(MESSAGE_TYPE.MEMBERS, this.memberList));
+    this.replayChatHistory(from);
     this.resync(from);
     return resumed;
   }
 
   private onMessage(from: string, data: Uint8Array): void {
     if (this.closed) return;
-    // v10：任何来自该 peer 的帧都证明通道仍活着（失联判定基准）
-    this.lastHeard.set(from, this.clock());
+    // v10：任何来自该 peer 的帧都证明通道仍活着；热路径只记递增帧号，不读时钟
+    this.frameSeq += 1;
+    this.lastFrameSeen.set(from, this.frameSeq);
     const msg = decodeMessage(data);
     if (!msg) {
       this.rejectFrame('无法解析的信令帧');
@@ -658,8 +734,10 @@ export class HostSession {
       this.disconnectedAt.delete(from);
       this.members.set(from, name);
       this.lastHeard.set(from, this.clock());
+      this.lastHeardFrame.set(from, this.lastFrameSeen.get(from) ?? 0);
       this.transport.send(encodeControl(MESSAGE_TYPE.WELCOME, WELCOME_BODY(this.log.head, this.worldIdentity)));
       this.transport.send(encodeMembersMessage(MESSAGE_TYPE.MEMBERS, this.memberList));
+      this.replayChatHistory(from);
     } else if (msg.type === MESSAGE_TYPE.RESUME) {
       const body = decodeResume(msg);
       if (!body) return;
@@ -680,6 +758,10 @@ export class HostSession {
     } else if (msg.type === MESSAGE_TYPE.CHAT) {
       const chat = decodeChat(msg);
       if (!chat) return;
+      if (this.mutedPeers.has(from)) {
+        this.droppedChat += 1;
+        return;
+      }
       const t = this.clock();
       const last = this.lastChatAt.get(from);
       if (last !== undefined && t - last < this.chatMinIntervalMs) {
@@ -691,6 +773,7 @@ export class HostSession {
       this.chatCounter += 1;
       const mid = chat.mid && chat.mid.length <= 64 ? chat.mid : `${from}:${this.chatCounter}`;
       const out: ChatBody = { id: from, name, text: chat.text, mid };
+      this.rememberChat(out);
       this.transport.send(encodeChatMessage(MESSAGE_TYPE.CHAT, out));
       this.onChat?.(out);
     } else if (msg.type === MESSAGE_TYPE.PROGRESS) {
@@ -947,6 +1030,7 @@ export class GuestSession {
   private welcomed = false;
   private chatCounter = 0;
   private resumeOk: ResumeOkBody | null = null;
+  private selfMuted = false;
 
   constructor(opts: GuestSessionOptions) {
     this.transport = opts.transport;
@@ -984,6 +1068,11 @@ export class GuestSession {
   /** v10：宿主最近一次 RESUME_OK 的内容（未续传为 null） */
   get resumedInfo(): ResumeOkBody | null {
     return this.resumeOk;
+  }
+
+  /** v10：本端是否被房主禁言（来自 MEMBERS 成员表） */
+  get muted(): boolean {
+    return this.selfMuted;
   }
 
   /** 本机位置出口：采样器驱动，以 CLIENT_POSITION 上报宿主（不带权威） */
@@ -1027,7 +1116,7 @@ export class GuestSession {
    * 返回本地乐观消息（mid 与宿主广播一致，链路据此去重），空白文本返回 null。
    */
   sendChat(text: string): ChatBody | null {
-    if (this.closed || this.worldMismatch) return null;
+    if (this.closed || this.worldMismatch || this.selfMuted) return null;
     const clean = sanitizeChatText(text);
     if (!clean) return null;
     this.chatCounter += 1;
@@ -1234,7 +1323,11 @@ export class GuestSession {
       }
       case MESSAGE_TYPE.MEMBERS: {
         const members = decodeMembersMessage(msg);
-        if (members) this.members = members;
+        if (members) {
+          this.members = members;
+          const me = members.find((m) => m.id === this.peerId);
+          if (me) this.selfMuted = me.muted === true;
+        }
         break;
       }
       case MESSAGE_TYPE.POSITION: {

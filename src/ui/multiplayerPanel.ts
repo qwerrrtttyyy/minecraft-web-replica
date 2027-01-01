@@ -53,10 +53,10 @@ export class MultiplayerPanel {
   private memberEl!: HTMLElement;
   /** 成员状态行（生命 / 饥饿 / 护甲 / RTT），随 PLAYER_STATE 刷新 */
   private statsEl!: HTMLElement;
-  /** 复用的行节点：避免每 300ms 重建导致「移出」按钮被吞点击 */
+  /** 复用的行节点：避免每 300ms 重建导致「移出 / 禁言」按钮被吞点击 */
   private readonly peerRows = new Map<
     string,
-    { row: HTMLElement; label: HTMLElement; btn: HTMLButtonElement | null }
+    { row: HTMLElement; label: HTMLElement; btn: HTMLButtonElement | null; muteBtn: HTMLButtonElement | null }
   >();
   private shortCodeEl!: HTMLElement;
   private qrBox!: HTMLElement;
@@ -275,9 +275,13 @@ export class MultiplayerPanel {
   /** v10：聊天史只在变化时重绘（避免 300ms 轮询重建 DOM / 丢输入焦点） */
   private renderChat(s: LinkStatus): void {
     const active = s.role !== 'none';
-    this.chatInput.disabled = !active;
+    const muted = active && s.selfMuted;
+    this.chatInput.disabled = !active || muted;
+    this.chatInput.placeholder = muted ? '你已被房主禁言' : '说点什么…（回车发送）';
     const log = this.link.getChatLog();
-    const sig = log.map((m) => `${m.mid ?? ''}|${m.id}|${m.text}`).join('\n');
+    // 热路径优化：只比较「条数 + 末条 mid/文本」判断是否有新消息，避免每 300ms 拼接整份聊天史
+    const last = log[log.length - 1];
+    const sig = `${log.length}|${last?.mid ?? ''}|${last?.text ?? ''}`;
     if (sig === this.lastChatSig) return;
     this.lastChatSig = sig;
     this.chatLogEl.textContent = log.map((m) => `${m.name}：${m.text}`).join('\n');
@@ -293,9 +297,10 @@ export class MultiplayerPanel {
       : '';
     const slowText = s.slowPeers.length > 0 ? ` · 慢连接 ${s.slowPeers.join('、')}` : '';
     const reconnText = s.reconnecting.length > 0 ? ` · 重连中 ${s.reconnecting.length}` : '';
+    const muteText = s.selfMuted ? ' · 已禁言' : '';
     this.statusEl.textContent =
       `${s.roleName} · 信令 ${s.signaling} · 连接 ${s.connection} · 通道 ${s.channel}` +
-      (s.role === 'none' ? '' : ` · 进度 #${s.progress}${outboundText}${slowText}${reconnText}`) +
+      (s.role === 'none' ? '' : ` · 进度 #${s.progress}${outboundText}${slowText}${reconnText}${muteText}`) +
       // 持续出现通常意味着两端协议版本不一致——摆在状态栏上省得猜
       (s.rejected > 0 ? ` · 丢弃帧 ${s.rejected}` : '');
     this.logEl.textContent = s.logs.join('\n');
@@ -315,7 +320,8 @@ export class MultiplayerPanel {
         ? s.members
             .map((m) => {
               const rtt = pings.get(m.id);
-              const label = m.connected === false ? `${m.name}（重连中）` : m.name;
+              const base = m.connected === false ? `${m.name}（重连中）` : m.name;
+              const label = m.muted ? `${base}（已禁言）` : base;
               return rtt === undefined ? label : `${label} ${Math.round(rtt)}ms`;
             })
             .join('、')
@@ -329,7 +335,10 @@ export class MultiplayerPanel {
     }
     this.memberEl.textContent = `在线 ${s.members.length}${cap} 人：${names}`;
     this.renderPeerStats(
-      s.members.map((m) => [m.id, m.connected === false ? `${m.name}（重连中）` : m.name] as const),
+      s.members.map((m) => {
+        const base = m.connected === false ? `${m.name}（重连中）` : m.name;
+        return [m.id, m.muted ? `${base}（已禁言）` : base] as const;
+      }),
       pings,
       true,
     );
@@ -345,6 +354,12 @@ export class MultiplayerPanel {
     canKick: boolean,
   ): void {
     const states = this.link.getPlayerStates();
+    const mutedIds = new Set(
+      this.link
+        .status()
+        .members.filter((m) => m.muted)
+        .map((m) => m.id),
+    );
     const wanted = new Set<string>();
     const ordered: HTMLElement[] = [];
     for (const [id, name] of ids) {
@@ -355,7 +370,7 @@ export class MultiplayerPanel {
         row.className = 'mp-peer-row';
         const label = document.createElement('span');
         row.append(label);
-        entry = { row, label, btn: null };
+        entry = { row, label, btn: null, muteBtn: null };
         this.peerRows.set(id, entry);
       }
       const st = states.get(id);
@@ -374,6 +389,17 @@ export class MultiplayerPanel {
         entry.btn.remove();
         entry.btn = null;
       }
+      if (canKick && !entry.muteBtn) {
+        const muteBtn = document.createElement('button');
+        muteBtn.className = 'mp-btn';
+        muteBtn.onclick = () => this.link.mutePeer(id, !this.link.isPeerMuted(id));
+        entry.row.append(muteBtn);
+        entry.muteBtn = muteBtn;
+      } else if (!canKick && entry.muteBtn) {
+        entry.muteBtn.remove();
+        entry.muteBtn = null;
+      }
+      if (entry.muteBtn) entry.muteBtn.textContent = mutedIds.has(id) ? '解除' : '禁言';
       ordered.push(entry.row);
     }
     // 已离开的成员：清掉行节点，避免残留
