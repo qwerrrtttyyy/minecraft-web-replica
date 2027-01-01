@@ -121,10 +121,11 @@ describe('铁桶三件套：物品、配方与图集', () => {
     const atlas = new TextureAtlas();
     const names = atlas.tileNames();
     const n = names.length;
-    expect(n).toBe(517);
-    expect(names.slice(n - 3)).toEqual(['bucket', 'water_bucket', 'milk_bucket']);
-    expect(names.indexOf('shield')).toBeLessThan(n - 3);
-    for (const name of ['bucket', 'water_bucket', 'milk_bucket']) {
+    expect(n).toBe(604);
+    // v1.6.14：桶三件套之后末位追加纸 / 书 / 附魔书，既有 tile 顺序不变
+    expect(names.slice(n - 6)).toEqual(['bucket', 'water_bucket', 'milk_bucket', 'paper', 'book', 'enchanted_book']);
+    expect(names.indexOf('shield')).toBeLessThan(n - 6);
+    for (const name of ['bucket', 'water_bucket', 'milk_bucket', 'paper', 'book', 'enchanted_book']) {
       const idx = names.indexOf(name);
       let nonZero = 0;
       for (let y = 0; y < 16; y++) {

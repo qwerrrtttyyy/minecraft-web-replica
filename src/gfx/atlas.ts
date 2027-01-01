@@ -7407,6 +7407,74 @@ export class TextureAtlas {
     this.painters.set('water_bucket', (p, rng) => paintBucketIcon(p, rng, 'water'));
     this.painters.set('milk_bucket', (p, rng) => paintBucketIcon(p, rng, 'milk'));
 
+    // ---- v1.6.14 生存模式更新：纸 / 书 / 附魔书物品图标，追加在末尾保持既有 tile 索引不变 ----
+    // 纸：米白页 + 横向文字行 + 右下角折角
+    this.painters.set('paper', (p, rng) => {
+      p.clear();
+      rect(p, 3, 2, 10, 12, 0xf2ecd8);
+      for (let x = 3; x <= 12; x++) {
+        p.set(x, 2, jitter(0xd8cfae, rng, 5));
+        p.set(x, 13, jitter(0xd8cfae, rng, 5));
+      }
+      for (const y of [4, 6, 8, 10]) {
+        const end = y === 10 ? 10 : 12;
+        for (let x = 4; x <= end; x++) p.set(x, y, jitter(0x9a927a, rng, 6));
+      }
+      // 折角
+      p.set(12, 13, 0xcabf9c);
+      p.set(11, 13, 0xe4dcc2);
+      shadeEdges(p, 0.94);
+    });
+    // 书：红色硬壳封面 + 米色书页带 + 书脊压条（与书架侧面同色系，便于辨认）
+    this.painters.set('book', (p, rng) => {
+      p.clear();
+      rect(p, 3, 2, 10, 12, 0x8a2f2a);
+      // 右侧露出的书页
+      rect(p, 11, 3, 2, 10, 0xf2ecd8);
+      for (let y = 3; y <= 12; y++) p.set(12, y, jitter(0xded4b4, rng, 4));
+      // 左侧书脊
+      for (let y = 2; y <= 13; y++) {
+        p.set(3, y, jitter(0x5e1e1a, rng, 5));
+        p.set(4, y, jitter(0xa8433a, rng, 5));
+      }
+      // 封面中央浅色饰块
+      rect(p, 6, 6, 4, 4, 0xc4a24a);
+      p.set(7, 7, jitter(0xe8d482, rng, 4));
+      shadeEdges(p, 0.94);
+    });
+    // 附魔书：紫晶封面 + 四角镶边 + 中央符文亮纹（与同批附魔台主题色一致）
+    this.painters.set('enchanted_book', (p, rng) => {
+      p.clear();
+      rect(p, 3, 2, 10, 12, 0x4a2a72);
+      rect(p, 11, 3, 2, 10, 0xefe6ff);
+      for (let y = 3; y <= 12; y++) p.set(12, y, jitter(0xcdbbe8, rng, 4));
+      for (let y = 2; y <= 13; y++) {
+        p.set(3, y, jitter(0x2e1748, rng, 5));
+        p.set(4, y, jitter(0x63399a, rng, 5));
+      }
+      // 四角镶边
+      for (const [cx, cy] of [
+        [6, 5],
+        [10, 5],
+        [6, 11],
+        [10, 11],
+      ] as const) {
+        p.set(cx, cy, jitter(0xb98df2, rng, 5));
+      }
+      // 中央竖排符文亮纹（确定性位置，不依赖随机形状）
+      for (const [cx, cy] of [
+        [8, 4],
+        [8, 6],
+        [7, 8],
+        [9, 8],
+        [8, 10],
+        [8, 12],
+      ] as const) {
+        p.set(cx, cy, jitter(0xdcc8ff, rng, 5));
+      }
+      shadeEdges(p, 0.94);
+    });
+
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

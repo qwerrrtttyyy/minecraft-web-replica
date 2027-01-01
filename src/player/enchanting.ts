@@ -55,6 +55,37 @@ export function enchantmentDef(id: EnchantmentId): EnchantmentDef | undefined {
   return ENCHANTMENTS.find((d) => d.id === id);
 }
 
+// ---------------------------------------------------------------- 附魔书（v1.6.14）
+
+/**
+ * 附魔书编码键前缀（`enchanted_book:<ench>:<lvl>`）。
+ * 「生存模式更新」纸书闭环：附魔台凝结与铁砧合并共用同一编码，物品定义由 survival.itemDef 动态解析。
+ */
+export const ENCHANTED_BOOK_PREFIX = 'enchanted_book:';
+
+/** 生成指定附魔 / 等级的附魔书物品名 */
+export function enchantedBookName(id: EnchantmentId, level: number): string {
+  return `${ENCHANTED_BOOK_PREFIX}${id}:${Math.max(1, Math.floor(level))}`;
+}
+
+/** 解析附魔书编码键；非法格式返回 null（普通「附魔书」基名本身不解析） */
+export function parseEnchantedBook(name: string): { id: EnchantmentId; level: number; label: string } | null {
+  if (!name.startsWith(ENCHANTED_BOOK_PREFIX)) return null;
+  const rest = name.slice(ENCHANTED_BOOK_PREFIX.length);
+  const sep = rest.lastIndexOf(':');
+  if (sep <= 0) return null;
+  const id = rest.slice(0, sep) as EnchantmentId;
+  const def = enchantmentDef(id);
+  const level = Number(rest.slice(sep + 1));
+  if (!def || !Number.isFinite(level) || level < 1) return null;
+  return { id, level: Math.floor(level), label: `${def.label} ${romanLevel(level)}` };
+}
+
+/** 该物品键是否为附魔书编码键 */
+export function isEnchantedBookItem(name: string): boolean {
+  return parseEnchantedBook(name) !== null;
+}
+
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
 export function romanLevel(level: number): string {
@@ -260,7 +291,7 @@ export interface AnvilPlanInput {
   targetUses: number;
 }
 
-export type AnvilPlanKind = 'repair' | 'merge' | 'none';
+export type AnvilPlanKind = 'repair' | 'merge' | 'enchant' | 'none';
 
 export interface AnvilPlan {
   kind: AnvilPlanKind;
@@ -297,7 +328,9 @@ const mergeMaps = (a: EnchantMap | undefined, b: EnchantMap | undefined): Enchan
  *  - 修理：材料为**同名装备**（原版为同材质材料），恢复 25% 上限，成本 1 + 惩罚；
  *  - 合并：右侧放同名装备，耐久相加后再加 12% 上限奖励，附魔取两者每项最大值，
  *    成本 = 2 + 结果附魔总等级 + 惩罚；
- *  - 其他组合（材料不匹配 / 非装备）→ kind 'none'。
+ *  - 附魔（v1.6.14）：右侧放附魔书编码键（`enchanted_book:<ench>:<lvl>`），把该附魔并入目标
+ *    （仅当附魔适用于目标装备类别），耐久不变，成本 = 2 + 生效附魔等级 + 惩罚；
+ *  - 其他组合（材料不匹配 / 非装备 / 附魔书不适用）→ kind 'none'。
  */
 export function anvilPlan(input: AnvilPlanInput): AnvilPlan {
   const { target, sacrifice } = input;
@@ -326,6 +359,36 @@ export function anvilPlan(input: AnvilPlanInput): AnvilPlan {
       xpCost: 0,
       materialCount: 0,
       tooExpensive: false,
+    };
+  }
+
+  // 附魔书：右侧是附魔书编码键时，把对应附魔并入目标装备（仅当该附魔适用于目标类别）
+  const book = parseEnchantedBook(sacrifice.id);
+  if (book) {
+    const enchDef = enchantmentDef(book.id);
+    if (!enchDef || !enchDef.targets.includes(def.kind)) {
+      return {
+        kind: 'none',
+        outputId: target.id,
+        durability: target.durability,
+        enchants: { ...(target.enchants ?? {}) },
+        xpCost: 0,
+        materialCount: 0,
+        tooExpensive: false,
+      };
+    }
+    const enchants: EnchantMap = { ...(target.enchants ?? {}) };
+    const prev = enchants[book.id] ?? 0;
+    if (book.level > prev) enchants[book.id] = Math.min(book.level, enchDef.maxLevel);
+    const xpCost = 2 + sumLevels({ [book.id]: enchants[book.id] }) + penalty;
+    return {
+      kind: 'enchant',
+      outputId: target.id,
+      durability: target.durability,
+      enchants,
+      xpCost,
+      materialCount: 1,
+      tooExpensive: xpCost > ANVIL_MAX_COST,
     };
   }
 

@@ -530,7 +530,8 @@ describe('铜矿工艺与青铜时代 · 图集 tile 动态核验', () => {
     // + P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 + P4-F 草侧 overlay 1 = 509；P4-G 薄雪层 +1 = 510；另 36 张来自插件启动时 registerTile，
     // 合计 546 由 scripts/mod-schema.mjs 基线门禁单独守卫
     // P6 展示框 +1、盔甲架 +1、潮涌核心 +1、信标 +1 = 514；合计 550 由 scripts/mod-schema.mjs 基线门禁单独守卫
-    // 1.6.12 行星式 +47 = 597，1.6.13 溶洞 +37 = 634，生存模式更新桶三件套 +3 = 637
-    expect(atlas.tileCount).toBe(637);
+    // 内置 painter：main 基线 598 + 桶三件套 3 + 纸书闭环 3 = 604
+    // （含插件植物 36 的容量基线 640 由 scripts/mod-schema.mjs 单独守卫）
+    expect(atlas.tileCount).toBe(604);
   });
 });

@@ -67,9 +67,9 @@ export const ATLAS_MIN_FREE_TILES = 1024;
  * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 550）；
  * 1.6.12 行星式内容更新追加 47 张（方块 tile 37 + 物品 6 + 星铁工具 4）涨到 597；
  * 1.6.13 溶洞更新追加 37 张（方块 tile 32 + 物品 5）涨到 634；
- * 「生存模式更新」（v1.6.14）铁桶三件套追加 3 张物品图标（桶 / 水桶 / 奶桶）涨到 637。
+ * 「生存模式更新」（v1.6.14）铁桶三件套 3 张（桶 / 水桶 / 奶桶）+ 纸书闭环 3 张（纸 / 书 / 附魔书）涨到 640。
  */
-export const ATLAS_USED_TILES_BASELINE = 637;
+export const ATLAS_USED_TILES_BASELINE = 640;
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;

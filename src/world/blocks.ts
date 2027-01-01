@@ -650,7 +650,8 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     'bookshelf',
     '书架',
     { top: 'oak_planks', bottom: 'oak_planks', side: 'bookshelf_side' },
-    { sound: 'wood', hardness: 1.5 },
+    // 「生存模式更新」（v1.6.14）纸书闭环：破坏书架掉 3 本书（原版口径，燃料表保持 1.5）
+    { sound: 'wood', hardness: 1.5, drops: [{ name: 'item:book', count: 3 }] },
   );
 
   // ---- v1.4.1 植物大扩充（id 57 起，仍为末位追加，旧存档差分保持有效） ----
