@@ -14,6 +14,7 @@ import {
   DUNGEON_PALETTE,
   ISLAND_STRUCTURE_KINDS,
   islandStructureBaseY,
+  KARST_CAVERN_PALETTE,
   LIGHTHOUSE_PALETTE,
   MINE_PALETTE,
   OCEAN_RUINS_PALETTE,
@@ -732,6 +733,13 @@ export class DefaultGenerator implements IWorldGenerator {
     else if (biome === 'plains' && height > SEA_LEVEL + 2 && t >= 0.3 && m < 0.35 && this.hash2i(x, z, 0x5f43) < 0.012)
       biome = 'meteor_wastes';
     else if (biome === 'coral_reef' && this.hash2i(x, z, 0x5f44) < 0.16) biome = 'star_reef';
+
+    // 1.6.13 溶洞更新：2 个喀斯特群系——与行星式 / 海洋细分同口径，级联后按列哈希改写，
+    // 既有 43 群系谓词一字不改；hash2i 自带回绕（planet.wrapBlock），行星接缝两侧恒一致。
+    // | karst_peak   | plains | 高地石灰岩峰丛（3.5%）：石灰岩 / 钙华层理 + 溶洞晶簇 |
+    // | karst_spring | forest | 溶蚀泉谷（4%）：草地覆石灰岩层理，洞穴植物最密    |
+    if (biome === 'plains' && height > SEA_LEVEL + 3 && this.hash2i(x, z, 0x6a41) < 0.035) biome = 'karst_peak';
+    else if (biome === 'forest' && height > SEA_LEVEL + 1 && this.hash2i(x, z, 0x6a42) < 0.04) biome = 'karst_spring';
 
     // 1.7.0 大陆高地：只改写大陆核心内的陆地，海洋细化与旧 30 群系级联均保持原样。
     // 阈值同时看实际高度与构造场，避免普通孤山被误判为大陆，也避免高原被脊线噪声切碎。
@@ -1667,9 +1675,11 @@ export class DefaultGenerator implements IWorldGenerator {
                     ? BRONZE_RUIN_PALETTE
                     : kind === 'starlight_ruin'
                       ? STARLIGHT_RUIN_PALETTE
-                      : kind === 'mineshaft'
-                        ? MINE_PALETTE
-                        : DUNGEON_PALETTE;
+                      : kind === 'karst_cavern'
+                        ? KARST_CAVERN_PALETTE
+                        : kind === 'mineshaft'
+                          ? MINE_PALETTE
+                          : DUNGEON_PALETTE;
           const shape = buildStructure(kind, palette);
           const baseY = originHeight - depth;
           // 群系 / 出生点按整座结构判定一次：逐格跳过会让跨区块结构在群系边界

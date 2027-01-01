@@ -1133,6 +1133,89 @@ export function buildMeteorWisp(): MobModel {
   };
 }
 
+export function buildCaveBat(): MobModel {
+  const group = new THREE.Group();
+  const fur = lambert(0x4a3f38);
+  const furDark = lambert(0x322a26);
+  const eyeMat = sharedBasic('cave_bat:eye', () => new THREE.MeshBasicMaterial({ color: 0xd8c8a8 }));
+  const wingMat = lambert(0x3a312c);
+  const body = box(0.32, 0.28, 0.4, fur);
+  body.position.y = 0.62;
+  const head = box(0.24, 0.22, 0.2, furDark);
+  head.position.set(0, 0.68, 0.28);
+  const earL = limb(0.06, 0.14, 0.04, furDark);
+  earL.position.set(-0.09, 0.82, 0.28);
+  earL.rotation.z = 0.3;
+  const earR = limb(0.06, 0.14, 0.04, furDark);
+  earR.position.set(0.09, 0.82, 0.28);
+  earR.rotation.z = -0.3;
+  const eyeL = box(0.05, 0.05, 0.02, eyeMat);
+  eyeL.position.set(-0.07, 0.7, 0.38);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.07;
+  const wingL = box(0.5, 0.02, 0.32, wingMat);
+  wingL.position.set(-0.3, 0.66, 0);
+  wingL.rotation.z = 0.35;
+  const wingR = box(0.5, 0.02, 0.32, wingMat);
+  wingR.position.set(0.3, 0.66, 0);
+  wingR.rotation.z = -0.35;
+  group.add(body, head, earL, earR, eyeL, eyeR, wingL, wingR);
+  return {
+    group,
+    animate(phase, _moving, _spin, pose) {
+      const flap = Math.sin(phase * 14) * 0.75;
+      wingL.rotation.z = 0.35 + flap;
+      wingR.rotation.z = -0.35 - flap;
+      if (pose) applyPostureLayer(pose, { body, head, wings: [wingL, wingR] });
+    },
+  };
+}
+
+export function buildKarstBeetle(): MobModel {
+  const group = new THREE.Group();
+  const shell = lambert(0x5a4a3a);
+  const shellDark = lambert(0x3a3028);
+  const legMat = lambert(0x2e251e);
+  const eyeMat = sharedBasic('karst_beetle:eye', () => new THREE.MeshBasicMaterial({ color: 0xffd8a8 }));
+  const body = box(0.56, 0.3, 0.64, shell);
+  body.position.y = 0.42;
+  const ridge = box(0.12, 0.06, 0.56, shellDark);
+  ridge.position.y = 0.59;
+  const head = box(0.34, 0.24, 0.24, shellDark);
+  head.position.set(0, 0.4, 0.42);
+  const hornL = limb(0.05, 0.2, 0.05, shellDark);
+  hornL.position.set(-0.1, 0.52, 0.56);
+  hornL.rotation.x = -0.5;
+  const hornR = limb(0.05, 0.2, 0.05, shellDark);
+  hornR.position.set(0.1, 0.52, 0.56);
+  hornR.rotation.x = -0.5;
+  const eyeL = box(0.05, 0.05, 0.02, eyeMat);
+  eyeL.position.set(-0.12, 0.44, 0.55);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.12;
+  const legs: ReturnType<typeof limb>[] = [];
+  for (const x of [-0.32, 0.32]) {
+    for (const z of [-0.2, 0.04, 0.26]) {
+      const leg = limb(0.06, 0.24, 0.06, legMat);
+      leg.position.set(x, 0.24, z);
+      leg.rotation.z = x < 0 ? 0.6 : -0.6;
+      legs.push(leg);
+    }
+  }
+  group.add(body, ridge, head, hornL, hornR, eyeL, eyeR, ...legs);
+  return {
+    group,
+    animate(phase, moving, _spin, pose) {
+      if (moving) {
+        legs.forEach((leg, i) => {
+          leg.rotation.x = Math.sin(phase * 10 + i) * 0.35;
+        });
+      }
+      if (pose) applyPostureLayer(pose, { body, head });
+    },
+  };
+}
+
 export function buildBee(): MobModel {
   const group = new THREE.Group();
   const fur = lambert(0xe8b830);

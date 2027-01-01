@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "root": {
+    "type": "action",
+    "name": "wander",
+    "nodeType": "Wander",
+    "speed": 1.8,
+    "idleMin": 0.8,
+    "idleMax": 2,
+    "walkMin": 1,
+    "walkMax": 3
+  },
+  "goals": {
+    "wander": {
+      "type": "action",
+      "name": "wander",
+      "nodeType": "Wander",
+      "speed": 1.8,
+      "idleMin": 0.8,
+      "idleMax": 2,
+      "walkMin": 1,
+      "walkMax": 3
+    }
+  }
+}

@@ -51,6 +51,10 @@ export const SMELT_RECIPES: Record<string, string> = {
   raw_star_iron: 'star_ingot',
   starry_sand: 'star_glass',
   meteor_slag: 'crater_glass',
+  // 1.6.13 溶洞更新：石灰岩煅烧成方解石；钙华磨光；滴石岩烧成钙华
+  limestone: 'calcite',
+  travertine: 'polished_travertine',
+  dripstone_block: 'travertine',
 };
 
 /** 燃料表：燃料可烧炼的物品件数（原版比例） */

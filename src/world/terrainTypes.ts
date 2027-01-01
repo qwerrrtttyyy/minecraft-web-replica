@@ -102,7 +102,10 @@ export type BiomeId =
   | 'aurora_tundra'
   | 'starlit_meadow'
   | 'meteor_wastes'
-  | 'star_reef';
+  | 'star_reef'
+  // 1.6.13 溶洞更新：2 个喀斯特群系（末尾追加，既有 43 项顺序不动；存档 / 诊断按字符串记录 biome 名）
+  | 'karst_peak'
+  | 'karst_spring';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -211,6 +214,9 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     starlit_meadow: 0.1,
     meteor_wastes: 0,
     star_reef: 0,
+    // 1.6.13 溶洞更新：峰林石山疏植橡树、溶洞泉谷疏林
+    karst_peak: 0.05,
+    karst_spring: 0.12,
   },
   oreRichness: 1,
   densityTerrain: false,
@@ -1232,6 +1238,68 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
       blocks: ['star_coral', 'tube_coral', 'brain_coral', 'bubble_coral'],
     },
     shallowPatch: { chance: 0.12, name: 'star_pearl_block' },
+  },
+  // ---- 溶洞更新（1.6.13，2 个喀斯特群系，末尾追加；改写谓词见 base 级联尾部）----
+  // 峰林石山：石灰岩峰丛 + 钙华层理 + 溶洞晶簇 / 石笋，地下洞穴荧光植物丰富
+  karst_peak: {
+    surface: 'limestone',
+    filler: 'limestone',
+    plants: [
+      { name: 'cave_fern', weight: 0.03 },
+      { name: 'cave_mushroom', weight: 0.014 },
+      { name: 'stalagmite', weight: 0.012 },
+      { name: 'karst_crystal', weight: 0.004 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [{ species: 'oak', weight: 1 }],
+    strata: ['limestone', 'limestone', 'travertine', 'limestone', 'stone'],
+    cavePlants: [
+      { name: 'cave_moss', weight: 0.3 },
+      { name: 'cave_fern', weight: 0.25 },
+      { name: 'cave_mushroom', weight: 0.18 },
+      { name: 'karst_crystal', weight: 0.12 },
+      { name: 'stalactite', weight: 0.1 },
+      { name: 'stalagmite', weight: 0.1 },
+      { name: 'drip_vine', weight: 0.08 },
+      { name: 'moonflower', weight: 0.05 },
+      { name: 'glow_moss', weight: 0.05 },
+      { name: 'glow_fern', weight: 0.04 },
+    ],
+    caveChance: 0.32,
+    shallowPatch: { chance: 0.1, name: 'travertine' },
+  },
+  // 溶洞泉谷：草地覆盖的溶蚀谷地，石灰岩 / 钙华层理，地下溶洞生态最密
+  karst_spring: {
+    surface: 'grass',
+    filler: 'limestone',
+    plants: [
+      { name: 'cave_fern', weight: 0.04 },
+      { name: 'cave_mushroom', weight: 0.02 },
+      { name: 'stalagmite', weight: 0.01 },
+      { name: 'karst_crystal', weight: 0.005 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [{ species: 'oak', weight: 1 }],
+    strata: ['limestone', 'limestone', 'travertine', 'limestone', 'stone'],
+    cavePlants: [
+      { name: 'cave_moss', weight: 0.28 },
+      { name: 'cave_fern', weight: 0.24 },
+      { name: 'cave_mushroom', weight: 0.2 },
+      { name: 'karst_crystal', weight: 0.14 },
+      { name: 'stalactite', weight: 0.12 },
+      { name: 'stalagmite', weight: 0.12 },
+      { name: 'drip_vine', weight: 0.1 },
+      { name: 'blind_reed', weight: 0.05 },
+      { name: 'moonflower', weight: 0.05 },
+      { name: 'glow_moss', weight: 0.05 },
+      { name: 'glow_fern', weight: 0.04 },
+    ],
+    caveChance: 0.4,
+    shallowPatch: { chance: 0.08, name: 'travertine' },
   },
 };
 

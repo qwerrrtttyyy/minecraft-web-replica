@@ -220,6 +220,12 @@ export const ITEMS: Record<string, ItemDefinition> = {
   aurora_shard: { name: 'aurora_shard', label: '极光碎片', tile: 'aurora_shard' },
   starberry: foodDef('starberry', { label: '星莓', tile: 'starberry' }),
   star_pearl: { name: 'star_pearl', label: '星珠', tile: 'star_pearl' },
+  // ---- 1.6.13 溶洞更新：方解石碎片 / 溶洞珍珠 / 发光菇（食物）/ 蝙蝠翼 / 甲虫壳 ----
+  calcite_shard: { name: 'calcite_shard', label: '方解石碎片', tile: 'calcite_shard' },
+  cave_pearl: { name: 'cave_pearl', label: '溶洞珍珠', tile: 'cave_pearl' },
+  glowcap: foodDef('glowcap', { label: '发光菇', tile: 'glowcap' }),
+  bat_wing: { name: 'bat_wing', label: '蝙蝠翼', tile: 'bat_wing' },
+  beetle_shell: { name: 'beetle_shell', label: '甲虫壳', tile: 'beetle_shell' },
   ...EQUIP_ITEMS,
 };
 

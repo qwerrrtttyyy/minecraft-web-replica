@@ -11,6 +11,7 @@
 import alpaca from './behaviors/alpaca.json';
 import bee from './behaviors/bee.json';
 import bison from './behaviors/bison.json';
+import caveBat from './behaviors/cave_bat.json';
 import chicken from './behaviors/chicken.json';
 import cow from './behaviors/cow.json';
 import crab from './behaviors/crab.json';
@@ -19,6 +20,7 @@ import elk from './behaviors/elk.json';
 import fox from './behaviors/fox.json';
 import goldenEagle from './behaviors/golden_eagle.json';
 import horse from './behaviors/horse.json';
+import karstBeetle from './behaviors/karst_beetle.json';
 import meteorWisp from './behaviors/meteor_wisp.json';
 import parrot from './behaviors/parrot.json';
 import pig from './behaviors/pig.json';
@@ -72,6 +74,9 @@ export const seagullBehavior = seagull;
 /** 行星式内容更新：星蛾夜里绕晶簇游荡；陨星浮灵敌对追击 */
 export const starMothBehavior = starMoth;
 export const meteorWispBehavior = meteorWisp;
+/** 溶洞更新：洞穴蝙蝠夜里游荡；溶洞甲虫敌对追击 */
+export const caveBatBehavior = caveBat;
+export const karstBeetleBehavior = karstBeetle;
 
 /**
  * 鱼类巡游行为树（深邃之海）：纯 Wander，速度按种类在 main 装配时给值。

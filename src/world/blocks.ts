@@ -124,9 +124,10 @@ export const AIR: BlockId = 0;
  * 因此 mod 起点顺延到 380（容量 65156）；P4-G 薄雪层占 380、P5-13 雪层家族变体占
  * 381~387（层级编码进 id，见 src/world/snowLayer.ts），顺延到 388（容量 65148）；
  * P7-2 潮涌核心占 388（内置末位追加），P8-A 信标占 389（内置末位追加），mod 起点顺延到 390（容量 65146）；
- * 1.6.12「行星式内容更新」占 390~425（36 块），mod 起点顺延到 426（容量 65110）。
+ * 1.6.12「行星式内容更新」占 390~425（36 块），mod 起点顺延到 426（容量 65110）；
+ * 1.6.13「溶洞更新」占 426~457（32 块），mod 起点顺延到 458（容量 65078）。
  */
-export const MOD_BLOCK_ID_START = 426;
+export const MOD_BLOCK_ID_START = 458;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
@@ -134,7 +135,7 @@ export const MOD_BLOCK_ID_START = 426;
  */
 export const MAX_BLOCK_ID = 65535;
 /**
- * mod 方块槽位总数（426~65535，共 65110 个）
+ * mod 方块槽位总数（458~65535，共 65078 个）
  */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
@@ -243,7 +244,7 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 426）起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 458）起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
@@ -1920,4 +1921,71 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   cube('starstone_bricks', '星辉石砖', {}, { id: 423, hardness: 2 });
   cube('chiseled_starstone', '錾制星辉石', {}, { id: 424, hardness: 2 });
   cube('slag_pile', '熔渣堆', {}, { id: 425, hardness: 1.4 });
+
+  // ---- 溶洞更新（1.6.13，id 426~457 末位追加；mod 起点随后顺延到 458）----
+  // 主题：喀斯特溶洞——石灰岩 / 钙华 / 滴石建材，溶洞晶簇与荧光生态，地下暗河与溶洞厅。
+  // 溶洞石材（12）：石灰岩五件套 + 钙华三件套 + 滴石岩 + 方解石 + 方解石砖 + 暗河石
+  cube('limestone', '石灰岩', {}, { id: 426, hardness: 1.5 });
+  cube('polished_limestone', '磨制石灰岩', {}, { id: 427, hardness: 1.8 });
+  cube('limestone_bricks', '石灰岩砖', {}, { id: 428, hardness: 1.8 });
+  cube('chiseled_limestone', '錾制石灰岩', {}, { id: 429, hardness: 1.8 });
+  cube('limestone_pillar', '石灰岩柱', {}, { id: 430, hardness: 1.8 });
+  cube('travertine', '钙华', {}, { id: 431, hardness: 1.6 });
+  cube('polished_travertine', '磨制钙华', {}, { id: 432, hardness: 1.8 });
+  cube('travertine_bricks', '钙华砖', {}, { id: 433, hardness: 1.8 });
+  cube('dripstone_block', '滴石岩', {}, { id: 434, hardness: 1.4 });
+  cube('calcite', '方解石', {}, { id: 435, hardness: 1.8 });
+  cube('calcite_bricks', '方解石砖', {}, { id: 436, hardness: 1.8 });
+  cube('river_stone', '暗河石', {}, { id: 437, hardness: 1.6 });
+  // 溶洞矿脉与晶簇（4）：方解石矿石掉方解石碎片；溶洞晶块 / 晶簇自发光
+  cube(
+    'calcite_ore',
+    '方解石矿石',
+    {},
+    { id: 438, hardness: 3, drops: [{ name: 'item:calcite_shard', min: 1, max: 2 }] },
+  );
+  cube(
+    'cave_crystal_block',
+    '溶洞晶块',
+    {},
+    {
+      id: 439,
+      lightEmission: 7,
+      sound: 'glass',
+      hardness: 1.5,
+      drops: [{ name: 'item:calcite_shard', min: 1, max: 2 }],
+    },
+  );
+  plant(
+    'karst_crystal',
+    '溶洞晶簇',
+    [
+      { name: 'item:calcite_shard', min: 1, max: 2 },
+      { name: 'item:cave_pearl', chance: 0.2 },
+    ],
+    { id: 440, lightEmission: 12, crossHeight: 0.7 },
+  );
+  cube('cave_moss_block', '溶洞苔块', {}, { id: 441, lightEmission: 9, sound: 'plant', hardness: 0.5 });
+  // 溶洞生态（8）：溶洞苔 / 洞穴蕨 / 洞穴菇 / 菇盖块 / 钟乳石 / 石笋 / 滴藤 / 盲苇
+  plant('cave_moss', '溶洞苔', undefined, { id: 442, lightEmission: 5, crossHeight: 0.34 });
+  plant('cave_fern', '洞穴蕨', undefined, { id: 443, crossHeight: 0.7 });
+  plant('cave_mushroom', '洞穴菇', [{ name: 'self' }, { name: 'item:glowcap', count: 1 }], {
+    id: 444,
+    lightEmission: 6,
+    crossHeight: 0.6,
+  });
+  cube('mushroom_cap_block', '菇盖块', {}, { id: 445, lightEmission: 4, sound: 'plant', hardness: 0.4 });
+  plant('stalactite', '钟乳石', undefined, { id: 446, crossHeight: 0.9, sound: 'stone', hardness: 0.5 });
+  plant('stalagmite', '石笋', undefined, { id: 447, crossHeight: 0.85, sound: 'stone', hardness: 0.5 });
+  plant('drip_vine', '滴藤', undefined, { id: 448, crossHeight: 0.9 });
+  plant('blind_reed', '盲苇', undefined, { id: 449, crossHeight: 1 });
+  // 溶洞建材与光源（8）：溶洞灯 / 荧光灯 / 滴石砖三件 / 磨制暗河石 / 暗河石砖 / 溶洞珍珠块
+  cube('cave_lantern', '溶洞灯', {}, { id: 450, lightEmission: 14, sound: 'glass', hardness: 0.4 });
+  cube('glow_lamp', '荧光灯', {}, { id: 451, lightEmission: 15, sound: 'glass', hardness: 0.4 });
+  cube('dripstone_bricks', '滴石砖', {}, { id: 452, hardness: 1.8 });
+  cube('chiseled_dripstone', '錾制滴石', {}, { id: 453, hardness: 1.8 });
+  cube('dripstone_pillar', '滴石柱', {}, { id: 454, hardness: 1.8 });
+  cube('polished_river_stone', '磨制暗河石', {}, { id: 455, hardness: 1.8 });
+  cube('river_stone_bricks', '暗河石砖', {}, { id: 456, hardness: 1.8 });
+  cube('cave_pearl_block', '溶洞珍珠块', {}, { id: 457, hardness: 1.2, sound: 'stone' });
 }

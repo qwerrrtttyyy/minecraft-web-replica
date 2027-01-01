@@ -327,6 +327,8 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   baked_potato: { food: 5, saturation: 3.6 },
   // 1.6.12 行星式内容更新：星莓——星辉草甸浆果，甜度对齐甜浆果
   starberry: { food: 2, saturation: 1.2 },
+  // 1.6.13 溶洞更新：发光菇——溶洞洞穴菇，清淡菌香
+  glowcap: { food: 2, saturation: 1.2 },
 };
 
 /**
@@ -400,6 +402,12 @@ export const NEW_ITEMS: Record<string, { food?: number }> = {
   aurora_shard: {},
   starberry: { food: FOOD_VALUES.starberry.food },
   star_pearl: {},
+  // ---- 1.6.13 溶洞更新：方解石碎片 / 溶洞珍珠 / 发光菇 / 蝙蝠翼 / 甲虫壳 ----
+  calcite_shard: {},
+  cave_pearl: {},
+  glowcap: { food: FOOD_VALUES.glowcap.food },
+  bat_wing: {},
+  beetle_shell: {},
 };
 
 /**
@@ -541,6 +549,28 @@ export const METEOR_WISP = {
   health: 8,
   damage: 3,
   attackRange: 1.7,
+} as const;
+
+/** 洞穴蝙蝠数值（1.6.13 溶洞更新）：夜行飞行生物，喀斯特群系夜里出现 */
+export const CAVE_BAT = {
+  /** 同屏洞穴蝙蝠上限 */
+  cap: 3,
+  width: 0.45,
+  height: 0.35,
+  speed: 1.8,
+  health: 3,
+} as const;
+
+/** 溶洞甲虫数值（1.6.13 溶洞更新）：喀斯特群系夜间敌对，硬壳慢行 */
+export const KARST_BEETLE = {
+  /** 同屏甲虫上限 */
+  cap: 3,
+  width: 0.6,
+  height: 0.4,
+  speed: 0.95,
+  health: 7,
+  damage: 2,
+  attackRange: 1.5,
 } as const;
 
 /** 蟹数值（热带风光）：沙滩被动生物，低矮小体；只在热带群系地表少量刷新 */
