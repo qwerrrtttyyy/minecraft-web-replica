@@ -98,8 +98,8 @@
 
 - **合成与物品**：铁桶 `bucket` 由 3 个铁锭在 3×3 工作台摆 V 形（`['I I', ' I ']`）合成 1 个。三种物品
   （铁桶 / 水桶 `water_bucket` / 奶桶 `milk_bucket`）均不设 `food` 字段，不走普通进食的「满饥饿拒吃」分支；
-  贴图 `bucket` / `water_bucket` / `milk_bucket` 为程序化绘制并末位追加到图集（图集 tile 基线 512→515，
-  含插件合计 548→551），不引入外部图片资产。
+  贴图 `bucket` / `water_bucket` / `milk_bucket` 为程序化绘制并末位追加到图集（内置 tile 598→601；
+  含插件植物的容量基线 634→637），不引入外部图片资产。
 - **取水与倒水**（`src/player/buckets.ts` + `player.ts` 的 `tryBucketUse`，接在方块面板 / 床 / 展示框 / 盔甲架交互之后）：
   - 铁桶使用专用 DDA（`raycastWaterSource`）：穿过空气、花草与流水，遇实心块阻挡即停，只在 6 格 `REACH` 内命中水源格；
     流动水（`fluidLevel > 0`）不可取。舀普通水源后该格变为空气、铁桶原地变水桶（创造模式不消耗物品）。
@@ -115,8 +115,8 @@
   - 奶桶满饥饿也可饮用：`SurvivalState.drinkMilk()` 回复生命 2（`MILK_HEAL`），暖度低于 60 时暖身 +12（`MILK_WARMTH_GAIN`）
     且封顶 60（`MILK_WARMTH_CAP`，原本高于 60 不会降温），发 `survival:eat` 事件；喝完铁桶回到原手持槽位。创造/死亡态不结算。
 - **分级水流模拟（`src/world/fluidFlow.ts` 的 `FluidFlowSystem`）**：
-  - 水源保持原 `water` id（`fluidLevel` 缺省 0）；流水为末位追加的 `water_flow_1..7`（方块 id `390..396`，`fluidLevel = 1..7`，`hidden: true`）。
-    `MOD_BLOCK_ID_START` 顺延到 `397`；内置方块 + 薄雪变体共 360 种、最大 id 396。
+  - 水源保持原 `water` id（`fluidLevel` 缺省 0）；流水为末位追加的 `water_flow_1..7`（方块 id `458..464`，`fluidLevel = 1..7`，`hidden: true`）。
+    `MOD_BLOCK_ID_START` 顺延到 `465`（容量 65071）；内置注册方块 421 种 / 含雪层变体 428 种、最大 id 464。
   - 分级液面（`waterSurfaceY`）：水源顶面仍 0.88 逐位不变，流水 L 顶面为 `0.88 × (8-L)/8`；相邻两格液面有落差时补一条阶梯竖面。
     流水为非普通立方体，greedy=true 时也走逐面路径不合并。
   - 模拟规则（每 0.2s 一拍，单拍预算 160 格，主队列上限 16384，单帧最多 4 拍）：拉式目标态——非水源格按「上方液体下落成 L1 /
@@ -133,6 +133,30 @@
 - **测试**：单测 `test/buckets.test.ts` / `test/fluid-flow.test.ts` / `test/fluid-mesh-world.test.ts` /
   `test/entity-water-drift.test.ts`；浏览器冒烟 `npm run test:fluid-buckets`（清单 id `fluid-buckets`，已挂入
   browser 组，`verify` 浏览器组统一在 Xvfb 下执行，含水渠中掉落物顺流位移与牛顺流速度对照断言）。
+
+### 纸书与附魔书闭环（v1.6.14）
+
+- **新物品**：纸 `paper`（3 甘蔗 → 3 张）、书 `book`（3 纸 + 1 皮革）；两者走 `ITEMS` 静态表，
+  图标 `paper` / `book` 末位追加到图集（内置 tile 601→602→603，容量基线 637→640）。
+- **书架**：破坏书架掉 3 本书（`item:book`，原版口径；燃料表保持不变）。
+- **附魔台配方**恢复「4 黑曜石 + 2 钻石 + 1 书」，青金石改为附魔消耗品（每档 1/2/3）。
+- **附魔书**：编码键 `enchanted_book:<ench>:<lvl>`（如 `enchanted_book:sharpness:3`），不进静态物品表，
+  由 `survival.itemDef` 动态解析出「附魔书 · 锋利 III」名称与 `enchanted_book` 图标（末位追加的第 604 张 tile）。
+  来源为附魔台每次成功附魔额外凝结一本同附魔 / 同等级的书。
+- **铁砧合并**：右侧材料位接受附魔书——目标必须是装备且该附魔适用于其类别，结果附魔取目标与书的较大值，
+  耐久不变，成本 `2 + 生效附魔等级 + 铁砧惩罚`，受 `ANVIL_MAX_COST = 39` 封顶；实现复用 `EnchantState.applyEnchant`
+  与 `bumpUses`，纯逻辑单测见 `test/books-enchanting.test.ts`。
+
+### 死亡掉落闭环（v1.6.14）
+
+- `keepInventory=false` 死亡时，原先直接清空的甲槽装备改为**带当前耐久实体化掉落**：四件甲按槽位依次
+  `stashGearDurability` 后 `DropManager.spawn('item:<id>', …, 'death')`，掉落点与其他背包掉落物同口径。
+- 手持 / 背包装备本身就在背包里，已由生存状态的死亡事件变成掉落物；这里把它们的当前耐久挂进
+  `src/player/deathDrops.ts` 的**按 id 分队暂存队列**，玩家拾取时由组装根取回并写回装备耐久表
+  （同 id 多件按生成先后消费，不依赖随机与时序）。换世界 / 读档重建实体层时全清，避免跨世界脏数据。
+- 死亡经验沿用既有 `keep_xp` 口径，本期不新增经验球实体。
+- 已知简化：联机访客侧的镜像掉落物被拾取时不继承耐久（协议帧不带耐久载荷），仅宿主侧完整保留。
+- 单测：`test/death-drops.test.ts`（暂存 FIFO / 非正数丢弃 / 四甲掉落与耐久取回 / keepInventory 与创造模式不掉落）。
 
 ### 合成系统
 
@@ -160,3 +184,5 @@
 | 箭       | 燧石 + 木棍 + 羽毛（无序，2×2）     | 4 箭       |
 | 弓       | 3 线 + 2 木棍（3×3 工作台）         | 1 弓       |
 | 铁桶     | 3 铁锭 V 形（上两角 + 下中格，3×3） | 1 铁桶     |
+| 纸       | 3 甘蔗（无序，2×2）                 | 3 纸       |
+| 书       | 3 纸 + 1 皮革（无序，2×2）          | 1 书       |
