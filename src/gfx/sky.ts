@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp, lerp, mulberry32, SEA_LEVEL, type System, smoothstep } from '../core/types';
 import type { EventService } from '../services/events';
 import { type AtmosphereSnapshot, fogAt, rainbowAt } from '../world/atmosphere';
+import { WorldCalendar } from '../world/calendar';
 import { Noise } from '../world/noise';
 import { type WeatherSnapshot, weatherFactor } from '../world/weather';
 import {
@@ -13,7 +14,6 @@ import {
   skyColors,
   skyLightBase,
   starVisibility,
-  sunHeightFactor,
   sunTintHex,
   weatherMist,
 } from './atmosphere';
@@ -31,12 +31,35 @@ const UNDERWATER_FOG_DEEP = 0x071f45;
  */
 export class Sky implements System {
   readonly name = 'sky';
+  /** 历法真源：昼夜推进与光照强度统一由 WorldCalendar 计算（headless 服务端共用同一份时间线） */
+  private readonly calendar = new WorldCalendar();
+
   /** 0=午夜 0.25=日出 0.5=正午 0.75=日落 */
-  dayTime = 0.32;
-  dayLength = 600;
-  daylight = 1;
+  get dayTime(): number {
+    return this.calendar.dayTime;
+  }
+  set dayTime(v: number) {
+    this.calendar.dayTime = v;
+  }
+
+  get dayLength(): number {
+    return this.calendar.dayLength;
+  }
+  set dayLength(v: number) {
+    this.calendar.dayLength = v;
+  }
+
+  get daylight(): number {
+    return this.calendar.daylight;
+  }
+
   /** 实验性玩法「昼夜循环」：false 时 dayTime 定格，太阳/光照停在当前时刻（对应 /gamerule doDaylightCycle） */
-  advanceTime = true;
+  get advanceTime(): boolean {
+    return this.calendar.advanceTime;
+  }
+  set advanceTime(v: boolean) {
+    this.calendar.advanceTime = v;
+  }
   /** 实验性玩法「体素云层」：false 时隐藏云并跳过云几何重建（省电） */
   showClouds = true;
   /** 当前天气快照（由 WeatherSystem 每帧写入）；天气变暗的唯一真源 */
@@ -47,7 +70,12 @@ export class Sky implements System {
    * 光影模型版本：true = 关键帧大气模型（默认），false = 改造前曲线。
    * 仅作受控实验对照（`?atmos=legacy` / `sky.refined = false`），默认路径不受影响。
    */
-  refined = true;
+  get refined(): boolean {
+    return this.calendar.refined;
+  }
+  set refined(v: boolean) {
+    this.calendar.refined = v;
+  }
   /** 太阳方向光强度基值（未乘天气因子）：诊断据此反推两套光照通道的天气因子是否一致 */
   sunIntensityBase = 1;
   /** 区块天空光基值（未乘天气因子）：与实体光同源，低太阳高度时一起压暗 */
@@ -60,17 +88,18 @@ export class Sky implements System {
    */
   weatherFactorUsed = 1;
   /** 太阳高度光强 0~1（正午 1、地平线 0）：云层染色与光比共用 */
-  sunHeight = 1;
+  get sunHeight(): number {
+    return this.calendar.sunHeight;
+  }
 
   /** 累计游戏日（从 0 开始）；季节 / 天气历法由此推导 */
   get dayCount(): number {
-    return Math.floor(this.localTime / this.dayLength);
+    return this.calendar.dayCount;
   }
 
   /** 读档回填时刻与累计天数，保证季节 / 月相与存档一致 */
   setTime(dayTime: number, dayCount: number): void {
-    this.dayTime = clamp(dayTime, 0, 1);
-    this.localTime = Math.max(0, dayCount) * this.dayLength + this.dayTime * this.dayLength;
+    this.calendar.setTime(dayTime, dayCount);
   }
 
   /** 即时切换云层显示（不必等下一帧 update） */
@@ -109,8 +138,6 @@ export class Sky implements System {
   private fog: THREE.Fog;
   private group = new THREE.Group();
   private emitAcc = 0;
-  /** 本地累计时间：暂停期间 sky.update 不被调用，恢复后云与星空不会跳变 */
-  private localTime = 0;
   /** 目标状态：相机是否没入水中（由 main 每帧写入） */
   private submerged = false;
   /** 平滑后的水下强度 0~1，避免入水瞬间雾与天穹硬切 */
@@ -404,8 +431,8 @@ export class Sky implements System {
 
   /** 太阳方向（单位向量） */
   sunDirection(out: THREE.Vector3): THREE.Vector3 {
-    const theta = (this.dayTime - 0.25) * Math.PI * 2;
-    return out.set(Math.cos(theta), Math.sin(theta), 0.28).normalize();
+    const d = this.calendar.sunDirection;
+    return out.set(d.x, d.y, d.z);
   }
 
   timeString(): string {
@@ -419,7 +446,7 @@ export class Sky implements System {
   visualState() {
     return {
       moonPhases: this.moonTextures.length,
-      moonPhase: Math.floor(this.localTime / this.dayLength) % 8,
+      moonPhase: Math.floor(this.calendar.elapsed / this.dayLength) % 8,
       starLayers: 2,
       starOpacity: [this.starMat.opacity, this.starMatB.opacity],
       sunScale: this.sun.scale.x,
@@ -446,17 +473,14 @@ export class Sky implements System {
     };
   }
 
-  update(dt: number, _elapsed: number) {
-    this.localTime += dt;
-    const elapsed = this.localTime;
-    // 昼夜冻结只停时间推进；云漂移 / 星空闪烁用 localTime，不受影响，
+  update(dt: number, _elapsed = 0) {
+    // 历法推进（纯逻辑，headless 服务端同一条时间线）：昼夜 / 光照强度唯一真源
+    this.calendar.update(dt);
+    const elapsed = this.calendar.elapsed;
+    // 昼夜冻结只停时间推进；云漂移 / 星空闪烁用连续相位，不受影响，
     // 这样关闭循环后太阳定格但天空仍有微动，符合原版观感且回档不跳变。
-    if (this.advanceTime) this.dayTime = (this.dayTime + dt / this.dayLength) % 1;
     const sunDir = this.sunDirection(this.tmpSunDir);
-    const elev = sunDir.y;
-    this.daylight = smoothstep(-0.14, 0.16, elev);
-    // 太阳高度光强：dusk / dawn 时天已变色，但地面必须一起暗下来，否则像贴滤镜
-    this.sunHeight = this.refined ? sunHeightFactor(elev) : this.daylight;
+    const elev = this.calendar.sunElev;
     const dusk = clamp(1 - Math.abs(elev) / 0.32, 0, 1);
     // 水下强度：指数趋近目标值，约 0.2s 完成过渡，避免入/出水瞬间硬切
     const subTarget = this.submerged ? 1 : 0;

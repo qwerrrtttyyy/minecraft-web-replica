@@ -104,6 +104,18 @@ export const MESSAGE_TYPE = {
   ENTITY_DESPAWN_BATCH: 26,
   /** 踢出房间（v9）：宿主 → 单个访客；body 为 JSON `{reason}`，被踢方自退 */
   KICK: 27,
+  /**
+   * CLI 服务端（v9 类型表扩展，headless）：前端 → 服务端的命令帧。
+   * body 为 JSON `CommandBody`（输入注入 / 管理），见下方定义。
+   */
+  COMMAND: 28,
+  /**
+   * CLI 服务端：全量状态快照（join 时单播）。body 为 JSON（seed / palette+edits / 实体表 /
+   * 玩家 / 历法 / 天气…）。不复用 SNAPSHOT(4)——该号历史上是「编辑集」语义（见 encodeEditsMessage）。
+   */
+  FULL_SNAPSHOT: 29,
+  /** CLI 服务端：低频运行状态（历法 / 天气 / 玩家 / 生态统计），body 为 JSON，节流广播 */
+  STATE: 30,
 } as const;
 
 const MAGIC_0 = 0x4d; /* 'M' */
@@ -461,6 +473,92 @@ export function decodePlayerState(msg: DecodedMessage): PlayerStateBody | null {
   if (!body || typeof body.id !== 'string') return null;
   if (![body.hp, body.food, body.armor].every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
   return { id: body.id, hp: body.hp as number, food: body.food as number, armor: body.armor as number };
+}
+
+// ---------- CLI 服务端命令帧（v9 类型表扩展） ----------
+
+/** 输入边沿的线格式（与 `input/input.ts` 的 InputEdge 同构，避免协议层反向依赖 DOM 输入模块） */
+export interface CommandEdge {
+  readonly type: string;
+  readonly source?: string;
+  readonly value?: number;
+  readonly absolute?: boolean;
+}
+
+export interface CommandKeyBody {
+  readonly kind: 'input.key';
+  readonly code: string;
+  readonly down: boolean;
+}
+
+export interface CommandLookBody {
+  readonly kind: 'input.look';
+  readonly dx: number;
+  readonly dy: number;
+}
+
+export interface CommandEdgeBody {
+  readonly kind: 'input.edge';
+  readonly edge: CommandEdge;
+}
+
+export interface CommandTouchBody {
+  readonly kind: 'input.touch';
+  readonly opts: { jump?: boolean; sneak?: boolean; break?: boolean; place?: boolean; block?: boolean };
+}
+
+/** 连通性探测：服务端收到后回 PONG（复用 v7 的 PONG 语义，nonce 原样带回） */
+export interface CommandPingBody {
+  readonly kind: 'ping';
+  readonly nonce: number;
+}
+
+export type CommandBody = CommandKeyBody | CommandLookBody | CommandEdgeBody | CommandTouchBody | CommandPingBody;
+
+export const encodeCommandMessage = (type: number, body: CommandBody): Uint8Array => encodeJson(type, body);
+
+export function decodeCommand(msg: DecodedMessage): CommandBody | null {
+  const b = decodeJson<Record<string, unknown>>(msg);
+  if (!b || typeof b.kind !== 'string') return null;
+  switch (b.kind) {
+    case 'input.key':
+      if (typeof b.code !== 'string' || typeof b.down !== 'boolean') return null;
+      return { kind: 'input.key', code: b.code, down: b.down };
+    case 'input.look':
+      if (![b.dx, b.dy].every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+      return { kind: 'input.look', dx: b.dx as number, dy: b.dy as number };
+    case 'input.edge': {
+      const e = b.edge as Record<string, unknown> | undefined;
+      if (!e || typeof e.type !== 'string') return null;
+      if (e.source !== undefined && typeof e.source !== 'string') return null;
+      if (e.value !== undefined && (typeof e.value !== 'number' || !Number.isFinite(e.value))) return null;
+      if (e.absolute !== undefined && typeof e.absolute !== 'boolean') return null;
+      const edge: CommandEdge = {
+        type: e.type,
+        ...(typeof e.source === 'string' ? { source: e.source } : {}),
+        ...(typeof e.value === 'number' ? { value: e.value } : {}),
+        ...(typeof e.absolute === 'boolean' ? { absolute: e.absolute } : {}),
+      };
+      return { kind: 'input.edge', edge };
+    }
+    case 'input.touch': {
+      const o = b.opts as Record<string, unknown> | undefined;
+      if (!o) return null;
+      for (const key of ['jump', 'sneak', 'break', 'place', 'block'] as const) {
+        if (o[key] !== undefined && typeof o[key] !== 'boolean') return null;
+      }
+      const opts: CommandTouchBody['opts'] = {};
+      for (const key of ['jump', 'sneak', 'break', 'place', 'block'] as const) {
+        if (typeof o[key] === 'boolean') opts[key] = o[key] as boolean;
+      }
+      return { kind: 'input.touch', opts };
+    }
+    case 'ping':
+      if (typeof b.nonce !== 'number' || !Number.isInteger(b.nonce)) return null;
+      return { kind: 'ping', nonce: b.nonce };
+    default:
+      return null;
+  }
 }
 
 /** 仅供测试与自检：给定 id 列表构造持久编辑 */

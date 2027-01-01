@@ -838,6 +838,61 @@ maxΔ 11.37 / 8.32 / 13.66；P0 长间隔为 76 / 92 / 61 格、maxΔ 21.46 / 22
 - **性能兜底（P2）**：撤销动态分辨率后未补 governor 类运行时降档，性能靠内部优化；本期未做新的兜底机制。
 - **全局**：所有新增内容不使用 `Math.random`，随机性一律来自既有确定性哈希 / 种子口径。
 
+## [未发布] Headless CLI 服务端与状态输出（P0 骨架）- 2026-12-28
+
+> 分支 `feat/headless-server`（基于 origin/main a33f1e4）。目标：把游戏模拟从浏览器渲染层剥离，
+> 提供 **state_output**（标准状态输出）+ **前端可自由选择** + **插件化**的 CLI 服务端，
+> 并保留上游全部玩法能力。本条目为**未发布口径**的 P0 骨架记录。
+
+### 新增能力
+
+- **`npm run build:server` / `npm run server`**：Node CLI（`dist-server/cli.js`）以固定步长驱动完整模拟，
+  输出 JSON Lines 状态快照（`--seed / --ticks / --dt / --radius / --game-mode / --every / --out`），
+  运行期零新增依赖（three 仍是唯一运行时依赖，@types/node 仅 devDependencies）。
+- **`src/server/`**：`host.ts`（组装根 + 爆炸结算）、`logicChunks.ts`（纯逻辑区块调度：确定性螺旋生成 +
+  光照续接 + 驻留淘汰 + dirty 排空）、`syntheticInput.ts`（命令通道输入源）、`state.ts`（快照序列化）、
+  `view/`（HeadlessAtlas / NullSound / NullParticles / 占位模型）。
+- **模拟内核抽取**：`bootstrap/sim.ts` 承载全部逻辑推进（含联机策略门控），`bootstrap/coreSystems.ts`
+  承载纯环境系统构造；浏览器 `bootstrap/frame.ts` 薄化为「SimFx 表现钩子 + 粒子 / UI 注册」，
+  两条路径共用同一份世界模拟（同一 seed / 同一输入序列状态一致，见 `test/server-headless.test.ts`）。
+- **历法单一真源**：`world/calendar.ts`（WorldCalendar）从 `gfx/sky.ts` 抽出，Sky 改为转发；
+  服务端与浏览器不再各跑一条时间线。
+- **测试**：`test/server-headless.test.ts`（确定性 / 不同 seed 地形差异 / 世界推进 / dirty 不泄漏 /
+  合成输入驱动 / 爆炸结算 / 快照可序列化）登记进 verify 清单 engine 分组。
+
+### 兼容性
+
+- 浏览器路径行为等价：所有逻辑系统注册顺序、门控与参数保持原状（`scheduler-wiring` 等结构回归同步更新）。
+- 结构端口收窄均为**兼容变更**：`TextureAtlas→AtlasLike`、`SoundEngine→SoundLike`、`Particles→ParticlesLike`、
+  `Input→InputLike`（`touchJump` 等由 private 转 public）、`Player`/`Entity`/`PrimedTnt`/玩家模型新增**可选**
+  注入参数（缺省即浏览器原路径）。
+- 按 GIT-007 不推进版本号：本分支合入主线 `1.6.11`，版本仍由 `src/core/version.ts` 单一维护。
+
+### 服务模式与状态流（P1）
+
+- **`npm run server -- --serve [--port N] [--tick-rate HZ] [--verbose]`**：持续监听 WebSocket（零第三方依赖，
+  `src/server/net/wsServer.ts` 为 Node `http` + 手写 RFC6455 子集：粘包 / 分片重组 / ping-pong / close）。
+  任意前端可直接连接——已用裸 Node WebSocket 客户端与一次性 CLI 探针双路验证。
+- **权威会话** `src/server/net/serverSession.ts`：服务端为世界唯一权威；帧层复用 `services/replay/protocol.ts`
+  v9 信封并扩展类型表 `COMMAND`(28) / `FULL_SNAPSHOT`(29) / `STATE`(30)，下行增量复用
+  `EDIT` / `ENTITY_SPAWN_BATCH` / `ENTITY_DESPAWN_BATCH` / `ENTITY_MOVE` / `MEMBERS`，实体表每 5s 全量校正。
+  `COMMAND` 支持 input.key / input.look / input.edge / input.touch / ping，直接驱动 `SyntheticInput`。
+- 回归：`test/server-session.test.ts`（命令帧编解码健壮性 + WebSocket 端到端：join 快照 / STATE /
+  输入驱动位移 / ping 回执），登记进 verify engine 分组（`test:server:session`）。
+
+### 插件化（P2）
+
+- `src/server/plugins/`：headless 版 `UiCapabilities`（registerPanel 登记、addFrameSystem 接调度器、
+  anchor/decorateSlot 无界面返回空）与 `PanelHost` 空实现；`enablePlugins(ids?)` 幂等启用并按分级跳过
+  UI 类内置插件（hud-feedback / armor / tools / logs / multiplayer），权限裁剪沿用既有 deny 桩（不放宽）。
+- 回归：`test/server-plugins.test.ts`（启用 / 幂等 / dispose 收敛 / 未授权抛错 / 启用后世界仍推进）。
+
+### 尚未做（后续）
+
+- 官方 Web 前端 adapter（把单文件客户端接到本会话协议）；存档读档（FileSaveProvider + CLI `--load`）；
+  L2 网格档（MeshSnapshot 流）；`state:emit` / `server:command` 插件权限与帧体 schema 文档。
+- headless 下不建网格；`src/gfx` / `src/ui` / `src/audio` / DOM 版 `src/input` 仍只服务浏览器路径。
+
 ## [未发布] 光影重塑（天空 / 雾 / 昼夜 / 光照） - 2026-12-20
 
 > 渲染氛围更新（定版时并入下一个迭代版号）：把散落在 `Sky.update` 里的调色常数收进**纯函数大气模型**（`src/gfx/atmosphere.ts`），

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { type BlockId, WORLD_HEIGHT } from '../core/types';
-import type { TextureAtlas } from '../gfx/atlas';
+import type { AtlasLike } from '../server/view/atlas';
 import type { EventService } from '../services/events';
 import { AIR, type BlockDefinition, type BlockRegistry, needsSupport } from '../world/blocks';
 import type { World } from '../world/world';
@@ -26,7 +26,7 @@ export class FallingBlock {
   constructor(
     private world: World,
     private registry: BlockRegistry,
-    atlas: TextureAtlas,
+    atlas: AtlasLike,
     private scene: THREE.Scene,
     private events: EventService,
     private x: number,
@@ -128,7 +128,7 @@ export class FallingSystem {
   constructor(
     private world: World,
     private registry: BlockRegistry,
-    private atlas: TextureAtlas,
+    private atlas: AtlasLike,
     private scene: THREE.Scene,
     private events: EventService,
   ) {}

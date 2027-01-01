@@ -6,12 +6,12 @@
  * 拾取 / 消失只从 scene 移除，绝不 dispose 共享资源。
  */
 import * as THREE from 'three';
-import type { SoundEngine } from '../audio/sound';
 import { DROPS } from '../core/tuning';
-import type { TextureAtlas } from '../gfx/atlas';
-import type { Particles } from '../gfx/particles';
 import { moveBody, type PhysicsBody } from '../player/physics';
 import { itemDef } from '../player/survival';
+import type { AtlasLike } from '../server/view/atlas';
+import type { ParticlesLike } from '../server/view/particles';
+import type { SoundLike } from '../server/view/sound';
 import { advanceWater, canPickup, dropsMerge, scatterOffset, shouldDespawn } from '../world/dropLogic';
 import type { World } from '../world/world';
 
@@ -23,13 +23,13 @@ let NEXT_DROP_NET_ID = 1;
 
 export interface DropManagerOptions {
   scene: THREE.Scene;
-  atlas: TextureAtlas;
+  atlas: AtlasLike;
   seed: number;
   world: World;
   onPickup(name: string, count: number): void;
   /** 可选反馈通道：由组装根注入，纯逻辑测试可省略 */
-  particles?: Particles;
-  sound?: SoundEngine;
+  particles?: ParticlesLike;
+  sound?: SoundLike;
 }
 
 export class DroppedItem implements PhysicsBody {

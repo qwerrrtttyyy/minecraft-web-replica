@@ -24,6 +24,9 @@ npm run verify           # 唯一验收入口（清单驱动）
 npm run verify:node      # 跳过浏览器实景（本地 / 无 GPU 环境）
 npm run verify:list      # 打印当前清单（唯一权威顺序）
 npm run verify:check     # 清单 / package.json / CI 一致性自检
+npm run build:server     # typecheck + 打 headless CLI（dist-server/cli.js，无渲染依赖）
+npm run server           # 本地批处理：--seed / --ticks / --dt / --radius / --game-mode / --every / --out
+npm run server -- --serve # 服务模式：WebSocket 状态流（--port / --tick-rate / --verbose）
 npm run check:docs       # 文档一致性门禁（版本 / 计数 / 索引完备性）
 npm run check:rules      # Agent 规则集门禁（ID / 级别 / 清单 / 索引）
 ```
@@ -92,6 +95,7 @@ docs/
 └── archive/           归档：历史计划、审计报告（只作沿革参考）
 
 scripts/               verify 执行器 / 清单 / 各类 check 脚本
+src/server/            Headless CLI 服务端：组装根 / 逻辑区块调度 / 合成输入 / 状态输出 / WebSocket 会话 / 插件宿主
 test/                  Vitest 单测（test/*.test.ts）+ 浏览器实景脚本
 native/rust-plugin-v2/ Rust 插件 V2（WASM 载体）
 mods/                  数据 mod

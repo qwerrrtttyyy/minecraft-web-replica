@@ -26,8 +26,8 @@ import {
 } from '../core/tuning';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../core/types';
 import { villageHash, villagerProfession } from '../core/village';
-import type { Particles } from '../gfx/particles';
 import { moveBody, type PhysicsBody } from '../player/physics';
+import type { ParticlesLike } from '../server/view/particles';
 import type { EventService } from '../services/events';
 import type { DropSpec } from '../world/blocks';
 import { dropHash, rollDrops } from '../world/drops';
@@ -297,6 +297,8 @@ export class Entity implements PhysicsBody {
     netId?: string,
     private world?: World,
     variant?: string,
+    /** 模型工厂：headless 注入占位模型；缺省走真实 builder */
+    private modelFactory?: (type: EntityType, variant?: string) => MobModel,
   ) {
     this.netId = netId ?? `m:${type.id}:${NEXT_NET_ID++}`;
     this.width = type.width;
@@ -304,7 +306,7 @@ export class Entity implements PhysicsBody {
     this.pos.set(x, y, z);
     this.maxHp = type.health ?? 10;
     this.hp = this.maxHp;
-    this.model = type.build(variant);
+    this.model = this.modelFactory ? this.modelFactory(type, variant) : type.build(variant);
   }
 
   get dead() {
@@ -915,7 +917,9 @@ export class EntityManager {
     private scene: THREE.Scene,
     private events: EventService,
     seed = 0,
-    private particles?: Particles,
+    private particles?: ParticlesLike,
+    /** 模型工厂：headless 注入占位模型（无贴图 / 无几何）；浏览器缺省走真实 builder */
+    private modelFactory?: (type: EntityType, variant?: string) => MobModel,
   ) {
     this.seed = seed;
     this.registerType({
@@ -1343,7 +1347,7 @@ export class EntityManager {
   spawn(typeId: string, x: number, y: number, z: number, netId?: string, variant?: string): Entity | null {
     const type = this.types.get(typeId);
     if (!type) return null;
-    const e = new Entity(type, x, y, z, this.events, netId, this.world, variant);
+    const e = new Entity(type, x, y, z, this.events, netId, this.world, variant, this.modelFactory);
     this.entities.push(e);
     this.scene.add(e.model.group);
     this.aiService?.attach(e, typeId);

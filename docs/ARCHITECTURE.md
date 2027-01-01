@@ -926,6 +926,50 @@ randomSelector(Wander, EatGrass)]`。要点：
 超预算时记录桶内游标、下一帧从断点继续（旧实现直接 break，会把本帧剩余实体整段丢掉）。
 邻近实体快照按 `AI_PERCEPTION.refreshTicks`（默认 4 帧）节流刷新，避免每帧 O(N²)。
 
+## 8.16 Headless CLI 服务端与状态输出（1.6.10-beta.3 P0）
+
+> 目标：把游戏模拟从浏览器渲染层剥离成 **CLI 服务端**，对外输出 **state_output**，
+> 前端可自由选择（现有 three.js 单文件客户端只是其中一种），插件体系保留。
+> 分支 `feat/headless-server`；方案与分期见仓库根 `_cli-server-proposal.md`。
+
+### 两条路径共用同一份模拟
+
+- `bootstrap/sim.ts`：全部逻辑推进（天气 / 光照 / 灾害 / 区块时钟 / 玩法 / 生态 / 火 / 温寒…），
+  注册到既有 `FrameScheduler`（阶段 / 优先级不变）。表现副作用经可选钩子 `SimFx` 回灌。
+- `bootstrap/coreSystems.ts`：纯环境系统构造（无粒子 / 无画渲染器 / 无天空网格）。
+- 浏览器 `bootstrap/frame.ts` 只保留：`SimFx` 真实实现 + 输入 / 粒子 / 画 / UI / 远平面注册。
+- 历法单一真源：`world/calendar.ts`（`WorldCalendar`），`gfx/sky.ts` 改为转发——两条路径同一条时间线。
+
+### 平台件注入（结构端口 + headless 占位）
+
+消费方类型由具体类收窄为接口，headless 侧注入占位实现，**运行时零新增依赖**：
+
+| 端口            | 浏览器实现                        | headless 实现                                             |
+| --------------- | --------------------------------- | --------------------------------------------------------- |
+| `AtlasLike`     | `TextureAtlas`（canvas 纹理）     | `HeadlessAtlas`（空几何 / 空纹理 / UV 常量）              |
+| `SoundLike`     | `SoundEngine`（WebAudio）         | `NullSound`                                               |
+| `ParticlesLike` | `Particles`（THREE.Points）       | `NullParticles`                                           |
+| `InputLike`     | `Input`（DOM 事件）               | `SyntheticInput`（命令通道写入）                          |
+| 实体 / 玩家模型 | `type.build()` / `PlayerModel`    | `createNullMobModel()` / `createNullPlayerModel()`        |
+| 区块调度        | `ChunkManager`（含网格 / Worker） | `LogicChunkManager`（生成 + 光照 + 驻留，dirty 每帧排空） |
+
+`three` 场景图对象（Scene / Group / Vector3 / 材质）在 Node 可安全使用，只有 `WebGLRenderer`
+与 canvas 纹理不可用——因此占位策略是「真实场景图 + 无像素资源」，而非重写逻辑。
+
+### CLI 与状态输出
+
+- 本地批处理：`npm run server -- --seed N --ticks M --dt S --out F.jsonl`（JSON Lines 全量快照）。
+- **服务模式**：`npm run server -- --serve [--port 8080] [--tick-rate 30]`——零依赖 WebSocket 服务端
+  （`src/server/net/wsServer.ts`，Node `http` + 手写 RFC6455 子集：粘包 / 分片重组 / ping-pong / close）。
+  任意前端（浏览器 WebSocket、Node 客户端、其他语言）都可直接连接，这是「前端自由」的验收口径。
+- 权威会话 `src/server/net/serverSession.ts`：服务端是唯一权威（编辑序号 / 生物结算 / 伤害），帧层完全复用
+  `services/replay/protocol.ts` v9 信封，并扩展类型表：`COMMAND`(28) 上行输入注入 / `FULL_SNAPSHOT`(29) join 单播 /
+  `STATE`(30) 节流广播；下行增量复用 `EDIT`(3)、`ENTITY_SPAWN_BATCH`(25)、`ENTITY_DESPAWN_BATCH`(26)、
+  `ENTITY_MOVE`(14)、`MEMBERS`(8)。实体表每 5s 全量校正一次，兜住丢帧漂移。
+- 端到端回归：`test/server-session.test.ts`（裸 WebSocket 客户端：join 拿快照 → STATE 持续 → COMMAND 驱动玩家
+  → ping 回执）；另有一次性 CLI 探针验证 `--serve` 真实进程闭环。
+- 尚未做：官方 Web 前端 adapter（P1 剩余）、存档读档、插件宿主 headless 兼容（P2）。
+
 ## 9. 后续路线（带验收标准）
 
 | 版本   | 目标                                  | 可机械检查的验收标准                                                                                                                                                                                                              |

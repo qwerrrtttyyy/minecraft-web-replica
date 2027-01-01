@@ -122,6 +122,24 @@ export const SUITES = [
   },
   { id: 'section', group: 'engine', cmd: 'npm run test:section', label: '16³ section 调度' },
   { id: 'services', group: 'engine', cmd: 'npm run test:services', label: '容器 / 事件 / 插件 / 存档校验' },
+  {
+    id: 'server-headless',
+    group: 'engine',
+    cmd: 'npm run test:server',
+    label: 'Headless CLI 内核（确定性 / 模拟推进 / 输入通道 / 爆炸结算）',
+  },
+  {
+    id: 'server-session',
+    group: 'engine',
+    cmd: 'npm run test:server:session',
+    label: 'CLI 服务端会话（命令帧编解码 + WebSocket 端到端：快照 / 状态 / 输入驱动）',
+  },
+  {
+    id: 'server-plugins',
+    group: 'engine',
+    cmd: 'npm run test:server:plugins',
+    label: 'Headless 插件宿主（能力端口 / 分级启用 / 权限不放宽 / 生命周期）',
+  },
   { id: 'diagnostics', group: 'engine', cmd: 'npm run test:diagnostics', label: '运行时诊断注入回归' },
   { id: 'weather', group: 'engine', cmd: 'npm run test:weather', label: '天候 / 季节 / 冻伤' },
   // test:atmosphere 登记在 content 组（与 sun-shadows 同组），同一套件只保留一条。
