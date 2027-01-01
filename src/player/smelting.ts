@@ -55,6 +55,8 @@ export const SMELT_RECIPES: Record<string, string> = {
   limestone: 'calcite',
   travertine: 'polished_travertine',
   dripstone_block: 'travertine',
+  // 「生存模式更新」（v1.6.14）：湿海绵入炉复原为干海绵，形成可复用吸水链
+  wet_sponge: 'sponge',
 };
 
 /** 燃料表：燃料可烧炼的物品件数（原版比例） */

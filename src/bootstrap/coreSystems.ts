@@ -363,6 +363,13 @@ export function buildCoreSystems(deps: CoreSystemDeps): CoreSystemParts {
       isChunkLoaded: (x, z) => world.isChunkLoadedAt(x, z),
     },
     listChunks: () => Array.from(world.chunks.values()),
+    // 水流冲走的十字面装饰按方块自身掉落表结算（确定性取第一条满概率掉落，'self' 归一为方块名）
+    onWash: (_x, _y, _z, def) => {
+      if (!survival.isSurvival) return;
+      const drop = def.drops.find((d) => (d.chance ?? 1) >= 1 && !d.nightOnly);
+      if (!drop) return;
+      survival.addDrop(drop.name === 'self' ? def.name : drop.name, drop.count ?? 1);
+    },
   });
   const prevBlockChangedHook = world.blockChangedHook;
   world.blockChangedHook = (x, y, z, oldId, newId) => {

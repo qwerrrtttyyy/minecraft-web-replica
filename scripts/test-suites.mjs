@@ -398,6 +398,12 @@ export const SUITES = [
   },
   { id: 'smelting', group: 'gameplay', cmd: 'npm run test:smelting', label: '熔炉烧炼' },
   {
+    id: 'survival-buckets',
+    group: 'gameplay',
+    cmd: 'npm run test:survival-buckets',
+    label: '生存模式更新：铁桶三件套 / 海绵吸水 / 水流冲刷 / 奶桶清 buff',
+  },
+  {
     id: 'painting',
     group: 'gameplay',
     cmd: 'npm run test:painting',

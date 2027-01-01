@@ -1,5 +1,6 @@
 import { type BlockId, CHUNK_SIZE, WORLD_HEIGHT } from '../core/types';
 import { type BlockDefinition, type BlockRegistry, FLOW_MAX_LEVEL, FLOW_WATER_BASE_ID, flowWaterId } from './blocks';
+import { absorbWaterAround } from './sponge';
 
 /**
  * 生存模式更新（v1.6.14）：确定性有界水流体系与铁桶取水/倒水纯逻辑。
@@ -88,6 +89,24 @@ export function resolveFluidIds(registry: BlockRegistry): FluidIds {
   };
 }
 
+/** 海绵 / 湿海绵 id（生存模式更新：干海绵放置时吸水，吸到即转湿） */
+export interface SpongeIds {
+  spongeId: BlockId;
+  wetSpongeId: BlockId;
+}
+
+export function resolveSpongeIds(registry: BlockRegistry): SpongeIds {
+  return {
+    spongeId: registry.byNameGet('sponge')?.id ?? -1,
+    wetSpongeId: registry.byNameGet('wet_sponge')?.id ?? -1,
+  };
+}
+
+/** 可被水流冲走的非实心装饰：十字面植物（花 / 高草 / 藤蔓 / 作物等） */
+export function isWashableDecor(def: Pick<BlockDefinition, 'solid' | 'shape'>): boolean {
+  return !def.solid && def.shape === 'cross';
+}
+
 function isFlowId(id: BlockId): boolean {
   return id >= FLOW_WATER_BASE_ID && id < FLOW_WATER_BASE_ID + FLOW_MAX_LEVEL;
 }
@@ -168,8 +187,13 @@ export function computeFluidTarget(
     return ids.airId;
   }
 
-  // 非液体格：只流入空气或火（火格被水直接取代即熄灭）
-  if (!canWaterOccupy(curDef, ids)) return curId;
+  // 非液体格：只流入空气、火（火格被水直接取代即熄灭）；
+  // 十字面装饰（花 / 高草 / 藤蔓等）只在确实有供水时才原地被冲走，避免附近无水时凭空消失。
+  if (!canWaterOccupy(curDef, ids)) {
+    if (isWashableDecor(curDef) && aboveLiquid) return ids.airId;
+    if (isWashableDecor(curDef) && groundBelow && bestCand <= FLOW_MAX_LEVEL) return ids.airId;
+    return curId;
+  }
   if (aboveLiquid) return flowWaterId(1);
   // 下方无地面支撑时不做半空水平渗透，水只会先从上往下落
   if (!groundBelow) return curId;
@@ -271,6 +295,11 @@ export interface FluidFlowOptions {
   access: FluidAccess;
   /** 返回当前已生成区块快照（系统内部按坐标排序后轮换扫描，用于读档/新区块水体唤醒） */
   listChunks?: () => readonly FluidSeedChunk[];
+  /**
+   * 水流冲走非实心装饰时的回调（可选）：本格已被置为空气后调用，
+   * 供装配层把装饰的掉落物交给玩家（默认不掉落，避免跨层耦合）。
+   */
+  onWash?: (x: number, y: number, z: number, def: BlockDefinition) => void;
   tickSeconds?: number;
   maxCellsPerTick?: number;
   maxQueue?: number;
@@ -311,6 +340,8 @@ export class FluidFlowSystem {
   private seedCache: FluidSeedChunk[] = [];
   private seedClock = 0;
   private seedCursor = 0;
+  private readonly spongeIds: SpongeIds;
+  private readonly onWash?: (x: number, y: number, z: number, def: BlockDefinition) => void;
 
   constructor(opts: FluidFlowOptions) {
     this.registry = opts.registry;
@@ -321,6 +352,24 @@ export class FluidFlowSystem {
     this.maxQueue = opts.maxQueue ?? FLUID_MAX_QUEUE;
     this.seedChunksPerTick = opts.seedChunksPerTick ?? FLUID_SEED_CHUNKS_PER_TICK;
     this.listChunks = opts.listChunks;
+    this.spongeIds = resolveSpongeIds(opts.registry);
+    this.onWash = opts.onWash;
+  }
+
+  /**
+   * 干海绵吸水：放置（或经 blockChangedHook 感知到新干海绵）时清掉周围液体，
+   * 只要吸到至少一格就把海绵本身转成湿海绵；并唤醒被清格的邻域让水流重新收敛。
+   */
+  absorbSpongeAt(x: number, y: number, z: number): number {
+    const sponge = this.spongeIds.spongeId;
+    const wet = this.spongeIds.wetSpongeId;
+    if (sponge < 0 || wet < 0) return 0;
+    if (this.access.getBlock(x, y, z) !== sponge) return 0;
+    const result = absorbWaterAround(this.registry, this.access, x, y, z);
+    if (result.cleared <= 0) return 0;
+    for (const [cx, cy, cz] of result.cells) this.wakeNeighborhood(cx, cy, cz);
+    if (this.access.getBlock(x, y, z) === sponge) this.access.setBlock(x, y, z, wet);
+    return result.cleared;
   }
 
   get queueSize(): number {
@@ -378,6 +427,11 @@ export class FluidFlowSystem {
       (this.ids.waterId >= 0 && (oldId === this.ids.waterId || newId === this.ids.waterId)) ||
       this.registry.get(oldId).liquid ||
       this.registry.get(newId).liquid;
+    // 新放下的干海绵立即吸水（远端回放不触发 hook，避免联机回环）
+    if (this.spongeIds.spongeId >= 0 && newId === this.spongeIds.spongeId) {
+      this.absorbSpongeAt(x, y, z);
+      return;
+    }
     if (!relevant) return;
     this.wakeNeighborhood(x, y, z);
   }
@@ -414,6 +468,15 @@ export class FluidFlowSystem {
         const curId = this.access.getBlock(x, y, z);
         const targetId = computeFluidTarget(this.registry, this.access, this.ids, x, y, z);
         if (targetId !== curId && this.access.setBlock(x, y, z, targetId)) {
+          // 冲走装饰：水把十字面植物替换成空气时通知装配层结算掉落
+          if (
+            targetId === this.ids.airId &&
+            curId !== this.ids.airId &&
+            this.onWash &&
+            isWashableDecor(this.registry.get(curId))
+          ) {
+            this.onWash(x, y, z, this.registry.get(curId));
+          }
           this.written++;
           wroteThisTick++;
         }

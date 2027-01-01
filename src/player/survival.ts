@@ -329,7 +329,7 @@ export class SurvivalState {
    * P8-B：外部状态效果查询（信标等来源授予，由组装根注入玩家 buffs）；未注入时视为无效果。
    * 目前只用于「抗性 I」：受到伤害 -20%。
    */
-  buffs: { has(id: BuffId): boolean } | null = null;
+  buffs: { has(id: BuffId): boolean; clear?(): void } | null = null;
 
   constructor(
     private events: EventService,
@@ -610,6 +610,8 @@ export class SurvivalState {
     if (this.warmth < MILK_WARMTH_CAP) {
       this.warmth = clamp(Math.min(MILK_WARMTH_CAP, this.warmth + MILK_WARMTH_GAIN), 0, 100);
     }
+    // 饮用奶制品清除自身全部状态效果（潮涌核心 / 信标等来源的 buff 一并解除）
+    this.buffs?.clear?.();
     this.events.emit('survival:eat', { item: 'milk_bucket', hunger: this.hunger, saturation: this.saturation });
     return true;
   }
