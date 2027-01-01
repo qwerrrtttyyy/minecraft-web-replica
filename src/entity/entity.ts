@@ -14,11 +14,13 @@ import {
   FISH,
   GRASSLAND,
   HOSTILE_SPAWN,
+  METEOR_WISP,
   NEW_MOBS,
   PARROT,
   POPULATION,
   SCORPION,
   SNOW_LAYER,
+  STAR_MOTH,
   TRADER,
   VILLAGER,
   VILLAGES,
@@ -50,6 +52,7 @@ import {
   buildFox,
   buildGoldenEagle,
   buildHorse,
+  buildMeteorWisp,
   buildParrot,
   buildPig,
   buildPufferfish,
@@ -62,6 +65,7 @@ import {
   buildSnowLeopard,
   buildSpider,
   buildSquid,
+  buildStarMoth,
   buildTrader,
   buildTropicalFish,
   buildVillager,
@@ -131,6 +135,8 @@ export interface EntityType {
   flying?: boolean;
   /** 只在白天活动（蜜蜂）：夜晚 / 雨天由种群维护逻辑清退 */
   dayOnly?: boolean;
+  /** 只在夜晚活动（星蛾）：白天 / 雨天由种群维护逻辑清退（dayOnly 的对偶） */
+  nightOnly?: boolean;
   /** 攻击时自爆（苦力怕）：数值为破坏 / 伤害半径 */
   explodeRadius?: number;
   /**
@@ -191,6 +197,11 @@ const TROPIC_BIOMES: readonly string[] = ['palm_beach', 'mangrove', 'volcano'];
 
 /** 荒芜的大陆：专属生物只在荒芜群系刷新（秃鹫 / 蝎子与热带侧同款 biomeAt 注入） */
 const WASTELAND_BIOMES: readonly string[] = ['wasteland', 'dead_forest', 'salt_flat'];
+
+/** 行星式内容更新：星蛾只在星象群系（星辉草甸 / 极光冻原）夜间刷新 */
+const STAR_MOTH_BIOMES: readonly string[] = ['starlit_meadow', 'aurora_tundra'];
+/** 行星式内容更新：陨星浮灵只在陨星荒原夜间刷新 */
+const WISP_BIOMES: readonly string[] = ['meteor_wastes'];
 
 /** 海鸥：海岸 / 岛屿群系地面刷新（atoll 为 S2 新增群系，按契约签名引用即可） */
 const SEAGULL_BIOMES: readonly string[] = ['beach', 'palm_beach', 'volcano', 'skerry', 'mangrove', 'atoll'];
@@ -1196,6 +1207,35 @@ export class EntityManager {
       drops: [{ name: 'item:bone_meal', min: 1, max: 2 }],
     });
 
+    // ---- 行星式内容更新（1.6.12）：星蛾（夜行飞行，星象群系）与陨星浮灵（敌对，陨星荒原）----
+    this.registerType({
+      id: 'star_moth',
+      label: '星蛾',
+      width: STAR_MOTH.width,
+      height: STAR_MOTH.height,
+      speed: STAR_MOTH.speed,
+      build: buildStarMoth,
+      health: STAR_MOTH.health,
+      flying: true,
+      nightOnly: true,
+      weight: 1,
+      drops: [{ name: 'item:star_dust', min: 1, max: 1 }],
+    });
+    this.registerType({
+      id: 'meteor_wisp',
+      label: '陨星浮灵',
+      width: METEOR_WISP.width,
+      height: METEOR_WISP.height,
+      speed: METEOR_WISP.speed,
+      build: buildMeteorWisp,
+      health: METEOR_WISP.health,
+      hostile: true,
+      damage: METEOR_WISP.damage,
+      attackRange: METEOR_WISP.attackRange,
+      weight: 1,
+      drops: [{ name: 'item:raw_star_iron', min: 1, max: 1 }],
+    });
+
     // ---- 草原生态：大草甸 / 热带草原专属动物（按群系刷新，不占全局配额） ----
     // 本批统一在白天刷新；狐狸的夜行性与畜牧玩法（骑乘 / 剪毛等）留下一批。
     this.registerType({
@@ -1834,6 +1874,52 @@ export class EntityManager {
   }
 
   /**
+   * 夜里在星象群系（starlit_meadow / aurora_tundra）上空刷新星蛾（1.6.12 行星式内容更新）。
+   * 镜像秃鹫的飞行刷新框架，落点取地表上方 1~3 格；白天 / 雨天由 nightOnly 清退。
+   */
+  private trySpawnStarMoth(playerPos: THREE.Vector3, biomeAt: (x: number, z: number) => string): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.filter((e) => e.type.id === 'star_moth').length >= STAR_MOTH.cap) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 8 + Math.random() * 16;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      if (!STAR_MOTH_BIOMES.includes(biomeAt(x, z))) continue;
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= 1) continue;
+      this.spawn('star_moth', x + 0.5, h + 1.2 + Math.random() * 1.8, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 夜里在陨星荒原地表刷新陨星浮灵（1.6.12 行星式内容更新）。
+   * 镜像蝎子的敌对刷新框架（敌对配额 / 地表支撑 / 非液体落点），仅生存模式调用。
+   */
+  private trySpawnMeteorWisp(playerPos: THREE.Vector3, biomeAt: (x: number, z: number) => string): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.length >= POPULATION.cap) return false;
+    if (this.entities.filter((e) => e.type.hostile).length >= 4) return false;
+    if (this.entities.filter((e) => e.type.id === 'meteor_wisp').length >= METEOR_WISP.cap) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 10 + Math.random() * 14;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      if (!WISP_BIOMES.includes(biomeAt(x, z))) continue;
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= 1) continue;
+      if (!this.world.isSolidAt(x, h, z)) continue;
+      if (this.world.registry.get(this.world.getBlock(x, h + 1, z)).liquid) continue;
+      this.spawn('meteor_wisp', x + 0.5, h + 1, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * 草原生态：在大草甸 / 热带草原地表刷新草原动物（马 / 野牛 / 羊蓦 / 狐狸）。
    * 只在白天调用；四种共享 GRASSLAND.cap 上限。落点接受草方块与干草方块两种地表。
    */
@@ -2016,6 +2102,8 @@ export class EntityManager {
       else if (e.type.hostile && opts.daylight > 0.7 && d > HOSTILE_SPAWN.dayDespawnDist) this.despawn(e);
       // 日行性飞行生物：夜晚 / 雨天回巢（直接清退，下次白天再刷新）
       else if (e.type.dayOnly && (opts.daylight < 0.45 || opts.wet === true)) this.despawn(e);
+      // 夜行性生物（星蛾）：白天 / 雨天消散（直接清退，下次夜晚再刷新）
+      else if (e.type.nightOnly && (opts.daylight > 0.55 || opts.wet === true)) this.despawn(e);
     }
 
     // 白天在花朵附近补蜜蜂；蜜蜂不计入被动动物目标数，避免挤占猪羊配额
@@ -2034,6 +2122,11 @@ export class EntityManager {
     if (opts.biomeAt) {
       if (opts.daylight > 0.6 && !opts.wet) this.trySpawnVulture(playerPos, opts.biomeAt);
       else if (opts.daylight < 0.35 && opts.survival) this.trySpawnScorpion(playerPos, opts.biomeAt);
+      // 行星式内容更新：夜里在星象群系补星蛾（被动飞行）与陨星浮灵（敌对，仅生存）
+      if (opts.daylight < 0.45 && !opts.wet) {
+        this.trySpawnStarMoth(playerPos, opts.biomeAt);
+        if (opts.survival) this.trySpawnMeteorWisp(playerPos, opts.biomeAt);
+      }
       // 大陆生物与昼夜无关的地面种群；金雕只在晴日白天出现，夜晚由 dayOnly 清退。
       this.trySpawnContinentMobs(playerPos, opts.biomeAt, opts.daylight, opts.wet === true);
     }
