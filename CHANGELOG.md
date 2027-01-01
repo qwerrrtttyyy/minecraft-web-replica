@@ -4,6 +4,23 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [未发布] 内容更新：灌木丛与草丛 - 2027-01-01
+
+> 末位追加 7 个十字面植物方块（id 388~394，3 灌木 + 4 草丛），mod 分配器起点顺延到 395（容量 65141），
+> 图集追加 10 张纹理（7 方块 + 3 灌木果实物品图标）。不改既有方块 / 物品 id 与数值契约，不引入 `Math.random`。
+
+### 方块与生态
+
+- **灌木（388~390）**：`hazel_bush`（榛子灌木）、`currant_bush`（红醋栗灌木）、`gooseberry_bush`（醋栗灌木）。
+  破坏 / 采收掉自身与对应果实（50% 概率）；保留果实配色，不参与群系染色（与 `rose_bush` / `sweet_berry_bush` 同口径）。
+- **草丛（391~394）**：`blue_fescue`（蓝羊茅）、`tufted_hairgrass`（丛生发草）、`fountain_grass`（狼尾草，`crossHeight: 0.9`）、`clumping_grass`（丛生草）。
+  灰度贴图参与群系染色；加入 `spreadable`（草方块蔓延）与 `meadow` 自然生成权重；平原群系低权重生成榛子灌木、红醋栗灌木与全部草丛，森林 / 针叶林补生醋栗灌木与林下草丛。
+- **物品与食物**：新增 `hazelnut`（榛子，食物 3 / 饱和 1.8）、`currant`（红醋栗，2 / 1.2）、`gooseberry`（醋栗，2 / 1.2），
+  在 `ITEMS` 注册并配物品图标；植物特性写入 `PLANT_TRAITS`（灌木走作物能量体系，草丛低阈值低消耗铺开能量网络）。
+- **账本同步**：`MOD_BLOCK_ID_START = 395`、`MOD_BLOCK_ID_CAPACITY = 65141`；内置方块 351 种、最大 id 394；
+  图集基线 `ATLAS_USED_TILES_BASELINE = 558`（内置 522 + 插件植物 36）。
+  同步更新 `AGENTS.md` / `docs/MOD-SYSTEM.md` / `docs/features/` / `scripts/check-docs.mjs` 与全部主题账本测试。
+
 ## [1.6.11] 本色工程 vanilla-max：渲染路径收敛与原版体验收口 - 2026-12-25
 
 > 单分支 14 个提交（af1111c..d3e4b4b，基于 origin/main cf908df），按 P1–P6 推进。目标：画面收敛为

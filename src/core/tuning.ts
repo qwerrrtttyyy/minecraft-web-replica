@@ -325,6 +325,10 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   melon_slice: { food: 2, saturation: 1.2 },
   // PR-5：土豆烤熟后接近主食档
   baked_potato: { food: 5, saturation: 3.6 },
+  // 内容更新「灌木丛与草丛」：灌木果实（生食小食物档，量级对齐甜浆果 / 葡萄）
+  hazelnut: { food: 3, saturation: 1.8 },
+  currant: { food: 2, saturation: 1.2 },
+  gooseberry: { food: 2, saturation: 1.2 },
 };
 
 /**

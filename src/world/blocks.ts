@@ -122,16 +122,17 @@ export const AIR: BlockId = 0;
  * 377 为「基础体验还原工程」的箱子 `chest`，378~379 为「附魔台与铁砧」的
  * `enchanting_table` / `anvil` ——「id 只追加」是硬规则，内置段不能后移，
  * 因此 mod 起点顺延到 380（容量 65156）；P4-G 薄雪层占 380、P5-13 雪层家族变体占
- * 381~387（层级编码进 id，见 src/world/snowLayer.ts），最终顺延到 388（容量 65148）。
+ * 381~387（层级编码进 id，见 src/world/snowLayer.ts），内容更新「灌木丛与草丛」占
+ * 388~394（3 灌木 + 4 草丛），最终顺延到 395（容量 65141）。
  */
-export const MOD_BLOCK_ID_START = 388;
+export const MOD_BLOCK_ID_START = 395;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（388~65535，共 65148 个） */
+/** mod 方块槽位总数（395~65535，共 65141 个） */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -239,13 +240,13 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 381）起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START 起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
-   * 16 位 id 把槽位扩到 65158 个（378~65535）；若每次都从 mod 起点重扫就是 O(n²)（批量注册
-   * 上万方块会卡住）。注册表没有反注册，id 只增不减，因此用游标记住扫描位置即可，
-   * 结果与「每次从 mod 起点重扫第一个空位」完全一致。
+   * 16 位 id 把槽位扩到 MOD_BLOCK_ID_CAPACITY 个（MOD_BLOCK_ID_START~65535）；
+   * 若每次都从 mod 起点重扫就是 O(n²)（批量注册上万方块会卡住）。注册表没有反注册，
+   * id 只增不减，因此用游标记住扫描位置即可，结果与「每次从 mod 起点重扫第一个空位」完全一致。
    */
   private allocateModId(name: string): BlockId {
     for (let id = this.nextModId; id <= MAX_BLOCK_ID; id++) {
@@ -1778,11 +1779,11 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     },
   );
 
-  // ---- 薄雪层（P4-G，id 380 末位追加；P5-13 变体占 381..387，mod 起点顺延到 388）----
+  // ---- 薄雪层（P4-G，id 380 末位追加；P5-13 变体占 381..387）----
   // 原版雪片层的地表薄覆盖：几何是贴在地表上的 1/8 高开口薄壳（LAYER_BOUNDS），
   // 非实心、不参与碰撞（避免整格抬升玩家），不遮光；失支撑随 FallingSystem 连带掉落。
   // P5-13 多层堆叠：2..8 层的变体由 src/world/snowLayer.ts 的 registerSnowLayerVariants
-  // 在启动时末位追加（显式 id 381..387，层级编码进 id），随后 mod 起点顺延到 388。
+  // 在启动时末位追加（显式 id 381..387，层级编码进 id）。
   reg.register({
     id: 380,
     name: 'snow_layer',
@@ -1801,4 +1802,16 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     tiles: { top: 'snow_layer', bottom: 'snow_layer', side: 'snow_layer' },
     drops: [{ name: 'self' }],
   });
+
+  // ---- 内容更新「灌木丛与草丛」（id 388~394 末位追加，旧存档 edits 差分保持有效）----
+  // 灌木丛：可采集坚果 / 浆果的灌木植物，生长于草地与林地，群系自然生成。
+  // 与 rose_bush / sweet_berry_bush 同口径：果实有自己的颜色，不参与群系染色。
+  plant('hazel_bush', '榛子灌木', [{ name: 'self' }, { name: 'item:hazelnut', chance: 0.5 }], { id: 388 });
+  plant('currant_bush', '红醋栗灌木', [{ name: 'self' }, { name: 'item:currant', chance: 0.5 }], { id: 389 });
+  plant('gooseberry_bush', '醋栗灌木', [{ name: 'self' }, { name: 'item:gooseberry', chance: 0.5 }], { id: 390 });
+  // 草丛：低矮丛生观赏草，装饰草地与草甸，可由草方块蔓延生长。
+  plant('blue_fescue', '蓝羊茅', undefined, { id: 391, tint: true });
+  plant('tufted_hairgrass', '丛生发草', undefined, { id: 392, tint: true });
+  plant('fountain_grass', '狼尾草', undefined, { id: 393, tint: true, crossHeight: 0.9 });
+  plant('clumping_grass', '丛生草', undefined, { id: 394, tint: true });
 }

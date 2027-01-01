@@ -196,6 +196,10 @@ export const ITEMS: Record<string, ItemDefinition> = {
   melon_slice: foodDef('melon_slice', { label: '西瓜片', tile: 'melon_slice' }),
   melon_seeds: { name: 'melon_seeds', label: '西瓜种子', tile: 'melon_seeds', plant: 'melon_stem' },
   baked_potato: foodDef('baked_potato', { label: '烤土豆', tile: 'baked_potato' }),
+  // 内容更新「灌木丛与草丛」：灌木采收的坚果 / 浆果（可生食，数值在 tuning.ts FOOD_VALUES）
+  hazelnut: foodDef('hazelnut', { label: '榛子', tile: 'hazelnut' }),
+  currant: foodDef('currant', { label: '红醋栗', tile: 'currant' }),
+  gooseberry: foodDef('gooseberry', { label: '醋栗', tile: 'gooseberry' }),
   /** 绘画台耗材：一张空白画布，在绘画台上画成「画」 */
   canvas: { name: 'canvas', label: '画布', tile: 'canvas' },
   /** P6 展示框：手持右键竖直墙面挂出，可放入任意物品 / 空手旋转（框内物品不占堆叠） */
