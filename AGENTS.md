@@ -46,7 +46,7 @@ npm run check:rules      # Agent 规则集门禁（ID / 级别 / 清单 / 索引
 
 **命令清单不要在文档里复制第二份**：`scripts/test-suites.mjs` 是唯一权威清单，
 `npm run verify:list` 打印它，`npm run verify:check` 校验它与 package.json、CI 工作流一致，
-`npm run check:ci` 校验 CI 的 7 个阶段与清单分组一一对应。
+`npm run check:ci` 校验 CI 7 阶段与清单分组一致，并守卫 Pages 门禁、main 并发策略与 Action 版本。
 
 单组运行：`node scripts/run-verify.mjs --group <分组>` 或 `--only <用例>`，
 `--dry-run` 只打印命令，`--keep-going` 失败后继续跑完并汇总。
