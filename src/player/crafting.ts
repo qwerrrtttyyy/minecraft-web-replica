@@ -589,6 +589,22 @@ export const CRAFTING_RECIPES: Recipe[] = [
     shapeless: ['item:stick', 'item:stick', 'item:stick', 'item:stick', 'item:stick', 'item:stick', 'stone'],
     result: { material: 'item:armor_stand', count: 1 },
   },
+  // P7-2 潮涌核心：原版 8 鹦鹉螺壳 + 海洋之心；本工程近似为 4 海玻璃 + 1 贝壳堆 + 1 钻石
+  {
+    id: 'conduit',
+    label: '潮涌核心',
+    shapeless: ['sea_glass', 'sea_glass', 'sea_glass', 'sea_glass', 'seashell', 'item:diamond'],
+    result: { material: 'item:conduit', count: 1 },
+  },
+  // P8-A 信标：原版 5 玻璃 + 3 黑曜石 + 1 下界之星；本工程以「海螺」作海洋之心替代。
+  // 产物用裸方块名（解析为 b:389 方块栈）：信标是普通放置方块，不能用 item: 前缀，
+  // 否则产出的物品栈没有放置处理器（详见 survival.ts ITEMS 处的说明）。
+  {
+    id: 'beacon',
+    label: '信标',
+    shapeless: ['glass', 'glass', 'glass', 'glass', 'glass', 'obsidian', 'obsidian', 'obsidian', 'conch'],
+    result: { material: 'beacon', count: 1 },
+  },
   // —— 村民职业与工作站（1.6.9-alpha.3）：6 个工作站方块均可自制 ——
   {
     id: 'farmer_station',

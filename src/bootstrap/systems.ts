@@ -8,6 +8,7 @@
  */
 
 import { ArmorStandRenderer } from '../gfx/armorStandRenderer';
+import { BeaconBeamRenderer } from '../gfx/beaconBeam';
 import { FlowerParticles } from '../gfx/flowerParticles';
 import { ItemFrameRenderer } from '../gfx/itemFrameRenderer';
 import { LeafParticles } from '../gfx/leafParticles';
@@ -34,6 +35,8 @@ export interface SystemParts extends CoreSystemParts {
   itemFrameRenderer: ItemFrameRenderer;
   /** P6 盔甲架渲染器（每架一 Group，revision 驱动重建） */
   armorStandRenderer: ArmorStandRenderer;
+  /** P8-A 信标光束渲染器（激活信标的竖直光柱） */
+  beaconBeamRenderer: BeaconBeamRenderer;
 }
 
 export interface SystemHooks {
@@ -140,6 +143,12 @@ export function buildSystems(
     atlas: base.atlas,
   });
 
+  // ---- P8-A 信标：激活信标的光柱（revision 驱动重建，未激活不绘制） ----
+  const beaconBeamRenderer = new BeaconBeamRenderer({
+    scene: ctx.engine.scene,
+    store: entityParts.beacons,
+  });
+
   return {
     ...core,
     flowerParticles,
@@ -148,5 +157,6 @@ export function buildSystems(
     paintingIcons,
     itemFrameRenderer,
     armorStandRenderer,
+    beaconBeamRenderer,
   };
 }

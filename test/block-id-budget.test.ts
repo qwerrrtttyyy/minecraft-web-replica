@@ -22,7 +22,7 @@ describe('block-id-budget', () => {
      * - 内置插件「飘摇的植物」占用 307~314（仍在内置段，先于 mod 注册）；
      * - 原版体验还原工程占用 349~357，绘画台占用 358，村民职业与工作站占用 359~364，动态海洋占用 365~376，基础体验还原工程占用 377，附魔台与铁砧占用 378~379，薄雪层家族占用 380~387（P5-13 层级变体）；
      * - 铜矿工艺与青铜时代 315~332、农夫乐事 333~348；
-     * - mod 方块自动分配器从 388 起，到 65535 为止（65148 个槽位）；
+     * - mod 方块自动分配器从 390 起，到 65535 为止（65146 个槽位）；
      * - 任何新增 id 必须先改这里的账本，避免内置段悄悄侵占 mod 区间。
      */
     const assert = await import('node:assert');
@@ -43,9 +43,9 @@ describe('block-id-budget', () => {
     registerBuiltinBlocks(reg);
     const builtin = reg.all();
     const builtinMax = Math.max(...builtin.map((d) => d.id));
-    ok('内置方块总数为 344', builtin.length === 344, `${builtin.length}`);
-    ok('内置最大 id 为 380（薄雪层末位追加）', builtinMax === 380, `${builtinMax}`);
-    ok('内置 id 全部 ≤ 380（…、377 箱子、378 附魔台、379 铁砧、380 薄雪层）', builtinMax <= 380, `${builtinMax}`);
+    ok('内置方块总数为 346', builtin.length === 346, `${builtin.length}`);
+    ok('内置最大 id 为 389（信标末位追加）', builtinMax === 389, `${builtinMax}`);
+    ok('内置 id 全部 ≤ 389（…、380~387 雪层家族、388 潮涌核心、389 信标）', builtinMax <= 389, `${builtinMax}`);
     const enchTable = reg.byNameGet('enchanting_table');
     const anvil = reg.byNameGet('anvil');
     ok('附魔台末位追加在 id 378', enchTable.id === 378, `${enchTable.id}`);
@@ -111,9 +111,9 @@ describe('block-id-budget', () => {
       `${reg.byNameGet('ridge_stone').id}~${reg.byNameGet('skerry_coral').id}`,
     );
     ok(
-      'mod 预算：388~65535 共 65148 个 id（id 不再是天花板，图集 4096 tile 才是）',
-      65535 - 388 + 1 === 65148,
-      `${65535 - 388 + 1}`,
+      'mod 预算：390~65535 共 65146 个 id（id 不再是天花板，图集 4096 tile 才是）',
+      65535 - 390 + 1 === 65146,
+      `${65535 - 390 + 1}`,
     );
     ok(
       '内置 + 插件合并后无重复 id',
@@ -124,12 +124,12 @@ describe('block-id-budget', () => {
     );
 
     // ---- mod 方块自动分配器预算（命名空间注册，P0）----
-    // 分配器从 388 起、上限 65535：区块数据是 Uint16Array，超过 65535 会被静默截断，
-    // 因此 MAX_BLOCK_ID 是唯一的硬边界（内置段 1~387 已被历次内容更新占满，含雪层变体）。
+    // 分配器从 390 起、上限 65535：区块数据是 Uint16Array，超过 65535 会被静默截断，
+    // 因此 MAX_BLOCK_ID 是唯一的硬边界（内置 id 前沿已到 389：雪层变体 381~387、潮涌核心 388、信标 389）。
     const { MOD_BLOCK_ID_START, MOD_BLOCK_ID_CAPACITY, MAX_BLOCK_ID } = await import('../src/world/blocks');
-    ok('分配器起点为 388', MOD_BLOCK_ID_START === 388, `${MOD_BLOCK_ID_START}`);
+    ok('分配器起点为 390', MOD_BLOCK_ID_START === 390, `${MOD_BLOCK_ID_START}`);
     ok('分配器上限为 65535（16 位）', MAX_BLOCK_ID === 65535, `${MAX_BLOCK_ID}`);
-    ok('分配器槽位共 65148 个（388~65535）', MOD_BLOCK_ID_CAPACITY === 65535 - 388 + 1, `${MOD_BLOCK_ID_CAPACITY}`);
+    ok('分配器槽位共 65146 个（390~65535）', MOD_BLOCK_ID_CAPACITY === 65535 - 390 + 1, `${MOD_BLOCK_ID_CAPACITY}`);
 
     const modInput = (name) => ({
       name,
@@ -150,14 +150,14 @@ describe('block-id-budget', () => {
     registerSnowLayerVariants(modReg);
     const autoIds = [];
     for (let i = 0; i < MOD_BLOCK_ID_CAPACITY; i++) autoIds.push(modReg.register(modInput(`my_mod:b${i}`)).id);
-    ok('内置 + 雪层变体注册后 mod 分配从 388 开始', autoIds[0] === 388, `${autoIds[0]}`);
-    ok('65148 个 mod 方块占满 388~65535', autoIds[MOD_BLOCK_ID_CAPACITY - 1] === 65535, `${autoIds.at(-1)}`);
+    ok('内置 + 雪层变体 + 潮涌核心注册后 mod 分配从 390 开始', autoIds[0] === 390, `${autoIds[0]}`);
+    ok('65146 个 mod 方块占满 390~65535', autoIds[MOD_BLOCK_ID_CAPACITY - 1] === 65535, `${autoIds.at(-1)}`);
     ok(
-      'mod 分配 id 唯一且全部落在 388~65535',
-      new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 388 && id <= 65535),
+      'mod 分配 id 唯一且全部落在 390~65535',
+      new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 390 && id <= 65535),
       `${Math.min(...autoIds)}~${Math.max(...autoIds)}`,
-      'mod 分配 id 唯一且全部落在 388~65535',
-      new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 388 && id <= 65535),
+      'mod 分配 id 唯一且全部落在 390~65535',
+      new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 390 && id <= 65535),
     );
     ok(
       '槽位用尽后第 65149 个 mod 方块抛错（预算耗尽）',

@@ -134,6 +134,9 @@ export interface GameEvents {
   'enchanting:open': { x: number; y: number; z: number };
   /** 右键铁砧，请求打开修理 / 合并界面 */
   'anvil:open': { x: number; y: number; z: number };
+  // ---- P8-B：信标效果选择 ----
+  /** 右键信标，请求打开效果选择面板 */
+  'beacon:open': { x: number; y: number; z: number };
   'furnace:open': { x: number; y: number; z: number };
   /** 合成完成（配方 id / 产物材料 / 数量） */
   'crafting:crafted': { recipe: string; result: string; count: number };

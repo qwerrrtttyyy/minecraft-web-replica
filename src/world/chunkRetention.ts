@@ -33,6 +33,16 @@ export interface RetentionOptions {
 
 const compareKey = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/**
+ * 区块生成圆的覆盖判定（与 ChunkManager.spiral 完全一致）。
+ * 未生成列的脏标记不得按更大的方形 margin 滞留在 world.dirty：圆外方内的未生成列
+ * 不会被 spiral(R) 生成，脏标记也就永远无人消费（dirty 恒定不归零）。已生成驻留列
+ * 仍按方形 margin 补齐边界网格。
+ */
+export function inChunkGenRadius(dx: number, dz: number, radius: number): boolean {
+  return dx * dx + dz * dz <= radius * radius + 1;
+}
+
 /** 驻留策略三元组：总上限 / 缓冲外沿 / 最短驻留秒数 */
 export interface ResidencyPolicy {
   maxResident: number;

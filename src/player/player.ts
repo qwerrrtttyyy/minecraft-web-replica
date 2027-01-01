@@ -17,9 +17,12 @@ import type { EventService } from '../services/events';
 import type { ExtensionRegistry } from '../services/plugins/extensions';
 import { altitudeSprintAllowed, clampPlayerY } from '../world/altitude';
 import { type ArmorStandStore, parseArmorStandItem, raycastArmorStands } from '../world/armorStands';
+import { BEACON_MAX_LEVEL, type BeaconStore } from '../world/beacon';
 import { AIR, type BlockDefinition, type BlockRegistry, needsSupport } from '../world/blocks';
 import type { Botany } from '../world/botany';
+import type { BuffId, Buffs } from '../world/buffs';
 import { COMPOST_VALUES, COMPOSTER_ID, harvestOf as composterHarvest, nextId as composterNext } from '../world/compost';
+import { CONDUIT_RANGE, canPlaceConduitAt } from '../world/conduit';
 import { rollDrops } from '../world/drops';
 import { type FrameItem, type ItemFrameStore, parseFrameItem, raycastItemFrames } from '../world/itemFrames';
 import {
@@ -51,7 +54,7 @@ import { blockXp } from './experience';
 import { FISHING_ROD, FISHING_XP, Fishing } from './fishing';
 import { resolveJump, tickCoyote } from './jumpFeel';
 import { boxIntersectsBlock, moveBody, type PhysicsBody } from './physics';
-import { heldToolId, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
+import { heldToolId, MIN_MINE_TIME, notifyUsedTool, resolveAttack, resolveMining, resolveUseItem } from './playerHooks';
 import { arrowDamageAt, arrowSpeedAt, drawScale, settleBowShotDamage } from './rangedRules';
 import { isAxeId, isShieldId, SHIELD_ID, settleShieldBlockDamage } from './shieldRules';
 import { itemDef, MAX_HUNGER, type Stack, type SurvivalState, stackKey } from './survival';
@@ -140,6 +143,19 @@ export class Player implements System, PhysicsBody {
   private armorStandDist = 0;
   /** P6 盔甲架仓库（放置 / 换物 / 转向 / 射线拾取）；未注入时行为不变 */
   armorStands: ArmorStandStore | null = null;
+  /**
+   * P7-2 状态效果容器（潮涌核心等来源授予）；瞬态不入存档。
+   * 时钟用 world.time（逻辑秒），暂停 / 掉帧不影响时长。
+   */
+  buffs: Buffs | null = null;
+  /** P8-A 信标仓库（区块轮询发现 + 激活状态查询）；未注入时行为不变 */
+  beacons: BeaconStore | null = null;
+  /** 距上次扫描附近潮涌核心的剩余冷却（秒） */
+  private conduitScanCooldown = 0;
+  /** 潮涌核心冒泡粒子的累加器（秒，按帧累计真实经过时间） */
+  private conduitBubbleAcc = 0;
+  /** 最近一次扫描找到的潮涌核心（供扫描间隔之间持续冒气泡）；null = 附近无核心 */
+  private conduitNear: { x: number; y: number; z: number } | null = null;
   /**
    * P5-13 踩踏留痕渲染层（短时贴花环形池）；未注入时跳过视觉痕迹，
    * 雪声与雪雾粒子仍照常触发。
@@ -570,6 +586,8 @@ export class Player implements System, PhysicsBody {
 
     let speed = this.fly ? (this.sprinting ? 22 : 11) : this.sneaking ? 1.4 : this.sprinting ? 5.8 : 4.3;
     if (this.inWater && !this.fly) speed *= 0.55;
+    // P8-B 信标「迅捷 I」：全模式移动速度 +30%（飞行同样受益，与状态效果口径一致）
+    if (this.buffs?.has('speed')) speed *= 1.3;
     // 举盾移动减速（wiki 盾牌口径；由 COMBAT.blockMoveScale 控制）
     if (this.guard.isActive) speed *= COMBAT.blockMoveScale;
 
@@ -607,7 +625,7 @@ export class Player implements System, PhysicsBody {
         suspended: this.fly || this.inWater,
       });
       if (resolved.jump) {
-        this.vel.y = JUMP_VEL;
+        this.vel.y = this.jumpVelocity();
         this.onGround = false;
         this.coyote = resolved.coyote;
         input.consumeJumpBuffer();
@@ -649,7 +667,7 @@ export class Player implements System, PhysicsBody {
         !this.world.isSolidAt(px, py + 1, pz) &&
         !this.world.isSolidAt(px, py + 2, pz)
       ) {
-        this.vel.y = JUMP_VEL;
+        this.vel.y = this.jumpVelocity();
       }
     }
 
@@ -856,7 +874,13 @@ export class Player implements System, PhysicsBody {
       underwater: this.eyeInWater,
       inBubbleColumn: this.inBubbleColumn,
       altitude: this.pos.y,
+      hasBuff: (id: BuffId) => this.buffs?.has(id) ?? false,
     });
+
+    // P7-2 潮涌核心：水下扫描附近核心，续期 haste / waterBreathing
+    this.updateConduitBuffs(dt);
+    // P8-A 信标：周期扫描区块发现信标，续期范围内增益
+    this.updateBeaconBuffs(dt);
 
     this.updateCamera(dt, hSpeed);
 
@@ -940,7 +964,8 @@ export class Player implements System, PhysicsBody {
   private beginMining(def: BlockDefinition) {
     this.mineToolId = heldToolId(this.selectedStack());
     const r = resolveMining(this.extensions, def, this.mineToolId);
-    this.mineTime = r.time;
+    // P7-2 急迫（潮涌核心）：挖掘耗时减半；下限仍由 MIN_MINE_TIME 守住
+    this.mineTime = this.buffs?.has('haste') ? Math.max(MIN_MINE_TIME, r.time * 0.5) : r.time;
     this.mineHarvest = r.harvest;
   }
 
@@ -1151,6 +1176,8 @@ export class Player implements System, PhysicsBody {
     if (this.tryUseItemFrame()) return;
     // P6 盔甲架：准星已落在架上时，右键优先换物 / 转向（先于面板与放置）
     if (this.tryUseArmorStand()) return;
+    // P7-2 潮涌核心：手持时对水格放入（替代普通放置路径，必须泡在水里）
+    if (this.tryPlaceConduit()) return;
     // 堆肥桶优先：手持可堆肥物投放，或空手收取成熟肥料
     if (this.tryCompost()) return;
     // 喂食：手持繁殖食物对准可繁殖成体；喂错材料静默走原流程
@@ -1166,6 +1193,8 @@ export class Player implements System, PhysicsBody {
     // P5-3：附魔台 / 铁砧（手持物品也可开，优先于放置方块）
     if (this.tryEnchantingTable()) return;
     if (this.tryAnvil()) return;
+    // P8-B 信标：右键打开效果选择面板（创造 / 生存都可配置）
+    if (this.tryBeacon()) return;
     // 手持画右键墙面：挂画
     if (this.tryHangPainting()) return;
     // P6 手持展示框右键竖直墙面：挂框
@@ -1242,6 +1271,16 @@ export class Player implements System, PhysicsBody {
     if (!hit || !this.survival.isSurvival) return false;
     if (this.registry.get(hit.block).name !== 'anvil') return false;
     this.events.emit('anvil:open', { x: hit.x, y: hit.y, z: hit.z });
+    this.swing();
+    return true;
+  }
+
+  /** 右键信标 → 发出 beacon:open，由组装根装配效果选择面板（P8-B） */
+  private tryBeacon(): boolean {
+    const hit = this.target;
+    if (!hit) return false;
+    if (this.registry.get(hit.block).name !== 'beacon') return false;
+    this.events.emit('beacon:open', { x: hit.x, y: hit.y, z: hit.z });
     this.swing();
     return true;
   }
@@ -1774,6 +1813,124 @@ export class Player implements System, PhysicsBody {
     this.events.emit('armorStand:remove', { x, y, z });
   }
 
+  // ---------- P7-2 潮涌核心 ----------
+
+  /**
+   * 沿视线找 REACH 内第一格水（被实心方块挡住则返回 null）。
+   * 与钓鱼选点同构，但半径用近战交互距离。
+   */
+  private conduitWaterCell(): { x: number; y: number; z: number } | null {
+    this.eyePosition(this.tmpEye);
+    this.viewDirection(this.tmpDir);
+    for (let d = 0.5; d <= REACH; d += 0.25) {
+      const x = Math.floor(this.tmpEye.x + this.tmpDir.x * d);
+      const y = Math.floor(this.tmpEye.y + this.tmpDir.y * d);
+      const z = Math.floor(this.tmpEye.z + this.tmpDir.z * d);
+      const def = this.registry.get(this.world.getBlock(x, y, z));
+      if (def.liquid) return { x, y, z };
+      if (def.solid) return null;
+    }
+    return null;
+  }
+
+  /** 手持潮涌核心右键：把核心放进视线内的水体（需正下方实心）。必须泡在水里，不能当普通方块放。 */
+  private tryPlaceConduit(): boolean {
+    const stack = this.selectedStack();
+    if (!stack || stack.kind !== 'item' || stack.id !== 'conduit') return false;
+    const cell = this.conduitWaterCell();
+    if (!cell) return false;
+    if (!canPlaceConduitAt(this.world, this.registry, cell.x, cell.y, cell.z)) return false;
+    // 与通用放置路径同口径：不能把实心核心塞进玩家自身占据的水格（避免自嵌后靠脱困挤出）
+    if (boxIntersectsBlock(this.pos, this.width, this.height, cell.x, cell.y, cell.z)) return false;
+    const def = this.registry.byNameGet('conduit');
+    if (!def) return false;
+    if (this.survival.isSurvival && !this.survival.has(stack, 1)) return false;
+    if (this.survival.isSurvival && !this.survival.consume(stack, 1)) return false;
+    this.world.setBlock(cell.x, cell.y, cell.z, def.id);
+    this.events.emit('block:place', { x: cell.x, y: cell.y, z: cell.z, block: def.id });
+    this.sound.place(def.sound);
+    this.swing();
+    return true;
+  }
+
+  /**
+   * 潮涌核心增益与表现：
+   * - 气泡粒子按帧累计真实时间（每 0.4s 一簇），目标来自最近一次 0.5s 节流扫描；
+   * - 扫描在玩家周围 CONDUIT_RANGE 球内找最近核心，找到则续期 haste / waterBreathing。
+   * 仅在水下扫描 / 冒泡（增益服务水下活动）。
+   */
+  private updateConduitBuffs(dt: number): void {
+    if (!this.buffs) return;
+
+    // 气泡计时必须每帧推进：旧实现把累加放在 0.5s 扫描分支里且只加一帧 dt，
+    // 导致要十几秒才凑够 0.4s（表现为几乎不冒泡）。
+    if (this.conduitNear && (this.inWater || this.eyeInWater)) {
+      this.conduitBubbleAcc += dt;
+      if (this.conduitBubbleAcc >= 0.4) {
+        this.conduitBubbleAcc = 0;
+        const c = this.conduitNear;
+        this.particles.burst(c.x + 0.5, c.y + 0.9, c.z + 0.5, [0.62, 0.9, 0.86], 3, 0.18, 0.7);
+      }
+    } else {
+      this.conduitBubbleAcc = 0;
+    }
+
+    this.conduitScanCooldown -= dt;
+    if (this.conduitScanCooldown > 0) return;
+    this.conduitScanCooldown = 0.5;
+    if (!this.inWater && !this.eyeInWater) {
+      this.conduitNear = null;
+      return;
+    }
+
+    const px = Math.floor(this.pos.x);
+    const py = Math.floor(this.pos.y);
+    const pz = Math.floor(this.pos.z);
+    let best: { x: number; y: number; z: number } | null = null;
+    let bestD = CONDUIT_RANGE * CONDUIT_RANGE;
+    const R = CONDUIT_RANGE;
+    for (let dx = -R; dx <= R; dx++) {
+      for (let dy = -R; dy <= R; dy++) {
+        for (let dz = -R; dz <= R; dz++) {
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > bestD) continue;
+          const x = px + dx;
+          const y = py + dy;
+          const z = pz + dz;
+          if (this.registry.get(this.world.getBlock(x, y, z)).name !== 'conduit') continue;
+          best = { x, y, z };
+          bestD = d2;
+        }
+      }
+    }
+    this.conduitNear = best;
+    if (!best) return;
+    this.buffs.grant('haste', 2);
+    this.buffs.grant('waterBreathing', 2);
+  }
+
+  /** 起跳初速：P8-B 信标「跳跃提升 I」+25%（普通起跳与自动上台阶共用同一口径） */
+  private jumpVelocity(): number {
+    return this.buffs?.has('jumpBoost') ? JUMP_VEL * 1.25 : JUMP_VEL;
+  }
+
+  /**
+   * P8-A 信标增益：仓库内部节流轮询已加载区块发现信标；玩家位于某枚激活信标的
+   * 作用球内时按面板选择续期效果（默认急迫，四级追加生命恢复）。
+   * 与潮涌核心同口径：只续期不持久化，离开范围即自然过期。
+   */
+  private updateBeaconBuffs(dt: number): void {
+    if (!this.beacons) return;
+    this.beacons.update(dt);
+    if (!this.buffs) return;
+    const near = this.beacons.nearest(this.pos.x, this.pos.y + 1, this.pos.z);
+    if (!near) return;
+    const sel = this.beacons.selectionAt(near.x, near.y, near.z);
+    this.buffs.grant(sel.primary, 2);
+    // 第二效果仅在四级金字塔可选（未满级时 setSelection 已收敛为 null）
+    if (near.level >= BEACON_MAX_LEVEL && sel.secondary) this.buffs.grant(sel.secondary, 2);
+  }
+
   /** 空手右键蓄能植物：采集花蜜 / 额外作物，植物保留并消耗能量 */
   private harvestPlant(): boolean {
     const hit = this.target;
@@ -2062,6 +2219,8 @@ export class Player implements System, PhysicsBody {
         flying: this.fly,
       });
     if (crit) dmg *= COMBAT.critMultiplier;
+    // P8-B 信标「力量 I」：近战伤害 +30%（创造保持秒杀口径）
+    if (this.survival.isSurvival && this.buffs?.has('strength')) dmg *= 1.3;
     this.attackCooldown = this.survival.isSurvival ? attackTimeOf(toolId) : COMBAT.baseAttackTime;
     this.attackTimer = 0;
     target.entity.hurt(

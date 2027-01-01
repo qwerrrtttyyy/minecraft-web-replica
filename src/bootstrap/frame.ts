@@ -41,9 +41,15 @@ export function registerFrameSystems(deps: FrameDeps): void {
   const { registry } = worldParts;
   const { survival, smelting, cooking } = survivalParts;
   const { player, entities, drops, arrows, falling, tntList, aiService } = entityParts;
-
   // 本文件只负责表现接线：逻辑系统推进在 bootstrap/sim.ts（headless 共用）
-  const { flowerParticles, leafParticles, paintingRenderer, itemFrameRenderer, armorStandRenderer } = systemParts;
+  const {
+    flowerParticles,
+    leafParticles,
+    paintingRenderer,
+    itemFrameRenderer,
+    armorStandRenderer,
+    beaconBeamRenderer,
+  } = systemParts;
   const { furnacePanel, photo } = panels;
   const hud = session.hud;
   const { settings } = launch;
@@ -154,6 +160,15 @@ export function registerFrameSystems(deps: FrameDeps): void {
     update: (dt) => {
       // P6 盔甲架：revision 事件驱动，静止时只有一次整数比较
       armorStandRenderer.update(dt);
+    },
+  });
+  scheduler.add({
+    name: 'beaconBeams',
+    phase: 'simulate',
+    priority: 4,
+    update: (dt) => {
+      // P8-A 信标：revision 驱动重建 + 光柱呼吸透明度；无激活信标时近零开销
+      beaconBeamRenderer.update(dt);
     },
   });
   scheduler.add({
