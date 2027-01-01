@@ -107,7 +107,7 @@ npm run server -- --serve --port 8080 --tick-rate 30            # 服务模式�
 
 ## 测试与门禁
 
-全量核验由 `scripts/test-suites.mjs` 单一清单驱动，本地 `npm run verify` 与 CI 的 7 个阶段跑同一条链：
+全量核验由 `scripts/test-suites.mjs` 单一清单驱动，本地 `npm run verify` 与 CI 的 8 个阶段跑同一条链：
 
 ```bash
 npm run verify        # 全量核验（唯一验收入口）
