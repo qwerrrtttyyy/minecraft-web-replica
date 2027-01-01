@@ -73,6 +73,7 @@ copy_downloads=0
 show_qr=0
 port=8080            # HTTP 服务默认端口
 dev_port=5173        # Vite 开发服务器默认端口
+fast_build=0         # --fast：跳过类型检查，仅 vite build
 
 # --- 参数解析 -----------------------------------------------------------------
 usage() {
@@ -106,6 +107,7 @@ usage() {
   $0 --stop               # 停止后台服务
   $0 --copy-downloads     # 构建后复制产物到共享下载目录
   $0 --qr --serve         # 启动服务并显示访问二维码
+  $0 --fast               # 跳过类型检查，仅 vite build（更快）
 
 配合:
   scripts/termux-env.sh setup   # 首次准备 Termux 环境
@@ -128,6 +130,7 @@ while [ $# -gt 0 ]; do
     --wake-lock)  wake_lock=1 ;;
     --copy-downloads) copy_downloads=1 ;;
     --qr)         show_qr=1 ;;
+    --fast)       fast_build=1 ;;
     -h|--help)    usage; exit 0 ;;
     *)            err "未知选项: $1"; usage; exit 2 ;;
   esac
@@ -156,6 +159,15 @@ version_major() {
   printf '%s' "$v"
 }
 
+# 检测 tsgo 是否可用（Termux/Android 上 @typescript/native-preview 可能缺少平台二进制）
+tsgo_ok() {
+  cmd_exists npx || return 1
+  if (cd "$repo_root" && npx tsgo --version) >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
 require_node() {
   if ! cmd_exists node; then
     err "未找到 node，请先运行：scripts/termux-env.sh setup （或 pkg install -y nodejs）"
@@ -181,7 +193,7 @@ require_npm() {
 require_node_modules() {
   if [ ! -d "$node_modules" ]; then
     warn "node_modules 不存在，正在执行 npm ci..."
-    if (cd "$repo_root" && npm ci) >/dev/null 2>&1; then ok "npm ci 完成"
+    if (cd "$repo_root" && npm ci --prefer-offline --no-audit --no-fund) >/dev/null 2>&1; then ok "npm ci 完成"
     else err "npm ci 失败，请手动：cd $repo_root && npm ci"; exit 1; fi
   else ok "node_modules 已就绪"; fi
 }
@@ -260,39 +272,86 @@ do_build() {
     return 0
   fi
 
-  if [ -e "$dist_target" ]; then
-    ok "构建产物已存在: $dist_target"
-    return 0
+  # --- 缓存命中判断：产物比全部源码都新，则跳过构建 -------------------------
+  local dist_marker="$dist_target"
+  if [ "$build_web" -eq 1 ]; then
+    dist_marker="$dist_web/index.html"
+  fi
+  if [ -e "$dist_marker" ]; then
+    local src_newer
+    src_newer=$(find "$repo_root/src" "$repo_root/vite.config.ts" "$repo_root/package.json" -newer "$dist_marker" 2>/dev/null | head -n1)
+    if [ -z "$src_newer" ]; then
+      ok "构建产物已是最新，跳过构建: $dist_target"
+      return 0
+    fi
   fi
 
-  info "未发现产物 $dist_target，正在执行 npm run $build_cmd（类型检查 + Vite 打包，可能较长）..."
   mkdir -p "$log_dir"
+
+  if [ "$fast_build" -eq 1 ]; then
+    info "快速模式（--fast）：跳过类型检查，仅执行 Vite 打包..."
+    if (cd "$repo_root" && npx vite build) >"$log_dir/mcwr-vite-fast.log" 2>&1; then
+      ok "构建完成: $dist_target"
+      local size
+      size=$(ls -l "$dist_html" 2>/dev/null | awk '{print $5}')
+      [ -n "$size" ] && info "单文件产物体积：${size} 字节"
+      return 0
+    else
+      err "Vite 打包失败，详情见 $log_dir/mcwr-vite-fast.log"
+      exit 1
+    fi
+  fi
+
+  info "正在执行 npm run $build_cmd（类型检查 + Vite 打包，可能较长）..."
   if (cd "$repo_root" && npm run "$build_cmd") >"$log_dir/mcwr-build.log" 2>&1; then
     ok "构建完成: $dist_target"
     local size
     size=$(ls -l "$dist_html" 2>/dev/null | awk '{print $5}')
     [ -n "$size" ] && info "单文件产物体积：${size} 字节"
-  else
-    err "构建失败，详情见 /tmp/mcwr-build.log"
-    # 自动诊断：运行 typecheck / lint 定位问题
-    info "开始自动诊断构建失败原因..."
-    echo "--- typecheck ---"
-    if (cd "$repo_root" && npm run typecheck) >"$log_dir/mcwr-typecheck.log" 2>&1; then
-      ok "typecheck 通过，问题可能在 Vite 打包阶段"
-    else
-      err "typecheck 失败，详情见 $log_dir/mcwr-typecheck.log（尾部）："
-      tail -n 20 "$log_dir/mcwr-typecheck.log" 2>/dev/null
-    fi
-    echo
-    echo "--- lint ---"
-    if (cd "$repo_root" && npm run lint) >"$log_dir/mcwr-lint.log" 2>&1; then
-      ok "lint 通过"
-    else
-      err "lint 失败，详情见 $log_dir/mcwr-lint.log（尾部）："
-      tail -n 20 "$log_dir/mcwr-lint.log" 2>/dev/null
-    fi
-    exit 1
+    return 0
   fi
+
+  # 构建失败：先尝试 tsgo 回退（Termux/Android 上 @typescript/native-preview 可能缺少平台二进制）
+  if ! tsgo_ok 2>/dev/null; then
+    warn "检测到 tsgo 不可用（当前平台缺少 @typescript/native-preview 二进制），"
+    info "尝试回退到 npx tsc --noEmit（项目 devDependencies 中有 typescript）..."
+    if (cd "$repo_root" && npx tsc --noEmit -p tsconfig.json) >"$log_dir/mcwr-tsc.log" 2>&1; then
+      ok "tsc 类型检查通过，继续 Vite 打包..."
+      if (cd "$repo_root" && npx vite build) >"$log_dir/mcwr-vite.log" 2>&1; then
+        ok "构建完成: $dist_target"
+        local size2
+        size2=$(ls -l "$dist_html" 2>/dev/null | awk '{print $5}')
+        [ -n "$size2" ] && info "单文件产物体积：${size2} 字节"
+        return 0
+      else
+        err "Vite 打包失败，详情见 $log_dir/mcwr-vite.log"
+        exit 1
+      fi
+    else
+      err "tsc 类型检查也失败，详情见 $log_dir/mcwr-tsc.log（尾部）："
+      tail -n 20 "$log_dir/mcwr-tsc.log" 2>/dev/null
+    fi
+  fi
+
+  err "构建失败，详情见 $log_dir/mcwr-build.log"
+  # 自动诊断：运行 typecheck / lint 定位问题
+  info "开始自动诊断构建失败原因..."
+  echo "--- typecheck ---"
+  if (cd "$repo_root" && npm run typecheck) >"$log_dir/mcwr-typecheck.log" 2>&1; then
+    ok "typecheck 通过，问题可能在 Vite 打包阶段"
+  else
+    err "typecheck 失败，详情见 $log_dir/mcwr-typecheck.log（尾部）："
+    tail -n 20 "$log_dir/mcwr-typecheck.log" 2>/dev/null
+  fi
+  echo
+  echo "--- lint ---"
+  if (cd "$repo_root" && npm run lint) >"$log_dir/mcwr-lint.log" 2>&1; then
+    ok "lint 通过"
+  else
+    err "lint 失败，详情见 $log_dir/mcwr-lint.log（尾部）："
+    tail -n 20 "$log_dir/mcwr-lint.log" 2>/dev/null
+  fi
+  exit 1
 }
 
 # --- 发布到共享下载目录 -------------------------------------------------------

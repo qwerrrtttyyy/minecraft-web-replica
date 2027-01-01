@@ -129,7 +129,7 @@ require_npm() {
 require_node_modules() {
   if [ ! -d "$node_modules" ]; then
     warn "node_modules 不存在，正在执行 npm ci..."
-    if (cd "$repo_root" && npm ci) >/dev/null 2>&1; then ok "npm ci 完成"
+    if (cd "$repo_root" && npm ci --prefer-offline --no-audit --no-fund) >/dev/null 2>&1; then ok "npm ci 完成"
     else err "npm ci 失败，请手动：cd $repo_root && npm ci"; exit 1; fi
   else ok "node_modules 已就绪"; fi
 }
@@ -480,7 +480,7 @@ cmd_setup() {
   fi
   if npm_ci_needed; then
     info "正在执行 npm ci（首次可能较长）..."
-    if (cd "$repo_root" && npm ci) >/dev/null 2>&1; then ok "npm ci 完成"
+    if (cd "$repo_root" && npm ci --prefer-offline --no-audit --no-fund) >/dev/null 2>&1; then ok "npm ci 完成"
     else err "npm ci 失败"; info "手动：cd $repo_root && npm ci"; exit 1; fi
   else ok "node_modules 已是最新，跳过 npm ci"; fi
   echo
@@ -587,7 +587,7 @@ cmd_reset() {
   ok "构建产物已清理"
   echo
   echo "正在执行 npm ci ..."
-  if (cd "$repo_root" && npm ci) >/dev/null 2>&1; then ok "npm ci 完成"
+  if (cd "$repo_root" && npm ci --prefer-offline --no-audit --no-fund) >/dev/null 2>&1; then ok "npm ci 完成"
   else err "npm ci 失败"; info "手动：cd $repo_root && npm ci"; exit 1; fi
   echo
   echo "正在执行 npm run build ..."
@@ -620,6 +620,15 @@ run_diagnose_build_failure() {
 }
 
 cmd_build() {
+  local fast=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --fast) fast=1 ;;
+      *) err "未知选项: $1"; exit 2 ;;
+    esac
+    shift
+  done
+
   echo "============================================================="
   echo " Minecraft-Web-Replica · 构建 (npm run build)"
   echo "============================================================="
@@ -629,6 +638,36 @@ cmd_build() {
   require_node_modules
   mkdir -p "$log_dir"
   echo
+
+  # --- 缓存命中判断：产物比全部源码都新，则跳过构建 -------------------------
+  if [ -f "$dist_html" ]; then
+    local src_newer
+    src_newer=$(find "$repo_root/src" "$repo_root/vite.config.ts" "$repo_root/package.json" -newer "$dist_html" 2>/dev/null | head -n1)
+    if [ -z "$src_newer" ]; then
+      ok "构建产物已是最新，跳过构建: dist/index.html"
+      local size
+      size=$(ls -l "$dist_html" 2>/dev/null | awk '{print $5}')
+      info "产物体积：${size:-?} 字节"
+      echo "============================================================="
+      return 0
+    fi
+  fi
+
+  if [ "$fast" -eq 1 ]; then
+    info "快速模式（--fast）：跳过类型检查，仅执行 Vite 打包..."
+    if (cd "$repo_root" && npx vite build) >"$log_dir/mcwr-vite-fast.log" 2>&1; then
+      ok "构建完成: dist/index.html"
+      local size
+      size=$(ls -l "$dist_html" 2>/dev/null | awk '{print $5}')
+      info "产物体积：${size:-?} 字节"
+      echo "============================================================="
+      return 0
+    else
+      err "Vite 打包失败，详情见 $log_dir/mcwr-vite-fast.log"
+      exit 1
+    fi
+  fi
+
   info "正在执行 npm run build（类型检查 + Vite 打包，可能较长）..."
   if (cd "$repo_root" && npm run build) >"$log_dir/mcwr-build.log" 2>&1; then
     ok "构建完成: dist/index.html"
@@ -676,12 +715,25 @@ cmd_build_web() {
   require_node
   require_npm
   require_node_modules
+  mkdir -p "$log_dir"
   echo
+
+  # --- 缓存命中判断 -----------------------------------------------------------
+  if [ -d "$dist_web" ] && [ -f "$dist_web/index.html" ]; then
+    local src_newer
+    src_newer=$(find "$repo_root/src" "$repo_root/vite.config.ts" "$repo_root/package.json" -newer "$dist_web/index.html" 2>/dev/null | head -n1)
+    if [ -z "$src_newer" ]; then
+      ok "多文件产物已是最新，跳过构建: dist-web/"
+      echo "============================================================="
+      return 0
+    fi
+  fi
+
   info "正在执行 npm run build:web（产物：dist-web/，适合 GitHub Pages）..."
   if (cd "$repo_root" && npm run build:web) >"$log_dir/mcwr-build-web.log" 2>&1; then
     ok "构建完成: dist-web/"
   else
-    err "构建失败，详情见 /tmp/mcwr-build-web.log"
+    err "构建失败，详情见 $log_dir/mcwr-build-web.log"
     exit 1
   fi
   echo "============================================================="
@@ -824,7 +876,7 @@ main() {
     pkg-install) cmd_pkg_install "$@" ;;
     clean)     cmd_clean ;;
     reset)     cmd_reset ;;
-    build)     cmd_build ;;
+    build)     cmd_build "$@" ;;
     build-web) cmd_build_web ;;
     verify)    cmd_verify ;;
     dev)       cmd_dev "$@" ;;
@@ -846,7 +898,7 @@ usage() {
   env        输出可被 shell source 的环境变量
   info       打印详细运行时与设备信息
   pkg-install 批量安装 termux 软件包（参数为包名列表）
-  build      执行 npm run build；失败时自动运行 typecheck/lint 诊断
+  build      执行 npm run build；失败时自动运行 typecheck/lint 诊断（--fast 跳过类型检查，仅 vite build）
   build-web  执行 npm run build:web（多文件 dist-web/，适合 GitHub Pages）
   verify     运行 npm run verify:node（适合无 GPU 的 Termux 环境）
   dev        启动 npm run dev 开发服务器，并打开浏览器（--port N）
