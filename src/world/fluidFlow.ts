@@ -2,7 +2,7 @@ import { type BlockId, CHUNK_SIZE, WORLD_HEIGHT } from '../core/types';
 import { type BlockDefinition, type BlockRegistry, FLOW_MAX_LEVEL, FLOW_WATER_BASE_ID, flowWaterId } from './blocks';
 
 /**
- * 生存模式更新（v1.6.12）：确定性有界水流体系与铁桶取水/倒水纯逻辑。
+ * 生存模式更新（v1.6.14）：确定性有界水流体系与铁桶取水/倒水纯逻辑。
  *
  * 模型（「拉式」目标态 + 邻域唤醒）：
  * - 每个水格自身是稳定的（水源永不自行干涸）；其余格只根据「上方是否有液体 + 下方是否悬空 +

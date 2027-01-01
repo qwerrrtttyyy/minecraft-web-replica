@@ -452,6 +452,12 @@ export const SUITES = [
     cmd: 'npm run test:decor-entities',
     label: '装饰实体（画 / 展示框 / 盔甲架）运行时冒烟',
   },
+  {
+    id: 'fluid-buckets',
+    group: 'browser',
+    cmd: 'npm run test:fluid-buckets',
+    label: '生存模式更新：铁桶三件套与分级水流运行时冒烟',
+  },
 ];
 
 /** profile = 分组子集；`--group` 可覆盖。 */

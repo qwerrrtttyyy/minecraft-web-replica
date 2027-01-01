@@ -43,7 +43,7 @@ export interface MeshBlockDef {
 }
 
 /**
- * 液面相对格底的高度（v1.6.12）：水源恒为 1 - 0.12 = 0.88（与既有视觉完全一致），
+ * 液面相对格底的高度（v1.6.14）：水源恒为 1 - 0.12 = 0.88（与既有视觉完全一致），
  * 流水 L∈1..7 按 `0.88 * (8 - L) / 8` 递减（L1=0.77 … L7=0.11，最低仍高于格底 0.11）。
  */
 export function waterSurfaceY(def: MeshBlockDef): number {

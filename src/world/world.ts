@@ -245,7 +245,7 @@ export class World {
    */
   editHook?: ((k: string, id: BlockId, source: EditSource) => void) | undefined;
   /**
-   * 本机单格/批量方块变更回调（v1.6.12 流体邻域唤醒用）：与 `editHook` 同条件触发，
+   * 本机单格/批量方块变更回调（v1.6.14 流体邻域唤醒用）：与 `editHook` 同条件触发，
    * `applyRemoteEdit` 与 `loadEdits` 不触发，避免联机回放引发二次模拟。只传递数值坐标，调用方自行轻量入队。
    */
   blockChangedHook?: ((x: number, y: number, z: number, oldId: BlockId, newId: BlockId) => void) | undefined;

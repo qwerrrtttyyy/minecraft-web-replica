@@ -194,10 +194,23 @@ describe('桶物品转换与奶桶饮用', () => {
     events.on('hotbar:select', (p) => selectedEvents.push(p as { index: number }));
 
     const hotbar: { slots: ({ kind: 'item'; id: string } | null)[]; index: number } = {
-      slots: [{ kind: 'item', id: 'iron_pickaxe' }, null, { kind: 'item', id: 'bucket' }, null, null],
+      slots: [{ kind: 'item', id: 'iron_pickaxe' }, null, null, null, null],
       index: 2,
     };
+    // 模拟 hudFeedback 的 inventory:change 快捷栏同步（单 id 单标记模型）
+    events.on('inventory:change', (p) => {
+      const { key, count } = p as { key: string; count: number };
+      if (!key.startsWith('i:')) return;
+      const id = key.slice(2);
+      if (count <= 0) {
+        hotbar.slots = hotbar.slots.map((s) => (s && s.id === id ? null : s));
+      } else if (!hotbar.slots.some((s) => s && s.id === id)) {
+        const e = hotbar.slots.indexOf(null);
+        if (e >= 0) hotbar.slots[e] = { kind: 'item', id };
+      }
+    });
     survival.addItem('bucket', 1);
+    hotbar.slots[2] = { kind: 'item', id: 'bucket' };
     expect(survival.countKey(itemKey('bucket'))).toBe(1);
 
     expect(convertHeldBucket(survival, hotbar, events, 'bucket', 'water_bucket')).toBe(true);
@@ -215,12 +228,19 @@ describe('桶物品转换与奶桶饮用', () => {
     expect(hotbar.slots[2]).toEqual({ kind: 'item', id: 'bucket' });
     expect(hotbar.slots.filter((s) => s?.id === 'milk_bucket').length).toBe(0);
 
-    // 原桶还有剩余叠放时保留原槽桶，新生成物不占满当前格
-    survival.addItem('bucket', 1);
+    // 原桶背包仍有剩余时：手持槽原地变新桶，背包剩余的原桶在别的空槽恰好保留一个标记（全程无同 id 重复槽）
+    survival.addItem('bucket', 3);
     hotbar.slots[2] = { kind: 'item', id: 'bucket' };
+    const beforeRemaining = survival.countKey(itemKey('bucket'));
     convertHeldBucket(survival, hotbar, events, 'bucket', 'water_bucket');
-    expect(survival.countKey(itemKey('bucket'))).toBe(1);
+    expect(survival.countKey(itemKey('bucket'))).toBe(beforeRemaining - 1);
+    expect(survival.countKey(itemKey('bucket'))).toBeGreaterThan(0);
+    expect(hotbar.slots[2]?.id).toBe('water_bucket');
     expect(hotbar.slots.filter((s) => s?.id === 'water_bucket').length).toBe(1);
+    expect(hotbar.slots.filter((s) => s?.id === 'bucket').length).toBe(1);
+    // 每个槽 id 在快捷栏内均至多出现一次（HUD 不变量）
+    const idsInBar = hotbar.slots.filter(Boolean).map((s) => s!.id);
+    expect(new Set(idsInBar).size).toBe(idsInBar.length);
   });
 
   it('创造模式转换不改动背包仍返回成功；背包不足时不发货', () => {

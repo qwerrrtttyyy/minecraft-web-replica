@@ -34,7 +34,7 @@
 物理碰撞、实体 AI、触控适配、存档与扩展 API。构建产物是**单个自包含 HTML**，
 离线、无外部资源、`file://` 双击即可运行；所有纹理均为代码逐像素绘制，不含任何原版资源。
 
-> 当前正式版：v1 ｜ 当前非正式版：1.6.11（双轨版本号，规则见 [版本轨道](#版本轨道)）
+> 当前正式版：v1 ｜ 当前非正式版：1.6.14（双轨版本号，规则见 [版本轨道](#版本轨道)）
 
 ## 当前能力速览
 
@@ -124,7 +124,7 @@ npm run verify:list   # 打印当前清单（唯一权威顺序）
 | `npm run verify`              | 100+ 测试组全量（`test:terrain-system` / `test:ocean` / `test:wasteland` / `test:desert` / `test:desert-perf` / `test:farmers-delight` / `test:painting` / `test:profession` / `test:wind` / `test:bee` / `test:planet-update` / `test:karst-update` 等） |
 
 玩法与内容专项回归（均在 `npm run verify` 链中，详情见 [docs/TESTING.md](docs/TESTING.md)）：
-`test:wind` / `test:bee` / `test:ocean` / `test:tide` / `test:current` / `test:islands` /
+`test:fluid-buckets`（铁桶三件套与分级水流浏览器冒烟） / `test:wind` / `test:bee` / `test:ocean` / `test:tide` / `test:current` / `test:islands` /
 `test:wasteland` / `test:desert` / `test:desert-perf` / `test:farmers-delight` /
 `test:painting` / `test:profession` / `test:experience` / `test:enchanting` / `test:chest` /
 `test:structure-loot` / `test:fishing` / `test:atmosphere`（天空 / 雾 / 光比纯模型）/

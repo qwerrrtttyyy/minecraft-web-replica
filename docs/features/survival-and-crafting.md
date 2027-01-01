@@ -94,6 +94,42 @@
 - 战利品：鳕鱼 / 鲑鱼 / 皮革 / 木棍 / 铁锭 / 钻石；成功钓鱼 +2 经验。
   事件 `fishing:cast` / `fishing:bite` / `fishing:catch` 与咬钩 / 上钩 toast。
 
+### 铁桶三件套与分级水流（v1.6.14 生存模式更新）
+
+- **合成与物品**：铁桶 `bucket` 由 3 个铁锭在 3×3 工作台摆 V 形（`['I I', ' I ']`）合成 1 个。三种物品
+  （铁桶 / 水桶 `water_bucket` / 奶桶 `milk_bucket`）均不设 `food` 字段，不走普通进食的「满饥饿拒吃」分支；
+  贴图 `bucket` / `water_bucket` / `milk_bucket` 为程序化绘制并末位追加到图集（图集 tile 基线 512→515，
+  含插件合计 548→551），不引入外部图片资产。
+- **取水与倒水**（`src/player/buckets.ts` + `player.ts` 的 `tryBucketUse`，接在方块面板 / 床 / 展示框 / 盔甲架交互之后）：
+  - 铁桶使用专用 DDA（`raycastWaterSource`）：穿过空气、花草与流水，遇实心块阻挡即停，只在 6 格 `REACH` 内命中水源格；
+    流动水（`fluidLevel > 0`）不可取。舀普通水源后该格变为空气、铁桶原地变水桶（创造模式不消耗物品）。
+  - **无限水源**：被取格水平四邻中 ≥2 格为水源，且正下方为非液体实心支撑或水源时，判定为无限水源——
+    铁桶照样装满变水桶，但原地水源**不消失**（`scoopWaterBlock` 返回 `infiniteRefill: true`）。无限回填只在玩家桶取水时判定，
+    水流模拟自身绝不自动增殖水源。2×2 与一字四格等经典摆法天然满足条件。
+  - 水桶对实心命中面法线外侧格倒水：要求该格已加载、高度在 `[2, WORLD_HEIGHT-1]`、且为空气或火（`canPourWaterAt`），
+    写入水源方块后铁桶回到原槽；创造模式保留水桶。
+  - 桶转换（`convertHeldBucket`）遵循 `hudFeedback` 的单 id 单标记模型：手持这一只原地变为新桶，绝不制造同 id 重复槽位。
+- **挤奶与喝奶**：
+  - 铁桶对准星锁定的成年活牛（`type.id === 'cow'` 且非幼崽、非死亡）右键挤奶得奶桶；每头牛有 30 秒游戏时间冷却
+    （`milkCooldownUntil` 记 `world.time`，冷却中拿空桶再挤会被拦截且不重复产奶）。
+  - 奶桶满饥饿也可饮用：`SurvivalState.drinkMilk()` 回复生命 2（`MILK_HEAL`），暖度低于 60 时暖身 +12（`MILK_WARMTH_GAIN`）
+    且封顶 60（`MILK_WARMTH_CAP`，原本高于 60 不会降温），发 `survival:eat` 事件；喝完铁桶回到原手持槽位。创造/死亡态不结算。
+- **分级水流模拟（`src/world/fluidFlow.ts` 的 `FluidFlowSystem`）**：
+  - 水源保持原 `water` id（`fluidLevel` 缺省 0）；流水为末位追加的 `water_flow_1..7`（方块 id `388..394`，`fluidLevel = 1..7`，`hidden: true`）。
+    `MOD_BLOCK_ID_START` 顺延到 `395`；内置方块 + 薄雪变体共 358 种、最大 id 394。
+  - 分级液面（`waterSurfaceY`）：水源顶面仍 0.88 逐位不变，流水 L 顶面为 `0.88 × (8-L)/8`；相邻两格液面有落差时补一条阶梯竖面。
+    流水为非普通立方体，greedy=true 时也走逐面路径不合并。
+  - 模拟规则（每 0.2s 一拍，单拍预算 160 格，主队列上限 16384，单帧最多 4 拍）：拉式目标态——非水源格按「上方液体下落成 L1 /
+    下方无实心非液体支撑不落水平扩散 / 水平四邻最小有效等级 +1」求目标；水平扩散必须坐落在非液体实心支撑面上，因此瀑布
+    不会在空中长出楼梯支毛。无变化即不写方块，有限步内收敛到唯一不动点，清空队列即终止。
+  - 变更唤醒与主从权威：本机 `world.setBlock` 触发 `blockChangedHook`（仅 `notify=true` 路径）自动把邻域入队；
+    `applyRemoteEdit` 远端回放不触发，避免联机回环。模拟只在 `mode === 'playing'` 且 `simulateWorldSystems` 开启时推进，
+    暂停 / 访客清空队列；未加载区块不读不写，保证卸载边界不误排空。读档后由 `seedLoadedChunks` 轮询扫描已生成区块恢复水体入队。
+  - 顺流推力：`sampleWaterCurrent` 按相邻格满度差给水中非飞行玩家叠加水平目标速度（上限 `FLUID_CURRENT_MAX_DRIFT = 1.9`），
+    静水源推力为 0；实心墙方向不计推力。玩家在本期仍使用既有 `keep_xp` 死亡经验规则，未改经验掉落。
+- **测试**：单测 `test/buckets.test.ts` / `test/fluid-flow.test.ts` / `test/fluid-mesh-world.test.ts`；浏览器冒烟
+  `npm run test:fluid-buckets`（清单 id `fluid-buckets`，已挂入 browser 组，`verify` 浏览器组统一在 Xvfb 下执行）。
+
 ### 合成系统
 
 生存模式新增可用的工作台界面。两个入口：**暂停菜单里的「工作台」按钮**，或**空手右键已放置的工作台方块**。
@@ -119,3 +155,4 @@
 | 平滑砂岩 | 1 砂岩入熔炉烧炼                   | 1 平滑砂岩 |
 | 箭       | 燧石 + 木棍 + 羽毛（无序，2×2）    | 4 箭       |
 | 弓       | 3 线 + 2 木棍（3×3 工作台）        | 1 弓       |
+| 铁桶     | 3 铁锭 V 形（`I I` / ` I `，3×3）  | 1 铁桶     |

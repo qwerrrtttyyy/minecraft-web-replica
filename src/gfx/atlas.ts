@@ -7359,7 +7359,7 @@ export class TextureAtlas {
       shadeEdges(p, 0.94);
     });
 
-    // 铁桶三件套（生存模式更新 v1.6.12）：只末位追加，绝不改动既有 tile 顺序。
+    // 铁桶三件套（生存模式更新 v1.6.14）：只末位追加，绝不改动既有 tile 顺序。
     // 统一 16×16 梯形铁桶身 + 提手 + 顶口液色（空桶深铁内腔 / 水桶蓝 / 奶桶乳白），手持复用物品平面渲染。
     const paintBucketIcon = (p: Px, rng: () => number, fill: 'empty' | 'water' | 'milk') => {
       p.clear();

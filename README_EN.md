@@ -36,7 +36,7 @@ A lightweight, cleanly-architected Minecraft foundation replica for the web. Run
 streaming, mesh generation with ambient occlusion, procedural pixel textures, day/night sky,
 physics & collision, entity AI, touch support, save system and an extension API.
 
-> Current release: **v1** ｜ Current pre-release: **1.6.11**
+> Current release: **v1** ｜ Current pre-release: **1.6.14**
 > (dual-track versioning — see § Versioning).
 
 > Unofficial learning project, not affiliated with Mojang / Microsoft. Every texture is drawn

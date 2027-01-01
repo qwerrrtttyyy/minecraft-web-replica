@@ -15,7 +15,7 @@ import { levelProgressOf, MAX_LEVEL, totalXpForLevel, xpToNextLevel } from './ex
  */
 
 export const MAX_HEALTH = 20;
-/** 生存模式更新（v1.6.12）：奶桶饮用数值（不走饥饿 food 分支，满饥饿也可喝） */
+/** 生存模式更新（v1.6.14）：奶桶饮用数值（不走饥饿 food 分支，满饥饿也可喝） */
 export const MILK_HEAL = 2;
 export const MILK_WARMTH_GAIN = 12;
 export const MILK_WARMTH_CAP = 60;
@@ -87,7 +87,7 @@ export const ITEMS: Record<string, ItemDefinition> = {
   bow: { name: 'bow', label: '弓', tile: 'bow', food: NEW_ITEMS.bow.food },
   /** 基础体验还原工程 第二轮：钓鱼竿（右键对水面抛竿，咬钩窗口收竿得鱼） */
   fishing_rod: { name: 'fishing_rod', label: '钓鱼竿', tile: 'fishing_rod' },
-  // ---- 生存模式更新（v1.6.12）铁桶三件套：均不设 food 字段，避免走普通 eat() 满饥饿拒吃分支 ----
+  // ---- 生存模式更新（v1.6.14）铁桶三件套：均不设 food 字段，避免走普通 eat() 满饥饿拒吃分支 ----
   bucket: { name: 'bucket', label: '铁桶', tile: 'bucket', bucket: 'empty' },
   water_bucket: { name: 'water_bucket', label: '水桶', tile: 'water_bucket', bucket: 'water' },
   milk_bucket: { name: 'milk_bucket', label: '奶桶', tile: 'milk_bucket', bucket: 'milk' },
@@ -601,7 +601,7 @@ export class SurvivalState {
   }
 
   /**
-   * 饮用奶桶（v1.6.12）：不受饥饿值上限限制，回复生命 MILK_HEAL 并温和暖身（不超过 MILK_WARMTH_CAP），
+   * 饮用奶桶（v1.6.14）：不受饥饿值上限限制，回复生命 MILK_HEAL 并温和暖身（不超过 MILK_WARMTH_CAP），
    * 发出 survival:eat 事件；铁桶返还由调用方（convertHeldBucket）处理。
    */
   drinkMilk(): boolean {

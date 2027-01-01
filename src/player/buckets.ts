@@ -98,26 +98,27 @@ export function convertHeldBucket(
 
   const idx = hotbar.index;
   const toStack: Stack = { kind: 'item', id: toId };
-  if (survival.countKey(itemKey(fromId)) <= 0) {
-    // 原桶已用尽：统一把新物品放回当前选中槽，清掉 addItem 监听可能自动塞入的其他同物槽
-    for (let i = 0; i < hotbar.slots.length; i++) {
-      const s = hotbar.slots[i];
-      if (s && s.kind === 'item' && s.id === toId) hotbar.slots[i] = null;
-    }
-    hotbar.slots[idx] = toStack;
+  // 手持的这一只桶原地变为结果桶；遵循 hudFeedback「同一物品 id 在快捷栏至多一个标记槽」约束去重。
+  // 若原桶在背包里还有叠放剩余，在空闲槽补回唯一一个原桶标记，避免吞掉背包里已有物品的快捷栏入口。
+  for (let i = 0; i < hotbar.slots.length; i++) {
+    const s = hotbar.slots[i];
+    if (i === idx || (s && s.kind === 'item' && s.id === toId)) hotbar.slots[i] = null;
+  }
+  hotbar.slots[idx] = toStack;
+
+  const remainFrom = survival.countKey(itemKey(fromId));
+  const fromSlots: number[] = [];
+  for (let i = 0; i < hotbar.slots.length; i++) {
+    const s = hotbar.slots[i];
+    if (s && s.kind === 'item' && s.id === fromId) fromSlots.push(i);
+  }
+  if (remainFrom <= 0) {
+    for (const i of fromSlots) hotbar.slots[i] = null;
   } else {
-    // 原桶还有叠放剩余：当前槽保留原桶，新物品只保留一份并放进首个空槽
-    let placed = false;
-    for (let i = 0; i < hotbar.slots.length; i++) {
-      const s = hotbar.slots[i];
-      if (s && s.kind === 'item' && s.id === toId) {
-        if (!placed) placed = true;
-        else hotbar.slots[i] = null;
-      }
-    }
-    if (!placed) {
+    for (let k = 1; k < fromSlots.length; k++) hotbar.slots[fromSlots[k]] = null;
+    if (fromSlots.length === 0) {
       const empty = hotbar.slots.indexOf(null);
-      if (empty >= 0) hotbar.slots[empty] = toStack;
+      if (empty >= 0) hotbar.slots[empty] = { kind: 'item', id: fromId };
     }
   }
   events.emit('hotbar:select', { index: idx, block: 0 as BlockId });
