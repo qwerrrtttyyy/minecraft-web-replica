@@ -26,6 +26,34 @@ export const FLUID_MAX_TICKS_PER_UPDATE = 4;
 export const FLUID_SEED_CHUNKS_PER_TICK = 6;
 /** 流水对玩家的最大水平漂流速度（格/秒），静水源四邻等高时推力为 0 */
 export const FLUID_CURRENT_MAX_DRIFT = 1.9;
+/**
+ * 生物被水流推动的速度增量上限（m/s）：AI 目标速度上叠加顺流漂移。
+ * 静水源满度差为 0、实心墙方向不计推力，因此静水与墙角自然不推；飞行生物不参与。
+ */
+export const FLUID_ENTITY_DRIFT_MAX = 1.2;
+/**
+ * 掉落物在水中顺流漂移的目标速度上限（m/s）：水平速度向 sampleWaterCurrent 方向 × 该上限收敛。
+ * 与水中阻尼配合得到平滑有界的下游漂移；静水满度差为 0 自然停在原地。
+ */
+export const DROP_DRIFT_TARGET = 0.9;
+/** 掉落物顺流目标速度的收敛速率（1/s）：与水中阻尼共同决定漂移建立时间 */
+export const DROP_DRIFT_RATE = 12;
+
+/**
+ * 实体（生物 / 掉落物）所在格的顺流漂移向量：取 sampleWaterCurrent 方向乘各自上限。
+ * 供 Mob.update 与 DropManager 共用同一口径，保证玩家、生物、掉落物看到同一条「水流」。
+ */
+export function sampleEntityDrift(
+  registry: BlockRegistry,
+  getBlock: (x: number, y: number, z: number) => BlockId,
+  x: number,
+  y: number,
+  z: number,
+  max: number,
+): { x: number; z: number } {
+  const cur = sampleWaterCurrent(registry, getBlock, x, y, z);
+  return { x: cur.x * max, z: cur.z * max };
+}
 
 /** 液面「满度」标尺：水源 8、water_flow_L = 8 - L（7..1）、非液体 0。 */
 export function waterFullness(def: Pick<BlockDefinition, 'liquid' | 'fluidLevel'>): number {

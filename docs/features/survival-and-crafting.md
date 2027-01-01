@@ -125,10 +125,14 @@
   - 变更唤醒与主从权威：本机 `world.setBlock` 触发 `blockChangedHook`（仅 `notify=true` 路径）自动把邻域入队；
     `applyRemoteEdit` 远端回放不触发，避免联机回环。模拟只在 `mode === 'playing'` 且 `simulateWorldSystems` 开启时推进，
     暂停 / 访客清空队列；未加载区块不读不写，保证卸载边界不误排空。读档后由 `seedLoadedChunks` 轮询扫描已生成区块恢复水体入队。
-  - 顺流推力：`sampleWaterCurrent` 按相邻格满度差给水中非飞行玩家叠加水平目标速度（上限 `FLUID_CURRENT_MAX_DRIFT = 1.9`），
-    静水源推力为 0；实心墙方向不计推力。玩家在本期仍使用既有 `keep_xp` 死亡经验规则，未改经验掉落。
-- **测试**：单测 `test/buckets.test.ts` / `test/fluid-flow.test.ts` / `test/fluid-mesh-world.test.ts`；浏览器冒烟
-  `npm run test:fluid-buckets`（清单 id `fluid-buckets`，已挂入 browser 组，`verify` 浏览器组统一在 Xvfb 下执行）。
+  - 顺流推力（玩家 / 生物 / 掉落物共用同一采样口径）：`sampleWaterCurrent` 按相邻格满度差给出归一化下游方向，
+    玩家叠加水平目标速度（上限 `FLUID_CURRENT_MAX_DRIFT = 1.9`），生物在 AI 移动力之上叠加漂移（上限
+    `FLUID_ENTITY_DRIFT_MAX = 1.2`，飞行生物不受推），流水中掉落物把水平速度向下游目标收敛
+    （`DROP_DRIFT_TARGET = 0.9`、`DROP_DRIFT_RATE = 12`）并跳过地面摩擦，静水源 / 实心墙方向不产生推力。
+    本版没有船实体，水流可推动的对象即生物与掉落物；实体物理只在宿主侧推进（与联机权威一致）。
+- **测试**：单测 `test/buckets.test.ts` / `test/fluid-flow.test.ts` / `test/fluid-mesh-world.test.ts` /
+  `test/entity-water-drift.test.ts`；浏览器冒烟 `npm run test:fluid-buckets`（清单 id `fluid-buckets`，已挂入
+  browser 组，`verify` 浏览器组统一在 Xvfb 下执行，含水渠中掉落物顺流位移与牛顺流速度对照断言）。
 
 ### 合成系统
 

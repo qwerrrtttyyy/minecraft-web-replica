@@ -341,6 +341,103 @@ try {
     JSON.stringify(milkRes),
   );
 
+  // 6. 水流推动实体：掉落物在流水中顺流下漂且不出水渠；陆地牛水平速度均值近 0，流水中的牛被持续推向下游
+  const river = await page.evaluate((b) => {
+    const mc = window.__mc;
+    const stone = mc.registry.byNameGet('stone').id;
+    const rx = b.px - 4,
+      rz = b.pz + 22;
+    const y = b.y0 + 1;
+    for (let dx = -2; dx <= 16; dx++) {
+      mc.world.setBlock(rx + dx, b.y0, rz, stone, false);
+      mc.world.setBlock(rx + dx, b.y0, rz - 1, stone, false);
+      mc.world.setBlock(rx + dx, b.y0, rz + 1, stone, false);
+    }
+    mc.world.setBlock(rx, y, rz, mc.registry.byNameGet('water').id);
+    return { rx, rz, y };
+  }, base);
+
+  const riverReady = await page
+    .waitForFunction(
+      (r) => {
+        const mc = window.__mc;
+        const y = r.y;
+        const f1 = mc.registry.byNameGet('water_flow_1').id;
+        return mc.world.getBlock(r.rx + 1, y, r.rz) === f1;
+      },
+      { timeout: 15000, polling: 150 },
+      river,
+    )
+    .then(() => true)
+    .catch(() => false);
+  ok('测试水渠流水建立（L1 就位）', riverReady);
+
+  const dropDrift = await page.evaluate(async (r) => {
+    const mc = window.__mc;
+    const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+    mc.drops.spawn('stone', 1, r.rx + 1.5, r.y + 0.5, r.rz + 0.5, 't:drift');
+    const item = mc.drops.items[mc.drops.items.length - 1];
+    const startX = item.pos.x;
+    const startZ = item.pos.z;
+    const track = [];
+    for (let i = 0; i < 8; i++) {
+      await sleep(400);
+      if (!mc.drops.items.includes(item)) break;
+      track.push({
+        x: Number(item.pos.x.toFixed(3)),
+        y: Number(item.pos.y.toFixed(3)),
+        vx: Number(item.vel.x.toFixed(3)),
+        onGround: item.onGround,
+      });
+    }
+    const meanVx = track.reduce((sum, t) => sum + t.vx, 0) / Math.max(1, track.length);
+    return {
+      dx: item.pos.x - startX,
+      dz: item.pos.z - startZ,
+      meanVx,
+      stillExists: mc.drops.items.includes(item),
+      n: mc.drops.items.length,
+      track,
+    };
+  }, river);
+  // 无头渲染帧率低，模拟时钟慢于墙钟；位移阈值按慢动作折算，水平速度本身即为顺流推动的直接证据
+  ok(
+    '流水中掉落物被推向下游且未冲出 1 格宽水渠',
+    dropDrift.stillExists && dropDrift.dx > 0.15 && dropDrift.meanVx > 0.1 && Math.abs(dropDrift.dz) < 0.6,
+    JSON.stringify(dropDrift),
+  );
+
+  const cowVel = await page.evaluate(
+    async (r, b) => {
+      const mc = window.__mc;
+      const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+      const inRiver = mc.entities.spawn('cow', r.rx + 2.5, r.y + 0.2, r.rz + 0.5);
+      const onLand = mc.entities.spawn('cow', b.px + 8.5, b.y0 + 1.05, b.pz + 0.5);
+      if (!inRiver || !onLand) return { ok: false };
+      const riverTrack = [];
+      let sumRiver = 0,
+        sumLand = 0,
+        n = 0;
+      for (let i = 0; i < 24; i++) {
+        await sleep(150);
+        if (!mc.entities.entities.includes(inRiver)) break;
+        if (!mc.entities.entities.includes(onLand)) break;
+        sumRiver += inRiver.vel.x;
+        sumLand += onLand.vel.x;
+        riverTrack.push(Number(inRiver.vel.x.toFixed(3)));
+        n++;
+      }
+      return { ok: true, riverMean: sumRiver / n, landMean: sumLand / n, samples: n, riverTrack };
+    },
+    river,
+    base,
+  );
+  ok(
+    '流水中的牛平均水平速度显著大于陆地牛（顺流推动生效）',
+    cowVel.ok && cowVel.samples >= 12 && cowVel.riverMean > 0.08 && Math.abs(cowVel.landMean) < 0.08,
+    JSON.stringify(cowVel),
+  );
+
   ok('全程无 pageerror / console.error', errors.length === 0, errors.slice(0, 5).join(' | '));
 } catch (err) {
   failures++;

@@ -13,6 +13,7 @@ import type { AtlasLike } from '../server/view/atlas';
 import type { ParticlesLike } from '../server/view/particles';
 import type { SoundLike } from '../server/view/sound';
 import { advanceWater, canPickup, dropsMerge, scatterOffset, shouldDespawn } from '../world/dropLogic';
+import { DROP_DRIFT_RATE, DROP_DRIFT_TARGET, sampleEntityDrift } from '../world/fluidFlow';
 import type { World } from '../world/world';
 
 /** 掉落物碰撞盒：小方块，脚底中心为 pos */
@@ -157,8 +158,24 @@ export class DropManager {
       // 水中终端下沉 + 水平指数衰减；出水把重力交回 moveBody 处理落地
       const vel = advanceWater({ vx: item.vel.x, vy: item.vel.y, vz: item.vel.z }, dt, inWater);
       item.vel.set(vel.vx, vel.vy, vel.vz);
+      // 顺流推动（生存模式更新）：流水中把水平速度向下游漂移目标收敛，并跳过地面摩擦让水流带得动贴底物品；
+      // 静水塘满度差为 0，只剩原有水中阻尼，物品照常停稳。物理只在宿主侧推进（frame.ts simulateWorldSystems），
+      // 与玩家推力同口径，联机权威一致
+      if (inWater) {
+        const drift = sampleEntityDrift(
+          world.registry,
+          (x, y, z) => world.getBlock(x, y, z),
+          Math.floor(item.pos.x),
+          Math.floor(item.pos.y + item.height / 2),
+          Math.floor(item.pos.z),
+          DROP_DRIFT_TARGET,
+        );
+        const driftK = 1 - Math.exp(-DROP_DRIFT_RATE * dt);
+        item.vel.x += (drift.x - item.vel.x) * driftK;
+        item.vel.z += (drift.z - item.vel.z) * driftK;
+      }
       moveBody(world, item, dt);
-      if (item.onGround) {
+      if (item.onGround && !inWater) {
         item.vel.x *= 0.8;
         item.vel.z *= 0.8;
       }

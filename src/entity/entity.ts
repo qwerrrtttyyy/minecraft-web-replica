@@ -36,6 +36,7 @@ import type { EventService } from '../services/events';
 import type { DropSpec } from '../world/blocks';
 import { dropHash, rollDrops } from '../world/drops';
 import { isFireNear } from '../world/fire';
+import { FLUID_ENTITY_DRIFT_MAX, sampleEntityDrift } from '../world/fluidFlow';
 import { trampleSnowAt } from '../world/snowTrample';
 import { VILLAGE } from '../world/structures';
 import type { World } from '../world/world';
@@ -697,13 +698,25 @@ export class Entity implements PhysicsBody {
       }
     }
 
-    const k = 1 - Math.exp(-8 * dt);
-    this.vel.x += (fx * speed - this.vel.x) * k;
-    this.vel.z += (fz * speed - this.vel.z) * k;
-
     const inWater = world.registry.get(
       world.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y + 0.2), Math.floor(this.pos.z)),
     ).liquid;
+    // 顺流推动（生存模式更新）：站在流水里的非飞行生物在 AI 目标速度上叠加上下游漂移；
+    // 静水源满度差为 0 不推，实体物理只在宿主侧推进，联机权威口径与玩家推力一致
+    const drift =
+      inWater && !flyingNow
+        ? sampleEntityDrift(
+            world.registry,
+            (x, y, z) => world.getBlock(x, y, z),
+            Math.floor(this.pos.x),
+            Math.floor(this.pos.y + 0.2),
+            Math.floor(this.pos.z),
+            FLUID_ENTITY_DRIFT_MAX,
+          )
+        : { x: 0, z: 0 };
+    const k = 1 - Math.exp(-8 * dt);
+    this.vel.x += (fx * speed + drift.x - this.vel.x) * k;
+    this.vel.z += (fz * speed + drift.z - this.vel.z) * k;
     if (flyingNow) {
       // 飞行生物：无重力，垂直速度朝 AI 给出的目标高度做一阶趋近；
       // 没有目标高度时在当前高度悬停（蜜蜂 / 海鸥起飞盘旋都由此驱动）。
