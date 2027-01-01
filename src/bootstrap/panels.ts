@@ -40,6 +40,7 @@ import { itemDef, type Stack, type SurvivalState } from '../player/survival';
 import type { EventService } from '../services/events';
 import { PanelHost } from '../services/ui/PanelHost';
 import { AnvilPanel } from '../ui/anvil';
+import { BeaconPanel } from '../ui/beacon';
 import { ChestPanel } from '../ui/chest';
 import type { CraftingHost } from '../ui/crafting';
 import { EnchantingPanel, type PanelItem } from '../ui/enchanting';
@@ -49,6 +50,7 @@ import { JeiPanel } from '../ui/jei';
 import { PaintingTablePanel } from '../ui/paintingTable';
 import { TradePanel } from '../ui/trade';
 import { type ArmorStandStore, parseArmorStandItem } from '../world/armorStands';
+import { type BeaconStore, defaultBeaconSelection } from '../world/beacon';
 import type { BlockRegistry } from '../world/blocks';
 import type { ChunkManager } from '../world/chunkManager';
 import { type ItemFrameStore, parseFrameItem } from '../world/itemFrames';
@@ -99,6 +101,8 @@ export interface PanelDeps {
   itemFrameRenderer: ItemFrameRenderer;
   armorStands: ArmorStandStore;
   armorStandRenderer: ArmorStandRenderer;
+  /** P8-B 信标仓库：面板读取层数 / 激活状态与选择，写入选择 */
+  beacons: BeaconStore;
   sound: SoundEngine;
   events: EventService;
   hud: HUD;
@@ -138,6 +142,9 @@ export interface PanelParts {
   openAnvil: (p: { x: number; y: number; z: number }) => void;
   closeAnvil: () => void;
   isAnvilOpen: () => boolean;
+  openBeacon: (p: { x: number; y: number; z: number }) => void;
+  closeBeacon: () => void;
+  isBeaconOpen: () => boolean;
   openJei: () => void;
   closeJei: () => void;
   toggleJei: () => void;
@@ -173,6 +180,7 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     itemFrameRenderer,
     armorStands,
     armorStandRenderer,
+    beacons,
     sound,
     events,
     hud,
@@ -780,6 +788,42 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     hooks.markDirty();
   }
 
+  // ---- P8-B 信标：右键打开效果选择（暂停态与箱子 / 附魔台同款）----
+  let beaconPos: { x: number; y: number; z: number } | null = null;
+  const beaconPanel = new BeaconPanel({
+    level: () => (beaconPos ? (beacons.at(beaconPos.x, beaconPos.y, beaconPos.z)?.level ?? 0) : 0),
+    active: () => (beaconPos ? (beacons.at(beaconPos.x, beaconPos.y, beaconPos.z)?.active ?? false) : false),
+    selection: () =>
+      beaconPos ? beacons.selectionAt(beaconPos.x, beaconPos.y, beaconPos.z) : defaultBeaconSelection(0),
+    apply: (sel) => {
+      if (!beaconPos) return;
+      beacons.setSelection(beaconPos.x, beaconPos.y, beaconPos.z, sel);
+      sound.click(760);
+      hooks.markDirty();
+    },
+    close: () => closeBeacon(),
+  });
+  uiRoot.appendChild(beaconPanel.root);
+
+  function openBeacon(p: { x: number; y: number; z: number }) {
+    if (beaconPanel.isOpen) return;
+    // 尚未被仓库发现（区块刚加载等）时不开，避免面板读到空状态
+    if (!beacons.at(p.x, p.y, p.z)) return;
+    beaconPos = p;
+    hooks.pauseForPanel();
+    hud.showMenu(false);
+    beaconPanel.show();
+    hooks.markDirty();
+  }
+
+  function closeBeacon() {
+    if (!beaconPanel.isOpen) return;
+    beaconPos = null;
+    beaconPanel.hide();
+    hooks.resume();
+    hooks.markDirty();
+  }
+
   // ---- 摄影模式：接管相机 / 覆盖层 / 同帧导出；世界系统继续跑，玩家单独冻结 ----
   const photo = new PhotoMode({
     engine,
@@ -840,6 +884,7 @@ export function buildPanels(deps: PanelDeps): PanelParts {
   // P5-3：附魔台 / 铁砧（暂停态与熔炉同款）
   events.on('enchanting:open', (p) => openEnchanting(p as { x: number; y: number; z: number }));
   events.on('anvil:open', (p) => openAnvil(p as { x: number; y: number; z: number }));
+  events.on('beacon:open', (p) => openBeacon(p as { x: number; y: number; z: number }));
 
   // 画的支撑方块被破坏（挖掘 / 爆炸统一走 block:break）→ 画从墙上掉下来
   events.on('block:break', ({ x, y, z }) => {
@@ -1014,6 +1059,9 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     openAnvil,
     closeAnvil,
     isAnvilOpen: () => anvilPanel.isOpen,
+    openBeacon,
+    closeBeacon,
+    isBeaconOpen: () => beaconPanel.isOpen,
     openJei,
     closeJei,
     toggleJei,

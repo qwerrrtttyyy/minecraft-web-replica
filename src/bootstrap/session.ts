@@ -31,6 +31,7 @@ import { PluginSaveBag } from '../services/plugins/saveBag';
 import { ENTITY_KIND } from '../services/replay/entitySync';
 import type { HUD } from '../ui/hud';
 import { type ArmorStandStore, isArmorStandsSave } from '../world/armorStands';
+import { type BeaconStore, isBeaconsSave } from '../world/beacon';
 import type { ColdWavePhase } from '../world/coldWave';
 import type { GeneratorVersionId } from '../world/generatorVersion';
 import { clearTransientWrites, eruptionWrites, type GeoWrite, quakeWrites, tsunamiWrites } from '../world/geoHazards';
@@ -69,6 +70,8 @@ export interface SessionDeps {
   paintings: PaintingStore;
   itemFrames: ItemFrameStore;
   armorStands: ArmorStandStore;
+  /** P8-B 信标仓库：选择持久化（坐标 → 效果选择） */
+  beacons: BeaconStore;
 }
 
 export class GameSession {
@@ -87,6 +90,7 @@ export class GameSession {
   readonly paintings: PaintingStore;
   readonly itemFrames: ItemFrameStore;
   readonly armorStands: ArmorStandStore;
+  readonly beacons: BeaconStore;
   readonly diagnostics: DiagnosticsBundle;
   /** 开发者工具面板（由 boot.ts 在会话创建后附加，可能为 null） */
   devTools: DevToolsPanel | null = null;
@@ -144,6 +148,7 @@ export class GameSession {
       paintings,
       itemFrames,
       armorStands,
+      beacons,
     } = deps;
 
     this.base = base;
@@ -161,6 +166,7 @@ export class GameSession {
     this.paintings = paintings;
     this.itemFrames = itemFrames;
     this.armorStands = armorStands;
+    this.beacons = beacons;
     this.saved = launch.saved;
     this.gameMode = launch.gameMode;
     this.loadWarning = launch.loadWarning;
@@ -608,6 +614,8 @@ export class GameSession {
     survival.spawn = sp;
     // 不再清场：keepInventory=false 的死亡掉落是真实掉落物，由自身生命周期管理（与原版一致）
     survival.respawn(sp);
+    // 状态效果是场景来源授予的瞬态值：死亡重生后清空，避免死亡界面期间时钟推进 / 冻结带来的残留
+    player.buffs?.clear();
     player.teleport(sp.x, sp.y + 0.2, sp.z);
     player.vel.set(0, 0, 0);
     this.hud.hideDeath();
@@ -770,6 +778,8 @@ export class GameSession {
       // P6 展示框：位置 + 框内物品键 + 旋转，与画同口径随档持久
       itemFrames: this.itemFrames.serialize(),
       armorStands: this.armorStands.serialize(),
+      // P8-B 信标选择（只存与默认值不同的条目；增益本身瞬态不入档）
+      beacons: this.beacons.serialize(),
       // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
       plugins: this.mode === 'title' ? this.saved?.plugins : this.collectPluginData(),
       savedAt: Date.now(),
@@ -848,6 +858,12 @@ export class GameSession {
       // 盔甲架字段为可选（P6），旧档缺省仍通过；条目非法即整份存档判坏
       if (!isArmorStandsSave(normalized.armorStands)) {
         console.warn('[save] 导入降级：无效的盔甲架快照');
+      }
+    }
+    if (normalized.beacons) {
+      // P8-B 信标选择：可选字段，旧档缺省即无选择（按等级推导默认值）
+      if (!isBeaconsSave(normalized.beacons)) {
+        console.warn('[save] 导入降级：无效的信标选择快照');
       }
     }
     await this.launch.provider.save(normalized);
@@ -972,6 +988,7 @@ export class GameSession {
           } else if (hud.optionsOpen) {
             this.closeOptions();
           } else if (this.panels.isCampfireOpen()) this.panels.closeCampfire();
+          else if (this.panels.isBeaconOpen()) this.panels.closeBeacon();
           else if (this.panels.isChestOpen()) this.panels.closeChest();
           else if (this.panels.tradePanel.isOpen) this.panels.closeTrade();
           else if (this.mode === 'playing') this.openMenu();
@@ -1285,6 +1302,8 @@ export class GameSession {
         this.panels.touch?.setVisible(false);
         // 死亡时若营火面板还开着，先关掉（不恢复输入，死亡流程已接管）
         if (this.panels.isCampfireOpen()) this.panels.closeCampfire();
+        // P8-B：死亡时若信标面板开着，先关掉（暂停态，不恢复输入）
+        if (this.panels.isBeaconOpen()) this.panels.closeBeacon();
         if (this.panels.isChestOpen()) this.panels.closeChest();
         // P5-3：死亡时若附魔台 / 铁砧开着，先关掉（内部会把台面物品退回背包）
         if (this.panels.isEnchantingOpen()) this.panels.closeEnchanting();
@@ -1588,6 +1607,10 @@ export class GameSession {
     if (saved?.armorStands) {
       this.armorStands.restore(saved.armorStands);
     }
+    // P8-B 信标选择：先于区块扫描恢复，信标被发现后即按选择生效
+    if (saved?.beacons) {
+      this.beacons.restore(saved.beacons);
+    }
   }
 
   /** 载入告警（存档过旧 / 损坏 / 熔炉降级），启动末尾以 toast 展示 */
@@ -1694,7 +1717,8 @@ export class GameSession {
 
   debugHooks(): Record<string, unknown> {
     const { world, chunks, sky, registry, journey } = this.worldParts;
-    const { player, entities, drops, arrows, falling, tntList, paintings, itemFrames, armorStands } = this.entityParts;
+    const { player, entities, drops, arrows, falling, tntList, paintings, itemFrames, armorStands, beacons } =
+      this.entityParts;
     const { survival, smelting, cooking } = this.survivalParts;
     const { chests } = this.survivalParts;
     const {
@@ -1708,6 +1732,7 @@ export class GameSession {
       paintingRenderer,
       itemFrameRenderer,
       armorStandRenderer,
+      beaconBeamRenderer,
     } = this.systemParts;
     const { engine, input, atlas, sound, particles, services, weatherParticles } = this.base;
     const { hud } = this;
@@ -1737,9 +1762,12 @@ export class GameSession {
       paintings,
       itemFrames,
       armorStands,
+      /** P8-A 信标：仓库 / 光束渲染器直出，供冒烟脚本断言激活与光柱产物 */
+      beacons,
       paintingRenderer,
       itemFrameRenderer,
       armorStandRenderer,
+      beaconBeamRenderer,
       saveSnapshot: () => self.collectSave(),
       atlas,
       registry,

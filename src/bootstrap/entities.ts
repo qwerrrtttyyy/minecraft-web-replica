@@ -54,6 +54,8 @@ import { boxIntersectsBlock } from '../player/physics';
 import { Player } from '../player/player';
 import { MAX_HEALTH, parseKey } from '../player/survival';
 import { ArmorStandStore } from '../world/armorStands';
+import { BeaconStore } from '../world/beacon';
+import { Buffs } from '../world/buffs';
 import { ItemFrameStore } from '../world/itemFrames';
 import { PaintingStore } from '../world/paintings';
 import type { BaseParts } from './base';
@@ -75,6 +77,8 @@ export interface EntityParts {
   itemFrames: ItemFrameStore;
   /** P6 盔甲架仓库：地面站立的装饰实体（存档持久） */
   armorStands: ArmorStandStore;
+  /** P8-A 信标仓库：场景中信标的位置 / 激活状态（方块本身在区块数据里，不入存档） */
+  beacons: BeaconStore;
 }
 
 export function buildEntities(
@@ -179,6 +183,8 @@ export function buildEntities(
   const itemFrames = new ItemFrameStore();
   // P6 盔甲架仓库：站立装饰实体，同样位置即身份
   const armorStands = new ArmorStandStore();
+  // P8-A 信标仓库：事件驱动 + 区块轮询发现场景中的信标（激活状态实时计算）
+  const beacons = new BeaconStore(world, registry, events);
 
   const player = new Player(
     world,
@@ -198,6 +204,11 @@ export function buildEntities(
   player.paintings = paintings;
   player.itemFrames = itemFrames;
   player.armorStands = armorStands;
+  player.beacons = beacons;
+  // P7-2 状态效果容器（潮涌核心等来源授予）；时钟用 world.time，瞬态不入存档
+  player.buffs = new Buffs(() => world.time);
+  // P8-B：生存层只读查询效果（当前用于信标「抗性」减伤）
+  survival.buffs = player.buffs;
   // P5-13：踩踏留痕贴花渲染层（纯表现，不进存档）
   player.snowTracks = new SnowTracks(engine.scene);
   // P5-5：格挡扣盾牌耐久 / 读「横扫之刃」附魔等级，与 core:tools / 附魔台共用状态实例
@@ -310,5 +321,5 @@ export function buildEntities(
     survival.dead = false;
   }
 
-  return { entities, aiService, drops, arrows, falling, tntList, player, paintings, itemFrames, armorStands };
+  return { entities, aiService, drops, arrows, falling, tntList, player, paintings, itemFrames, armorStands, beacons };
 }
