@@ -91,17 +91,17 @@ describe('planet-update', () => {
       PLANET_BLOCKS.every((n) => !!reg.byNameGet(n)),
     );
     ok(
-      '方块段 390~425 连续无空洞（溶洞段 426~457，mod 起点顺延到 458）',
+      '方块段 390~425 连续无空洞（溶洞段 426~457，流水 458~464，mod 起点顺延到 465）',
       PLANET_BLOCKS.every((n, i) => reg.byNameGet(n)?.id === 390 + i),
       PLANET_BLOCKS.map((n) => reg.byNameGet(n)?.id).join(','),
     );
     ok(
-      '内置方块总数 414（344 + 潮涌核心 / 信标 2 + 行星式 36 + 溶洞 32）',
-      reg.all().length === 414,
+      '内置方块总数 421（344 + 潮涌核心 / 信标 2 + 行星式 36 + 溶洞 32 + 流水 7）',
+      reg.all().length === 421,
       `${reg.all().length}`,
     );
-    ok('内置最大 id 457', Math.max(...reg.all().map((d) => d.id)) === 457);
-    ok('mod 分配器起点 458、容量 65078', MOD_BLOCK_ID_START === 458 && MOD_BLOCK_ID_CAPACITY === 65535 - 458 + 1);
+    ok('内置最大 id 464（流水 water_flow_7）', Math.max(...reg.all().map((d) => d.id)) === 464);
+    ok('mod 分配器起点 465、容量 65071', MOD_BLOCK_ID_START === 465 && MOD_BLOCK_ID_CAPACITY === 65535 - 465 + 1);
     ok(
       '旧 id 锚点不漂移（薄雪层 380 / 箱子 377）',
       reg.byNameGet('snow_layer')?.id === 380 && reg.byNameGet('chest')?.id === 377,
