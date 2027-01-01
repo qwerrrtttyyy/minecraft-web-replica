@@ -24,7 +24,7 @@ const CS = CHUNK_SIZE;
 const H = WORLD_HEIGHT;
 const W = CS + 2;
 
-const toMeshDef = (d: {
+export const toMeshDef = (d: {
   id: number;
   name: string;
   shape: BlockShape;

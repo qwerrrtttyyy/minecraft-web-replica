@@ -34,6 +34,7 @@ import { GeologySystem } from '../world/geology';
 import { HeatSystem } from '../world/heat';
 import { HeatWaveSystem } from '../world/heatWave';
 import { SandStormSystem } from '../world/sandStorm';
+import { FluidFlowSystem } from '../world/fluidFlow';
 import { SnowMeltSystem } from '../world/snowMelt';
 import { WarmthSystem } from '../world/warmth';
 import { WeatherSystem } from '../world/weatherSystem';
@@ -103,6 +104,11 @@ export interface CoreSystemParts {
   botany: Botany;
   /** 薄雪层融化（P5-12b）：环境行为，只扫玩家周围已生成区块 */
   snowMelt: SnowMeltSystem;
+  /**
+   * 分级水流模拟（生存模式更新 v1.6.14）：队列 / 预算有界，仅单人或主机权威推进；
+   * 本机写库经 blockChangedHook 唤醒邻格，远端回放不触发（避免联机回环）。
+   */
+  fluids: FluidFlowSystem;
   geoQueue: GeoWriteQueue;
   /** 瞬时水面坐标（geo 消退时写回 air） */
   geoTransient: GeoWrite[];
@@ -348,6 +354,22 @@ export function buildCoreSystems(deps: CoreSystemDeps): CoreSystemParts {
     isEnabled: () => settings.weather,
   });
 
+  // 分级水流模拟：读档回放不触发 hook 的水体由 listChunks 低强度轮询唤醒；主从推进闸在 frame.ts。
+  const fluids = new FluidFlowSystem({
+    registry,
+    access: {
+      getBlock: (x, y, z) => world.getBlock(x, y, z),
+      setBlock: (x, y, z, id) => world.setBlock(x, y, z, id),
+      isChunkLoaded: (x, z) => world.isChunkLoadedAt(x, z),
+    },
+    listChunks: () => Array.from(world.chunks.values()),
+  });
+  const prevBlockChangedHook = world.blockChangedHook;
+  world.blockChangedHook = (x, y, z, oldId, newId) => {
+    prevBlockChangedHook?.(x, y, z, oldId, newId);
+    fluids.onBlockChanged(x, y, z, oldId, newId);
+  };
+
   const fire = new FireSystem({
     world,
     registry,
@@ -375,6 +397,7 @@ export function buildCoreSystems(deps: CoreSystemDeps): CoreSystemParts {
     atmosphere,
     botany,
     snowMelt,
+    fluids,
     geoQueue,
     geoTransient,
     geoDamageAcc,

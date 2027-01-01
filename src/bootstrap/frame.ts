@@ -43,6 +43,7 @@ export function registerFrameSystems(deps: FrameDeps): void {
   const { player, entities, drops, arrows, falling, tntList, aiService } = entityParts;
   // 本文件只负责表现接线：逻辑系统推进在 bootstrap/sim.ts（headless 共用）
   const {
+    fluids,
     flowerParticles,
     leafParticles,
     paintingRenderer,
@@ -136,6 +137,21 @@ export function registerFrameSystems(deps: FrameDeps): void {
   });
 
   // ---- 画渲染器（事件驱动；headless 由 fx.paintingUpdate 缺省跳过） ----
+  scheduler.add({
+    name: 'fluids',
+    phase: 'simulate',
+    priority: 6,
+    update: (dt) => {
+      // 单人 / 联机主机权威推进；暂停或访客模式禁用并清空队列，访客只回放宿主 setBlock
+      const canSim = session.mode === 'playing' && worldSimulationPolicy.simulateWorldSystems;
+      fluids.enabled = canSim;
+      if (!canSim) {
+        fluids.clearQueue();
+        return;
+      }
+      fluids.update(dt);
+    },
+  });
   scheduler.add({
     name: 'paintings',
     phase: 'simulate',
