@@ -33,7 +33,7 @@ bump 版本号漏改断言）。
 **无 GPU / 无浏览器环境**：必须整链跑 `npm run verify:node` 并确认进程退出码为 0——它覆盖
 `test:permtable`、`check:docs`、`check:rules` 等全部门禁；不能只跑 `npm run lint`、
 `npm run typecheck` 或几个单组就宣称「验收全绿」（`lint` 不含 Biome format / import 排序，
-完整静态门禁是 `npm run check`）。浏览器实景组（阶段 7）是唯一允许留给 CI 的部分，
+完整静态门禁是 `npm run check`）。浏览器实景组（阶段 7、8）是唯一允许留给 CI 的部分，
 且必须在交付说明与 PR 描述里如实写明未跑。
 
 **新增 CraftAPI 命名空间方法**：必须同步权限表三处——`src/services/plugins/PluginService.ts`

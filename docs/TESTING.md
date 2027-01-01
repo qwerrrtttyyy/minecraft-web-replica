@@ -1,11 +1,11 @@
 # 测试体系（持续更新）
 
 `scripts/test-suites.mjs` 是**分组运行与自检清单的唯一权威**：本地 `npm run verify`（profile `all`）、
-`verify:node`（profile `node`）与 CI 的 7 个阶段都通过 `scripts/run-verify.mjs` 读取这份清单。
+`verify:node`（profile `node`）与 CI 的 8 个阶段都通过 `scripts/run-verify.mjs` 读取这份清单。
 不要在 `package.json`、workflow 或文档里再复制第二份命令链——`npm run verify:check` 会校验清单引用的
 script / 文件存在、所有 `test:*` 入口都有归属、没有孤儿测试脚本。
 
-workflow 的 7 个阶段与 `GROUPS` 分组一一对应（顺序即分组顺序，每段只调用
+workflow 的 8 个阶段与 `GROUPS` 分组一一对应（顺序即分组顺序，每段只调用
 `node scripts/run-verify.mjs --group <id>`，engine 段带 `--coverage`）。`npm run check:ci`
 （= `test:ci-suites`，挂在清单 `gate` 组，因此 `verify` / `verify:node` 都会执行）同时检查：
 
@@ -23,9 +23,9 @@ workflow 的 7 个阶段与 `GROUPS` 分组一一对应（顺序即分组顺序�
 ## 常用命令
 
 ```bash
-npm run verify          # 全量：gate → build → kernel → engine → content → gameplay → browser
+npm run verify          # 全量：gate → build → kernel → engine → content → gameplay → browser → browser-ui
 npm run verify:node     # 不含浏览器实景（本地 / 无 GPU 环境）
-npm run verify:browser  # gate + build + browser
+npm run verify:browser  # gate + build + browser + browser-ui
 npm run verify:logic    # 跳过静态门禁，只跑纯逻辑链
 npm run verify:list     # 打印当前清单（唯一权威顺序，--json 可机读）
 npm run verify:check    # 清单一致性自检
