@@ -56,9 +56,10 @@ export class LightEngine {
    * 方块 id → BFS 衰减（1 普通 / 2 液体 / 16 遮光）。
    * 注册表只在启动期写入，缓存一次即可；未知 id（插件后注册）首次访问时再查。
    */
-  private costCache = new Uint8Array(256).fill(255);
+  /** 光照成本缓存（1024 项，覆盖内置方块 + 雪层家族 380~387 等高 id 段，避免热路径逐格查注册表） */
+  private costCache = new Uint8Array(1024).fill(255);
   /** 方块 id → lightEmission（0~15）。与 costCache 同理，启动期注册后不再变化 */
-  private emitCache = new Uint8Array(256).fill(255);
+  private emitCache = new Uint8Array(1024).fill(255);
   /**
    * touched 的「上一条」缓存：BFS 连续更新的格子绝大多数落在同一个区块，
    * 缓存 key 可以避免每格都构造 chunkKey 字符串；flush 清空 touched 时同步失效。
@@ -307,30 +308,34 @@ export class LightEngine {
   /** BFS 传播时的衰减；不透明方块返回 16（不可进入） */
   private opacity(id: BlockId): number {
     if (id === AIR) return 1;
-    if (id >= 0 && id < 256) {
+    if (id >= 0 && id < this.costCache.length) {
       const cached = this.costCache[id];
       if (cached !== 255) return cached;
     }
     const def = this.world.registry.get(id);
+    // BFS 的 cost 是「每格距离衰减」，任何非实心格（含薄雪层）都按 1 计；
+    // 竖直天空光列的「材质吸收」另由 columnCost 处理。
     const cost = def.opaque ? 16 : def.liquid ? 2 : 1;
-    if (id >= 0 && id < 256) this.costCache[id] = cost;
+    if (id >= 0 && id < this.costCache.length) this.costCache[id] = cost;
     return cost;
   }
 
-  /** 天空光直射列的衰减：空气不衰减，水和树叶衰减 */
+  /** 天空光直射列的衰减：空气不衰减，光照直通（薄雪层）不吸收，水和树叶衰减 */
   private columnCost(id: BlockId): number {
-    return id === AIR ? 0 : this.opacity(id);
+    if (id === AIR) return 0;
+    if (this.world.registry.get(id).lightPass) return 0;
+    return this.opacity(id);
   }
 
   /** 方块 id → lightEmission；与 opacity 同理走 256 项缓存，避免逐格查注册表 */
   private emission(id: BlockId): number {
     if (id === AIR) return 0;
-    if (id >= 0 && id < 256) {
+    if (id >= 0 && id < this.emitCache.length) {
       const cached = this.emitCache[id];
       if (cached !== 255) return cached;
     }
     const value = this.world.registry.get(id).lightEmission;
-    if (id >= 0 && id < 256) this.emitCache[id] = value;
+    if (id >= 0 && id < this.emitCache.length) this.emitCache[id] = value;
     return value;
   }
 

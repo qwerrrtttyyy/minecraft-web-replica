@@ -2,14 +2,14 @@ import type { BlockId } from '../core/types';
 
 /** 方块音效材质（扩展点：新方块可声明自己的音效类别） */
 export type SoundMaterial = 'stone' | 'dirt' | 'wood' | 'sand' | 'glass' | 'cloth' | 'liquid' | 'plant';
-export type BlockShape = 'cube' | 'cross' | 'slab' | 'candle';
+export type BlockShape = 'cube' | 'cross' | 'slab' | 'candle' | 'layer';
 
 /** 合法形状集合：register 校验用 */
-const BLOCK_SHAPES: ReadonlySet<BlockShape> = new Set(['cube', 'cross', 'slab', 'candle']);
+const BLOCK_SHAPES: ReadonlySet<BlockShape> = new Set(['cube', 'cross', 'slab', 'candle', 'layer']);
 
 /** 需要下方实心支撑的形状：失支撑时随之清除 / 掉落（与放置校验同口径） */
 export function needsSupport(shape: BlockShape): boolean {
-  return shape === 'cross' || shape === 'slab' || shape === 'candle';
+  return shape === 'cross' || shape === 'slab' || shape === 'candle' || shape === 'layer';
 }
 
 /**
@@ -78,12 +78,27 @@ export interface BlockDefinition {
   seasonal?: boolean;
   /** 受重力下落（沙子 / 沙砾）：失去支撑时转为下落实体（FallingSystem） */
   falling?: boolean;
+  /**
+   * 光照直通（等同空气：不遮挡也不衰减天空光 / 方块光）。
+   * 用于薄雪层这类「非实心覆盖物」——原版雪片层不降低光照；
+   * 缺省 false（透明但会衰减 1 级，如树叶 / 玻璃）。
+   */
+  lightPass?: boolean;
+  /**
+   * 雪层层级（1..8，仅 snow_layer 家族，P5-13）。缺省 = 1 层。
+   * 渲染几何高度 = layerLevel * SNOW_LAYER.heightStep；8 层 = 整块高，碰撞按实心。
+   */
+  layerLevel?: number;
+  /** 内部变体：从创造面板 / 选择器隐藏（层级变体不直接发给玩家） */
+  hidden?: boolean;
 }
 
 /**
  * 注册入参。两种路径按 `name` 是否含 `:` 分流：
  * - 内置方块（裸名 `stone`）：可显式传 `id`，不传则用注册表自增位；
  * - mod 方块（`<modid>:<name>`）：**禁止传 `id`**，由注册表从 MOD_BLOCK_ID_START 起按调用顺序分配。
+ *
+ * P4-G「薄雪层」在内置段末位追加 snow_layer（id 380），mod 起点随之顺延到 381。
  */
 export type BlockInput = Omit<BlockDefinition, 'id' | 'drops'> & {
   id?: BlockId;
@@ -104,17 +119,23 @@ export const AIR: BlockId = 0;
  * 358 为「绘画台与画」的 `painting_table`，359~364 为「村民职业与工作站」
  * （`farmer_station` 359 … `cartographer_station` 364），365~376 为「动态海洋与更真实的岛屿」
  * （`wet_sand` 365 … `seashell` 376；原清单 `driftwood` 已在热带风光段注册，跳过，由 `seashell` 补齐），
- * 377 为「基础体验还原工程」的箱子 `chest` ——「id 只追加」是硬规则，内置段不能后移，
- * 因此 mod 起点顺延到 378（容量 65158）。
+ * 377 为「基础体验还原工程」的箱子 `chest`，378~379 为「附魔台与铁砧」的
+ * `enchanting_table` / `anvil` ——「id 只追加」是硬规则，内置段不能后移，
+ * 因此 mod 起点顺延到 380（容量 65156）；P4-G 薄雪层占 380、P5-13 雪层家族变体占
+ * 381~387（层级编码进 id，见 src/world/snowLayer.ts），最终顺延到 388（容量 65148）；
+ * P7-2 潮涌核心占 388（内置末位追加），mod 起点再顺延到 389（容量 65147）；
+ * P8-A 信标占 389（内置末位追加），mod 起点再顺延到 390（容量 65146）。
  */
-export const MOD_BLOCK_ID_START = 378;
+export const MOD_BLOCK_ID_START = 390;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（378~65535，共 65158 个） */
+/**
+ * mod 方块槽位总数（390~65535，共 65146 个）
+ */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -222,7 +243,7 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 378）起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 381）起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
@@ -1632,9 +1653,11 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     { top: 'farmer_station_top', bottom: 'station_base', side: 'farmer_station_side' },
     { id: 359, hardness: 2.5, sound: 'wood' },
   );
+  // 村民站的「铁砧」实为原版口径的锻造台（smithing table），改名避免与 P5-3 的真铁砧撞名；
+  // id 360 不变，只改显示名。真铁砧见本文件末尾 id 379。
   cube(
     'smith_station',
-    '铁砧',
+    '锻造台',
     { top: 'smith_station_top', bottom: 'station_base', side: 'smith_station_side' },
     { id: 360, hardness: 3.5, sound: 'stone', lightEmission: 13 },
   );
@@ -1736,4 +1759,66 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     { top: 'chest_top', bottom: 'chest_top', side: 'chest_side' },
     { id: 377, hardness: 2, sound: 'wood' },
   );
+
+  // ---- 附魔台与铁砧（1.6.11-alpha.1 P5-3，id 378~379 末位追加；mod 起点随后顺延到 380）----
+  // 附魔台：右键打开三选一附魔面板（青金石 + 经验等级消耗）；结果确定
+  // （world seed + 台坐标 + 累计操作序号，哈希抽取，无 Math.random）。
+  cube(
+    'enchanting_table',
+    '附魔台',
+    { top: 'enchanting_table_top', bottom: 'enchanting_table_side', side: 'enchanting_table_side' },
+    { id: 378, hardness: 5, sound: 'stone', drops: [{ name: 'self' }] },
+  );
+  // 铁砧：素材合并修理 + 附魔转移；经验成本含「重复使用惩罚」（每次操作累乘递增，封顶）。
+  cube(
+    'anvil',
+    '铁砧',
+    { top: 'anvil_top', bottom: 'anvil_base', side: 'anvil_side' },
+    {
+      id: 379,
+      hardness: 5,
+      sound: 'stone',
+      drops: [{ name: 'self' }],
+    },
+  );
+
+  // ---- 薄雪层（P4-G，id 380 末位追加；P5-13 变体占 381..387，mod 起点顺延到 388）----
+  // 原版雪片层的地表薄覆盖：几何是贴在地表上的 1/8 高开口薄壳（LAYER_BOUNDS），
+  // 非实心、不参与碰撞（避免整格抬升玩家），不遮光；失支撑随 FallingSystem 连带掉落。
+  // P5-13 多层堆叠：2..8 层的变体由 src/world/snowLayer.ts 的 registerSnowLayerVariants
+  // 在启动时末位追加（显式 id 381..387，层级编码进 id），随后 mod 起点顺延到 388。
+  reg.register({
+    id: 380,
+    name: 'snow_layer',
+    label: '薄雪',
+    shape: 'layer',
+    solid: false,
+    opaque: false,
+    cullSame: true,
+    liquid: false,
+    transparentPass: false,
+    lightEmission: 0,
+    hardness: 0.2,
+    sound: 'cloth',
+    lightPass: true,
+    layerLevel: 1,
+    tiles: { top: 'snow_layer', bottom: 'snow_layer', side: 'snow_layer' },
+    drops: [{ name: 'self' }],
+  });
+
+  // ---- 潮涌核心（P7-2，id 388 末位追加；mod 起点随后顺延到 389）----
+  // 水下方块：放进水体且正下方实心即「激活」，半径 CONDUIT_RANGE 格内玩家获得
+  // haste（挖掘加速）与 waterBreathing（延缓溺水）；自发光（lightEmission 15）。
+  // 交互与增益逻辑见 src/world/conduit.ts 与 player/player.ts。
+  cube(
+    'conduit',
+    '潮涌核心',
+    {},
+    { id: 388, lightEmission: 15, sound: 'stone', hardness: 1.5, drops: [{ name: 'self' }] },
+  );
+
+  // ---- 信标（P8-A，id 389 末位追加；mod 起点随后顺延到 390）----
+  // 放在矿物块金字塔顶端且头顶无实体遮挡即「激活」：作用半径内玩家获得 haste，
+  // 四级金字塔额外授予 regeneration；扫描 / 增益 / 光束见 src/world/beacon.ts 与 gfx/beaconBeam.ts。
+  cube('beacon', '信标', {}, { id: 389, lightEmission: 15, sound: 'stone', hardness: 3, drops: [{ name: 'self' }] });
 }

@@ -77,13 +77,13 @@ describe('铜矿工艺与青铜时代 · 方块账本', () => {
     const ids = NEW_BLOCKS.map((n) => reg.byNameGet(n)?.id);
     expect(ids).toEqual(NEW_BLOCKS.map((_, i) => 315 + i));
     expect(reg.byNameGet('skerry_coral')?.id).toBe(306);
-    expect(reg.all().length).toBe(341);
-    expect(Math.max(...reg.all().map((b) => b.id))).toBe(377);
+    expect(reg.all().length).toBe(346);
+    expect(Math.max(...reg.all().map((b) => b.id))).toBe(389);
   });
 
-  it('mod 分配器起点顺延到 378，容量同步收缩', () => {
-    expect(MOD_BLOCK_ID_START).toBe(378);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 378 + 1);
+  it('mod 分配器起点顺延到 390（雪层家族 + 潮涌核心 + 信标后），容量同步收缩', () => {
+    expect(MOD_BLOCK_ID_START).toBe(390);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 390 + 1);
   });
 
   it('铜氧化阶段方块为可挖掘实心方块，涂蜡版同样如此', () => {
@@ -526,8 +526,10 @@ describe('铜矿工艺与青铜时代 · 图集 tile 动态核验', () => {
       }
       expect(nonZero, `tile ${name} 像素为空`).toBeGreaterThan(20);
     }
-    // 独立实例化的图集只含内置 painter：502（444 基线 + 原版体验还原工程 20 + 绘画台 4 + 工作站 13 + 徽标 6 + 动态海洋 12 + 基础体验还原工程 3；另 36 张来自
-    // 插件启动时 registerTile，合计 538 由 scripts/mod-schema.mjs 基线门禁单独守卫）
-    expect(atlas.tileCount).toBe(502);
+    // 独立实例化的图集只含内置 painter：502（444 基线 + 原版体验还原工程 20 + 绘画台 4 + 工作站 13 + 徽标 6 + 动态海洋 12 + 基础体验还原工程 3）
+    // + P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 + P4-F 草侧 overlay 1 = 509；P4-G 薄雪层 +1 = 510；另 36 张来自插件启动时 registerTile，
+    // 合计 546 由 scripts/mod-schema.mjs 基线门禁单独守卫
+    // P6 展示框 +1、盔甲架 +1、潮涌核心 +1、P8-A 信标 +1 = 514；合计 550 由 scripts/mod-schema.mjs 基线门禁单独守卫
+    expect(atlas.tileCount).toBe(514);
   });
 });

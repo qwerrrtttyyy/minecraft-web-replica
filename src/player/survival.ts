@@ -4,6 +4,7 @@ import type { EventService } from '../services/events';
 import { type DamageKind, EXTENSION_POINTS } from '../services/plugins/extensions';
 import { altitudeExhaustionScale } from '../world/altitude';
 import type { BlockRegistry } from '../world/blocks';
+import type { BuffId } from '../world/buffs';
 import { paintingIdOf } from '../world/paintings';
 import { EQUIPMENT } from './equipment';
 import { levelProgressOf, MAX_LEVEL, totalXpForLevel, xpToNextLevel } from './experience';
@@ -198,6 +199,19 @@ export const ITEMS: Record<string, ItemDefinition> = {
   baked_potato: foodDef('baked_potato', { label: '烤土豆', tile: 'baked_potato' }),
   /** 绘画台耗材：一张空白画布，在绘画台上画成「画」 */
   canvas: { name: 'canvas', label: '画布', tile: 'canvas' },
+  /** P6 展示框：手持右键竖直墙面挂出，可放入任意物品 / 空手旋转（框内物品不占堆叠） */
+  item_frame: { name: 'item_frame', label: '展示框', tile: 'item_frame' },
+  /** P6 盔甲架：放在实心块顶面，可右手持物 / 空手转向；生存模式取下必掉回物品 */
+  armor_stand: { name: 'armor_stand', label: '盔甲架', tile: 'armor_stand' },
+  /**
+   * P7-2 潮涌核心：手持右键水格放入水体（需实心底面），激活后范围增益。
+   * 它是「物品形态」：放置走 Player.tryPlaceConduit 的专用水格校验，故必须在 ITEMS 登记，
+   * 否则合成产物 / 掉落拾取无法以 i:conduit 入包。
+   */
+  conduit: { name: 'conduit', label: '潮涌核心', tile: 'conduit' },
+  // 注意：信标（beacon）刻意不登记在 ITEMS —— 它是普通方块，合成产物与掉落都必须是
+  // b:<id> 方块栈，才能走通用 doPlace 放置到金字塔顶。若在此登记同名物品，addDrop 会因
+  // itemDef 优先而把掉落物路由成 i:beacon，而物品形态没有放置处理器，导致信标无法放置 / 回收再放。
   ...EQUIP_ITEMS,
 };
 
@@ -249,6 +263,8 @@ export interface SurvivalContext {
   inBubbleColumn?: boolean;
   /** 1.7.0 大陆：脚部海拔；缺省 0，旧测试与插件调用保持原有消耗 */
   altitude?: number;
+  /** P7-2 状态效果查询（潮涌核心 / 信标等授予）；缺省视为无任何 buff */
+  hasBuff?: (id: BuffId) => boolean;
 }
 
 export class SurvivalState {
@@ -266,9 +282,9 @@ export class SurvivalState {
   spawn: Vec3Like = { x: 0.5, y: 40, z: 0.5 };
   /**
    * 实验性玩法「死亡保留物品」（对应 /gamerule keepInventory）。
-   * 默认 true 保持项目原有的友好行为；关闭后死亡会清空背包（原版默认行为）。
+   * 默认 false 对齐原版；开启后死亡保留背包，关闭时背包内容物掉落到死亡点。
    */
-  keepInventory = true;
+  keepInventory = false;
 
   /** 重生点写入唯一入口（世界出生点与床共用），避免外部直接改字段绕过存档标脏 */
   setSpawn(pos: Vec3Like) {
@@ -280,9 +296,16 @@ export class SurvivalState {
 
   private exhaustion = 0;
   private regenAcc = 0;
+  /** P8-A 信标「生命恢复」累加器（秒）：独立于饱食回血，不消耗饥饿 */
+  private beaconRegenAcc = 0;
   private starveAcc = 0;
   private drownAcc = 0;
   private iframes = 0;
+  /**
+   * P8-B：外部状态效果查询（信标等来源授予，由组装根注入玩家 buffs）；未注入时视为无效果。
+   * 目前只用于「抗性 I」：受到伤害 -20%。
+   */
+  buffs: { has(id: BuffId): boolean } | null = null;
 
   constructor(
     private events: EventService,
@@ -331,6 +354,29 @@ export class SurvivalState {
       leveledUp: after > before,
     });
     return after > before;
+  }
+
+  /**
+   * 消费经验等级（附魔台 / 铁砧）。仅生存模式、未死亡、且当前等级足够时生效。
+   * 与 addXp 同口径：只改总经验真源，等级与进度实时派生；gained 记负值，
+   * 反馈层据此区分「入账」与「消费」（粒子 / 升级提示不触发）。
+   */
+  spendLevels(levels: number): boolean {
+    if (!this.isSurvival || this.dead || !Number.isFinite(levels)) return false;
+    const n = Math.floor(levels);
+    if (n <= 0) return false;
+    const current = this.level;
+    if (current < n) return false;
+    const before = this.xp;
+    this.xp = totalXpForLevel(current - n);
+    this.events.emit('experience:change', {
+      xp: this.xp,
+      level: this.level,
+      progress: this.levelProgress,
+      gained: this.xp - before,
+      leveledUp: false,
+    });
+    return true;
   }
 
   // ---------- 背包 ----------
@@ -454,6 +500,9 @@ export class SurvivalState {
       });
       amount = Math.max(0, payload.amount);
     }
+    // P8-B 信标「抗性 I」：在护甲 / 附魔管道结算后再减免 20%
+    // （饥饿 / 摔落等也一并减，属简化口径；原版对虚空与饥饿有例外）
+    if (this.buffs?.has('resistance')) amount *= 0.8;
     if (amount <= 0) return false;
     if (useIframes) this.iframes = 0.32;
     this.health = Math.max(0, this.health - amount);
@@ -499,6 +548,7 @@ export class SurvivalState {
     this.deathCause = '';
     this.exhaustion = 0;
     this.regenAcc = 0;
+    this.beaconRegenAcc = 0;
     this.starveAcc = 0;
     this.drownAcc = 0;
     this.iframes = 1.5;
@@ -544,12 +594,18 @@ export class SurvivalState {
       this.breath = Math.min(MAX_BREATH, this.breath + dt * 6);
       this.drownAcc = 0;
     } else if (ctx.underwater) {
-      this.breath = Math.max(0, this.breath - dt);
-      if (this.breath <= 0) {
-        this.drownAcc += dt;
-        if (this.drownAcc >= 1) {
-          this.drownAcc = 0;
-          this.damage(2, '溺水', false, 'drown');
+      // P7-2 水下呼吸（潮涌核心）：持续回氧并清空溺水累积
+      if (ctx.hasBuff?.('waterBreathing')) {
+        this.breath = Math.min(MAX_BREATH, this.breath + dt * 8);
+        this.drownAcc = 0;
+      } else {
+        this.breath = Math.max(0, this.breath - dt);
+        if (this.breath <= 0) {
+          this.drownAcc += dt;
+          if (this.drownAcc >= 1) {
+            this.drownAcc = 0;
+            this.damage(2, '溺水', false, 'drown');
+          }
         }
       }
     } else {
@@ -587,6 +643,18 @@ export class SurvivalState {
     } else {
       this.regenAcc = 0;
     }
+    // P8-A 信标（四级金字塔）：生命恢复，1 点 / 2.5s（原版 Regeneration I 口径），
+    // 与饱食回血分开累计，也不产生饥饿消耗——信标是外部能源。
+    if (ctx.hasBuff?.('regeneration')) {
+      this.beaconRegenAcc += dt;
+      if (this.beaconRegenAcc >= 2.5) {
+        this.beaconRegenAcc = 0;
+        this.heal(1);
+      }
+    } else {
+      this.beaconRegenAcc = 0;
+    }
+
     if (this.hunger <= 0) {
       this.starveAcc += dt;
       if (this.starveAcc >= 4) {

@@ -4,9 +4,8 @@
  * 为什么不是「真正的」光线追踪：
  * - 世界是流式区块 + 单一 WebGL2 渲染器，没有硬件 RT，路径追踪的采样量在浏览器里
  *   只能做到每帧个位数 SPP，对体素世界的硬边阴影是灾难；
- * - 屏幕空间方案（SSR 阴影 / SSAO）需要深度纹理，而现有后处理链
- *   （gfx/postFx.ts 的 EffectComposer：RenderPass → Bloom → OutputPass → Grade）
- *   不产出 depth，改造整条管线风险远大于收益；
+ * - 屏幕空间方案（SSR 阴影 / SSAO）需要深度纹理，而当前渲染器只做单 pass 直出
+ *   （原 `gfx/postFx.ts` 后处理链已随 1.6.11 P1 移除），不产出 depth，改造渲染管线风险远大于收益；
  * - 体素地表本质是 2.5D：一列方块的遮挡关系只由「这一列最高点」决定。
  *
  * 于是把玩家周围 `SHADOW_TEXELS` × `SHADOW_TEXELS` 格的地表最高方块烘成一张

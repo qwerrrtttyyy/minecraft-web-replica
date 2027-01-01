@@ -17,6 +17,7 @@ export const ACTION_LABELS = {
   jump: '跳跃',
   sneak: '潜行 / 下降',
   sprint: '冲刺',
+  block: '格挡（按住）',
   palette: '方块库',
   fly: '飞行切换',
   camera: '切换视角',
@@ -47,6 +48,8 @@ export interface KeyBindings {
   jump: string;
   sneak: string;
   sprint: string;
+  /** 盾牌格挡基础动作（P5-2）：按住抬起，松开收盾 */
+  block: string;
   palette: string;
   fly: string;
   camera: string;
@@ -65,6 +68,7 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   jump: 'Space',
   sneak: 'ShiftLeft',
   sprint: 'ControlLeft',
+  block: 'KeyR',
   palette: 'KeyE',
   fly: 'KeyF',
   camera: 'F5',

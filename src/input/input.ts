@@ -6,6 +6,8 @@
  * 摇杆映射移动/视角、按钮映射跳跃/蹲/破坏/放置/切槽/菜单。
  */
 
+import { FEEL } from '../core/tuning';
+import { jumpBufferActive } from '../player/jumpFeel';
 import {
   ACTION_KEYS,
   DEFAULT_BINDINGS,
@@ -36,7 +38,6 @@ export class Input {
   sneakHeld = false;
   breakHeld = false;
   placeHeld = false;
-
   /** 动作 → KeyboardEvent.code 映射，可运行时重绑定并持久化 */
   private bindings: KeyBindings;
   private keys = new Set<string>();
@@ -56,6 +57,7 @@ export class Input {
   private padSprint = false;
   private padBreak = false;
   private padPlace = false;
+  private padBlock = false;
   /** 手柄是否连接过（用于一次性 toast 提示） */
   private gamepadNotified = false;
   onGamepadConnected: ((label: string) => void) | null = null;
@@ -70,6 +72,7 @@ export class Input {
   private touchSneak = false;
   private touchBreak = false;
   private touchPlace = false;
+  private touchBlock = false;
   /** 指针锁定不可用时（iframe / 无头环境）退化为拖拽视角 */
   private lockFailed = false;
   private dragging = false;
@@ -291,6 +294,7 @@ export class Input {
     this.touchSneak = false;
     this.touchBreak = false;
     this.touchPlace = false;
+    this.touchBlock = false;
     this.clearPadState();
   }
 
@@ -305,11 +309,12 @@ export class Input {
     this.lookY += dy;
   }
 
-  setTouchButtons(opts: { jump?: boolean; sneak?: boolean; break?: boolean; place?: boolean }) {
+  setTouchButtons(opts: { jump?: boolean; sneak?: boolean; break?: boolean; place?: boolean; block?: boolean }) {
     if (opts.jump !== undefined) this.touchJump = opts.jump;
     if (opts.sneak !== undefined) this.touchSneak = opts.sneak;
     if (opts.break !== undefined) this.touchBreak = opts.break;
     if (opts.place !== undefined) this.touchPlace = opts.place;
+    if (opts.block !== undefined) this.touchBlock = opts.block;
   }
 
   pushEdge(e: InputEdge) {
@@ -351,14 +356,14 @@ export class Input {
   }
 
   /**
-   * 每帧帧首采样一次跳跃：按下沿记录时间戳，落地前 ≤120ms 的提前输入仍算数。
+   * 每帧帧首采样一次跳跃：按下沿记录时间戳，落地前 jumpBufferSeconds 内的提前输入仍算数。
    * 持续按住依旧返回 true（保留原版「按住连跳」行为），缓冲只补提前量。
    */
   sampleJump(now = performance.now()): boolean {
     const down = this.jump;
     if (down && !this.jumpPrev) this.jumpPressedAt = now;
     this.jumpPrev = down;
-    return down || now - this.jumpPressedAt <= 120;
+    return jumpBufferActive(down, this.jumpPressedAt, now, FEEL.jumpBufferSeconds);
   }
 
   /** 起跳成功后清掉缓冲，避免一次提前按键在落地瞬间连跳多次 */
@@ -388,6 +393,14 @@ export class Input {
 
   get placing(): boolean {
     return this.placeHeld || this.touchPlace || this.padPlace;
+  }
+
+  /**
+   * 格挡按住：键盘 block 绑定（从 keys 实时读取，重绑定后立即生效）
+   * / 触控按钮 / 手柄（本批手柄未映射，保持 false）。
+   */
+  get block(): boolean {
+    return this.keys.has(this.bindings.block) || this.touchBlock || this.padBlock;
   }
 
   /** 供调试面板 / 自动化测试判断当前是否处于拖拽降级 */
@@ -423,7 +436,7 @@ export class Input {
     this.padLookX = this.padLookY = 0;
     this.padMoveX = this.padMoveZ = 0;
     this.padJump = this.padSneak = this.padSprint = false;
-    this.padBreak = this.padPlace = false;
+    this.padBreak = this.padPlace = this.padBlock = false;
   }
 
   /**

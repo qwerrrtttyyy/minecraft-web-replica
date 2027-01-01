@@ -574,6 +574,37 @@ export const CRAFTING_RECIPES: Recipe[] = [
     key: { W: 'white_wool', S: 'item:stick' },
     result: { material: 'item:canvas', count: 2 },
   },
+  // P6 展示框：原版配方口径（8 木棍围边 + 1 皮革背板）→ 1 个
+  {
+    id: 'item_frame',
+    label: '展示框',
+    pattern: ['SSS', 'SLS', 'SSS'],
+    key: { S: 'item:stick', L: 'item:leather' },
+    result: { material: 'item:item_frame', count: 1 },
+  },
+  // P6 盔甲架：6 木棍 + 1 石头（台座）→ 1 个（近似原版「6 棍 + 石台阶」，本工程无石台阶）
+  {
+    id: 'armor_stand',
+    label: '盔甲架',
+    shapeless: ['item:stick', 'item:stick', 'item:stick', 'item:stick', 'item:stick', 'item:stick', 'stone'],
+    result: { material: 'item:armor_stand', count: 1 },
+  },
+  // P7-2 潮涌核心：原版 8 鹦鹉螺壳 + 海洋之心；本工程近似为 4 海玻璃 + 1 贝壳堆 + 1 钻石
+  {
+    id: 'conduit',
+    label: '潮涌核心',
+    shapeless: ['sea_glass', 'sea_glass', 'sea_glass', 'sea_glass', 'seashell', 'item:diamond'],
+    result: { material: 'item:conduit', count: 1 },
+  },
+  // P8-A 信标：原版 5 玻璃 + 3 黑曜石 + 1 下界之星；本工程以「海螺」作海洋之心替代。
+  // 产物用裸方块名（解析为 b:389 方块栈）：信标是普通放置方块，不能用 item: 前缀，
+  // 否则产出的物品栈没有放置处理器（详见 survival.ts ITEMS 处的说明）。
+  {
+    id: 'beacon',
+    label: '信标',
+    shapeless: ['glass', 'glass', 'glass', 'glass', 'glass', 'obsidian', 'obsidian', 'obsidian', 'conch'],
+    result: { material: 'beacon', count: 1 },
+  },
   // —— 村民职业与工作站（1.6.9-alpha.3）：6 个工作站方块均可自制 ——
   {
     id: 'farmer_station',
@@ -583,7 +614,7 @@ export const CRAFTING_RECIPES: Recipe[] = [
   },
   {
     id: 'smith_station',
-    label: '铁砧',
+    label: '锻造台',
     pattern: ['III', ' C ', 'CCC'],
     key: { I: 'item:iron_ingot', C: 'cobblestone' },
     result: { material: 'smith_station', count: 1 },
@@ -611,6 +642,30 @@ export const CRAFTING_RECIPES: Recipe[] = [
     label: '制图台',
     shapeless: ['#planks', '#planks', 'item:leather', 'item:ink_sac', 'item:feather'],
     result: { material: 'cartographer_station', count: 1 },
+  },
+  // —— 附魔台与铁砧（1.6.11-alpha.1 P5-3）——
+  // 附魔台：项目无「书」物品，用青金石替代（概念锚点仍是原版「书 + 钻石 + 黑曜石」）。
+  {
+    id: 'enchanting_table',
+    label: '附魔台',
+    shapeless: ['obsidian', 'obsidian', 'obsidian', 'obsidian', 'item:diamond', 'item:diamond', 'item:lapis'],
+    result: { material: 'enchanting_table', count: 1 },
+  },
+  // 铁砧：原版是 3 铁块 + 4 铁锭；项目无铁块，简化为 7 铁锭（保留“铁为主”的取向）。
+  {
+    id: 'anvil',
+    label: '铁砧',
+    pattern: ['III', 'III', ' I '],
+    key: { I: 'item:iron_ingot' },
+    result: { material: 'anvil', count: 1 },
+  },
+  // 盾牌（P5-5）：对齐原版「6 木板 + 1 铁锭」，木板走 #planks 材料组。
+  {
+    id: 'shield',
+    label: '盾牌',
+    pattern: ['PPP', 'PIP', ' P '],
+    key: { P: '#planks', I: 'item:iron_ingot' },
+    result: { material: 'item:shield', count: 1 },
   },
 ]; /** 合成格里的一个材料：方块名或 'item:xxx' */
 export type GridMaterial = MaterialId;

@@ -110,7 +110,6 @@ const WRITE_CAPABILITIES: Partial<Record<PluginPermission, readonly string[][]>>
     ['settings', 'music'],
     ['settings', 'musicVolume'],
     ['settings', 'invertY'],
-    ['settings', 'quality'],
     ['settings', 'particles'],
     ['settings', 'viewBob'],
     ['settings', 'autoJump'],
@@ -301,7 +300,6 @@ const API_NAMESPACES: Readonly<Record<string, readonly string[]>> = {
     'music',
     'musicVolume',
     'invertY',
-    'quality',
     'particles',
     'viewBob',
     'autoJump',
@@ -386,8 +384,8 @@ export function scopeAPI(base: CraftAPI, permissions: PluginPermission[] = [], c
 
   // engine 视图：ENGINE_VIEW_KEYS 的活值转发（Engine 字段是普通实例属性，
   // 走 copyObject/pickAllowed 只会拿到调用时刻的快照，诊断读数就失去意义）。
-  // 引擎句柄（scene/renderer/camera/systems）与写入口（dispose/start/setQualityScale/
-  // onRawFrame/onAfterRender/paused/cameraOwner/qualityScale）不在清单内，一律不可见。
+  // 引擎句柄（scene/renderer/camera/systems）与写入口（dispose/start/resize/
+  // onRawFrame/onAfterRender/paused/cameraOwner）不在清单内，一律不可见。
   if (base.engine) {
     const engineSrc = base.engine as unknown as Record<string, unknown>;
     const engineView: Record<string, unknown> = {};

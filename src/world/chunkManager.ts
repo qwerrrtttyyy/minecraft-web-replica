@@ -13,11 +13,13 @@ import {
   sectionKey,
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
-import { oceanFxLevel } from '../gfx/qualityGovernor';
 import type { EventService } from '../services/events';
-import { resolveResidencyPolicy, selectEvictions } from './chunkRetention';
-import { currentAt } from './current';
+import { GRASS_OVERLAY_TILE } from './adjacency';
+import { installBorderAdjacency } from './borderAdjacency';
+import { inChunkGenRadius, resolveResidencyPolicy, selectEvictions } from './chunkRetention';
+import { foliageTintGlsl } from './foliageColormap';
 import type { IWorldGenerator, TerrainOptions } from './generator';
+import { installGrassOverlay } from './grassOverlay';
 import { buildLightTables } from './lightColumn';
 import { packVertexLights, unpackVertexLights, type VertexLightMode } from './lightPacking';
 import MeshWorker from './mesh.worker?worker&inline';
@@ -188,8 +190,15 @@ const buildGeo = (p: PackedGeo, packedLighting: boolean): THREE.BufferGeometry =
   g.setAttribute('aTileOrigin', new THREE.BufferAttribute(p.tile, 2));
   // 每个顶点的开关：0 普通 / 1 群系染色 / 2 自发光（不受光照与染色影响）
   g.setAttribute('aTint', new THREE.BufferAttribute(p.tints, 1));
+  // 每顶点群系气候打包值（8 位温度 << 8 | 8 位湿度）：仅染色顶点被 shader 读取
+  g.setAttribute('aClimate', new THREE.BufferAttribute(p.climate, 1));
   // 每个顶点的风摆权重（0~1）：底部 0 / 顶部随植物高度，只对十字面植物生效
   g.setAttribute('aSway', new THREE.BufferAttribute(p.sways, 1));
+  // 每顶点 1 字节邻接掩码：长度必须与顶点数一致（packMesh 已逐顶点展开），
+  // 老几何 / 缺通道时跳过声明，shader 侧按默认属性值 0 处理。
+  if (p.adj.length === p.positions.length / 3) {
+    g.setAttribute('aAdj', new THREE.BufferAttribute(p.adj, 1));
+  }
   g.setIndex(new THREE.BufferAttribute(p.indices, 1));
   // 解析包围球（局部坐标）：替代逐顶点 computeBoundingSphere，移动场景每次重网格都省一次 O(顶点数) 扫描
   g.boundingSphere = new THREE.Sphere(
@@ -207,12 +216,13 @@ interface ChunkShader {
 }
 
 /**
- * 群系植被染色（草 / 叶 / 藤蔓）：灰度纹理 × 世界坐标噪声群系色。
+ * 群系植被染色（草 / 叶 / 藤蔓）：灰度纹理 × 群系气候色图（foliage colormap）。
  *
- * 纹理在图集里画成灰度（atlas.ts 的 gray()），这里按世界 XZ 的双层值噪声
- * 在「冷绿 / 基准绿 / 暖黄绿」之间平滑过渡，模拟群系色带；每株植物之间再叠
- * 一层中频噪声打散边界。aTint 顶点属性做门控（只有 tint 方块参与），
- * 草方块侧面的泥土保留彩色，用饱和度掩膜只染灰度条带。
+ * 纹理在图集里画成灰度（atlas.ts 的 gray()），mesher 把所在列的温度 / 湿度打包进
+ * aClimate 顶点通道，shader 解码后交给 foliageTint() 做温度 × 湿度双线性插值——
+ * 冷 → 深绿、干热 → 黄褐、湿热 → 浓绿，锚点表在 src/world/foliageColormap.ts，
+ * GLSL 由同一张表生成，TS 采样与 shader 不会漂移。aTint 顶点属性做门控
+ * （只有 tint 方块参与），草方块侧面的泥土保留彩色，用饱和度掩膜只染灰度条带。
  *
  * aTint 同时兼作「自发光」开关（=2）：萤石 / 南瓜灯 / 火把不再单独开通道，
  * 而是复用不透明材质，shader 见到 2 就跳过光照与染色。
@@ -232,18 +242,7 @@ float foliageNoise(vec2 p) {
     mix(foliageHash(i + vec2(0.0, 1.0)), foliageHash(i + vec2(1.0, 1.0)), f.x),
     f.y);
 }
-vec3 foliageTint(vec2 wxz) {
-  float band = foliageNoise(wxz * 0.012);
-  // 注意：patch 是 GLSL ES 保留字（细分着色器），不可作变量名
-  float patchN = foliageNoise(wxz * 0.055 + 17.3);
-  vec3 cool = vec3(0.72, 1.06, 0.70);
-  vec3 base = vec3(0.92, 1.18, 0.58);
-  vec3 warm = vec3(1.12, 1.14, 0.50);
-  vec3 t = mix(cool, base, smoothstep(0.25, 0.62, band));
-  t = mix(t, warm, smoothstep(0.58, 0.88, band));
-  return t * (1.0 - 0.10 * patchN);
-}
-`;
+${foliageTintGlsl()}`;
 
 /**
  * 高度场光线追踪太阳阴影（GLSL 侧）。
@@ -297,33 +296,14 @@ function injectLight(
   daylight: { value: number },
   sunTint: { value: THREE.Color },
   packed: boolean,
-  refined?: { uRefined: { value: number }; uSunDir: { value: THREE.Vector3 } } | null,
   shadows: SunShadowUniforms | null = null,
   season?: { value: THREE.Vector4 } | null,
 ) {
   shader.uniforms.uDaylight = daylight;
   shader.uniforms.uSunTint = sunTint;
   if (season) shader.uniforms.uSeasonMix = season;
-  // 细腻着色（水面 / 自发光对照路径除外）：逐像素太阳方向调制
-  if (refined) {
-    shader.uniforms.uRefined = refined.uRefined;
-    shader.uniforms.uSunDir = refined.uSunDir;
-  }
   // 高度场光线追踪太阳阴影：关闭时不注入任何指令（?rt=off 逐像素回到旧路径）
   if (shadows) Object.assign(shader.uniforms, shadows);
-  const refinedDecl = refined ? 'uniform float uRefined;\nuniform vec3 uSunDir;\n' : '';
-  // 水面路径不传 refined，此时必须整段省略，否则 GLSL 引用未声明的 uRefined 会编译失败
-  const refinedBlock = refined
-    ? `    // 细腻着色引擎：从屏幕空间导数还原逐像素面法线，太阳方向调制——
-    // 向阳面暖亮、背光面冷暗。幅度小，只做"细腻"层，不推翻烘焙光与 AO。
-    if (uRefined > 0.001) {
-      vec3 rN = normalize(cross(dFdx(vFolPos), dFdy(vFolPos)));
-      float rSun = smoothstep(-0.25, 0.45, dot(rN, uSunDir));
-      lightTint *= mix(vec3(0.955, 0.985, 1.06), vec3(1.065, 1.02, 0.94), rSun);
-      lightTint *= 0.97 + 0.09 * rSun;
-    }
-`
-    : '';
   // 阴影里不只是变暗，还要褪掉太阳染色（日落时受光偏暖、背光偏冷），
   // 只靠压暗会显得像「脏」，加上色相分离才有真正的受光 / 背光对比。
   const shadowOcc = shadows ? 'float shadowOcc = sunShadowAt(vFolPos);\n    ' : '';
@@ -337,14 +317,13 @@ function injectLight(
     ? 'float lp = floor(aLight + 0.5);\n\tvLight = vec2(floor(lp / 16.0), mod(lp, 16.0)) / 15.0;'
     : 'vLight = aLight;';
   shader.vertexShader =
-    `${decl}\nattribute float aTint;\nattribute float aShade;\nvarying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\n` +
+    `${decl}\nattribute float aTint;\nattribute float aClimate;\nattribute float aShade;\nvarying vec2 vLight;\nvarying float vTint;\nvarying float vClimate;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\n` +
     shader.vertexShader.replace(
       '#include <begin_vertex>',
-      `#include <begin_vertex>\n\t${assign}\n\tvTint = aTint;\n\tvShade = aShade;\n\tvSway = 0.0;\n\tvFolPos = (modelMatrix * vec4(position, 1.0)).xyz;`,
+      `#include <begin_vertex>\n\t${assign}\n\tvTint = aTint;\n\tvClimate = aClimate;\n\tvShade = aShade;\n\tvSway = 0.0;\n\tvFolPos = (modelMatrix * vec4(position, 1.0)).xyz;`,
     );
   shader.fragmentShader =
-    `varying vec2 vLight;\nvarying float vTint;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\nuniform vec4 uSeasonMix;\n` +
-    refinedDecl +
+    `varying vec2 vLight;\nvarying float vTint;\nvarying float vClimate;\nvarying float vShade;\nvarying float vSway;\nvarying vec3 vFolPos;\nuniform float uDaylight;\nuniform vec3 uSunTint;\nuniform vec4 uSeasonMix;\n` +
     FOLIAGE_GLSL +
     (shadows ? SUN_SHADOW_GLSL : '') +
     shader.fragmentShader.replace(
@@ -371,12 +350,13 @@ function injectLight(
     // 方块光（火把 / 岩浆）夜里偏暖、白天回到中性，与冷色月光形成色相对比
     vec3 blockTint = mix(vec3(1.10, 0.97, 0.82), vec3(1.0), clamp(uDaylight * 1.1, 0.0, 1.0));
     ${shadowOcc}vec3 lightTint = mix(${skyLightExpr}, blockTint, blockLit);
-${shadowLit}${refinedBlock}    // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
+${shadowLit}    // 自发光不参与光照，但保留面定向 × AO 的明暗（与旧 emissive 通道的观感一致）
     diffuseColor.rgb *= mix(vShade * (0.07 + 0.93 * lit) * lightTint, vec3(vShade), unlit);
-    // 群系染色只对极少数据量的植被像素生效：石头 / 泥土 / 木头等像素整块跳过
-    // 两层噪声（8 次 hash + 插值）。同批像素的 folMask 高度一致，分支命中率高。
+    // 群系染色只对极少数据量的植被像素生效：石头 / 泥土 / 木头等像素整块跳过。
+    // aClimate 打包值随顶点插值（同一 quad 内恒定），解码回 (温度, 湿度) 后查色图。
     if (folMask > 0.001) {
-      vec3 folTint = foliageTint(vFolPos.xz);
+      float ck = floor(vClimate + 0.5);
+      vec3 folTint = foliageTint(vec2(floor(ck / 256.0), mod(ck, 256.0)) / 255.0);
       // 季相（感官沉浸层）：只在非夏季激活；夏相（uSeasonMix = (0,1,0,0)）严格跳过，逐像素不变。
       // 季相落叶树（vTint ≈ 1.25）吃满季相色；其余染色矮植被（vTint ≈ 1）只轻微偏移（0.26 权重）。
       float seasonalLeaf = step(1.1, vTint);
@@ -419,86 +399,29 @@ ${shadowLit}${refinedBlock}    // 自发光不参与光照，但保留面定向 
 }
 
 /**
- * 灵动视效水面（v1.6.4「流光」+ 动态海洋 A1/A2/A4）：
+ * 水面波浪顶点注入（动态海洋 A1/A2）：
  * - 顶点：OCEAN.WAVE_BANDS（默认 5）频多向浪叠加（主方向跟随风场）+ 潮汐位移，硬夹 [-0.12,+0.5]；
  *   开阔度权重来自 mesher 写入的 aSway（近岸 / 内陆水保持静态，杜绝 N4 共面闪烁）。
- * - 片元：fresnel 天空伪反射 + 日月 glint + 离岸泡沫带（沿洋流滚动）+ 轻微焦散微光。
- * - uOceanQuality=0（?perf=off / governor 低档）：顶点退回旧双正弦 ±0.02，新增片元效果全关，
- *   输出与原实现逐像素一致；uVivid=0 时同样逐位一致。
+ * 画面只有唯一质量：恒定走完整多频浪形，无低档回退分支。
+ * 原「流光」后处理联动的片元升级（fresnel 反射 / 波光 / 泡沫 / 焦散）已随 P1 整体移除，
+ * 水面只保留这一套顶点波形。
  */
-const WATER_VIVID_FRAG = /* glsl */ `
-	if (uVivid > 0.001) {
-		vec3 V = normalize(cameraPosition - vWaterPos);
-		// 屏幕空间导数构造几何法线（对水平 / 竖直水面都正确，无需 attribute normal）
-		vec3 N = normalize(cross(dFdx(vWaterPos), dFdy(vWaterPos)));
-		float w1 = sin(vWaterPos.x * 1.7 + uTime * 1.9) + sin(vWaterPos.z * 2.3 - uTime * 1.4);
-		float w2 = sin((vWaterPos.x + vWaterPos.z) * 3.1 + uTime * 2.6);
-		N = normalize(N + vec3(w1, 0.0, w2) * 0.10);
-		vec3 R = reflect(-V, N);
-		float fres = 0.06 + 0.94 * pow(1.0 - max(dot(V, N), 0.0), 4.0);
-		vec3 skyRefl = uSkyColor * (0.55 + 0.45 * max(R.y, 0.0));
-		// 太阳低于地平线时改用其镜像方向当月光；颜色随高度从冷蓝过渡到太阳色
-		vec3 Ld = uSunDir.y >= 0.0 ? uSunDir : -uSunDir;
-		vec3 Lc = mix(vec3(0.62, 0.70, 0.88), uSunColor, smoothstep(-0.12, 0.25, uSunDir.y));
-		// 半角向量需带 epsilon，避免平坦水面 Ld+V 为零向量导致 normalize 产生 NaN
-		vec3 Hv = Ld + V;
-		float Hl = length(Hv);
-		vec3 H = Hl > 1e-4 ? Hv / Hl : vec3(0.0);
-		float glint = pow(max(dot(N, H), 0.0), 140.0) * (0.45 + 0.6 * fres);
-		// 俯视角度 fresnel 很弱，因此天空反射给足基础权重，避免水面毫无变化
-		vec3 waterCol = outgoingLight * 0.72 + skyRefl * (0.25 + 0.45 * fres) + Lc * glint;
-		// 透明度收敛更保守，避免水面趋近不透明而影响 N4 水下可读性
-		float waterA = clamp(diffuseColor.a + 0.06 + fres * 0.10, 0.0, 1.0);
-		outgoingLight = mix(outgoingLight, waterCol, uVivid);
-		diffuseColor.a = mix(diffuseColor.a, waterA, uVivid);
-
-		// A4 离岸泡沫带 / A5 水面焦散微光：仅开阔海面，且受画质档位门控
-		if (uOceanQuality > 0.001 && vWaterOpen > 0.02) {
-			float shore = 1.0 - smoothstep(0.14, 0.72, vWaterOpen);
-			vec2 flow = normalize(uCurrentDir + vec2(1e-5, 0.0));
-			vec2 perp = vec2(-flow.y, flow.x);
-			float along = dot(vWaterPos.xz, flow) * 1.55 - uTime * 1.35;
-			float across = dot(vWaterPos.xz, perp) / max(0.35, uFoamWidth);
-			float band = sin(along + sin(across * 1.6 + uTime * 0.55) * 0.85) * 0.5 + 0.5;
-			float foam = smoothstep(0.54, 0.93, band) * shore * (0.30 + 0.26 * min(uWaveAmp, 2.0));
-			outgoingLight = mix(outgoingLight, vec3(0.93, 0.97, 1.0), clamp(foam, 0.0, 0.55));
-			// 世界坐标驱动的细碎焦散微光，只增亮不压暗，保护水下可读性
-			float ca = sin(vWaterPos.x * 2.3 + uTime * 1.1) * sin(vWaterPos.z * 2.1 - uTime * 0.9);
-			outgoingLight += vec3(0.20, 0.32, 0.42) * pow(max(ca, 0.0), 6.0) * 0.14;
-		}
-	}
-`;
-
-/** injectWaterVivid 的每帧 uniform 集合（全部区块共享同一份对象，逐帧写入不重建 program） */
-interface WaterVividUniforms {
-  vivid: { value: number };
+/** injectWaterWave 的每帧 uniform 集合（全部区块共享同一份对象，逐帧写入不重建 program） */
+interface WaterWaveUniforms {
   time: { value: number };
   tide: { value: number };
   waveAmp: { value: number };
   windDir: { value: THREE.Vector2 };
-  currentDir: { value: THREE.Vector2 };
-  foamWidth: { value: number };
-  quality: { value: number };
-  sunDir: { value: THREE.Vector3 };
-  sunColor: { value: THREE.Color };
-  skyColor: { value: THREE.Color };
 }
 
-function injectWaterVivid(shader: ChunkShader, u: WaterVividUniforms) {
-  shader.uniforms.uVivid = u.vivid;
+function injectWaterWave(shader: ChunkShader, u: WaterWaveUniforms) {
   shader.uniforms.uTime = u.time;
   shader.uniforms.uTide = u.tide;
   shader.uniforms.uWaveAmp = u.waveAmp;
   shader.uniforms.uWindDir = u.windDir;
-  shader.uniforms.uCurrentDir = u.currentDir;
-  shader.uniforms.uFoamWidth = u.foamWidth;
-  shader.uniforms.uOceanQuality = u.quality;
-  shader.uniforms.uSunDir = u.sunDir;
-  shader.uniforms.uSunColor = u.sunColor;
-  shader.uniforms.uSkyColor = u.skyColor;
   shader.vertexShader =
     'attribute float aSway;\nuniform float uTime;\nuniform float uTide;\nuniform float uWaveAmp;\n' +
-    'uniform vec2 uWindDir;\nuniform vec2 uCurrentDir;\nuniform float uOceanQuality;\n' +
+    'uniform vec2 uWindDir;\n' +
     'varying vec3 vWaterPos;\nvarying float vWaterOpen;\n' +
     shader.vertexShader.replace(
       '#include <begin_vertex>',
@@ -507,35 +430,24 @@ function injectWaterVivid(shader: ChunkShader, u: WaterVividUniforms) {
         vWaterOpen = aSway;
         vec3 wPos = vWaterPos;
         float disp;
-        if (uOceanQuality < 0.001) {
-          // ?perf=off / 低画质：回到 v1.6.4 双正弦 ±0.02 基线（与旧水面逐像素一致）
-          float legacy = sin(wPos.x * 0.9 + uTime * 1.7) * 0.028 + cos(wPos.z * 1.1 + uTime * 1.3) * 0.028;
-          disp = clamp(legacy, -0.02, 0.02);
-        } else {
-          float open = clamp(aSway, 0.0, 1.0);
-          float amp = uWaveAmp * open;
-          vec2 wd = normalize(uWindDir + vec2(1e-5, 0.0));
-          float h = 0.0;
-          // ${OCEAN.WAVE_BANDS} 频叠加：主方向跟随风场，黄金角逐层错开方向 / 波长
-          for (int i = 0; i < ${OCEAN.WAVE_BANDS}; i++) {
-            float fi = float(i);
-            float ang = fi * 2.39996;
-            vec2 dir = vec2(wd.x * cos(ang) - wd.y * sin(ang), wd.x * sin(ang) + wd.y * cos(ang));
-            float k = 0.55 + fi * 0.73;
-            float ph = dot(wPos.xz, dir) * (k * 0.45) + uTime * (1.1 + fi * 0.27);
-            float falloff = 1.0 / (1.0 + fi * 0.65);
-            h += sin(ph) * falloff + 0.35 * cos(ph * 1.37 + fi) * falloff;
-          }
-          // 归一振幅后乘开阔度 / 天气倍率；潮位只对开阔海面生效
-          disp = clamp(h * 0.085 * amp + uTide * open, -0.12, 0.5);
+        float open = clamp(aSway, 0.0, 1.0);
+        float amp = uWaveAmp * open;
+        vec2 wd = normalize(uWindDir + vec2(1e-5, 0.0));
+        float h = 0.0;
+        // ${OCEAN.WAVE_BANDS} 频叠加：主方向跟随风场，黄金角逐层错开方向 / 波长
+        for (int i = 0; i < ${OCEAN.WAVE_BANDS}; i++) {
+          float fi = float(i);
+          float ang = fi * 2.39996;
+          vec2 dir = vec2(wd.x * cos(ang) - wd.y * sin(ang), wd.x * sin(ang) + wd.y * cos(ang));
+          float k = 0.55 + fi * 0.73;
+          float ph = dot(wPos.xz, dir) * (k * 0.45) + uTime * (1.1 + fi * 0.27);
+          float falloff = 1.0 / (1.0 + fi * 0.65);
+          h += sin(ph) * falloff + 0.35 * cos(ph * 1.37 + fi) * falloff;
         }
+        // 归一振幅后乘开阔度 / 天气倍率；潮位只对开阔海面生效
+        disp = clamp(h * 0.085 * amp + uTide * open, -0.12, 0.5);
         transformed.y += disp;`,
     );
-  shader.fragmentShader =
-    'varying vec3 vWaterPos;\nvarying float vWaterOpen;\nuniform float uVivid;\nuniform float uTime;\n' +
-    'uniform float uWaveAmp;\nuniform vec2 uCurrentDir;\nuniform float uFoamWidth;\nuniform float uOceanQuality;\n' +
-    'uniform vec3 uSunDir;\nuniform vec3 uSunColor;\nuniform vec3 uSkyColor;\n' +
-    shader.fragmentShader.replace('#include <opaque_fragment>', `${WATER_VIVID_FRAG}\n#include <opaque_fragment>`);
 }
 
 /**
@@ -634,11 +546,6 @@ export class ChunkManager implements System {
   readonly sunTint = { value: new THREE.Color(1, 1, 1) };
   /** 季相权重（春, 夏, 秋, 冬）：默认纯夏 = 中性，季相着色分支完全跳过 */
   readonly seasonMix = { value: new THREE.Vector4(0, 1, 0, 0) };
-  /** 细腻着色：uRefined 开关（0=关）与太阳方向（由 Sky 真源每帧写入） */
-  readonly refinedUniforms = {
-    uRefined: { value: 0 },
-    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-  };
   /** 高度场太阳阴影；null = 未启用（shader 不含阴影分支） */
   readonly sunShadows: SunShadowField | null;
   readonly sunShadowUniforms: SunShadowUniforms | null;
@@ -646,32 +553,23 @@ export class ChunkManager implements System {
   private readonly shadowOccluder: (id: number) => boolean;
   private waterTime = { value: 0 };
   /**
-   * 灵动视效水面 uniforms：uVivid 由 main 按档位平滑写入（0 = 与旧水面逐像素一致），
-   * uSunDir / uSunColor / uSkyColor 每帧跟随 Sky。
-   * 动态海洋新增：uTide=tideAt().visualOffset（夹 [-0.12,+0.5]）、uWaveAmp=天气×阵风倍率、
-   * uCurrentDir=currentAt() 方向（泡沫滚动）、uOceanQuality=qualityGovernor 档位（0 回退旧水面）。
+   * 动态海洋水面 uniforms：uTide=tideAt().visualOffset（夹 [-0.12,+0.5]）、
+   * uWaveAmp=天气×阵风倍率。
    * 这些值由本类 refreshOceanUniforms() 每帧驱动；S1 可用 setOceanState() 注入真实 day/weather 时钟。
+   * 原太阳方向 / 反射色 / 洋流方向 uniforms 与细腻着色开关已随 P1/P3 移除，此处不再保留死字段。
    */
   readonly waterUniforms = {
-    uVivid: { value: 0 },
-    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-    uSunColor: { value: new THREE.Color(1, 1, 1) },
-    uSkyColor: { value: new THREE.Color(0xc4ddff) },
     uTide: { value: 0 },
     uWaveAmp: { value: 1 },
-    uCurrentDir: { value: new THREE.Vector2(1, 0) },
-    uFoamWidth: { value: OCEAN.FOAM_BAND_WIDTH },
-    uOceanQuality: { value: 1 },
   };
-  /** 世界 seed：潮汐 / 洋流确定性派生用（读自生成器，不新增存档字段） */
+  /** 世界 seed：潮汐确定性派生用（读自生成器，不新增存档字段） */
   private readonly worldSeed: number;
   /** S1 注入的权威时钟（day/dayTime/weather）；未注入时用 waterTime 派生的视觉时钟兜底 */
   private oceanClock: { day: number; dayTime: number; weather: number } | null = null;
   /** 天气驱动的浪高倍率（1 + k×intensity），由 setOceanState 写入 */
   private waveWeatherScale = 1;
-  /** 直接覆盖值（优先于 tideAt / currentAt 派生），供 S1 注入权威快照 */
+  /** 潮位直接覆盖值（优先于 tideAt 派生），供 S1 注入权威快照 */
   private tideOverride: number | null = null;
-  private currentOverride: { dx: number; dz: number } | null = null;
   /** 风场 uniforms：由组装根每帧用 WindSystem.current 写入，区块间共享同一份方向 */
   private windDir = { value: new THREE.Vector2(1, 0) };
   private windStrength = { value: 0.3 };
@@ -829,23 +727,21 @@ export class ChunkManager implements System {
           this.lightUniform,
           this.sunTint,
           this.packedLightingOption,
-          this.refinedUniforms,
           this.sunShadowUniforms,
           this.seasonMix,
         );
       mat.customProgramCacheKey = () =>
         `light-${this.packedLightingOption ? 'packed8' : 'float2'}${this.sunShadowUniforms ? '-sunshadow' : ''}`;
     }
-    // 水面：先注入光照；多频浪 / 潮汐 / 泡沫 / 焦散由 injectWaterVivid 统一注入（见下方串联）
+    // 水面：先注入光照；多频浪 / 潮汐由 injectWaterWave 顶点注入（见下方串联）
     this.materials.water.customProgramCacheKey = () =>
-      `light-${this.packedLightingOption ? 'packed8' : 'float2'}-vivid${this.sunShadowUniforms ? '-sunshadow' : ''}`;
+      `light-${this.packedLightingOption ? 'packed8' : 'float2'}-wave${this.sunShadowUniforms ? '-sunshadow' : ''}`;
     this.materials.water.onBeforeCompile = (shader) => {
       injectLight(
         shader,
         this.lightUniform,
         this.sunTint,
         this.packedLightingOption,
-        null,
         this.sunShadowUniforms,
         this.seasonMix,
       );
@@ -866,23 +762,25 @@ export class ChunkManager implements System {
     // 各通道统一安装图集平铺（会串联 water 已有的 onBeforeCompile）
     // tile UV 尺寸取自本张图集实例：GRID 换档后 shader 必须跟着换，不能写死常量
     for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch], this.atlas.tileUvSize);
-    // 灵动视效水面：在图集注入之后再串一层，最后改写出 outgoingLight
+    // 草侧 overlay（P4-F）：只装不透明通道。tile UV 走 uniform，顶点布局不扩；
+    // 缺 tile 时 shader 的族 1 分支永不触发（mesher 也不写该族）。
+    if (this.atlas.hasTile?.(GRASS_OVERLAY_TILE)) {
+      const [u0, v0, u1, v1] = this.atlas.uv(GRASS_OVERLAY_TILE);
+      installGrassOverlay(this.materials.opaque, [u0, v0, u1 - u0, v1 - v0]);
+    }
+    // 玻璃边框条：只装在透明通道。aAdj 在所有几何里都有（非玻璃为 0），
+    // 草侧 overlay 接入时在对应通道另装族语义，不复用这里的像素规则。
+    installBorderAdjacency(this.materials.transparent);
+    // 水面波浪顶点注入：在图集注入之后再串一层
     {
       const prev = this.materials.water.onBeforeCompile;
       this.materials.water.onBeforeCompile = (shader, renderer) => {
         prev?.call(this.materials.water, shader, renderer);
-        injectWaterVivid(shader, {
-          vivid: this.waterUniforms.uVivid,
+        injectWaterWave(shader, {
           time: this.waterTime,
           tide: this.waterUniforms.uTide,
           waveAmp: this.waterUniforms.uWaveAmp,
           windDir: this.windDir,
-          currentDir: this.waterUniforms.uCurrentDir,
-          foamWidth: this.waterUniforms.uFoamWidth,
-          quality: this.waterUniforms.uOceanQuality,
-          sunDir: this.waterUniforms.uSunDir,
-          sunColor: this.waterUniforms.uSunColor,
-          skyColor: this.waterUniforms.uSkyColor,
         });
       };
     }
@@ -941,6 +839,10 @@ export class ChunkManager implements System {
         console.warn('[mesher] Worker 运行失败，回退主线程同步网格化：', e.message);
         this.fallbackToMain();
       };
+      w.onmessageerror = () => {
+        console.warn('[mesher] Worker 回传反序列化失败，回退主线程同步网格化');
+        this.fallbackToMain();
+      };
       this.workers.push(w);
       this.busy.push(0);
       this.workerConfig.push(-1);
@@ -970,6 +872,10 @@ export class ChunkManager implements System {
       };
       w.onerror = (e) => {
         console.warn('[worldgen] 生成 Worker 运行失败，回退主线程同步生成：', e.message);
+        this.fallbackGenToMain();
+      };
+      w.onmessageerror = () => {
+        console.warn('[worldgen] 生成 Worker 回传反序列化失败，回退主线程同步生成');
         this.fallbackGenToMain();
       };
       this.genWorkers.push(w);
@@ -1036,13 +942,18 @@ export class ChunkManager implements System {
     this.workers = [];
     this.busy = [];
     this.workerConfig = [];
-    // 旧池的回传消息不能再计入新池的 busy / config，直接丢弃
-    this.pendingResults.length = 0;
+    // 旧网格池的回传不能再计入新池 busy；生成通道共用 pendingResults 且由独立 gen 池负责，
+    // 必须保留，否则对应 pendingGen 永不被删除，区块永远停在未生成态、脏标记也随之钉死。
+    this.pendingResults = this.pendingResults.filter((m) => 'channel' in m && m.channel === 'gen');
     const pending = [...this.inFlight.entries()];
     this.inFlight.clear();
     for (const [key, rec] of pending) {
       const [cx, sy, cz] = parseSectionKey(key);
-      this.applySync(cx, sy, cz);
+      try {
+        this.applySync(cx, sy, cz);
+      } catch (e) {
+        console.error(`[mesher] 池重建补算失败 (${cx},${sy},${cz})，跳过该分段：`, e);
+      }
       rec.resolve();
     }
     // 重建池后必须让 getConfig() 重新下发配置：新 Worker 的 config 初始为 null，
@@ -1179,6 +1090,33 @@ export class ChunkManager implements System {
     }
     return false;
   }
+
+  /** 冒烟 / 诊断现场：world.dirty 残留键按阻塞原因分类，避免只剩一个 size 数字猜根因 */
+  dirtyDiagnostics(): {
+    total: number;
+    ungenerated: number;
+    inFlight: number;
+    queued: number;
+    outOfGenRadius: number;
+    sample: string[];
+  } {
+    const R = this.renderDistance;
+    let ungenerated = 0;
+    let inFlight = 0;
+    let queued = 0;
+    let outOfGenRadius = 0;
+    const sample: string[] = [];
+    for (const key of this.world.dirty) {
+      const [x, , z] = parseSectionKey(key);
+      if (!this.world.getChunk(x, z)?.generated) ungenerated++;
+      if (this.inFlight.has(key)) inFlight++;
+      if (this.applyQueue.has(key)) queued++;
+      const d = this.chunkDist(x, z);
+      if (!inChunkGenRadius(d.dx, d.dz, R)) outOfGenRadius++;
+      if (sample.length < 8) sample.push(key);
+    }
+    return { total: this.world.dirty.size, ungenerated, inFlight, queued, outOfGenRadius, sample };
+  }
   /** 透明/水通道的当前排序结果（按几何中心到相机距离远→近），用于调试与自动化断言 */
   get transparentOrder() {
     return this.transparentOrderCache.map((e) => ({ ...e }));
@@ -1258,10 +1196,13 @@ export class ChunkManager implements System {
     // 这样也避免奇数字节长度喂给 Uint16Array 直接抛 RangeError。
     if (buffers[0].byteLength !== expected * 2) return;
     if (buffers[1].byteLength !== expected || buffers[2].byteLength !== expected) return;
+    // 第 4 个是气候（W×W 列 × 2 字节），第 5 个才是 known；尺寸不符就不回收
+    const climateLen = (CHUNK_SIZE + 2) * (CHUNK_SIZE + 2) * 2;
+    const climate = buffers.length > 3 && buffers[3].byteLength === climateLen ? new Uint8Array(buffers[3]) : undefined;
     const data = new Uint16Array(buffers[0]);
     const sky = new Uint8Array(buffers[1]);
     const block = new Uint8Array(buffers[2]);
-    this.snapshotPool.push({ data, sky, block });
+    this.snapshotPool.push(climate ? { data, sky, block, climate } : { data, sky, block });
   }
 
   /** 选最空闲的 Worker（在途任务数最少），并记一笔在途 */
@@ -1344,7 +1285,7 @@ export class ChunkManager implements System {
     const list: [number, number][] = [];
     for (let dx = -radius; dx <= radius; dx++) {
       for (let dz = -radius; dz <= radius; dz++) {
-        if (dx * dx + dz * dz <= radius * radius + 1) list.push([dx, dz]);
+        if (inChunkGenRadius(dx, dz, radius)) list.push([dx, dz]);
       }
     }
     list.sort((a, b) => a[0] * a[0] + a[1] * a[1] - (b[0] * b[0] + b[1] * b[1]));
@@ -1444,6 +1385,8 @@ export class ChunkManager implements System {
       const snapshot = buildMeshSnapshot(this.world, cx, cz, sy, this.takeSnapshots());
       // known 为 null（9 格全已知）时不转移，Worker 侧按全已知处理
       const transfer = [snapshot.data.buffer, snapshot.sky.buffer, snapshot.block.buffer];
+      // 气候缓冲随快照转移，回传顺序与 recycleSnapshots 的解析一致（climate 在 known 前）
+      if (snapshot.climate) transfer.push(snapshot.climate.buffer);
       if (snapshot.known) transfer.push(snapshot.known.buffer);
       this.workers[wid].postMessage(
         { type: 'mesh', cx, cz, sy, generation, configRevision, snapshot, wid },
@@ -1727,6 +1670,9 @@ export class ChunkManager implements System {
     const start = performance.now();
     const maxItems = unlimited ? Number.POSITIVE_INFINITY : MAX_APPLY_PER_FRAME;
     let applied = 0;
+    // 每 N 个已应用项才读一次时钟，降低热路径上的 performance.now() 调用频率。
+    let appliedSinceTimeCheck = 0;
+    const TIME_CHECK_INTERVAL = 4;
     while (applied < maxItems) {
       const item = this.applyQueue.takeNearest(x, z);
       if (!item) break;
@@ -1744,9 +1690,12 @@ export class ChunkManager implements System {
       this.applyPacked(item.key, item.cx, item.sy, item.cz, item.mesh);
       this.accumulate(item.stats, firstOfColumn);
       applied++;
-      if (!unlimited && performance.now() - start >= budgetMs) {
-        if (this.applyQueue.size > 0) this.applyStats.budgetMisses++;
-        break;
+      if (!unlimited && ++appliedSinceTimeCheck >= TIME_CHECK_INTERVAL) {
+        appliedSinceTimeCheck = 0;
+        if (performance.now() - start >= budgetMs) {
+          if (this.applyQueue.size > 0) this.applyStats.budgetMisses++;
+          break;
+        }
       }
     }
     this.applyStats.applied += applied;
@@ -1804,18 +1753,10 @@ export class ChunkManager implements System {
 
   /**
    * S1 每帧注入的权威视觉状态（可选）：day/dayTime/weather 来自 Sky + WeatherSystem；
-   * 也可直接给定 tideOffset / currentDx/dz / waveAmp 覆盖内部派生。
-   * 未调用时本类用 waterTime 派生视觉时钟兜底，保证单独运行也看得到潮汐 / 洋流。
+   * 也可直接给定 tideOffset / waveAmp 覆盖内部派生。
+   * 未调用时本类用 waterTime 派生视觉时钟兜底，保证单独运行也看得到潮汐 / 浪高变化。
    */
-  setOceanState(s: {
-    day?: number;
-    dayTime?: number;
-    weather?: number;
-    tideOffset?: number;
-    currentDx?: number;
-    currentDz?: number;
-    waveAmp?: number;
-  }): void {
+  setOceanState(s: { day?: number; dayTime?: number; weather?: number; tideOffset?: number; waveAmp?: number }): void {
     if (s.day !== undefined || s.dayTime !== undefined || s.weather !== undefined) {
       this.oceanClock = {
         day: s.day ?? this.oceanClock?.day ?? 0,
@@ -1826,18 +1767,11 @@ export class ChunkManager implements System {
     // A6：浪高倍率 = 1 + 0.6×天气强度，再在 refresh 里叠加阵风；风暴潮由 tideAt(weather) 负责
     this.waveWeatherScale = s.waveAmp !== undefined ? s.waveAmp : 1 + 0.6 * (this.oceanClock?.weather ?? 0);
     if (s.tideOffset !== undefined) this.tideOverride = clamp(s.tideOffset, -0.12, 0.5);
-    if (s.currentDx !== undefined || s.currentDz !== undefined) {
-      const dx = s.currentDx ?? this.currentOverride?.dx ?? this.waterUniforms.uCurrentDir.value.x;
-      const dz = s.currentDz ?? this.currentOverride?.dz ?? this.waterUniforms.uCurrentDir.value.y;
-      const len = Math.hypot(dx, dz) || 1;
-      this.currentOverride = { dx: dx / len, dz: dz / len };
-    }
   }
 
-  /** 每帧从 S1 逻辑快照刷新水面 uniform：纯读取，不重算噪声，不进存档 */
+  /** 每帧从 S1 逻辑快照刷新水面 uniform：纯读取，不进存档 */
   private refreshOceanUniforms(): void {
     const u = this.waterUniforms;
-    u.uOceanQuality.value = oceanFxLevel();
     const t = this.waterTime.value;
     const dayLength = 600; // 与 Sky.dayLength 默认值一致；S1 注入 day/dayTime 后仅作兜底
     const day = this.oceanClock?.day ?? Math.floor(t / dayLength);
@@ -1845,14 +1779,6 @@ export class ChunkManager implements System {
     const weather = this.oceanClock?.weather ?? 0;
     // tideAt 的 visualOffset 已在 S1 侧夹在 [-0.12,+0.5]，这里再夹一次做双保险
     u.uTide.value = this.tideOverride ?? clamp(tideAt(this.worldSeed, day, dayTime, weather).visualOffset, -0.12, 0.5);
-    if (this.currentOverride) {
-      u.uCurrentDir.value.set(this.currentOverride.dx, this.currentOverride.dz);
-    } else {
-      const cam = this.camera?.position;
-      const cur = currentAt(this.worldSeed, cam?.x ?? 0, cam?.z ?? 0, t, this.world.planet);
-      const len = Math.hypot(cur.dx, cur.dz) || 1;
-      u.uCurrentDir.value.set(cur.dx / len, cur.dz / len);
-    }
     // A6：天气倍率（setOceanState 写入）+ 阵风，风暴天浪显著变高
     u.uWaveAmp.value = clamp(this.waveWeatherScale + 0.35 * this.windGust.value, 0.5, 2.2);
   }
@@ -1929,7 +1855,8 @@ export class ChunkManager implements System {
       const z = this.wrapChunkZ(rawZ);
       const key = sectionKey(x, sy, z);
       const d = this.chunkDist(x, z);
-      if (d.dx <= margin && d.dz <= margin) {
+      const generated = this.world.getChunk(x, z)?.generated;
+      if (generated ? d.dx <= margin && d.dz <= margin : inChunkGenRadius(d.dx, d.dz, R)) {
         this.deferredDirty.delete(rawKey);
         this.world.dirty.add(key);
       }
@@ -2026,7 +1953,10 @@ export class ChunkManager implements System {
         const x = this.dirtyKeyTmp[0];
         const sy = this.dirtyKeyTmp[1];
         const z = this.dirtyKeyTmp[2];
-        if (Math.abs(x - cx) > margin || Math.abs(z - cz) > margin) {
+        const cd = this.chunkDist(x, z);
+        const generated = this.world.getChunk(x, z)?.generated;
+        const outOfRange = generated ? cd.dx > margin || cd.dz > margin : !inChunkGenRadius(cd.dx, cd.dz, R);
+        if (outOfRange) {
           // 远处脏标记暂存而非丢弃：invalidateConfig / 光照 flush 会标记缓冲区里的驻留
           // 网格，直接丢弃会让它们一直用旧几何，走近也不会修复（已有网格不触发自愈）。
           this.world.dirty.delete(key);

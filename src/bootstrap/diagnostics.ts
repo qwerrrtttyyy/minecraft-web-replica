@@ -6,18 +6,17 @@
  */
 
 import type { Engine } from '../core/engine';
-import type { Options } from '../core/options';
 import type { GameMode } from '../core/types';
 import { RELEASE, VERSION } from '../core/version';
 import { type DiagnosticReport, type DiagnosticSnapshot, DiagnosticsRunner } from '../diagnostics/RuntimeDiagnostics';
 import type { EntityManager } from '../entity/entity';
-import type { QualityGovernor } from '../gfx/qualityGovernor';
 import type { Sky } from '../gfx/sky';
 import type { Input } from '../input/input';
 import type { PhotoMode } from '../photo/PhotoMode';
 import type { Player } from '../player/player';
 import type { SurvivalState } from '../player/survival';
 import { MAX_HEALTH, MAX_HUNGER } from '../player/survival';
+import type { LogStats } from '../services/logging/LogService';
 import type { WasmRuntime } from '../wasm/runtime';
 import type { BlockRegistry } from '../world/blocks';
 import type { Botany } from '../world/botany';
@@ -36,7 +35,6 @@ import type { SystemParts } from './systems';
 export interface DiagnosticsDeps {
   engine: Engine;
   input: Input;
-  settings: Options;
   registry: BlockRegistry;
   world: World;
   chunks: ChunkManager;
@@ -51,7 +49,6 @@ export interface DiagnosticsDeps {
   wind: WindSystem;
   botany: Botany;
   wasm: WasmRuntime;
-  qualityGovernor: QualityGovernor;
   systems: SystemParts;
   services: {
     events: { stats: () => { subscribers: number; channels: unknown[]; emitted: Record<string, number> } };
@@ -63,6 +60,15 @@ export interface DiagnosticsDeps {
     scheduler: {
       stats: () => { slots: { errors: number }[]; budgetMs: number; frame: number; skippedBudget: number };
       budget: number;
+    };
+    /** 观测层错误库（可选，旧装配不传时跳过快照中的错误字段） */
+    errors?: {
+      summary: () => { unique: number; total: number; lastMessage?: string };
+    };
+    /** 统一日志服务（可选，旧装配不传时跳过 F3 日志统计行） */
+    log?: {
+      stats: () => LogStats;
+      minLevel?: () => string;
     };
   };
   seed: number;
@@ -91,7 +97,6 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
   const {
     engine,
     input,
-    settings,
     registry,
     world,
     chunks,
@@ -106,12 +111,11 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
     wind,
     botany,
     wasm,
-    qualityGovernor,
     systems,
     services,
     seed,
   } = deps;
-  const { events, plugins, perf, scheduler } = services;
+  const { events, plugins, perf, scheduler, errors, log } = services;
 
   const collect = (): DiagnosticSnapshot => {
     const mode = deps.getMode();
@@ -225,6 +229,18 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
         fov: engine.camera.fov,
       },
       save: { dirty: saveState.dirty, lastOkAt: saveState.lastOkAt },
+      ...(errors
+        ? (() => {
+            const sum = errors.summary();
+            return {
+              errors: {
+                unique: sum.unique,
+                total: sum.total,
+                ...(sum.lastMessage !== undefined ? { lastMessage: sum.lastMessage } : {}),
+              },
+            };
+          })()
+        : {}),
       perf: (() => {
         const stats = perf.stats();
         const sched = scheduler.stats();
@@ -289,13 +305,11 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
       distantCache = distant;
       distantAt = performance.now();
     }
-    const qstats = qualityGovernor.stats();
+    const errStats = errors?.summary();
+    const logStats = log?.stats();
     return [
       `Minecraft TS ${RELEASE} (${VERSION}) · three.js r170`,
-      `FPS: ${engine.fps}  DrawCalls: ${info.calls}  三角形: ${(info.triangles / 1000).toFixed(1)}k  分辨率: ${Math.round(engine.qualityScale * 100)}%` +
-        (settings.quality === 'auto'
-          ? `  动态: ${Math.round(qstats.scale * 100)}%/${qstats.effectiveTargetFps}fps 目标 (p75 ${qstats.p75.toFixed(1)}ms, 屏幕${qstats.displayHz || '?'}Hz)`
-          : ''),
+      `FPS: ${engine.fps}  DrawCalls: ${info.calls}  三角形: ${(info.triangles / 1000).toFixed(1)}k  像素比: ${engine.renderer.getPixelRatio().toFixed(2)}`,
       `XYZ: ${p.x.toFixed(2)} / ${p.y.toFixed(2)} / ${p.z.toFixed(2)}` +
         (world.planet.enabled ? `  规范: ${world.planet.wrapBlock(p.x)}, ${world.planet.wrapBlock(p.z)}` : ''),
       `区块: ${world.planet.wrapChunk(Math.floor(p.x / 16))}, ${world.planet.wrapChunk(Math.floor(p.z / 16))}  朝向: ${facing}` +
@@ -308,6 +322,16 @@ export function createDiagnostics(deps: DiagnosticsDeps): DiagnosticsBundle {
       `地质: ${geology.current.phase} / ${geology.current.kind} / 应力 ${Math.round(geology.current.stress * 100)}% / 火山 ${volcanoPhaseFor(geology.current)} / 波前 ${Math.round(tsunamiProgressFor(geology.current) * 100)}% / 队列 ${systems.geoQueue.length} / 第 ${geology.current.cycle + 1} 轮`,
       `风: ${wind.current.dz === 1 ? '南' : wind.current.dz === -1 ? '北' : wind.current.dx === 1 ? '东' : '西'}  强度 ${wind.current.strength.toFixed(2)}  阵风 ${wind.current.gust.toFixed(2)}  蜜蜂 ${entities.entities.filter((e) => e.type.id === 'bee').length}`,
       `运行时诊断: ${diagStr}`,
+      ...(errStats
+        ? [
+            `错误记录: ${errStats.unique} 条唯一 / 共 ${errStats.total} 次${errStats.lastMessage ? ` · ${errStats.lastMessage}` : ''}`,
+          ]
+        : []),
+      ...(logStats
+        ? [
+            `日志: 缓冲 ${logStats.total} 条（累计写入 ${logStats.written}，淘汰 ${logStats.dropped}） · error ${logStats.byLevel.error} / warn ${logStats.byLevel.warn}${log?.minLevel ? ` · 阈值 ${log.minLevel()}` : ''}`,
+          ]
+        : []),
       `性能: ${perf.format(3)}${scheduler.budget > 0 ? ` · 软预算 ${scheduler.budget}ms` : ' · 软预算关'}`,
       `时间: ${sky.timeString()}  种子: ${seed}`,
       survival.isSurvival

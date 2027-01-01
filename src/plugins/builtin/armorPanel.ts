@@ -25,6 +25,9 @@ const SLOTS: { slot: EquipSlot; label: string }[] = [
   { slot: 'feet', label: '靴子' },
 ];
 
+/** 胸甲轮廓：原版护甲图标的纯色几何近似（24×24），不引入任何外部资产 */
+const ARMOR_ICON_PATH = 'M6 5 L10 3 H14 L18 5 L21 8 L19 12 L17 11 V20 H7 V11 L5 12 L3 8 Z';
+
 export interface ArmorPanelOptions {
   readonly equipment: EquipmentState;
   /** 点击某行卸下该槽（旧甲带耐久退回背包，由 armor.ts 处理） */
@@ -88,25 +91,53 @@ export interface ArmorBarHandle {
   dispose(): void;
 }
 
-/** 在 HUD 锚点（above-hotbar-left）内画一条 0~20 点护甲条；内联样式，不改 src/ui 样式表 */
+/**
+ * 在 HUD 锚点（above-hotbar-left）内画护甲指示：
+ * - 现代主题：0~20 点细条（现状不变）；
+ * - 原版主题（.vanilla-ui）：hearts 上方的 10 格胸甲图标，每格 2 点，支持半格。
+ * 两种表现共用同一 update(points) 语义，主题切换由 CSS 完成，不改本文件逻辑。
+ */
 export function createArmorBar(anchor: HTMLElement): ArmorBarHandle {
   const wrap = document.createElement('div');
   wrap.className = 'armor-bar';
-  wrap.style.cssText = 'display:none;align-items:center;justify-content:center;margin:0 0 4px;height:8px;width:100%;';
+  // 尺寸/边距走 CSS 变量：现代主题用内联默认值，.vanilla-ui 主题在样式表里改写，避免 !important
+  wrap.style.cssText =
+    'display:none;align-items:center;justify-content:center;margin:var(--armor-m,0 0 4px);' +
+    'height:var(--armor-h,8px);width:var(--armor-w,100%);';
   const track = document.createElement('div');
+  track.className = 'armor-track';
   track.style.cssText =
     'flex:0 0 182px;height:6px;background:rgba(0,0,0,.45);border:2px solid #1a1a1a;' +
     'box-shadow:inset 0 0 0 1px rgba(255,255,255,.15);';
-  const fill = document.createElement('div');
-  fill.style.cssText = 'height:100%;background:#dfe6ee;width:0%;transition:width .1s linear;';
-  track.appendChild(fill);
-  wrap.appendChild(track);
+  const trackFill = document.createElement('div');
+  trackFill.style.cssText = 'height:100%;background:#dfe6ee;width:0%;transition:width .1s linear;';
+  track.appendChild(trackFill);
+
+  const icons = document.createElement('div');
+  icons.className = 'armor-icons';
+  // 现代主题靠 hidden 收起；.vanilla-ui .armor-icons{display:flex} 覆盖 UA 样式后显示
+  icons.hidden = true;
+  const iconFills: HTMLElement[] = [];
+  for (let i = 0; i < 10; i++) {
+    const icon = document.createElement('span');
+    icon.className = 'armor-icon';
+    icon.innerHTML =
+      `<svg class="armor-empty" viewBox="0 0 24 24"><path d="${ARMOR_ICON_PATH}"/></svg>` +
+      `<span class="armor-fill"><svg viewBox="0 0 24 24"><path d="${ARMOR_ICON_PATH}"/></svg></span>`;
+    icons.appendChild(icon);
+    iconFills.push(icon.querySelector('.armor-fill') as HTMLElement);
+  }
+  wrap.append(track, icons);
   anchor.appendChild(wrap);
 
   const update = (points: number) => {
     const p = Math.max(0, Math.min(20, points));
     wrap.style.display = p > 0 ? 'flex' : 'none';
-    fill.style.width = `${(p / 20) * 100}%`;
+    trackFill.style.width = `${(p / 20) * 100}%`;
+    for (let i = 0; i < iconFills.length; i++) {
+      const ratio = Math.max(0, Math.min(1, (p - 2 * i) / 2));
+      iconFills[i].style.width = `${ratio * 100}%`;
+    }
   };
   return {
     update,

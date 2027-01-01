@@ -3,9 +3,12 @@ import { isKnownDish, isKnownPotMaterial } from '../player/cooking';
 import { isKnownMaterial } from '../player/smelting';
 import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } from '../player/survival';
 import { isPlainRecord } from '../services/plugins/saveBag';
+import { type ArmorStandsSave, isArmorStandsSave } from '../world/armorStands';
+import { type BeaconsSave, isBeaconsSave, sanitizeBeaconsSave } from '../world/beacon';
 import { MAX_BLOCK_ID } from '../world/blocks';
 import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
 import { type GeneratorVersionId, isGeneratorVersionId, resolveGeneratorVersion } from '../world/generatorVersion';
+import { type ItemFramesSave, isItemFramesSave } from '../world/itemFrames';
 import { isPaintingsSave, type PaintingsSave } from '../world/paintings';
 import { isPlanetSize, type PlanetJourneySave, type WorldDescriptor } from '../world/planet';
 import { isTerrainMode, isWorldType, type TerrainMode, type WorldType } from '../world/worldTypes';
@@ -75,6 +78,12 @@ export interface SaveData {
   };
   /** 画仓库快照（1.6.9：像素 RLE + 可选挂墙位置；旧档缺省即无画） */
   paintings?: PaintingsSave;
+  /** P6 展示框快照（摆放位置 + 框内物品键 + 旋转；旧档缺省即无框） */
+  itemFrames?: ItemFramesSave;
+  /** P6 盔甲架快照（摆放位置 + 朝向 + 架上物品键；旧档缺省即无架） */
+  armorStands?: ArmorStandsSave;
+  /** P8-B 信标选择快照（坐标 → 第一 / 第二效果；旧档缺省即按等级推导默认值） */
+  beacons?: BeaconsSave;
   /** 插件数据袋：键为插件 id，内容由插件自理（旧档缺省即无插件数据） */
   plugins?: Record<string, unknown>;
   savedAt: number;
@@ -103,6 +112,8 @@ export interface PotSaveData {
 export interface ChestSaveData {
   pos: [number, number, number];
   slots: ([string, number] | null)[];
+  /** P5-4：结构箱已播种初始战利品的痕迹（旧档缺省即 false）；空箱靠它防读档重刷 */
+  seeded?: boolean;
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -264,6 +275,7 @@ const isChestSave = (v: unknown): boolean => {
     const y = (cell.pos as number[])[1];
     if (y < 0 || y >= WORLD_HEIGHT) return false;
     if (!Array.isArray(cell.slots) || cell.slots.length > 27 || !cell.slots.every(slotOk)) return false;
+    if (cell.seeded !== undefined && typeof cell.seeded !== 'boolean') return false;
   }
   return true;
 };
@@ -435,6 +447,12 @@ export function validateSave(data: unknown): data is SaveData {
   if (d.chests !== undefined && !isChestSave(d.chests)) return false;
   // 画仓库字段为可选（绘画台与画，1.6.9），旧档缺省仍通过；条目非法即整份存档判坏
   if (d.paintings !== undefined && !isPaintingsSave(d.paintings)) return false;
+  // 展示框字段为可选（P6），旧档缺省仍通过；条目非法即整份存档判坏
+  if (d.itemFrames !== undefined && !isItemFramesSave(d.itemFrames)) return false;
+  // 盔甲架字段为可选（P6），旧档缺省仍通过；条目非法即整份存档判坏
+  if (d.armorStands !== undefined && !isArmorStandsSave(d.armorStands)) return false;
+  // 信标选择字段为可选（P8-B），旧档缺省仍通过；条目非法即整份存档判坏
+  if (d.beacons !== undefined && !isBeaconsSave(d.beacons)) return false;
   if (d.plugins !== undefined && !isPlainRecord(d.plugins)) return false;
   return finite(d.savedAt);
 }
@@ -508,6 +526,13 @@ export function normalizeSave(raw: unknown): SaveData | null {
   const parsed = raw as Partial<SaveData>;
   if (typeof parsed.seed !== 'number') return null;
   if (parsed.version !== 3) return null;
+  // 信标选择是可选的增量字段：混入坏 cell 时按条目丢弃并保留整份存档，
+  // 而不是让一个坏坐标 / 坏效果把整档拖成 corrupt（与 BeaconStore.restore 同口径）。
+  if (parsed.beacons !== undefined) {
+    const cleaned = sanitizeBeaconsSave(parsed.beacons);
+    if (cleaned) parsed.beacons = cleaned;
+    else delete parsed.beacons;
+  }
   // 全量 schema 校验：坏档一律当作无存档，避免启动中途抛错卡死。
   // 这里只校验结构，不校验「材料是否已注册」——载档时 mod 还没注册，
   // 材料合法性由组装根在注册完成后调用 Smelting.degradeUnknownSlots 处理。

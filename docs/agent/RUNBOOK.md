@@ -27,8 +27,8 @@
    （`FAIL 版本号单一来源为 1.4.0 — 1.4.2`）。更优做法：版本断言动态读
    `package.json` / `version.ts`（`e31c482` 写法），断言中禁止硬编码版本字面量。
 2. **一次只合一个 PR**：合并队列按 PR 编号一次处理一个。每次合并后**立即**在 main
-   上跑全量 `npm run verify` 回归（CI 的 `verify` 检查是闸门，main 分支保护要求
-   `verify` 绿）；绿了才允许开始下一个合并。禁止多个 PR 排队后批量合入（「排队打饭」）。
+   上跑全量 `npm run verify` 回归（CI 的 `verify` 与 `browser` 检查是闸门，main 分支保护要求
+   两项全绿）；绿了才允许开始下一个合并。禁止多个 PR 排队后批量合入（「排队打饭」）。
    - 队首 PR 红着或冲突：先跳过（记录原因），单独修好 / rebase 后再回队列，
      不允许它堵住后面绿的 PR。
    - 合并前分支必须 rebase 到最新 main；rebase 中出现的版本 bump 冲突
@@ -44,14 +44,25 @@
    Pages 线上红、后续 PR 全部被冲突阻塞，最终只能整体 revert 回绿版。
    **现场保存 = 切分支提交或 stash，绝不是 main 上的一个 WIP commit。**
 5. **Pages 只在 verify 绿后部署**：`.github/workflows/pages.yml` 必须通过
-   `workflow_run` 监听 `verify` 成功事件才部署（跨 workflow 不能用 `needs`）。
+   `workflow_run` 监听 `verify` 成功事件才部署（跨 workflow 不能用 `needs`），且必须是
+   `push` 到 `main` 触发（排除 PR `head_sha`）。`pages.yml` 已移除 `workflow_dispatch`
+   绕过入口；重发历史提交用 GitHub「Re-run jobs」重跑对应 main verify。`build` 还会核对
+   目标 sha 等于 `origin/main` 最新 sha，避免较早提交晚完成 verify 后把线上回滚到旧版。
    分支保护的 required check 可被维护者绕过，单靠它不足以保证线上绿——
-   2026-11-21 已经发生过一次绕过。
+   2026-11-21 已经发生过一次绕过；`npm run check:ci` 会机械拦截上述配置退化。
+6. **main push 的 verify 不被后续合并取消**：`verify.yml` 的 concurrency 对 PR 仍按 ref 取消旧跑，
+   但对 `push` 按 `github.sha` 分组且 `cancel-in-progress` 为 false，保证每次 main 合并都有完整
+   `verify` 结论（GIT-002），且不会因新提交取消而让 Pages 一直等不到绿灯。
 
 ## 已知技术债
 
 - **Node 版本（v1.6.8 已升级 20 → 22）**：CI 与三个工作流（verify / pages / showcase）统一
-  `node-version: '22'`，`package.json.engines.node` 为 `>=22`。历史 TS2345 的根因是
+  `node-version: '22'`（由本地复合 action `./.github/actions/setup-node-deps` 封装
+  `actions/setup-node@v7` + `npm ci`），`package.json.engines.node` 为 `>=22`。
+  工作流与复合 action 的官方 Action 已升级至 node24 运行时主版本（checkout@v7 / setup-node@v7 /
+  upload-artifact@v7 / configure-pages@v6 / upload-pages-artifact@v5 / deploy-pages@v5），
+  消除了旧 v4 系列的 Node 20 弃用告警；`check:ci` 会拦截回退到低主版本。
+  历史 TS2345 的根因是
   `Uint8Array<ArrayBufferLike>` 不兼容 `BufferSource`，已通过显式 `as ArrayBuffer`
   收窄修复（`src/wasm/kernel.ts` 的 `compileRaw`、`src/services/plugins/carriers/index.ts`
   的 `toBytes` 返回 `Uint8Array<ArrayBuffer>`），Node 22 下 `typecheck` / `build` 全绿。
@@ -92,7 +103,10 @@ xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop npm run t
 
 - `CraftAPI.diagnostics.run()`：手动执行全部检查，返回结构化报告
 - `CraftAPI.diagnostics.last()`：读取最近一次自动采样结果
-- F3 面板：查看「运行时诊断」行
+- F3 面板：查看「运行时诊断」行与「错误记录」行
+- DevTools →「错误报告」Tab：查看去重后的错误列表 / 堆栈 / 上下文，一键复制或下载完整报告
+- 控制台：`__mc.errorReport()` 返回结构化报告，`__mc.errorReportText()` 返回可读文本
+- `?log=info|warn|error`：降低日志记录阈值（默认 `debug` 全收）；运行时可用 `__mc.log.setMinLevel('debug')` 切回
 - 自动采样每 10 秒一次，仅当异常集合变化时输出 `console.groupCollapsed`
 
 新增检查项时，同时更新 `test/diagnostics.test.ts`，并在注入异常的快照上断言对应
@@ -101,8 +115,10 @@ xvfb-run -a -s "-screen 0 1280x760x24" env MC_HEADLESS=0 MC_GL=desktop npm run t
 ## 真机基准（移动端稳定性）
 
 - `?bench=1&seed=2026`：运行 35 秒固定场景（warmup 5s / idle 5s / walk 20s / look 5s），结束后左上角弹出 JSON 覆盖层，点「复制 JSON」获取结果；结果也挂在 `window.__mcBench.result()`。
-- `?bench=1&seed=2026&perf=off`：同一构建内关闭 D1–D4，作为旧行为对照，与上一项做真机 A/B。
-- `perf=off` 只关闭 D1–D4，不影响 E1 实体模型资源共享。
+- `?bench=1&seed=2026&perf=off`：同一构建内关闭仍保留的内部优化（D1 网格落地预算 / 区块驻留上限、
+  D4 透明排序与 HUD / 挖掘节流），作为旧行为对照，与上一项做真机 A/B。
+- `perf=off` 不涉及画面质量：P2 起画面恒为设备原生 DPR 直出，P3 起水面只有一种实现且
+  `?water=legacy` 已删除，两者都没有对照分支；它也不影响 E1 实体模型资源共享。
 - 走动（hold W）阶段是主负载：重点比较 walk 阶段的 p95、>33 ms / >50 ms 帧数、`chunks.apply.peak` 与驻留区块数。
 - 软件渲染 / Xvfb 的绝对 FPS 不可作数，以 p95 / 超时帧数 / 驻留几何为准；结论须在真机 Android 中端机上复现。
 

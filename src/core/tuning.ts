@@ -95,6 +95,14 @@ export const BREED = {
   babyScale: 0.55,
   mateRadius: 8,
   feedReach: 4.2, // 复用 player.ts 的 ENTITY_REACH
+  /** 幼崽跟随：只认这个半径内的成年同类；单次跟随最长秒数；重选目标节流 */
+  follow: {
+    radius: 8,
+    stopDist: 1.4,
+    duration: 6,
+    recheckSec: 0.5,
+    speed: 1.4,
+  },
 } as const;
 
 export const DROPS = {
@@ -798,6 +806,64 @@ export const WARMTH = {
 } as const;
 
 /**
+ * 薄雪多层堆叠 + 踩踏反馈数值中心（P5-13）：
+ * - heightStep / maxLayers：每层高度 1/8、上限 8 层（8 层 = 整块高，碰撞按实心处理）；
+ * - stepGain / mist*：踩踏雪面的雪声增益与雪雾粒子（数量 / 散布 / 速度 / 寿命）；
+ * - track*：短时雪面贴花的存续秒数、池容量、尺寸与透明度。
+ *
+ * 贴花是纯表现层（环形池 + 单次 draw call），不进存档、不改 Chunk 主存储，
+ * 淡化到 0 后槽位循环复用，即「随 tick 恢复」。
+ */
+export const SNOW_LAYER = {
+  heightStep: 0.125,
+  maxLayers: 8,
+  stepGain: 0.12,
+  mistCount: 6,
+  mistSpread: 0.34,
+  mistSpeed: 1.35,
+  mistLife: 0.5,
+  trackLife: 8,
+  trackPool: 96,
+  trackLength: 0.3,
+  trackWidth: 0.17,
+  trackAlpha: 0.55,
+  /** P5-15：被动生物每累计这么多米位移踩实一次脚下雪层（每帧写库会放大联机广播量） */
+  mobTrampleStep: 1.6,
+} as const;
+
+/**
+ * 薄雪层融化数值中心（P5-12b）：
+ * - tempThreshold：群系温度（0~1）高于该值才可能融化，对齐原版 0.15 量级；
+ * - minSkyLight：天空光（0~15）低于该值视为地下 / 浓阴，不融化（避免误杀阴影处薄雪）；
+ * - sunSkyLight：达到该值且白天算「直射」，概率乘以 sunBoost；否则按 shadeFactor 衰减；
+ * - baseChance / fullChance：温度刚过阈值 / 达到 1 时的每拍融化概率（线性插值）；
+ * - heatRadius：热源（火 / 营火 / 灶台 / 灯笼 / 蜡烛）切比雪夫半径，命中即必化；
+ * - interval：融化节拍（秒），tickIndex 驱动确定性哈希重掷；
+ * - scanRadiusChunks / chunksPerTick：每拍扫描的区块环半径与轮换块数；
+ * - maxEvalPerTick / maxMeltsPerTick：每拍评估 / 融化格数上限（分帧预算）。
+ *
+ * 纯环境行为：融化写 air 走 record=false，不进玩家编辑差分。
+ */
+export const SNOW_MELT = {
+  tempThreshold: 0.15,
+  minSkyLight: 9,
+  sunSkyLight: 14,
+  sunBoost: 1.6,
+  shadeFactor: 0.55,
+  baseChance: 0.1,
+  fullChance: 0.9,
+  heatRadius: 1,
+  interval: 0.5,
+  scanRadiusChunks: 2,
+  /** 每拍总扫描区块数（聚焦区 + 全局轮换共用） */
+  chunksPerTick: 6,
+  /** 其中留给聚焦区（玩家周围 scanRadiusChunks）的额度，其余给全局轮换 */
+  focusChunksPerTick: 4,
+  maxEvalPerTick: 256,
+  maxMeltsPerTick: 64,
+} as const;
+
+/**
  * 天候系统数值中心（四季与天候内容更新）：
  * - snowTemperature：温度低于该值（0~1）时降水转为雪；
  * - thunderChance：雨天转为雷暴的概率；
@@ -1223,12 +1289,16 @@ export const DUST_STORM = {
 } as const;
 
 /**
- * 战斗核心数值中心（1.7.0-alpha.1「带上兵甲」PR-1）。
+ * 战斗核心数值中心（1.7.0-alpha.1「带上兵甲」PR-1；P5-2 补横扫几何与格挡基础动作）。
  * - chargeFloor / chargeCurve：蓄力伤害系数 = floor + (1-floor) * p^curve；
  * - minInterval：最小出手间隔（允许提前出手，但限制连点刷帧）；
  * - critMultiplier：暴击（会心一击）伤害倍率；
  * - baseAttackTime：徒手攻击完整冷却（秒）；
- * - knockbackBase / knockbackMax：近战基础击退速度与倍率封顶。
+ * - knockbackBase / knockbackMax：近战基础击退速度与倍率封顶；
+ * - sweepRadius / sweepVertical / sweepArcCos：横扫候选筛选几何（项目口径，见 combatRules）；
+ * - blockRaiseTime / blockReduction / blockArcCos / blockMoveScale：盾牌格挡基础动作。
+ *
+ * 新增字段只追加，PR-1 既有数值一律不动。
  */
 export const COMBAT = {
   chargeFloor: 0.2,
@@ -1238,6 +1308,30 @@ export const COMBAT = {
   baseAttackTime: 0.55,
   knockbackBase: 3.2,
   knockbackMax: 6.4,
+  /**
+   * 横扫候选几何（P5-2）：以主目标为中心的水平半径 / 竖直容差（格），
+   * 以及相对玩家面向的前半球判定（点积 ≥ arcCos）。设计案只要求命中多实体框架，
+   * 未冻结具体几何；这里取保守的前半球，附魔「横扫之刃」实装后如有需要再调。
+   */
+  sweepRadius: 2.5,
+  sweepVertical: 1.5,
+  sweepArcCos: 0,
+  /**
+   * 盾牌格挡（P5-2 基础动作；P5-5 收紧为必须持盾，并补耐久消耗与斧破防）。
+   * - raiseTime 0.25s：策划案 PR-2「手持右键举盾（约 0.25s 抬起）」；
+   * - reduction 1.0：wiki 盾牌「完全抵挡来自正面的近战与弹射物」，此处全额削减；
+   * - arcCos 0：正面 ±90° 半球，背击 / 侧后方绕过举盾；
+   * - moveScale 0.5：wiki 举盾时移动减速；
+   * - durability 336 / blockCost 1：wiki 盾牌耐久 336，每次成功格挡固定扣 1 点；
+   * - disableTime 5：wiki 斧（含下界合金斧）命中举盾者会使其盾牌失效 5 秒。
+   */
+  blockRaiseTime: 0.25,
+  blockReduction: 1.0,
+  blockArcCos: 0,
+  blockMoveScale: 0.5,
+  blockDurability: 336,
+  blockCost: 1,
+  blockDisableTime: 5,
 } as const;
 
 /**
@@ -1326,3 +1420,18 @@ export type Difficulty = keyof typeof AI_DIFFICULTY;
 
 /** 生物跳跃初速（格 / 秒）：与玩家跳跃量级一致，够跨 1 格高差。 */
 export const AI_JUMP_VELOCITY = 8.4;
+
+/**
+ * 手感参数（P5-11 跳跃缓冲 / 土狼时间）。
+ *
+ * Minecraft Java 原版没有这两个机制，属社区通行改进；只影响「何时允许起跳」，
+ * 不改变起跳速度 / 重力 / 疾跑跳距离等数值契约（见 player.ts 的 JUMP_VEL / GRAVITY）。
+ * 主循环按帧 dt 积分（60fps 下 1 帧 ≈ 16.7ms），窗口按秒存储：
+ * 120ms ≈ 7 帧、100ms ≈ 6 帧，均落在常见的 80~120ms 量级。两值置 0 即关闭对应机制。
+ */
+export const FEEL = {
+  /** 跳跃缓冲（秒）：落地前该窗口内按下跳跃键，落地瞬间自动起跳 */
+  jumpBufferSeconds: 0.12,
+  /** 土狼时间（秒）：离开可站立面后该窗口内仍允许起跳 */
+  coyoteSeconds: 0.1,
+} as const;

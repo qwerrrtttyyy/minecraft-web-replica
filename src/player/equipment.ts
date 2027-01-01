@@ -5,10 +5,25 @@
  * 战斗 / 挖掘接入与 UI 共同读取。命名约定（atlas 纹理注册依赖它）：
  * - 武器 / 工具：`<前缀>_<sword|pickaxe|axe|shovel|hoe>`
  * - 盔甲：`<前缀>_<helmet|chestplate|leggings|boots>`
+ * - 盾牌：`shield`（P5-5，非工具 / 非盔甲，手持使用）
+ * - 弓：`bow`（P5-8，远程武器；为承载「力量」附魔而注册，不改既有条目）
  * - 前缀：wooden / stone / iron / golden / diamond / leather / copper / bronze（铜与青铜有 hoe）
  */
 
-export type EquipKind = 'sword' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'helmet' | 'chestplate' | 'leggings' | 'boots';
+import { COMBAT } from '../core/tuning';
+
+export type EquipKind =
+  | 'sword'
+  | 'pickaxe'
+  | 'axe'
+  | 'shovel'
+  | 'hoe'
+  | 'shield'
+  | 'bow'
+  | 'helmet'
+  | 'chestplate'
+  | 'leggings'
+  | 'boots';
 
 export type EquipSlot = 'head' | 'chest' | 'legs' | 'feet';
 export type EquipMaterial = 'wood' | 'stone' | 'iron' | 'gold' | 'diamond' | 'leather' | 'copper' | 'bronze';
@@ -209,6 +224,27 @@ function buildEquipment(): Record<string, EquipmentDef> {
       };
     }
   }
+  // 盾牌（P5-5）：无槽位、非工具；耐久 336 取自 wiki 口径（COMBAT.blockDurability），
+  // material 记为铁只为复用铁砧修理材料表（铁→铁锭），不代表材质档位。
+  out.shield = {
+    id: 'shield',
+    label: '盾牌',
+    tile: 'shield',
+    kind: 'shield',
+    material: 'iron',
+    durability: COMBAT.blockDurability,
+  };
+  // 弓（P5-8）：远程武器，为「力量」附魔提供承载实体（原先只是普通物品）。
+  // 耐久 384 取自 wiki「Bow」；material 记为木只为复用铁砧修理材料表（木→木棍），
+  // 不代表材质档位。P5-12a 起发射一箭扣 1 点耐久（见 rangedRules.settleBowShotDamage）。
+  out.bow = {
+    id: 'bow',
+    label: '弓',
+    tile: 'bow',
+    kind: 'bow',
+    material: 'wood',
+    durability: 384,
+  };
   return out;
 }
 

@@ -1272,6 +1272,21 @@ function builtinPainters(): Record<string, Painter> {
         if (rng() < 0.4) p.set(x, depth, jitter(gray(0x6b9a3e), rng, 8));
       }
     },
+    // 草侧 overlay（P4-F）：叠在 grass_side 上的半透明草裙。顶部不透明，
+    // 底沿逐列锯齿状淡出；像素画成灰度，由 shader 按群系色图染色，
+    // 与草顶 / 草侧条带共用同一套灰阶语言。alpha=0 区域完全不参与混合。
+    grass_side_overlay: (p, rng) => {
+      for (let x = 0; x < TILE; x++) {
+        const depth = 5 + ((rng() * 5) | 0); // 5..9：比底层条带垂得更深
+        for (let y = 0; y < depth; y++) {
+          const last = y === depth - 1;
+          p.set(x, y, jitter(gray(0x7ba848), rng, 10), last ? 150 : 255);
+        }
+        // 边界像素半透明，底沿呈现锯齿状过渡而非一刀切
+        if (rng() < 0.35) p.set(x, depth, jitter(gray(0x6b9a3e), rng, 8), 90);
+        if (rng() < 0.5) p.set(x, 1, jitter(gray(0x8fbe57), rng, 8));
+      }
+    },
     stone: stoneBase,
     cobblestone: (p, rng) => {
       fillNoise(p, rng, 0x565656, 6);
@@ -1421,6 +1436,16 @@ function builtinPainters(): Record<string, Painter> {
     snow: (p, rng) => {
       fillNoise(p, rng, 0xf2fafa, 3);
       blob(p, rng, 0xe4efef, 6, 2);
+    },
+    // 薄雪层（P4-G）：比雪块略亮、颗粒更细，让 1/8 薄壳在雪原上仍能读出「一层」
+    snow_layer: (p, rng) => {
+      fillNoise(p, rng, 0xf7fcfd, 2);
+      blob(p, rng, 0xeaf4f6, 4, 2);
+      for (let i = 0; i < 10; i++) {
+        const x = (rng() * TILE) | 0;
+        const y = (rng() * TILE) | 0;
+        p.set(x, y, jitter(0xffffff, rng, 4));
+      }
     },
     tnt_side: (p, rng) => {
       redTnt(p, rng);
@@ -6062,6 +6087,112 @@ export class TextureAtlas {
       p.set(10, 6, 0xf2d04b);
       p.set(11, 6, 0xf2d04b);
     });
+    // P6 展示框物品图标：皮革包边 + 空背板（与画物品同风格，中心留白表示可放任意物）
+    this.painters.set('item_frame', (p, rng) => {
+      p.clear();
+      for (let y = 2; y < 14; y++) {
+        for (let x = 2; x < 14; x++) {
+          const border = x === 2 || y === 2 || x === 13 || y === 13;
+          let hex = 0xefe6cf;
+          if (border) hex = x === 2 || y === 2 ? 0x8a5f38 : 0x5e3f22;
+          else if ((x + y) % 4 === 0) hex = 0xd8c9a3;
+          p.set(x, y, jitter(hex, rng, border ? 5 : 3));
+        }
+      }
+      // 四角铆钉
+      for (const [x, y] of [
+        [3, 3],
+        [12, 3],
+        [3, 12],
+        [12, 12],
+      ]) {
+        p.set(x, y, 0xc9b48a);
+      }
+    });
+    // P6 盔甲架物品图标：石座 + 木架小人（透明底，与展示框同风格）
+    this.painters.set('armor_stand', (p) => {
+      p.clear();
+      const wood = 0xc9a26a;
+      const woodDark = 0x8a5f38;
+      // 底座
+      for (let x = 4; x < 12; x++) {
+        p.set(x, 12, 0x8d8d8d);
+        p.set(x, 13, 0x6f6f6f);
+      }
+      // 双腿 + 躯干（整根立柱）
+      for (let y = 4; y < 12; y++) {
+        p.set(7, y, wood);
+        p.set(8, y, wood);
+      }
+      // 横臂
+      for (let x = 3; x < 13; x++) {
+        if (x % 2 === 0) p.set(x, 6, woodDark);
+      }
+      // 头
+      for (let y = 2; y < 4; y++) {
+        for (let x = 6; x < 10; x++) p.set(x, y, wood);
+      }
+    });
+    // P7-2 潮涌核心：深海底 + 青色宝珠 + 四辐条（方块六面同图）
+    this.painters.set('conduit', (p, rng) => {
+      const base = 0x1c4f5e;
+      const rim = 0x12323d;
+      const spoke = 0x2f8f9e;
+      const pearl = 0x8ff0dd;
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          p.set(x, y, jitter(edge ? rim : base, rng, 5));
+        }
+      }
+      // 四向辐条
+      for (let i = 2; i <= 13; i++) {
+        p.set(i, 7, spoke);
+        p.set(i, 8, spoke);
+        p.set(7, i, spoke);
+        p.set(8, i, spoke);
+      }
+      // 中心宝珠（半径 3 圆盘 + 高光）
+      for (let y = 4; y <= 11; y++) {
+        for (let x = 4; x <= 11; x++) {
+          const dx = x - 7.5;
+          const dy = y - 7.5;
+          if (dx * dx + dy * dy > 9.5) continue;
+          const hi = dx * dx + dy * dy < 2.5;
+          p.set(x, y, jitter(hi ? 0xd8fff2 : pearl, rng, 5));
+        }
+      }
+    });
+    // P8-A 信标：玻璃罩壳 + 中央能量柱（深蓝底、青白光芯），六面同图
+    this.painters.set('beacon', (p, rng) => {
+      const shell = 0x245f7a;
+      const shellDark = 0x16394d;
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          p.set(x, y, jitter(edge ? shellDark : shell, rng, 6));
+        }
+      }
+      // 四向骨架（与潮涌核心同风格的辐条语言）
+      const rib = 0x3b8fb0;
+      for (let i = 2; i <= 13; i++) {
+        p.set(i, 7, rib);
+        p.set(i, 8, rib);
+        p.set(7, i, rib);
+        p.set(8, i, rib);
+      }
+      // 中心光芯（半径 4 圆盘 + 高亮内核）
+      for (let y = 3; y <= 12; y++) {
+        for (let x = 3; x <= 12; x++) {
+          const dx = x - 7.5;
+          const dy = y - 7.5;
+          const d2 = dx * dx + dy * dy;
+          if (d2 > 16) continue;
+          const core = d2 <= 4;
+          p.set(x, y, jitter(core ? 0xeafcff : 0x9fe8ff, rng, 6));
+        }
+      }
+    });
     // ---- 基础体验还原工程 第二轮（1.6.10-alpha.2）：箱子 2 张 + 钓鱼竿 1 张，末位追加 ----
     this.painters.set('chest_top', (p, rng) => {
       // 木板底纹 + 深色包边 + 金属角钉
@@ -6276,6 +6407,129 @@ export class TextureAtlas {
       shadeEdges(p, 0.9);
     });
 
+    // ---- 附魔台与铁砧（1.6.11-alpha.1 P5-3）：5 张，追加在全部既有纹理之后，tile 索引只追加 ----
+    // 附魔台顶面：黑曜石包边 + 红布台面 + 摊开的魔导书
+    this.painters.set('enchanting_table_top', (p, rng) => {
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          p.set(x, y, jitter(edge ? 0x241a2e : 0x8c2f39, rng, edge ? 8 : 10));
+        }
+      }
+      // 摊开的书：左右两页 + 书脊
+      rect(p, 4, 4, 4, 7, 0xf0e6cc);
+      rect(p, 9, 4, 4, 7, 0xe8dcbd);
+      rect(p, 7, 4, 2, 7, 0xb89b62);
+      for (let y = 6; y <= 9; y++) {
+        p.set(5, y, 0x8a7a58);
+        p.set(6, y, 0x9aa0ac);
+        p.set(10, y, 0x8a7a58);
+        p.set(11, y, 0x9aa0ac);
+      }
+      // 四角铆钉
+      for (const [x, y] of [
+        [2, 2],
+        [13, 2],
+        [2, 13],
+        [13, 13],
+      ] as const)
+        p.set(x, y, 0x6a5a8a);
+    });
+    // 附魔台侧面：黑曜石体 + 上部红布垂边 + 青色符文点
+    this.painters.set('enchanting_table_side', (p, rng) => {
+      fillNoise(p, rng, 0x2c2138, 9);
+      blob(p, rng, 0x1e1626, 8, 4);
+      rect(p, 0, 0, TILE, 3, 0x8c2f39);
+      for (let x = 0; x < TILE; x += 3) p.set(x, 2, 0x5c1f28);
+      for (const [x, y] of [
+        [3, 8],
+        [8, 6],
+        [12, 10],
+        [5, 12],
+      ] as const)
+        p.set(x, y, 0x6fd8e0);
+      shadeEdges(p, 0.92);
+    });
+    // 铁砧顶面：亮钢工作台 + 右侧尖角
+    this.painters.set('anvil_top', (p, rng) => {
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const horn = x >= 12 && y >= 4 && y <= 11;
+          const hex = horn ? 0x9aa2ae : x <= 1 || y <= 1 || x >= 14 || y >= 14 ? 0x565e6a : 0x8b95a2;
+          p.set(x, y, jitter(hex, rng, 7));
+        }
+      }
+      rect(p, 2, 2, 12, 12, 0xaab4c0);
+      rect(p, 2, 2, 12, 2, 0xc6d0dc);
+      shadeEdges(p, 0.9);
+    });
+    // 铁砧底座：梯形座 + 深色脚
+    this.painters.set('anvil_base', (p, rng) => {
+      fillNoise(p, rng, 0x6a727e, 8);
+      for (let y = 0; y < TILE; y++) {
+        const inset = y >= 6 ? (y >= 11 ? 3 : 1) : 0;
+        for (let x = inset; x < TILE - inset; x++) p.set(x, y, jitter(0x7d8592, rng, 7));
+      }
+      rect(p, 0, 14, TILE, 2, 0x4a515c);
+      shadeEdges(p, 0.9);
+    });
+    // 铁砧侧面：经典轮廓（顶板 / 收腰 / 底座）
+    this.painters.set('anvil_side', (p, rng) => {
+      fillNoise(p, rng, 0x565e6a, 8);
+      rect(p, 0, 1, TILE, 4, 0x9aa2ae);
+      rect(p, 4, 5, 8, 5, 0x7d8592);
+      rect(p, 2, 10, 12, 4, 0x6a727e);
+      rect(p, 1, 14, 14, 2, 0x4a515c);
+      rect(p, 0, 1, TILE, 1, 0xc6d0dc);
+      shadeEdges(p, 0.92);
+    });
+    // 盾牌（P5-5）：木面 + 铁包边 + 中央铁凸台，末位追加的自绘 tile。
+    // 形状取经典 16×16 盾形：上宽下尖；不做复杂建模，手持复用既有物品平面渲染。
+    this.painters.set('shield', (p, rng) => {
+      p.clear();
+      const rows: [number, number, number][] = [
+        [0, 5, 10],
+        [1, 3, 12],
+        [2, 2, 13],
+        [3, 2, 13],
+        [4, 2, 13],
+        [5, 2, 13],
+        [6, 2, 13],
+        [7, 2, 13],
+        [8, 2, 13],
+        [9, 2, 13],
+        [10, 3, 12],
+        [11, 4, 11],
+        [12, 5, 10],
+        [13, 6, 9],
+        [14, 7, 8],
+      ];
+      for (const [y, x0, x1] of rows) {
+        for (let x = x0 + 1; x < x1; x++) {
+          // 竖向木板 + 板缝，横向明暗交错出一点手工感
+          const seam = x % 4 === 2;
+          const base = seam ? 0x6e451f : y % 3 === 1 ? 0x96642f : 0x8a5a2b;
+          p.set(x, y, jitter(base, rng, 6));
+        }
+        // 左右铁包边
+        p.set(x0, y, jitter(0xb9c0cc, rng, 8));
+        p.set(x1, y, jitter(0x9aa2ae, rng, 8));
+      }
+      // 顶边与底尖封口
+      rect(p, 5, 0, 6, 1, 0xb9c0cc);
+      p.set(7, 14, 0x9aa2ae);
+      p.set(8, 14, 0xb9c0cc);
+      // 中央铁凸台：外圈深色、芯部亮色
+      for (let y = 5; y <= 9; y++) {
+        const xs = y === 5 || y === 9 ? [7, 8] : [6, 7, 8, 9];
+        for (const x of xs) {
+          const core = y >= 6 && y <= 8 && (x === 7 || x === 8);
+          p.set(x, y, jitter(core ? 0xe6ebf2 : 0x8b939f, rng, 8));
+        }
+      }
+      shadeEdges(p, 0.94);
+    });
+
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 
@@ -6460,6 +6714,10 @@ export class TextureAtlas {
     } else if (def.shape === 'candle') {
       // 细柱：窄盒，略微下移让整体居中
       drawIsoBox(ctx, top, side, 0.375, 0.375, 0.5, cx, y0 + u * 0.5, u);
+    } else if (def.shape === 'layer') {
+      // 薄雪层（P5-13）：高度随层级放大，图标按地平线对齐（8 层 = 满格）。
+      const lh = Math.min((def.layerLevel ?? 1) * 0.125, 1);
+      drawIsoBox(ctx, top, side, 1, 1, lh, cx, y0 + u * (1 - lh), u);
     } else {
       drawIsoBox(ctx, top, side, 1, 1, 1, cx, y0, u);
     }
@@ -6560,9 +6818,14 @@ export class TextureAtlas {
           idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
         }
       }
-    } else if (def.shape === 'slab' || def.shape === 'candle') {
+    } else if (def.shape === 'slab' || def.shape === 'candle' || def.shape === 'layer') {
       // 子盒几何：按 bounds 缩放六个面，再整体居中（与 cube 的手持朝向一致）
-      const b = def.shape === 'slab' ? [0, 0, 0, 1, 0.5, 1] : [0.3125, 0, 0.3125, 0.6875, 0.5, 0.6875];
+      const b =
+        def.shape === 'slab'
+          ? [0, 0, 0, 1, 0.5, 1]
+          : def.shape === 'layer'
+            ? [0, 0, 0, 1, Math.min((def.layerLevel ?? 1) * 0.125, 1), 1]
+            : [0.3125, 0, 0.3125, 0.6875, 0.5, 0.6875];
       const ctr = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
       for (const face of FACES) {
         const tileName = face.axis === 1 ? (face.sign > 0 ? def.tiles.top : def.tiles.bottom) : def.tiles.side;

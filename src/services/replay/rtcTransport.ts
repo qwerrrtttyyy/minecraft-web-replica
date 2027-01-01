@@ -318,8 +318,9 @@ export class RtcTransport implements NetTransport {
 
   private write(dc: RTCDataChannel, data: Uint8Array): void {
     for (const chunk of needsChunking(data) ? splitFrame(data) : [data]) {
-      // DOM lib 的 send 只接受 ArrayBuffer-backed 视图；本模块的帧都源自 ArrayBuffer
-      dc.send(chunk as Uint8Array<ArrayBuffer>);
+      // DOM lib 的 send 只接受 ArrayBuffer-backed 视图；本模块的帧都源自 ArrayBuffer。
+      // 用 Parameters 取 send 的实参类型，避免写死 TS 5.7+ 才支持的 Uint8Array<ArrayBuffer> 泛型。
+      dc.send(chunk as unknown as Parameters<RTCDataChannel['send']>[0]);
     }
   }
 

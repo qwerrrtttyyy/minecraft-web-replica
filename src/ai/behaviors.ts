@@ -8,12 +8,20 @@
  *
  * JSON 与 TS 走同一套编译器（BehaviorTree.fromJSON 支持 v1 / v2 双 schema）。
  */
+import alpaca from './behaviors/alpaca.json';
 import bee from './behaviors/bee.json';
+import bison from './behaviors/bison.json';
+import chicken from './behaviors/chicken.json';
+import cow from './behaviors/cow.json';
 import crab from './behaviors/crab.json';
 import creeper from './behaviors/creeper.json';
+import elk from './behaviors/elk.json';
+import fox from './behaviors/fox.json';
 import goldenEagle from './behaviors/golden_eagle.json';
+import horse from './behaviors/horse.json';
 import parrot from './behaviors/parrot.json';
 import pig from './behaviors/pig.json';
+import rabbit from './behaviors/rabbit.json';
 import scorpion from './behaviors/scorpion.json';
 import seagull from './behaviors/seagull.json';
 import sheep from './behaviors/sheep.json';
@@ -26,6 +34,17 @@ import villager from './behaviors/villager.json';
 import vulture from './behaviors/vulture.json';
 import zombie from './behaviors/zombie.json';
 
+/** P5-7 被动生物行为树：食草走停 + 受击逃开（牛 / 鸡 / 兔 / 马 / 羊驼） */
+export const cowBehavior = cow;
+export const chickenBehavior = chicken;
+export const rabbitBehavior = rabbit;
+export const horseBehavior = horse;
+export const alpacaBehavior = alpaca;
+/** P5-7：狐狸怕人——玩家靠近即拉开距离，否则游走 */
+export const foxBehavior = fox;
+/** P5-7：麋鹿 / 野牛只有走停 + 觅食（受击逃跑 / 愤怒反击由实体层既有计时接管） */
+export const elkBehavior = elk;
+export const bisonBehavior = bison;
 export const pigBehavior = pig;
 export const sheepBehavior = sheep;
 export const zombieBehavior = zombie;

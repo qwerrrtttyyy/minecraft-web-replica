@@ -186,7 +186,6 @@ const NAMESPACE_CLASSES = {
       'music',
       'musicVolume',
       'invertY',
-      'quality',
       'particles',
       'viewBob',
       'autoJump',

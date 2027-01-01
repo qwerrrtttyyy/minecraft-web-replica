@@ -146,6 +146,11 @@ export interface UsedToolPayload {
   toolId: string;
   key: string;
   action: 'mine' | 'attack';
+  /**
+   * P5-3：内部管道约定。附魔（耐久）等高优先级处理器命中豁免时置 true，
+   * core:tools 扣耐久前检查该字段并跳过本次扣除。非网络协议字段。
+   */
+  skipDurability?: boolean;
 }
 
 /** save:collect / save:restore 的载荷 */

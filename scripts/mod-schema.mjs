@@ -40,7 +40,7 @@ export const MOD_ID_RE = /^[a-z0-9][a-z0-9._:-]{1,63}$/;
 /** 可覆盖字段（镜像 `MOD_OVERRIDE_FIELDS`） */
 export const OVERRIDE_FIELDS = ['food_value', 'flammable', 'fuel', 'smelt', 'recipe'];
 
-export const BLOCK_SHAPES = ['cube', 'cross', 'slab', 'candle'];
+export const BLOCK_SHAPES = ['cube', 'cross', 'slab', 'candle', 'layer'];
 export const SOUND_MATERIALS = ['stone', 'dirt', 'wood', 'sand', 'glass', 'cloth', 'liquid', 'plant'];
 
 /** 图集容量（镜像 `ATLAS_CAPACITY` = DEFAULT_GRID²，64×64） */
@@ -48,7 +48,7 @@ export const ATLAS_CAPACITY = 4096;
 /** 图集最低剩余格数（镜像 `ATLAS_MIN_FREE_TILES`） */
 export const ATLAS_MIN_FREE_TILES = 1024;
 /**
- * 内置 + 内置插件已占用的图集格数基线（1.6.10-beta.2 实测：内置 502 + 插件植物 36）。
+ * 内置 + 内置插件已占用的图集格数基线（1.6.11 P4-F 实测：内置 509 + 插件植物 36）。
  *
  * 只能写死：真实值要实例化 `TextureAtlas`（需要 canvas），静态脚本拿不到。
  * 取**偏大**的保守口径——低估会让门禁放行超限的 mod，高估只会让门禁更严。
@@ -58,9 +58,15 @@ export const ATLAS_MIN_FREE_TILES = 1024;
  * 1.6.9-alpha.2「绘画台」追加 4 张（绘画台顶面 / 侧面 + 画布 + 画物品图标）涨到 468；
  * 1.6.9-alpha.3「村民职业与工作站」追加 19 张（6 工作站顶面 + 6 侧面 + 1 共用底面 + 6 职业徽标）涨到 487；
  * 动态海洋追加 12 张涨到 499；基础体验还原工程 第二轮追加 3 张（箱子顶面 / 侧面 + 钓鱼竿）涨到 502；
- * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 538）。
+ * vanilla-max P5-3「附魔台与铁砧」追加 5 张（附魔台顶 / 侧 + 铁砧底 / 侧 / 顶）涨到 507；
+ * vanilla-max P5-5「盾牌」追加 1 张自绘 tile 涨到 508；
+ * vanilla-max P4-F「草侧 overlay」追加 1 张（grass_side_overlay）涨到 509；
+ * vanilla-max P4-G「薄雪层」追加 1 张（snow_layer）涨到 510；
+ * vanilla-max P6「展示框」追加 1 张（item_frame）涨到 511；
+ * vanilla-max P6「盔甲架」追加 1 张（armor_stand）、P7-2「潮涌核心」追加 1 张（conduit）、P8-A「信标」追加 1 张（beacon），合计 514；
+ * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 550）。
  */
-export const ATLAS_USED_TILES_BASELINE = 538;
+export const ATLAS_USED_TILES_BASELINE = 550;
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;

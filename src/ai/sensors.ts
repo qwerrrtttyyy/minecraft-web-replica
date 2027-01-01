@@ -18,6 +18,8 @@ export interface NearbyEntity {
   pos: Vec3;
   /** 与感知者的距离（格） */
   distance: number;
+  /** 是否幼体（繁殖系统产生）；缺省视为成体，兼容未注入该字段的旧 provider */
+  baby?: boolean;
 }
 
 /** 声源：玩家行为产生，生物听觉查询。 */

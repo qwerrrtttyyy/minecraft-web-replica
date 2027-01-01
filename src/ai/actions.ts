@@ -1,4 +1,4 @@
-import { BEES, MOB_AI, MOB_RANGED, RANGED, VILLAGES } from '../core/tuning';
+import { AI_PERCEPTION, BEES, BREED, MOB_AI, MOB_RANGED, RANGED, VILLAGES } from '../core/tuning';
 import type { NodeConfig } from './BehaviorTree';
 import type { Locomotion } from './locomotion';
 import type { Memory } from './memory';
@@ -217,6 +217,134 @@ export class FleeFrom extends Node {
     ctx.blackboard.set('moveSpeed', this.speed);
     ctx.blackboard.set('moveYaw', Math.atan2(-dx, -dz));
     return NodeStatus.Running;
+  }
+}
+
+/**
+ * 幼崽跟随（P5-10）：在感知快照里找最近的成年同类，朝它移动。
+ *
+ * - 只读 `ctx.sensors.nearby`（AIService 每 refreshTicks 帧节流刷新、半径上限
+ *   AI_PERCEPTION.nearbyRadius），不做每 tick 全表扫描；内部再按 recheckSec
+ *   低频重选目标，两次重选之间朝缓存坐标移动；
+ * - 无同类 / 同类全是幼崽 / 超时 → Failure，交回上层回落到走停 / 觅食；
+ * - 简化：项目没有亲子关系数据（繁殖只推进 age，不落父引用），因此「母兽」
+ *   近似为「最近的成年同类」。
+ */
+export class FollowKin extends Node {
+  readonly speed: number;
+  /** 认亲半径（受感知快照半径约束，超出部分无效） */
+  readonly maxDist: number;
+  /** 追上判定：距目标 ≤ stopDist 即站定 */
+  readonly stopDist: number;
+  /** 单次跟随最长秒数，超时放弃 */
+  readonly duration: number;
+  /** 目标重选节流（秒） */
+  readonly recheckSec: number;
+  private targetId = -1;
+  private tx = 0;
+  private tz = 0;
+  private elapsed = 0;
+  private scanTimer = 0;
+
+  constructor(config: NodeConfig = {}) {
+    super();
+    const f = BREED.follow;
+    this.speed = cfg(config, 'speed', f.speed);
+    this.maxDist = Math.min(cfg(config, 'maxDist', f.radius), AI_PERCEPTION.nearbyRadius);
+    this.stopDist = cfg(config, 'stopDist', f.stopDist);
+    this.duration = cfg(config, 'duration', f.duration);
+    this.recheckSec = cfg(config, 'recheckSec', f.recheckSec);
+  }
+
+  tick(ctx: TickContext): NodeStatus {
+    if (ctx.entity.baby !== true) {
+      this.clearTarget();
+      this.stop(ctx);
+      return NodeStatus.Failure;
+    }
+    this.elapsed += ctx.dt;
+    if (this.elapsed >= this.duration) {
+      this.clearTarget();
+      this.stop(ctx);
+      return NodeStatus.Failure;
+    }
+    // 低频重选：仍持有目标且未到重选时刻时，直接朝上次坐标移动
+    let status: NodeStatus;
+    if (this.targetId !== -1 && this.scanTimer > 0) {
+      this.scanTimer -= ctx.dt;
+      status = this.drive(ctx, this.tx, this.tz);
+    } else {
+      this.scanTimer = this.recheckSec;
+      const found = this.nearestAdult(ctx);
+      if (!found) {
+        this.clearTarget();
+        this.stop(ctx);
+        return NodeStatus.Failure;
+      }
+      this.targetId = found.id;
+      this.tx = found.pos.x;
+      this.tz = found.pos.z;
+      status = this.drive(ctx, this.tx, this.tz);
+    }
+    // 已追上：暂停超时计时，避免「贴着母兽站着」被误判为超时
+    if (status === NodeStatus.Success) this.elapsed = 0;
+    return status;
+  }
+
+  /** 感知快照里最近的同类成体；距离并列取 id 较小者，保证同种子结果一致。 */
+  private nearestAdult(ctx: TickContext): { id: number; pos: Vec3 } | null {
+    const nearby = ctx.sensors?.nearby;
+    if (!nearby) return null;
+    const self = ctx.entity;
+    let bestId = -1;
+    let bestD = Infinity;
+    let bx = 0;
+    let bz = 0;
+    for (const e of nearby) {
+      if (e.typeId !== self.type.id || e.baby === true) continue;
+      const dx = e.pos.x - self.pos.x;
+      const dz = e.pos.z - self.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > this.maxDist) continue;
+      if (d < bestD - 1e-9 || (Math.abs(d - bestD) <= 1e-9 && e.id < bestId)) {
+        bestD = d;
+        bestId = e.id;
+        bx = e.pos.x;
+        bz = e.pos.z;
+      }
+    }
+    return bestId === -1 ? null : { id: bestId, pos: { x: bx, y: 0, z: bz } };
+  }
+
+  /** 朝目标点写移动意图；进入 stopDist 视为追上，站定并 Success。 */
+  private drive(ctx: TickContext, x: number, z: number): NodeStatus {
+    const dx = x - ctx.entity.pos.x;
+    const dz = z - ctx.entity.pos.z;
+    if (Math.hypot(dx, dz) <= this.stopDist) {
+      ctx.blackboard.set('moving', false);
+      ctx.blackboard.set('moveSpeed', 0);
+      return NodeStatus.Success;
+    }
+    ctx.blackboard.set('moving', true);
+    ctx.blackboard.set('moveSpeed', this.speed);
+    ctx.blackboard.set('moveYaw', Math.atan2(-dx, -dz));
+    return NodeStatus.Running;
+  }
+
+  /** 清空移动意图：失败退出时不留残余，避免上层回落节点读到旧速度。 */
+  private stop(ctx: TickContext): void {
+    ctx.blackboard.set('moving', false);
+    ctx.blackboard.set('moveSpeed', 0);
+  }
+
+  private clearTarget(): void {
+    this.targetId = -1;
+    this.elapsed = 0;
+    this.scanTimer = 0;
+  }
+
+  reset(): void {
+    this.clearTarget();
   }
 }
 

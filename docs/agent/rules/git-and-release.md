@@ -19,7 +19,7 @@
 **级别**：MUST
 
 每次合并后**立即**在 main 上跑全量 `npm run verify` 回归。绿了才允许开始下一个合并。
-CI 的 `verify` 检查是闸门，但分支保护的 required check 可被维护者绕过，不能只靠它。
+CI 的 `verify` 与 `browser` 检查是闸门，但分支保护的 required check 可被维护者绕过，不能只靠它。
 
 ### GIT-003 · 合并前先 rebase
 

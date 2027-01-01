@@ -3,6 +3,7 @@ import type { EntityManager } from '../../entity/entity';
 import { RemoteEntityPool } from '../../entity/remoteEntities';
 import { RemotePlayerRenderer } from '../../entity/remotePlayers';
 import { knockbackOf } from '../../player/combatRules';
+import type { Player } from '../../player/player';
 import { heldToolId, resolveAttack } from '../../player/playerHooks';
 import type { SurvivalState } from '../../player/survival';
 import { DEFAULT_TRANSPORT_ID, TOKENS } from '../../services';
@@ -111,7 +112,9 @@ export const multiplayerPlugin: PluginDefinition = {
       const now = performance.now() / 1000;
       if (now - (lastAttackAt.get(from) ?? -Infinity) < ATTACK_MIN_GAP_SEC) return;
       lastAttackAt.set(from, now);
-      arbitrateGuestAttack(link, ctx.extensions, d.entities, d.survival, from, intent);
+      // P5-5：宿主侧走统一 receiveAttack，访客斧类攻击可触发盾牌破防；
+      // 协议不变（仍只传意图），访客侧因 DAMAGE 帧无工具 / 方向信息暂不能格挡。
+      arbitrateGuestAttack(link, ctx.extensions, d.entities, d.survival, from, intent, d.player);
     });
     // 宿主自身受到的伤害 / 死亡也告知访客（表现层与死亡播报）
     const offLocalDamage = ctx.events.on('survival:damage', ({ amount, kind, cause }) => {
@@ -358,6 +361,8 @@ export function arbitrateGuestAttack(
   survival: SurvivalState,
   from: string,
   intent: AttackIntentBody,
+  /** P5-5：宿主玩家；传入时用统一受击管道结算（含盾牌格挡 / 斧破防） */
+  player?: Pick<Player, 'receiveAttack'> | null,
 ): void {
   // 宿主复核攻击距离：访客只能打到自己附近的靶（防远距挂死，权威在宿主）
   const attacker = link.getRemotePositions().get(from);
@@ -388,7 +393,13 @@ export function arbitrateGuestAttack(
   if (intent.targetId !== 'host' && !link.getRemotePositions().has(intent.targetId)) return;
   const amount = resolveAttack(ext, intent.toolId, 'player', intent.charge);
   link.sendDamage({ target: intent.targetId, amount, kind: 'attack', source: `player:${from}` });
-  if (intent.targetId === 'host') survival.damage(amount, '联机玩家', true, 'attack');
+  if (intent.targetId !== 'host') return;
+  // 宿主：有玩家实例则过格挡（正面举盾全额削减 + 扣耐久 + 斧破防）；否则保持旧直落账口径
+  if (player) {
+    player.receiveAttack(amount, '联机玩家', 'attack', attacker.x, attacker.z, intent.toolId);
+  } else {
+    survival.damage(amount, '联机玩家', true, 'attack');
+  }
 }
 
 /** 写剪贴板；权限或协议不支持时抛错，交给面板降级为手动全选 */

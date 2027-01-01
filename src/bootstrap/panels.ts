@@ -12,9 +12,11 @@ import type { Options } from '../core/options';
 import { type ResolvedOffer, traderOfferKey, traderOffers, villagerOfferKey, villagerOffers } from '../core/village';
 import type { DropManager } from '../entity/droppedItem';
 import type { EntityManager } from '../entity/entity';
+import type { ArmorStandRenderer } from '../gfx/armorStandRenderer';
 import type { TextureAtlas } from '../gfx/atlas';
 import { CrackOverlay } from '../gfx/crackOverlay';
 import { BlockHighlight } from '../gfx/highlight';
+import type { ItemFrameRenderer } from '../gfx/itemFrameRenderer';
 import type { PaintingRenderer } from '../gfx/paintingRenderer';
 import type { Sky } from '../gfx/sky';
 import type { Input } from '../input/input';
@@ -22,23 +24,40 @@ import type { TouchControls } from '../input/touch';
 import { PhotoMode } from '../photo/PhotoMode';
 import { CHEST_SLOTS, type ChestSlot, type ChestStore } from '../player/chest';
 import { type CookingPots, type KitchenHost, useCookingPot, useCuttingBoard } from '../player/cooking';
+import {
+  type AnvilPlan,
+  anvilPlan,
+  EnchantState,
+  enchantmentDef,
+  enchantOptions,
+  isRepairMaterial,
+} from '../player/enchanting';
+import { equipmentDef } from '../player/equipment';
+import type { EquipmentState } from '../player/equipmentState';
 import type { Player } from '../player/player';
 import type { Smelting } from '../player/smelting';
 import { itemDef, type Stack, type SurvivalState } from '../player/survival';
 import type { EventService } from '../services/events';
 import { PanelHost } from '../services/ui/PanelHost';
+import { AnvilPanel } from '../ui/anvil';
+import { BeaconPanel } from '../ui/beacon';
 import { ChestPanel } from '../ui/chest';
 import type { CraftingHost } from '../ui/crafting';
+import { EnchantingPanel, type PanelItem } from '../ui/enchanting';
 import { FurnacePanel } from '../ui/furnace';
 import type { HUD } from '../ui/hud';
 import { JeiPanel } from '../ui/jei';
 import { PaintingTablePanel } from '../ui/paintingTable';
 import { TradePanel } from '../ui/trade';
+import { type ArmorStandStore, parseArmorStandItem } from '../world/armorStands';
+import { type BeaconStore, defaultBeaconSelection } from '../world/beacon';
 import type { BlockRegistry } from '../world/blocks';
 import type { ChunkManager } from '../world/chunkManager';
+import { type ItemFrameStore, parseFrameItem } from '../world/itemFrames';
 import { type PaintingStore, paintingIdOf, paintingItemName } from '../world/paintings';
 import type { WeatherSystem } from '../world/weatherSystem';
 import type { World } from '../world/world';
+import { type StructureChestSeedSource, seedStructureChestAt, seedStructureChestsInChunk } from './structureChests';
 
 export interface PanelHooks {
   /** 只在 playing 时切到暂停态；返回是否真的切换 */
@@ -70,10 +89,20 @@ export interface PanelDeps {
   cooking: CookingPots;
   /** 基础体验还原工程 第二轮：箱子方块实体 */
   chests: ChestStore;
+  /** P5-3：附魔 / 铁砧共用的附魔状态与两套装备耐久实例 */
+  enchanting: EnchantState;
+  toolEquipment: EquipmentState;
+  armorEquipment: EquipmentState;
   drops: DropManager;
   entities: EntityManager;
   paintings: PaintingStore;
   paintingRenderer: PaintingRenderer;
+  itemFrames: ItemFrameStore;
+  itemFrameRenderer: ItemFrameRenderer;
+  armorStands: ArmorStandStore;
+  armorStandRenderer: ArmorStandRenderer;
+  /** P8-B 信标仓库：面板读取层数 / 激活状态与选择，写入选择 */
+  beacons: BeaconStore;
   sound: SoundEngine;
   events: EventService;
   hud: HUD;
@@ -107,6 +136,15 @@ export interface PanelParts {
   openCampfire: (x: number, y: number, z: number) => void;
   closeCampfire: () => void;
   isCampfireOpen: () => boolean;
+  openEnchanting: (p: { x: number; y: number; z: number }) => void;
+  closeEnchanting: () => void;
+  isEnchantingOpen: () => boolean;
+  openAnvil: (p: { x: number; y: number; z: number }) => void;
+  closeAnvil: () => void;
+  isAnvilOpen: () => boolean;
+  openBeacon: (p: { x: number; y: number; z: number }) => void;
+  closeBeacon: () => void;
+  isBeaconOpen: () => boolean;
   openJei: () => void;
   closeJei: () => void;
   toggleJei: () => void;
@@ -131,10 +169,18 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     smelting,
     cooking,
     chests,
+    enchanting,
+    toolEquipment,
+    armorEquipment,
     drops,
     entities,
     paintings,
     paintingRenderer,
+    itemFrames,
+    itemFrameRenderer,
+    armorStands,
+    armorStandRenderer,
+    beacons,
     sound,
     events,
     hud,
@@ -291,8 +337,23 @@ export function buildPanels(deps: PanelDeps): PanelParts {
   );
   uiRoot.appendChild(chestPanel.root);
 
+  /**
+   * P5-4：结构箱播种的世界视图。
+   * kindAt 走生成器的锚点查询（自定义生成器没实现即不播种），编辑差分用于拦住「挖了重放」。
+   */
+  const chestSeedSource: StructureChestSeedSource = {
+    get seed() {
+      return world.generator.seed;
+    },
+    blockIdAt: (x, y, z) => world.getBlock(x, y, z),
+    hasEdit: (x, y, z) => world.edits.has(world.canonicalBlockKey(x, y, z)),
+    kindAt: (x, y, z) => world.generator.structureChestKindAt?.(x, y, z) ?? null,
+  };
+
   function openChest(p: { x: number; y: number; z: number }) {
     if (!survival.isSurvival) return;
+    // P5-4：开箱兜底补种（常规路径是 chunk:generated 时已播过，幂等）
+    seedStructureChestAt(chestSeedSource, chests, p.x, p.y, p.z, registry.byNameGet('chest')?.id);
     chestTarget = p;
     hooks.pauseForPanel();
     hud.showMenu(false);
@@ -469,6 +530,300 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     hooks.markDirty();
   }
 
+  // ---- P5-3：附魔台与铁砧（暂停态，与熔炉 / 箱子同款）----
+  // 玩家 key 当前统一 'local'（无全局联机玩家 id）；维度保留在哈希里，将来接入
+  // 链路 selfId 时只需替换这一处。台面本身无持久槽位：关闭 / 死亡时退回背包。
+  const PLAYER_KEY = 'local';
+  const itemOfKey = (key: string): PanelItem | null => {
+    const id = key.startsWith('i:') ? key.slice(2) : '';
+    const def = equipmentDef(id);
+    if (!def) return null;
+    const durability = (def.slot ? armorEquipment : toolEquipment).durabilityOf(key) ?? def.durability;
+    return {
+      key,
+      id,
+      label: def.label,
+      tile: def.tile,
+      durability,
+      maxDurability: def.durability,
+      enchants: enchanting.enchantMap(key),
+    };
+  };
+  const consumeOne = (key: string): boolean => {
+    const id = key.startsWith('i:') ? key.slice(2) : '';
+    if (!id) return false;
+    return survival.consume({ kind: 'item', id }, 1);
+  };
+
+  // ---- 附魔台 ----
+  let enchantTarget: { x: number; y: number; z: number } | null = null;
+  let tableHeld: string | null = null;
+  const enchantTableKey = () =>
+    enchantTarget ? EnchantState.tableKey(enchantTarget.x, enchantTarget.y, enchantTarget.z) : '';
+  const enchantingPanel = new EnchantingPanel(
+    {
+      options: () => {
+        if (!enchantTarget || !tableHeld) return [null, null, null];
+        return enchantOptions({
+          seed,
+          x: enchantTarget.x,
+          y: enchantTarget.y,
+          z: enchantTarget.z,
+          itemId: tableHeld.slice(2),
+          attempt: enchanting.attemptOf(enchantTableKey()),
+          playerKey: PLAYER_KEY,
+        });
+      },
+      item: () => (tableHeld ? itemOfKey(tableHeld) : null),
+      lapis: () => survival.countKey('i:lapis'),
+      level: () => survival.level,
+      bag: () => {
+        const out: { material: string; count: number }[] = [];
+        for (const [key, count] of survival.inventory) {
+          if (count <= 0 || !key.startsWith('i:')) continue;
+          const id = key.slice(2);
+          if (equipmentDef(id)) out.push({ material: id, count });
+        }
+        return out;
+      },
+      putItem: (key) => {
+        if (!enchantTarget) return false;
+        if (!equipmentDef(key.startsWith('i:') ? key.slice(2) : '')) return false;
+        if (!tableHeld) {
+          if (!consumeOne(key)) return false;
+          tableHeld = key;
+          return true;
+        }
+        if (tableHeld === key) return false;
+        const previous = tableHeld;
+        if (!consumeOne(key)) return false;
+        survival.addItem(previous.slice(2), 1); // 旧件先退再收新件，不能吞物品
+        tableHeld = key;
+        return true;
+      },
+      takeItem: () => {
+        if (!tableHeld) return;
+        survival.addItem(tableHeld.slice(2), 1);
+        tableHeld = null;
+      },
+      reroll: () => {
+        if (enchantTarget && tableHeld) enchanting.bumpAttempt(enchantTableKey());
+      },
+      apply: (slot) => {
+        if (!enchantTarget || !tableHeld) return 'empty';
+        const opt = enchantOptions({
+          seed,
+          x: enchantTarget.x,
+          y: enchantTarget.y,
+          z: enchantTarget.z,
+          itemId: tableHeld.slice(2),
+          attempt: enchanting.attemptOf(enchantTableKey()),
+          playerKey: PLAYER_KEY,
+        })[slot];
+        if (!opt) return 'empty';
+        if (survival.countKey('i:lapis') < opt.lapis) {
+          hooks.toast(`青金石不足（需要 ${opt.lapis} 个）`);
+          return 'no-lapis';
+        }
+        if (survival.level < opt.costLevel) {
+          hooks.toast(`等级不足（需要 ${opt.costLevel} 级）`);
+          return 'no-level';
+        }
+        if (!survival.consume({ kind: 'item', id: 'lapis' }, opt.lapis)) return 'no-lapis';
+        if (!survival.spendLevels(opt.costLevel)) {
+          survival.addItem('lapis', opt.lapis); // 防御分支：经验不够时退还青金石
+          return 'no-level';
+        }
+        enchanting.applyEnchant(tableHeld, opt.enchant, opt.level);
+        enchanting.bumpAttempt(enchantTableKey()); // 附魔后选项必变（计数递增）
+        hooks.markDirty();
+        sound.click(880);
+        hooks.toast(`附魔完成：${enchantmentDef(opt.enchant)?.label ?? opt.enchant} ${opt.level}`);
+        return 'ok';
+      },
+      onClose: () => closeEnchanting(),
+    },
+    atlas,
+  );
+  uiRoot.appendChild(enchantingPanel.root);
+
+  function openEnchanting(p: { x: number; y: number; z: number }) {
+    if (!survival.isSurvival) return;
+    enchantTarget = p;
+    tableHeld = null;
+    hooks.pauseForPanel();
+    hud.showMenu(false);
+    enchantingPanel.show();
+    hooks.markDirty();
+  }
+
+  function closeEnchanting() {
+    if (!enchantingPanel.isOpen) return;
+    if (tableHeld) {
+      survival.addItem(tableHeld.slice(2), 1);
+      tableHeld = null;
+    }
+    enchantTarget = null;
+    enchantingPanel.hide();
+    hooks.resume();
+    hooks.markDirty();
+  }
+
+  // ---- 铁砧 ----
+  let anvilPos: { x: number; y: number; z: number } | null = null;
+  let anvilTargetKey: string | null = null;
+  let anvilSacKey: string | null = null;
+  const anvilPlanNow = (): AnvilPlan | null => {
+    if (!anvilTargetKey) return null;
+    const target = itemOfKey(anvilTargetKey);
+    if (!target) return null;
+    const sacView = anvilSacKey
+      ? { key: anvilSacKey, id: anvilSacKey.slice(2), durability: 0, enchants: enchanting.enchantMap(anvilSacKey) }
+      : null;
+    return anvilPlan({
+      target: { key: target.key, id: target.id, durability: target.durability, enchants: target.enchants },
+      sacrifice: sacView,
+      targetUses: enchanting.usesOf(anvilTargetKey),
+    });
+  };
+  const anvilPanel = new AnvilPanel(
+    {
+      target: () => (anvilTargetKey ? itemOfKey(anvilTargetKey) : null),
+      sacrifice: () => (anvilSacKey ? itemOfKey(anvilSacKey) : null),
+      plan: () => anvilPlanNow(),
+      bag: () => {
+        const out: { material: string; count: number }[] = [];
+        for (const [key, count] of survival.inventory) {
+          if (count <= 0 || !key.startsWith('i:')) continue;
+          const id = key.slice(2);
+          if (!itemDef(id)) continue;
+          if (equipmentDef(id) || isRepairMaterial(id)) out.push({ material: id, count });
+        }
+        return out;
+      },
+      put: (key) => {
+        if (!anvilPos) return false;
+        const id = key.startsWith('i:') ? key.slice(2) : '';
+        if (!itemDef(id)) return false;
+        if (!anvilTargetKey) {
+          if (!consumeOne(key)) return false;
+          anvilTargetKey = key;
+          return true;
+        }
+        if (!anvilSacKey) {
+          if (anvilTargetKey === key) return false;
+          if (!consumeOne(key)) return false;
+          anvilSacKey = key;
+          return true;
+        }
+        return false;
+      },
+      takeTarget: () => {
+        if (!anvilTargetKey) return;
+        survival.addItem(anvilTargetKey.slice(2), 1);
+        anvilTargetKey = null;
+      },
+      takeSacrifice: () => {
+        if (!anvilSacKey) return;
+        survival.addItem(anvilSacKey.slice(2), 1);
+        anvilSacKey = null;
+      },
+      apply: () => {
+        const plan = anvilPlanNow();
+        if (!plan || plan.kind === 'none') {
+          hooks.toast('材料不匹配：需要同名装备或修理材料');
+          return 'none';
+        }
+        if (plan.tooExpensive) return 'too-expensive';
+        if (!anvilTargetKey || !anvilSacKey) return 'none';
+        if (survival.countKey(anvilSacKey) <= 0) return 'none';
+        if (survival.level < plan.xpCost) {
+          hooks.toast(`等级不足（需要 ${plan.xpCost} 级）`);
+          return 'no-level';
+        }
+        if (!survival.spendLevels(plan.xpCost)) return 'no-level';
+        if (!survival.consume({ kind: 'item', id: anvilSacKey.slice(2) }, 1)) return 'none';
+        const def = equipmentDef(plan.outputId);
+        if (def) {
+          (def.slot ? armorEquipment : toolEquipment).setDurability(anvilTargetKey, plan.durability);
+        }
+        for (const [id, lvl] of Object.entries(plan.enchants)) {
+          enchanting.applyEnchant(anvilTargetKey, id as Parameters<EnchantState['applyEnchant']>[1], lvl);
+        }
+        enchanting.removeKey(anvilSacKey); // 材料被消耗，记录精确删除（不能误删目标同名记录）
+        enchanting.bumpUses(anvilTargetKey);
+        anvilSacKey = null;
+        hooks.markDirty();
+        sound.click(660);
+        hooks.toast(plan.kind === 'repair' ? '修理完成' : '合并完成');
+        return 'ok';
+      },
+      onClose: () => closeAnvil(),
+    },
+    atlas,
+  );
+  uiRoot.appendChild(anvilPanel.root);
+
+  function openAnvil(p: { x: number; y: number; z: number }) {
+    if (!survival.isSurvival) return;
+    anvilPos = p;
+    anvilTargetKey = null;
+    anvilSacKey = null;
+    hooks.pauseForPanel();
+    hud.showMenu(false);
+    anvilPanel.show();
+    hooks.markDirty();
+  }
+
+  function closeAnvil() {
+    if (!anvilPanel.isOpen) return;
+    for (const key of [anvilTargetKey, anvilSacKey]) {
+      if (key) survival.addItem(key.slice(2), 1);
+    }
+    anvilTargetKey = null;
+    anvilSacKey = null;
+    anvilPos = null;
+    anvilPanel.hide();
+    hooks.resume();
+    hooks.markDirty();
+  }
+
+  // ---- P8-B 信标：右键打开效果选择（暂停态与箱子 / 附魔台同款）----
+  let beaconPos: { x: number; y: number; z: number } | null = null;
+  const beaconPanel = new BeaconPanel({
+    level: () => (beaconPos ? (beacons.at(beaconPos.x, beaconPos.y, beaconPos.z)?.level ?? 0) : 0),
+    active: () => (beaconPos ? (beacons.at(beaconPos.x, beaconPos.y, beaconPos.z)?.active ?? false) : false),
+    selection: () =>
+      beaconPos ? beacons.selectionAt(beaconPos.x, beaconPos.y, beaconPos.z) : defaultBeaconSelection(0),
+    apply: (sel) => {
+      if (!beaconPos) return;
+      beacons.setSelection(beaconPos.x, beaconPos.y, beaconPos.z, sel);
+      sound.click(760);
+      hooks.markDirty();
+    },
+    close: () => closeBeacon(),
+  });
+  uiRoot.appendChild(beaconPanel.root);
+
+  function openBeacon(p: { x: number; y: number; z: number }) {
+    if (beaconPanel.isOpen) return;
+    // 尚未被仓库发现（区块刚加载等）时不开，避免面板读到空状态
+    if (!beacons.at(p.x, p.y, p.z)) return;
+    beaconPos = p;
+    hooks.pauseForPanel();
+    hud.showMenu(false);
+    beaconPanel.show();
+    hooks.markDirty();
+  }
+
+  function closeBeacon() {
+    if (!beaconPanel.isOpen) return;
+    beaconPos = null;
+    beaconPanel.hide();
+    hooks.resume();
+    hooks.markDirty();
+  }
+
   // ---- 摄影模式：接管相机 / 覆盖层 / 同帧导出；世界系统继续跑，玩家单独冻结 ----
   const photo = new PhotoMode({
     engine,
@@ -508,6 +863,12 @@ export function buildPanels(deps: PanelDeps): PanelParts {
   // ---- 事件 → 面板开合（方块 / 实体交互由世界层发事件，核心不直接弹 UI）----
   events.on('furnace:open', (p) => openFurnace(p as { x: number; y: number; z: number }));
   events.on('chest:open', (p) => openChest(p as { x: number; y: number; z: number }));
+  // P5-4：结构箱初始战利品——新区块落地后扫描其中真正落地的箱子并播种（确定性、幂等）
+  events.on('chunk:generated', ({ cx, cz }) => {
+    const chunk = world.getChunk(cx, cz);
+    if (!chunk) return;
+    seedStructureChestsInChunk(chestSeedSource, chests, cx, cz, chunk, registry.byNameGet('chest')?.id);
+  });
   // 钓鱼提示：咬钩 / 上钩 / 跑掉都由面板层的 toast 呈现（玩家层只发事件）
   events.on('fishing:bite', () => {
     hooks.toast('有鱼咬钩了！再点一次收竿');
@@ -520,6 +881,10 @@ export function buildPanels(deps: PanelDeps): PanelParts {
   events.on('trade:open', (p) => openTrade(p as { entityId: number; kind: 'villager' | 'trader' }));
   events.on('campfire:open', ({ x, y, z }) => openCampfire(x, y, z));
   events.on('painting:open', () => openPaintingTable());
+  // P5-3：附魔台 / 铁砧（暂停态与熔炉同款）
+  events.on('enchanting:open', (p) => openEnchanting(p as { x: number; y: number; z: number }));
+  events.on('anvil:open', (p) => openAnvil(p as { x: number; y: number; z: number }));
+  events.on('beacon:open', (p) => openBeacon(p as { x: number; y: number; z: number }));
 
   // 画的支撑方块被破坏（挖掘 / 爆炸统一走 block:break）→ 画从墙上掉下来
   events.on('block:break', ({ x, y, z }) => {
@@ -540,6 +905,54 @@ export function buildPanels(deps: PanelDeps): PanelParts {
       }
       events.emit('painting:remove', { id: p.id, x: place.x, y: place.y, z: place.z });
     }
+    hooks.markDirty();
+  });
+
+  // P6 展示框的支撑方块被破坏 → 框与框内物品一起掉出（挖掘 / 爆炸统一走 block:break）
+  events.on('block:break', ({ x, y, z }) => {
+    const hanging = itemFrames.onSupport(x, y, z);
+    if (hanging.length === 0) return;
+    for (const f of hanging) {
+      const at = f.at;
+      if (!itemFrames.remove(f.key)) continue;
+      if (survival.isSurvival) {
+        // 框内物品先掉（保留旋转无意义，掉落物没有朝向），再掉空框本身
+        if (f.item !== null) {
+          const item = parseFrameItem(f.item);
+          if (item) {
+            const dropName = item.kind === 'block' ? registry.get(item.id as number).name : `item:${item.id}`;
+            drops.spawn(dropName, 1, at.x + 0.5, at.y + 0.2, at.z + 0.5, 'item_frame');
+          }
+        }
+        drops.spawn('item_frame', 1, at.x + 0.5, at.y + 0.4, at.z + 0.5, 'item_frame');
+      }
+      events.emit('itemFrame:remove', { x: at.x, y: at.y, z: at.z });
+    }
+    itemFrameRenderer.sync();
+    hooks.markDirty();
+  });
+
+  // P6 盔甲架的支撑方块被破坏 → 架与架上物品一起掉出（挖掘 / 爆炸统一走 block:break）
+  events.on('block:break', ({ x, y, z }) => {
+    const standing = armorStands.onSupport(x, y, z);
+    if (standing.length === 0) return;
+    for (const s of standing) {
+      const at = s.at;
+      if (!armorStands.remove(s.key)) continue;
+      if (survival.isSurvival) {
+        // 架上物品先掉（保留朝向无意义，掉落物没有姿态），再掉空架本身
+        if (s.item !== null) {
+          const item = parseArmorStandItem(s.item);
+          if (item) {
+            const dropName = item.kind === 'block' ? registry.get(item.id as number).name : `item:${item.id}`;
+            drops.spawn(dropName, 1, at.x + 0.5, at.y + 0.9, at.z + 0.5, 'armor_stand');
+          }
+        }
+        drops.spawn('armor_stand', 1, at.x + 0.5, at.y + 1.1, at.z + 0.5, 'armor_stand');
+      }
+      events.emit('armorStand:remove', { x: at.x, y: at.y, z: at.z });
+    }
+    armorStandRenderer.sync();
     hooks.markDirty();
   });
 
@@ -640,6 +1053,15 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     openCampfire,
     closeCampfire,
     isCampfireOpen: () => campfireCtx !== null,
+    openEnchanting,
+    closeEnchanting,
+    isEnchantingOpen: () => enchantingPanel.isOpen,
+    openAnvil,
+    closeAnvil,
+    isAnvilOpen: () => anvilPanel.isOpen,
+    openBeacon,
+    closeBeacon,
+    isBeaconOpen: () => beaconPanel.isOpen,
     openJei,
     closeJei,
     toggleJei,

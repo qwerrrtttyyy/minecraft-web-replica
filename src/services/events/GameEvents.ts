@@ -129,6 +129,14 @@ export interface GameEvents {
   'equipment:broken': { id: string; source: 'held' | 'armor' };
   /** 生存模式：空手右键工作台，请求打开合成界面 */
   'crafting:open': { x: number; y: number; z: number };
+  // ---- P5-3：附魔台与铁砧 ----
+  /** 右键附魔台，请求打开附魔界面 */
+  'enchanting:open': { x: number; y: number; z: number };
+  /** 右键铁砧，请求打开修理 / 合并界面 */
+  'anvil:open': { x: number; y: number; z: number };
+  // ---- P8-B：信标效果选择 ----
+  /** 右键信标，请求打开效果选择面板 */
+  'beacon:open': { x: number; y: number; z: number };
   'furnace:open': { x: number; y: number; z: number };
   /** 合成完成（配方 id / 产物材料 / 数量） */
   'crafting:crafted': { recipe: string; result: string; count: number };
@@ -141,6 +149,24 @@ export interface GameEvents {
   'painting:remove': { id: number; x: number; y: number; z: number };
   /** 画板提交像素（供存档与插件观测） */
   'painting:commit': { id: number };
+  // ---- P6 展示框 ----
+  /** 展示框挂上竖直墙面（face 为朝向法线下标 0..3） */
+  'itemFrame:place': { x: number; y: number; z: number; face: number };
+  /** 框内放入 / 替换物品（位置） */
+  'itemFrame:item': { x: number; y: number; z: number };
+  /** 框体旋转一级（位置） */
+  'itemFrame:rotate': { x: number; y: number; z: number };
+  /** 空框被取下 / 支撑方块被破坏（位置） */
+  'itemFrame:remove': { x: number; y: number; z: number };
+  // ---- P6 盔甲架 ----
+  /** 盔甲架放上实心块顶面（基座格） */
+  'armorStand:place': { x: number; y: number; z: number };
+  /** 右手放入 / 替换物品（基座格） */
+  'armorStand:item': { x: number; y: number; z: number };
+  /** 架子转向一级（基座格） */
+  'armorStand:rotate': { x: number; y: number; z: number };
+  /** 架子被取下 / 支撑方块被破坏（基座格） */
+  'armorStand:remove': { x: number; y: number; z: number };
   /** 生存模式：空手右键营火，请求打开营火烤制界面（PR4） */
   'campfire:open': { x: number; y: number; z: number };
   /** 农夫乐事：砧板切好一份食材（input → output 均为物品名） */

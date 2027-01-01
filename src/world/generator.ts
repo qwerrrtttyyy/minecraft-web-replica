@@ -4,6 +4,7 @@ import { resolveGeneratorVersion } from './generatorVersion';
 import { ISLAND_SPAWN_GUARD, type IslandSample, islandFieldAt } from './islandField';
 import { Noise } from './noise';
 import { PlanetTopology } from './planet';
+import { type StructureLootKind, structureChestAnchor } from './structureLoot';
 import {
   BRONZE_RUIN_PALETTE,
   buildLamp,
@@ -27,6 +28,7 @@ import {
   STRUCTURE_DEPTH,
   STRUCTURE_KINDS,
   STRUCTURE_SALT,
+  type StructureKind,
   type StructureTemplate,
   TROPIC_RUIN_PALETTE,
   VILLAGE,
@@ -55,6 +57,7 @@ import {
   type IWorldGenerator,
   MARINE_BIOMES,
   type ResolvedProfile,
+  SNOW_COVER_BIOMES,
   TERRAIN_STAGES,
   type TerrainOptions,
   type TerrainStage,
@@ -81,6 +84,8 @@ interface GenContext {
   idx: (x: number, y: number, z: number) => number;
   at: (lx: number, lz: number) => ColumnInfo;
   groundAt: (wx: number, wz: number) => number;
+  /** 结构足迹列（lz*CS+lx）：薄雪层跳过这些列，避免落在屋内 / 屋顶 */
+  structureColumns: Set<number>;
 }
 
 const CACHE_LIMIT = 8192;
@@ -307,6 +312,11 @@ export class DefaultGenerator implements IWorldGenerator {
       ice: id('ice'),
       frostIce: id('frost_ice'),
       thinIce: id('thin_ice'),
+      packedIce: id('packed_ice'),
+      blueIce: id('blue_ice'),
+      // P4-G：薄雪层本体与需要跳过的整块雪（地表已是雪被的列不再加薄壳）
+      snowLayer: id('snow_layer'),
+      snowBlock: id('snow'),
       cactus: id('cactus'),
       cane: id('sugar_cane'),
       seagrass: id('seagrass'),
@@ -327,6 +337,8 @@ export class DefaultGenerator implements IWorldGenerator {
       // 沙漠与绿洲：绿洲棕榈（树干 / 树苗共用同一纹理名）
       oasisPalm: id('oasis_palm'),
       oasisPalmSapling: id('oasis_palm_sapling'),
+      // P5-4：结构战利品箱锚点专用（不在任何结构模板里，故不进 STRUCTURE_BLOCK_NAMES）
+      chest: id('chest'),
     };
     // 结构模板按方块名解析；Worker 用同一份全量 id 表复刻，缺方块时该方块静默跳过
     for (const name of STRUCTURE_BLOCK_NAMES) this.ids[name] = id(name);
@@ -773,6 +785,8 @@ export class DefaultGenerator implements IWorldGenerator {
   generateChunk(cx: number, cz: number, data: Uint16Array): void {
     const ctx = this.buildContext(cx, cz);
     for (const stage of this.stageNames) this.runStage(stage, ctx, data);
+    // P4-G：薄雪层在全部阶段（含结构）之后追加，只落在仍然空着的合法地表
+    this.stageSnowLayer(ctx, data);
   }
 
   private runStage(stage: TerrainStage, ctx: GenContext, data: Uint16Array): void {
@@ -823,6 +837,7 @@ export class DefaultGenerator implements IWorldGenerator {
         if (gx >= 0 && gx < GRID && gz >= 0 && gz < GRID) return heights[gz * GRID + gx];
         return Math.min(H - 2, this.base(wx, wz).height + this.flowerLift(wx, wz, this.biomeAt(wx, wz)));
       },
+      structureColumns: new Set<number>(),
     };
   }
 
@@ -1483,6 +1498,50 @@ export class DefaultGenerator implements IWorldGenerator {
   }
 
   /**
+   * P4-G 薄雪层：在全部生成阶段之后追加一层 1/8 高的 snow_layer。
+   *
+   * 判定（全部为确定性输入，不使用任何随机数）：
+   * - 群系属于 SNOW_COVER_BIOMES（寒冷气候）；
+   * - 列在海平面以上、且上方两格之一未被占用（h+1 为空）；
+   * - 地表不是冰雪家族 / 水（已有整块雪被的列不再加薄壳，既有雪原表现不变）；
+   * - 不在结构足迹内（避免屋内地板 / 屋顶被盖薄雪，也避免结构削高后留悬空层）。
+   *
+   * 放在阶段末尾而非装饰里，是为了让结构整平 / 清除后的最终地表决定薄雪落点。
+   */
+  private stageSnowLayer(ctx: GenContext, data: Uint16Array): void {
+    const I = this.ids;
+    const layerId = I.snowLayer;
+    if (!layerId) return;
+    const { at, idx } = ctx;
+    const frozenTop = new Set<number>([I.water, I.snowBlock, I.ice, I.frostIce, I.thinIce, I.packedIce, I.blueIce]);
+    for (let lz = 0; lz < CS; lz++) {
+      for (let lx = 0; lx < CS; lx++) {
+        if (ctx.structureColumns.has(lz * CS + lx)) continue;
+        const c = at(lx, lz);
+        if (!SNOW_COVER_BIOMES.includes(c.biome)) continue;
+        const h = c.height;
+        if (h < SEA_LEVEL || h + 1 >= H) continue;
+        const top = data[idx(lx, h, lz)];
+        if (top === 0 || frozenTop.has(top)) continue;
+        if (data[idx(lx, h + 1, lz)] !== 0) continue;
+        data[idx(lx, h + 1, lz)] = layerId;
+      }
+    }
+  }
+
+  /** 标记结构足迹列（只标记落在本区块的部分），供薄雪层跳过 */
+  private markFootprint(ctx: GenContext, wx: number, wz: number, width: number, depth: number): void {
+    const { x0, z0 } = ctx;
+    for (let dz = 0; dz < depth; dz++) {
+      for (let dx = 0; dx < width; dx++) {
+        const lx = wx + dx - x0;
+        const lz = wz + dz - z0;
+        if (lx >= 0 && lx < CS && lz >= 0 && lz < CS) ctx.structureColumns.add(lz * CS + lx);
+      }
+    }
+  }
+
+  /**
    * 花圃取样：检查本列附近的候选花圃中心，返回命中的花卉 id（0 表示不在花圃内）。
    * 中心与花色全部由世界坐标哈希决定，区块生成顺序不影响结果。
    */
@@ -1615,6 +1674,7 @@ export class DefaultGenerator implements IWorldGenerator {
             }
           }
           if (unsuitable) continue;
+          this.markFootprint(ctx, wx, wz, shape.width, shape.depth);
 
           if (
             kind === 'village_house' ||
@@ -1640,6 +1700,8 @@ export class DefaultGenerator implements IWorldGenerator {
 
           // 模板形状固定：所有区块对同一 (gx,gz) 写同一份方块，跨区块接缝自然一致
           this.writeTemplate(ctx, data, shape, wx, wz, baseY);
+          // P5-4：结构箱锚点在既有放置流程末端写入（不改布局、跨区块裁剪与模板同款）
+          this.placeStructureChest(kind, wx, wz, baseY, ctx, data);
         }
       }
     }
@@ -1707,6 +1769,86 @@ export class DefaultGenerator implements IWorldGenerator {
       if (!blockId) continue;
       data[idx(lx, y, lz)] = blockId;
     }
+  }
+
+  /**
+   * P5-4：把结构箱锚点写成箱子方块（无锚点的种类直接跳过）。
+   * 只加一格、不动模板布局；裁剪规则与 writeTemplate 一致，保证跨区块接缝相同。
+   */
+  private placeStructureChest(
+    kind: StructureKind,
+    wx: number,
+    wz: number,
+    baseY: number,
+    ctx: GenContext,
+    data: Uint16Array,
+  ): void {
+    const anchor = structureChestAnchor(kind);
+    if (!anchor) return;
+    const chestId = this.ids.chest;
+    if (!chestId) return;
+    const lx = wx + anchor.dx - ctx.x0;
+    const lz = wz + anchor.dz - ctx.z0;
+    const y = baseY + anchor.dy;
+    if (lx < 0 || lx >= CS || lz < 0 || lz >= CS || y < 1 || y >= H) return;
+    data[ctx.idx(lx, y, lz)] = chestId;
+  }
+
+  /**
+   * P5-4：查询世界坐标是否为本生成器放置的结构箱锚点（供初始战利品池路由）。
+   *
+   * 调用方以「该格确实是箱子且没有玩家编辑」为前提——那个前提已经蕴含结构确实落地，
+   * 因此这里不重复做群系 / 坡度 / 海床等放置合法性判定，只做几何匹配，避免第二份判定漂移。
+   * 遍历顺序与 STRUCTURE_KINDS 一致：不同结构的锚点重叠时，后生成的种类覆盖先者，
+   * 与 stageStructures 的写入顺序保持一致。
+   */
+  structureChestKindAt(x: number, y: number, z: number): StructureLootKind | null {
+    let found: StructureLootKind | null = null;
+    for (const kind of STRUCTURE_KINDS) {
+      const anchor = structureChestAnchor(kind);
+      if (!anchor) continue;
+      if (this.structureAnchorMatches(kind, anchor, x, y, z)) found = kind as StructureLootKind;
+    }
+    return found;
+  }
+
+  /** 锚点匹配：候选格反推 + 原点哈希复算 + baseY 复算 */
+  private structureAnchorMatches(
+    kind: StructureKind,
+    anchor: { dx: number; dy: number; dz: number },
+    x: number,
+    y: number,
+    z: number,
+  ): boolean {
+    const cell = STRUCTURE_CELL[kind];
+    const salt = STRUCTURE_SALT[kind];
+    // wx ∈ [gx*cell+1, gx*cell+cell-2]，锚点世界坐标再 +dx，反解候选格区间
+    const gx0 = Math.floor((x - anchor.dx - (cell - 2)) / cell);
+    const gx1 = Math.floor((x - anchor.dx - 1) / cell);
+    const gz0 = Math.floor((z - anchor.dz - (cell - 2)) / cell);
+    const gz1 = Math.floor((z - anchor.dz - 1) / cell);
+    for (let gz = gz0; gz <= gz1; gz++) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const hgx = this.planet.wrapGrid(gx, cell);
+        const hgz = this.planet.wrapGrid(gz, cell);
+        if (this.hash2i(hgx, hgz, salt) >= STRUCTURE_CHANCE[kind]) continue;
+        const wx = gx * cell + 1 + ((this.hash2i(hgx, hgz, salt + 1) * (cell - 2)) | 0);
+        const wz = gz * cell + 1 + ((this.hash2i(hgx, hgz, salt + 2) * (cell - 2)) | 0);
+        if (wx + anchor.dx !== x || wz + anchor.dz !== z) continue;
+        if (this.structureChestBaseY(kind, wx, wz) + anchor.dy !== y) continue;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 与放置路径同口径的基面高度：水下看海床，其余看地表减深度 */
+  private structureChestBaseY(kind: StructureKind, wx: number, wz: number): number {
+    if (kind === 'shipwreck' || kind === 'ocean_ruins') {
+      const seabed = this.base(wx, wz).height;
+      return Math.max(2, kind === 'shipwreck' ? seabed - 1 : seabed);
+    }
+    return this.height(wx, wz) - STRUCTURE_DEPTH[kind];
   }
 
   /**
@@ -1815,12 +1957,14 @@ export class DefaultGenerator implements IWorldGenerator {
 
     const well = buildWell(palette);
     const wellY = this.surfaceHeight(layout.cx, layout.cz);
+    this.markFootprint(ctx, layout.cx - 1, layout.cz - 1, well.width, well.depth);
     this.flattenFootprint(ctx, data, well, layout.cx - 1, layout.cz - 1, wellY, cobble);
     this.writeTemplate(ctx, data, well, layout.cx - 1, layout.cz - 1, wellY);
 
     const lamp = buildLamp();
     for (const l of layout.lamps) {
       const y = this.surfaceHeight(l.x, l.z);
+      this.markFootprint(ctx, l.x, l.z, lamp.width, lamp.depth);
       this.flattenFootprint(ctx, data, lamp, l.x, l.z, y, cobble);
       this.writeTemplate(ctx, data, lamp, l.x, l.z, y);
     }
@@ -1830,6 +1974,7 @@ export class DefaultGenerator implements IWorldGenerator {
       const shape = buildStation(station.profession);
       if (!shape) continue;
       const y = this.surfaceHeight(station.x, station.z);
+      this.markFootprint(ctx, station.x, station.z, shape.width, shape.depth);
       this.flattenFootprint(ctx, data, shape, station.x, station.z, y, cobble);
       this.writeTemplate(ctx, data, shape, station.x, station.z, y);
     }
@@ -1838,6 +1983,7 @@ export class DefaultGenerator implements IWorldGenerator {
       const shape = rotateStructure(buildStructure('village_house', palette), slot.rot);
       const c = centerOf(slot);
       const baseY = this.surfaceHeight(c.x, c.z);
+      this.markFootprint(ctx, slot.x, slot.z, shape.width, shape.depth);
       this.flattenFootprint(ctx, data, shape, slot.x, slot.z, baseY, this.ids[palette.floor]);
       this.writeTemplate(ctx, data, shape, slot.x, slot.z, baseY);
     }
@@ -1882,6 +2028,8 @@ export class DefaultGenerator implements IWorldGenerator {
       if (!blockId) continue;
       data[idx(lx, y, lz)] = blockId;
     }
+    // P5-4：水下结构同样在模板写完后挂箱（锚点为舱内空气格，不干扰水体）
+    this.placeStructureChest(kind, wx, wz, baseY, ctx, data);
     if (kind === 'ocean_ruins') {
       // 中央供氧柱：模板里已有 baseY+1/+2 两格，这里接到海面下沿
       const colId = this.ids.bubble_column;
