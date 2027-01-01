@@ -1,10 +1,10 @@
 # 特性 · 方块与美术
 
-> 方块 id 只追加（内置 389 种、最大 id 425），纹理全部代码逐像素绘制，不含任何原版资源。
+> 方块 id 只追加（内置 421 种、最大 id 457），纹理全部代码逐像素绘制，不含任何原版资源。
 
 ## 方块与美术
 
-在原有 26 种基础方块之后追加的建材 / 光源 / 植物一批（id 27 起，全部末位追加，旧存档 `edits` 差分保持有效；当前内置方块共 **389** 种，最大 id 425）：
+在原有 26 种基础方块之后追加的建材 / 光源 / 植物一批（id 27 起，全部末位追加，旧存档 `edits` 差分保持有效；当前内置方块共 **421** 种，最大 id 457）：
 
 | 类别 | 方块                                                                                                                                      |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -139,6 +139,17 @@ tile（内置 509→510）。
 「本色工程 / vanilla-max」P7-2 / P8-A 追加：`conduit`（潮涌核心，水下方块，激活后范围授予 haste / waterBreathing）与
 `beacon`（信标，矿物块金字塔顶端激活，授予 haste / regeneration）。两者均为 15 级光源，交互见
 [生存与合成](survival-and-crafting.md)。
+
+### 溶洞更新（id 426~457）
+
+喀斯特溶洞一批内容（1.6.13）：石灰岩五件套（`limestone` / `polished_limestone` / `limestone_bricks` /
+`chiseled_limestone` / `limestone_pillar`）、钙华三件套（`travertine` / `polished_travertine` / `travertine_bricks`）、
+滴石岩与滴石建材（`dripstone_block` / `dripstone_bricks` / `chiseled_dripstone` / `dripstone_pillar`）、
+方解石与暗河石（`calcite` / `calcite_bricks` / `river_stone` / `polished_river_stone` / `river_stone_bricks`）、
+溶洞矿脉与晶簇（`calcite_ore` / `cave_crystal_block` / `karst_crystal`）、溶洞生态（`cave_moss_block` /
+`cave_moss` / `cave_fern` / `cave_mushroom` / `mushroom_cap_block` / `stalactite` / `stalagmite` / `drip_vine` /
+`blind_reed`）与光源（`cave_lantern` / `glow_lamp` / `cave_pearl_block`）。配套方解石 / 溶洞珍珠 / 发光菇 /
+蝙蝠翼 / 甲虫壳物品链、洞穴蝙蝠与溶洞甲虫、溶洞厅结构与溶洞水文调度，详见 CHANGELOG 的「溶洞更新」条目。
 
 ### 植物杂交与品系
 

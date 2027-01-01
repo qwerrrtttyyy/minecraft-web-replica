@@ -47,7 +47,7 @@ const makeSurvival = () => {
 const CROPS = ['tomato', 'cabbage', 'onion', 'corn'] as const;
 
 describe('农夫乐事 · 方块与 id 账本', () => {
-  it('16 个方块末位追加在 333~348（后续原版还原 / 绘画台 / 村民职业与工作站 / 动态海洋 365~376 / 箱子 377），mod 分配器顺延到 426', () => {
+  it('16 个方块末位追加在 333~348（后续原版还原 / 绘画台 / 村民职业与工作站 / 动态海洋 365~376 / 箱子 377），mod 分配器顺延到 458', () => {
     const reg = registry();
     const ids = [
       'rich_soil',
@@ -68,10 +68,10 @@ describe('农夫乐事 · 方块与 id 账本', () => {
       'cutting_board',
     ].map((name) => reg.byNameGet(name)?.id);
     expect(ids).toEqual(Array.from({ length: 16 }, (_, i) => 333 + i));
-    expect(MOD_BLOCK_ID_START).toBe(426);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65110);
-    expect(reg.all().length).toBe(382);
-    expect(Math.max(...reg.all().map((b) => b.id))).toBe(425);
+    expect(MOD_BLOCK_ID_START).toBe(458);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65078);
+    expect(reg.all().length).toBe(414);
+    expect(Math.max(...reg.all().map((b) => b.id))).toBe(457);
   });
 
   it('作物是十字面且不可碰撞，厨房三件套是立方体', () => {
@@ -665,6 +665,6 @@ describe('农夫乐事 · 图集', () => {
     }
     // 独立实例化的图集只含内置 painter：502 + P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 + P4-F 草侧 overlay 1 = 509；P4-G 薄雪层 +1 = 510；
     // P6 展示框 +1、盔甲架 +1 = 512（另 36 张来自插件启动时 registerTile，合计 548 由 scripts/mod-schema.mjs 基线门禁单独守卫）
-    expect(atlas.tileCount).toBe(561);
+    expect(atlas.tileCount).toBe(598);
   });
 });

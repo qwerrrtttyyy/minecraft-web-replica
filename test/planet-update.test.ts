@@ -91,13 +91,17 @@ describe('planet-update', () => {
       PLANET_BLOCKS.every((n) => !!reg.byNameGet(n)),
     );
     ok(
-      '方块段 390~425 连续无空洞（mod 起点顺延到 426）',
+      '方块段 390~425 连续无空洞（溶洞段 426~457，mod 起点顺延到 458）',
       PLANET_BLOCKS.every((n, i) => reg.byNameGet(n)?.id === 390 + i),
       PLANET_BLOCKS.map((n) => reg.byNameGet(n)?.id).join(','),
     );
-    ok('内置方块总数 382（344 + 潮涌核心 / 信标 2 + 行星式 36）', reg.all().length === 382, `${reg.all().length}`);
-    ok('内置最大 id 425', Math.max(...reg.all().map((d) => d.id)) === 425);
-    ok('mod 分配器起点 426、容量 65110', MOD_BLOCK_ID_START === 426 && MOD_BLOCK_ID_CAPACITY === 65535 - 426 + 1);
+    ok(
+      '内置方块总数 414（344 + 潮涌核心 / 信标 2 + 行星式 36 + 溶洞 32）',
+      reg.all().length === 414,
+      `${reg.all().length}`,
+    );
+    ok('内置最大 id 457', Math.max(...reg.all().map((d) => d.id)) === 457);
+    ok('mod 分配器起点 458、容量 65078', MOD_BLOCK_ID_START === 458 && MOD_BLOCK_ID_CAPACITY === 65535 - 458 + 1);
     ok(
       '旧 id 锚点不漂移（薄雪层 380 / 箱子 377）',
       reg.byNameGet('snow_layer')?.id === 380 && reg.byNameGet('chest')?.id === 377,
@@ -168,8 +172,8 @@ describe('planet-update', () => {
 
     // ---- 2. 四个星象群系：配置齐全 + 固定 seed 实证 + 行星接缝一致 ----
     ok(
-      'BIOME_PROFILES 覆盖 43 个群系（39 + 行星式 4）',
-      Object.keys(BIOME_PROFILES).length === 43,
+      'BIOME_PROFILES 覆盖 45 个群系（39 + 行星式 4 + 溶洞 2）',
+      Object.keys(BIOME_PROFILES).length === 45,
       `${Object.keys(BIOME_PROFILES).length}`,
     );
     ok(

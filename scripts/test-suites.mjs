@@ -295,6 +295,12 @@ export const SUITES = [
     label: '行星式内容更新：方块段 / 星象群系 / 星铁闭环 / 生物 / 星辉遗迹 / 天象调度',
   },
   {
+    id: 'karst-update',
+    group: 'gameplay',
+    cmd: 'npm run test:karst-update',
+    label: '溶洞更新：方块段 / 喀斯特群系 / 溶洞生态与工艺 / 洞穴生物 / 溶洞厅 / 溶洞水文',
+  },
+  {
     id: 'geology',
     group: 'gameplay',
     cmd: 'npm run test:geology',
