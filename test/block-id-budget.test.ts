@@ -16,13 +16,13 @@ describe('block-id-budget', () => {
      *
      * 16 位 id 落地后 id 空间是 1..65535，真正的天花板变成了图集
      * （64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），这里仍守住「账本」：
-     * - 内置 1..457 已用 421 个（含保留洞），插件植物占用 92~97 / 159~164 / 181~188 / 190~197；
+     * - 内置 1..464 已用 428 个（含雪层变体 381~387、流水 458~464），插件植物占用 92~97 / 159~164 / 181~188 / 190~197；
      * - 深邃之海占用 201~229，热带风光用满 230~255，荒芜的大陆用 256~280，沙漠与绿洲用 281~290，
      *   草原生态用 291~294，山地之王 295~302，遥远的地平线 303~306；
      * - 内置插件「飘摇的植物」占用 307~314（仍在内置段，先于 mod 注册）；
-     * - 原版体验还原工程占用 349~357，绘画台占用 358，村民职业与工作站占用 359~364，动态海洋占用 365~376，基础体验还原工程占用 377，附魔台与铁砧占用 378~379，薄雪层家族占用 380~387（P5-13 层级变体），潮涌核心 388、信标 389，行星式内容更新占用 390~425，溶洞更新占用 426~457；
+     * - 原版体验还原工程占用 349~357，绘画台占用 358，村民职业与工作站占用 359~364，动态海洋占用 365~376，基础体验还原工程占用 377，附魔台与铁砧占用 378~379，薄雪层家族占用 380~387（P5-13 层级变体），潮涌核心 388、信标 389，行星式内容更新占用 390~425，溶洞更新占用 426~457，流水 `water_flow_1..7` 占用 458~464（生存模式更新 v1.6.14）；
      * - 铜矿工艺与青铜时代 315~332、农夫乐事 333~348；
-     * - mod 方块自动分配器从 458 起，到 65535 为止（65078 个槽位）；
+     * - mod 方块自动分配器从 465 起，到 65535 为止（65071 个槽位）；
      * - 任何新增 id 必须先改这里的账本，避免内置段悄悄侵占 mod 区间。
      */
     const assert = await import('node:assert');
@@ -43,11 +43,11 @@ describe('block-id-budget', () => {
     registerBuiltinBlocks(reg);
     const builtin = reg.all();
     const builtinMax = Math.max(...builtin.map((d) => d.id));
-    ok('内置方块总数为 414', builtin.length === 414, `${builtin.length}`);
-    ok('内置最大 id 为 457（溶洞更新末位追加）', builtinMax === 457, `${builtinMax}`);
+    ok('内置方块总数为 421', builtin.length === 421, `${builtin.length}`);
+    ok('内置最大 id 为 464（流水末位追加）', builtinMax === 464, `${builtinMax}`);
     ok(
-      '内置 id 全部 ≤ 457（…、388 潮涌核心、389 信标、390~425 行星式、426~457 溶洞）',
-      builtinMax <= 457,
+      '内置 id 全部 ≤ 464（…、388 潮涌核心、389 信标、390~425 行星式、426~457 溶洞、458~464 流水）',
+      builtinMax <= 464,
       `${builtinMax}`,
     );
     const enchTable = reg.byNameGet('enchanting_table');
@@ -115,9 +115,9 @@ describe('block-id-budget', () => {
       `${reg.byNameGet('ridge_stone').id}~${reg.byNameGet('skerry_coral').id}`,
     );
     ok(
-      'mod 预算：458~65535 共 65078 个 id（id 不再是天花板，图集 4096 tile 才是）',
-      65535 - 458 + 1 === 65078,
-      `${65535 - 458 + 1}`,
+      'mod 预算：465~65535 共 65071 个 id（id 不再是天花板，图集 4096 tile 才是）',
+      65535 - 465 + 1 === 65071,
+      `${65535 - 465 + 1}`,
     );
     ok(
       '内置 + 插件合并后无重复 id',
@@ -128,12 +128,12 @@ describe('block-id-budget', () => {
     );
 
     // ---- mod 方块自动分配器预算（命名空间注册，P0）----
-    // 分配器从 458 起、上限 65535：区块数据是 Uint16Array，超过 65535 会被静默截断，
-    // 因此 MAX_BLOCK_ID 是唯一的硬边界（内置段 1~457 已被历次内容更新占满，含雪层变体与潮涌核心 / 信标）。
+    // 分配器从 465 起、上限 65535：区块数据是 Uint16Array，超过 65535 会被静默截断，
+    // 因此 MAX_BLOCK_ID 是唯一的硬边界（内置段 1~464 已被历次内容更新占满，含雪层变体与潮涌核心 / 信标）。
     const { MOD_BLOCK_ID_START, MOD_BLOCK_ID_CAPACITY, MAX_BLOCK_ID } = await import('../src/world/blocks');
-    ok('分配器起点为 458', MOD_BLOCK_ID_START === 458, `${MOD_BLOCK_ID_START}`);
+    ok('分配器起点为 465', MOD_BLOCK_ID_START === 465, `${MOD_BLOCK_ID_START}`);
     ok('分配器上限为 65535（16 位）', MAX_BLOCK_ID === 65535, `${MAX_BLOCK_ID}`);
-    ok('分配器槽位共 65078 个（458~65535）', MOD_BLOCK_ID_CAPACITY === 65535 - 458 + 1, `${MOD_BLOCK_ID_CAPACITY}`);
+    ok('分配器槽位共 65071 个（465~65535）', MOD_BLOCK_ID_CAPACITY === 65535 - 465 + 1, `${MOD_BLOCK_ID_CAPACITY}`);
 
     const modInput = (name) => ({
       name,
@@ -155,20 +155,20 @@ describe('block-id-budget', () => {
     const autoIds = [];
     for (let i = 0; i < MOD_BLOCK_ID_CAPACITY; i++) autoIds.push(modReg.register(modInput(`my_mod:b${i}`)).id);
     ok(
-      '内置 + 雪层变体 + 潮涌核心 / 信标 + 行星式 + 溶洞注册后 mod 分配从 458 开始',
-      autoIds[0] === 458,
+      '内置 + 雪层变体 + 潮涌核心 / 信标 + 行星式 + 溶洞注册后 mod 分配从 465 开始',
+      autoIds[0] === 465,
       `${autoIds[0]}`,
     );
-    ok('65078 个 mod 方块占满 458~65535', autoIds[MOD_BLOCK_ID_CAPACITY - 1] === 65535, `${autoIds.at(-1)}`);
+    ok('65071 个 mod 方块占满 465~65535', autoIds[MOD_BLOCK_ID_CAPACITY - 1] === 65535, `${autoIds.at(-1)}`);
     ok(
-      'mod 分配 id 唯一且全部落在 458~65535',
-      new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 458 && id <= 65535),
+      'mod 分配 id 唯一且全部落在 465~65535',
+      new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 465 && id <= 65535),
       `${Math.min(...autoIds)}~${Math.max(...autoIds)}`,
-      'mod 分配 id 唯一且全部落在 458~65535',
-      new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 458 && id <= 65535),
+      'mod 分配 id 唯一且全部落在 465~65535',
+      new Set(autoIds).size === MOD_BLOCK_ID_CAPACITY && autoIds.every((id) => id >= 465 && id <= 65535),
     );
     ok(
-      '槽位用尽后第 65079 个 mod 方块抛错（预算耗尽）',
+      '槽位用尽后第 65072 个 mod 方块抛错（预算耗尽）',
       (() => {
         try {
           modReg.register(modInput('my_mod:overflow'));

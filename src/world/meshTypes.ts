@@ -38,6 +38,18 @@ export interface MeshBlockDef {
    * 8 层 = 整块高。非 layer 形状为 0（不使用）。
    */
   layerHeight: number;
+  /** 流水等级（0 = 水源，1..7 = 流水等级；缺省 0）：决定液面高度与阶梯侧面补面 */
+  fluidLevel?: number;
+}
+
+/**
+ * 液面相对格底的高度（v1.6.12）：水源恒为 1 - 0.12 = 0.88（与既有视觉完全一致），
+ * 流水 L∈1..7 按 `0.88 * (8 - L) / 8` 递减（L1=0.77 … L7=0.11，最低仍高于格底 0.11）。
+ */
+export function waterSurfaceY(def: MeshBlockDef): number {
+  const level = def.fluidLevel ?? 0;
+  if (!def.liquid || level <= 0) return 1 - 0.12;
+  return (0.88 * (8 - level)) / 8;
 }
 
 export const AIR_MESH_DEF: MeshBlockDef = {
@@ -54,6 +66,7 @@ export const AIR_MESH_DEF: MeshBlockDef = {
   crossHeight: 1,
   hanging: false,
   layerHeight: 0,
+  fluidLevel: 0,
 };
 
 export const ZERO_UV: UVRect = [0, 0, 0, 0];

@@ -57,7 +57,7 @@ describe('block-registry-namespace', () => {
     const second = reg.register(modBlock('my_mod:sapphire_block'));
     const third = reg.register(modBlock('other_mod:tin_block'));
 
-    expect(MOD_BLOCK_ID_START).toBe(458);
+    expect(MOD_BLOCK_ID_START).toBe(465);
     expect(first.id).toBe(MOD_BLOCK_ID_START);
     expect(second.id).toBe(MOD_BLOCK_ID_START + 1);
     expect(third.id).toBe(MOD_BLOCK_ID_START + 2);
@@ -101,9 +101,9 @@ describe('block-registry-namespace', () => {
     expect(reg.get(MOD_BLOCK_ID_START).name).toBe('air');
   });
 
-  it('e. 分配器到上限后抛明确错误（不靠真注册满 65078 个）', () => {
+  it('e. 分配器到上限后抛明确错误（不靠真注册满 65071 个）', () => {
     const reg = builtinRegistry();
-    // 16 位 id 把槽位从 26 个扩到 65078 个（458~65535）：逐个注册到满会让本用例随容量
+    // 16 位 id 把槽位从 26 个扩到 65071 个（465~65535）：逐个注册到满会让本用例随容量
     // 线性变慢（实测 4s+，全量并行时超 5s 超时），而边界行为只需要「游标在上限前一格」。
     // 注册表没有反注销、分配游标单调递增，因此把游标推到 MAX_BLOCK_ID 后注册一个，
     // 走的正是「最后一个槽位 + 下一个必抛错」的真实路径。
@@ -116,7 +116,7 @@ describe('block-registry-namespace', () => {
     );
     // 账本自洽：容量 = 上限 − 起点 + 1
     expect(MOD_BLOCK_ID_CAPACITY).toBe(MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1);
-    expect(MOD_BLOCK_ID_START).toBe(458);
+    expect(MOD_BLOCK_ID_START).toBe(465);
   });
 
   it('f. 同一命名空间重复注册抛错；不同命名空间同名 local 可分配', () => {
@@ -139,7 +139,7 @@ describe('block-registry-namespace', () => {
     expect(first.map(([, id]) => id)).toEqual(Array.from({ length: 5 }, (_, i) => MOD_BLOCK_ID_START + i));
   });
 
-  it('h. 内置占满 1~457 后：带内置的注册表上 mod 方块从 458 起分配', () => {
+  it('h. 内置占满 1~464 后：带内置的注册表上 mod 方块从 465 起分配', () => {
     const reg = builtinRegistry();
     expect(reg.register(modBlock('my_mod:ruby_block')).id).toBe(MOD_BLOCK_ID_START);
   });

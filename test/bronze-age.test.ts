@@ -77,13 +77,13 @@ describe('铜矿工艺与青铜时代 · 方块账本', () => {
     const ids = NEW_BLOCKS.map((n) => reg.byNameGet(n)?.id);
     expect(ids).toEqual(NEW_BLOCKS.map((_, i) => 315 + i));
     expect(reg.byNameGet('skerry_coral')?.id).toBe(306);
-    expect(reg.all().length).toBe(414);
-    expect(Math.max(...reg.all().map((b) => b.id))).toBe(457);
+    expect(reg.all().length).toBe(421);
+    expect(Math.max(...reg.all().map((b) => b.id))).toBe(464);
   });
 
-  it('mod 分配器起点顺延到 458，容量同步收缩', () => {
-    expect(MOD_BLOCK_ID_START).toBe(458);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 458 + 1);
+  it('mod 分配器起点顺延到 465，容量同步收缩', () => {
+    expect(MOD_BLOCK_ID_START).toBe(465);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 465 + 1);
   });
 
   it('铜氧化阶段方块为可挖掘实心方块，涂蜡版同样如此', () => {

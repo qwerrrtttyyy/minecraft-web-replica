@@ -47,7 +47,7 @@ const makeSurvival = () => {
 const CROPS = ['tomato', 'cabbage', 'onion', 'corn'] as const;
 
 describe('农夫乐事 · 方块与 id 账本', () => {
-  it('16 个方块末位追加在 333~348（后续原版还原 / 绘画台 / 村民职业与工作站 / 动态海洋 365~376 / 箱子 377），mod 分配器顺延到 458', () => {
+  it('16 个方块末位追加在 333~348（后续原版还原 / 绘画台 / 村民职业与工作站 / 动态海洋 365~376 / 箱子 377），mod 分配器顺延到 465', () => {
     const reg = registry();
     const ids = [
       'rich_soil',
@@ -68,10 +68,10 @@ describe('农夫乐事 · 方块与 id 账本', () => {
       'cutting_board',
     ].map((name) => reg.byNameGet(name)?.id);
     expect(ids).toEqual(Array.from({ length: 16 }, (_, i) => 333 + i));
-    expect(MOD_BLOCK_ID_START).toBe(458);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65078);
-    expect(reg.all().length).toBe(414);
-    expect(Math.max(...reg.all().map((b) => b.id))).toBe(457);
+    expect(MOD_BLOCK_ID_START).toBe(465);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65071);
+    expect(reg.all().length).toBe(421);
+    expect(Math.max(...reg.all().map((b) => b.id))).toBe(464);
   });
 
   it('作物是十字面且不可碰撞，厨房三件套是立方体', () => {
