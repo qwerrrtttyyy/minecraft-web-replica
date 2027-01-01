@@ -4,7 +4,7 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 void __dirname;
@@ -237,4 +237,80 @@ describe('chunk-retention', () => {
 
     if (typeof failures !== 'undefined' && failures > 0) throw new Error(`${failures} assertions failed`);
   }, 120000);
+});
+
+describe('区块流式队列收敛（脏标记与生成范围对齐 / Worker 回退）', () => {
+  it('未生成列在生成圆外但脏 margin 内的脏标记不永久钉住 dirty', async () => {
+    const THREE = await import('three');
+    const { World } = await import('../src/world/world');
+    const { DefaultGenerator } = await import('../src/world/generator');
+    const { BlockRegistry, registerBuiltinBlocks } = await import('../src/world/blocks');
+    const { ChunkManager } = await import('../src/world/chunkManager');
+    const { EventService } = await import('../src/services/events');
+    const { sectionKey } = await import('../src/core/types');
+
+    const reg = new BlockRegistry();
+    registerBuiltinBlocks(reg);
+    const events = new EventService();
+    const world = new World(reg, new DefaultGenerator(2026, reg), events);
+    const atlas = { texture: new THREE.Texture(), uv: () => [0, 0, 1 / 16, 1 / 16], tile: () => [0, 0] };
+    const chunks = new ChunkManager(world, new THREE.Scene(), atlas as never, events, 4, {
+      forceMainThread: true,
+      genWorkers: 0,
+    });
+    try {
+      chunks.setCenter(0, 0);
+      // R=4：生成圆要求 dx²+dz² <= 17；而脏派发方形 margin = R+1 = 5。
+      // (5,0) 与 (4,4) 都在方形 margin 内、却在生成圆外，列本身未生成。
+      const k1 = sectionKey(5, 4, 0);
+      const k2 = sectionKey(4, 4, 4);
+      expect(world.getChunk(5, 0)?.generated).toBeFalsy();
+      world.dirty.add(k1);
+      world.dirty.add(k2);
+      for (let i = 0; i < 3; i++) chunks.update(0.016);
+      expect(world.dirty.has(k1)).toBe(false);
+      expect(world.dirty.has(k2)).toBe(false);
+      for (let i = 0; i < 600 && world.dirty.size > 0; i++) chunks.update(0.016);
+      expect(world.dirty.size).toBe(0);
+    } finally {
+      chunks.dispose();
+    }
+  }, 60000);
+
+  it('重建网格 Worker 池时保留生成通道已排队回传，不遗弃 pendingGen', async () => {
+    const THREE = await import('three');
+    const { World } = await import('../src/world/world');
+    const { DefaultGenerator } = await import('../src/world/generator');
+    const { BlockRegistry, registerBuiltinBlocks } = await import('../src/world/blocks');
+    const { ChunkManager } = await import('../src/world/chunkManager');
+    const { EventService } = await import('../src/services/events');
+
+    const reg = new BlockRegistry();
+    registerBuiltinBlocks(reg);
+    const events = new EventService();
+    const world = new World(reg, new DefaultGenerator(2026, reg), events);
+    const atlas = { texture: new THREE.Texture(), uv: () => [0, 0, 1 / 16, 1 / 16], tile: () => [0, 0] };
+    const chunks = new ChunkManager(world, new THREE.Scene(), atlas as never, events, 2, {
+      forceMainThread: true,
+      genWorkers: 0,
+    });
+    try {
+      const internal = chunks as unknown as {
+        pendingResults: { type: string; channel?: string }[];
+        teardownWorkers: () => void;
+      };
+      internal.pendingResults.push(
+        { type: 'genResult', channel: 'gen' },
+        { type: 'result', channel: 'mesh' },
+        { type: 'error', channel: 'gen' },
+      );
+      internal.teardownWorkers();
+      expect(internal.pendingResults).toEqual([
+        { type: 'genResult', channel: 'gen' },
+        { type: 'error', channel: 'gen' },
+      ]);
+    } finally {
+      chunks.dispose();
+    }
+  });
 });
