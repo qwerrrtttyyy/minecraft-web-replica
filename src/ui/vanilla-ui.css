@@ -790,6 +790,20 @@
   white-space: pre-wrap;
   text-shadow: 1px 1px 0 #000;
 }
+.vanilla-ui .mp-chat-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.vanilla-ui .mp-chat-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: "MC Pixel", "PingFang SC", sans-serif;
+  font-size: 10px;
+}
+.vanilla-ui .mp-chat-log {
+  min-height: 24px;
+}
 .vanilla-ui .mp-peer-row {
   display: flex;
   align-items: center;

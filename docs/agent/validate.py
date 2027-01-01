@@ -572,14 +572,14 @@ CHECKS = [
     ),
     (
         "protocol",
-        "N04：信封协议版本 9（多访客 + 玩家状态 + 战斗 / 拾取 + 时延 + 批量实体 + 权限帧）且包含 CLIENT_EDIT / PROGRESS / MEMBERS / ROOM_CLOSED / PLAYER_STATE / ATTACK_INTENT / DAMAGE / ENTITY_HURT / PLAYER_DEATH / PICKUP_INTENT / PICKUP_GRANTED / PLAYER_DEATH_NOTICE / PING / PONG / ENTITY_SPAWN_BATCH / ENTITY_DESPAWN_BATCH / KICK",
-        lambda: "PROTOCOL_VERSION = 9" in read("src/services/replay/protocol.ts")
+        "N04：信封协议版本 10（多访客 + 玩家状态 + 战斗 / 拾取 + 时延 + 批量实体 + 权限 + 会话续传 / 房间聊天帧）且包含 CLIENT_EDIT / PROGRESS / MEMBERS / ROOM_CLOSED / PLAYER_STATE / ATTACK_INTENT / DAMAGE / ENTITY_HURT / PLAYER_DEATH / PICKUP_INTENT / PICKUP_GRANTED / PLAYER_DEATH_NOTICE / PING / PONG / ENTITY_SPAWN_BATCH / ENTITY_DESPAWN_BATCH / KICK / CHAT / RESUME / RESUME_OK",
+        lambda: "PROTOCOL_VERSION = 10" in read("src/services/replay/protocol.ts")
         and all(s in read("src/services/replay/protocol.ts")
                 for s in ("CLIENT_EDIT", "PROGRESS", "MEMBERS", "ROOM_CLOSED", "PLAYER_STATE",
                           "ATTACK_INTENT", "DAMAGE", "ENTITY_HURT", "PLAYER_DEATH",
                           "PICKUP_INTENT", "PICKUP_GRANTED", "PLAYER_DEATH_NOTICE",
                           "PING", "PONG", "ENTITY_SPAWN_BATCH", "ENTITY_DESPAWN_BATCH",
-                          "KICK")),
+                          "KICK", "CHAT", "RESUME", "RESUME_OK")),
     ),
     (
         "resync",

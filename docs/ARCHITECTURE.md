@@ -963,7 +963,7 @@ randomSelector(Wander, EatGrass)]`。要点：
   （`src/server/net/wsServer.ts`，Node `http` + 手写 RFC6455 子集：粘包 / 分片重组 / ping-pong / close）。
   任意前端（浏览器 WebSocket、Node 客户端、其他语言）都可直接连接，这是「前端自由」的验收口径。
 - 权威会话 `src/server/net/serverSession.ts`：服务端是唯一权威（编辑序号 / 生物结算 / 伤害），帧层完全复用
-  `services/replay/protocol.ts` v9 信封，并扩展类型表：`COMMAND`(28) 上行输入注入 / `FULL_SNAPSHOT`(29) join 单播 /
+  `services/replay/protocol.ts` v10 信封（与浏览器联机同版本），并扩展类型表：`COMMAND`(28) 上行输入注入 / `FULL_SNAPSHOT`(29) join 单播 /
   `STATE`(30) 节流广播；下行增量复用 `EDIT`(3)、`ENTITY_SPAWN_BATCH`(25)、`ENTITY_DESPAWN_BATCH`(26)、
   `ENTITY_MOVE`(14)、`MEMBERS`(8)。实体表每 5s 全量校正一次，兜住丢帧漂移。
 - 端到端回归：`test/server-session.test.ts`（裸 WebSocket 客户端：join 拿快照 → STATE 持续 → COMMAND 驱动玩家
@@ -1068,6 +1068,11 @@ PanelHost、帧系统与插件事件接入；房间短码 / 二维码为纯前�
   准星命中远端目标时本地只挥手；伤害就地落账走既有 `combat:damage-incoming` 管道，护甲减伤 / 扣耐久零改动生效。
 - **房间权限（v9）**：只有宿主能执行权威操作——`kickPeer(peerId)` 移出成员（KICK 帧 + 自退）、
   仲裁攻击意图；访客的越权调用一律被拒（返回 false）。生成 / 移除经 50ms 批量窗口合帧（v8）。
+- **联机体系升级（v10）**：协议 `PROTOCOL_VERSION = 10`，新增 `CHAT`(31) / `RESUME`(32) /
+  `RESUME_OK`(33)。会话层维护 `clientId -> 座位` 映射与断线座位表：`suspendPeer` 保留座位并广播
+  `connected=false`，`expireSeats` 到期除名，`pollTimeouts` 做心跳失联判定；`RESUME` 以访客水位
+  `have` 预置回放日志并按缺口补发，换 peerId 时迁移座位与表现层表。聊天由宿主按成员表权威重写
+  `id/name` 并做 150ms 限流；本地聊天史按 `mid` 去重。面板新增聊天区与「重新连接」入口（`resumeRoom`）。
 
 **确定性掉落接缝**：`rollDrops(specs, ctx)` 是掉落判定的唯一接缝——测试直接对纯函数
 断言概率 / 区间 / 条件，玩家与实体只是两个 adapter（分别以 `b:x,y,z` 与 `e:id:serial`

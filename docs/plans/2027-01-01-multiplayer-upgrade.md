@@ -1,0 +1,20 @@
+# 联机体系升级 v10：会话续传 · 房间聊天 · 连接治理（2027-01-01）
+
+> 基线：`origin/main`（协议 v9）。目标：把联机从「断线只能重开」推进为可持续运营的房间体系，
+> 不新增依赖、不改单机模拟与确定性红线。
+
+## 范围
+
+1. **协议 v10**：`PROTOCOL_VERSION` 9 → 10；新增 `CHAT`(31) / `RESUME`(32) / `RESUME_OK`(33)；
+   `MEMBERS` 成员项可选 `connected`（旧格式缺省在线）。
+2. **会话续传**：宿主保留断线座位（`resumeGraceMs` 默认 30s）、心跳失联判定
+   （`peerTimeoutMs` 默认 15s）、`RESUME` 按水位补发、`clientId` 换 peerId 时座位迁移；
+   访客 `resumeRoom` 重新握手并用同一 `clientId` 续传。
+3. **房间聊天**：宿主权威重写身份、文本清洗 / 200 字截断、单访客 150ms 限流、本地聊天史按 `mid` 去重。
+4. **面板**：聊天区（输入 / 发送 / 历史）、「重新连接」按钮、重连中成员标记与状态栏计数。
+
+## 验收
+
+- `npm run test:multiplayer-upgrade`（14 项）与既有联机回归全绿；
+- `npm run typecheck` / `npm run check` / `npm run check:docs` / `npm run check:tasks` 通过；
+- 协议旧帧仍被丢弃并计数（两端须同版本）。

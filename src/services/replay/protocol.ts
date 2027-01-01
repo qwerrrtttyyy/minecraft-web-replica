@@ -30,9 +30,11 @@ import type { NetEdit } from './editLog';
  * v7：延迟测量——PING / PONG 带 nonce 对时，宿主据此得到每个 peer 的 RTT。
  * v8：实体生成 / 移除批量帧——把一个刷新窗口内的事件合成一帧，省帧头与调用次数。
  * v9：房间权限——KICK 帧（宿主 → 目标访客），被踢方自行退出并给出原因。
+ * v10：联机体系升级——会话续传（RESUME / RESUME_OK）、房间聊天（CHAT）与成员在线态
+ * （MEMBERS 成员项可带 connected），宿主保留断线座位一个宽限期并支持按水位续传。
  * 两端须同版本（旧版帧照旧被丢弃并计数）。
  */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 export const MESSAGE_TYPE = {
   HELLO: 1,
   WELCOME: 2,
@@ -116,6 +118,18 @@ export const MESSAGE_TYPE = {
   FULL_SNAPSHOT: 29,
   /** CLI 服务端：低频运行状态（历法 / 天气 / 玩家 / 生态统计），body 为 JSON，节流广播 */
   STATE: 30,
+  /**
+   * 房间聊天（v10）：双向。访客 → 宿主提交文本，宿主按权威身份（成员表 id / name）
+   * 重写并广播全房间；宿主自己的消息直接广播。body 为 JSON `ChatBody`。
+   */
+  CHAT: 31,
+  /**
+   * 会话续传请求（v10）：访客 → 宿主。断线重连后携带稳定 clientId 与已应用水位 `have`，
+   * 宿主保留座位时直接续上并补发缺口；座位已过期则按新成员接入但仍从 have 补发。
+   */
+  RESUME: 32,
+  /** 会话续传应答（v10）：宿主 → 访客。body 为 JSON `ResumeOkBody` */
+  RESUME_OK: 33,
 } as const;
 
 const MAGIC_0 = 0x4d; /* 'M' */
@@ -239,8 +253,15 @@ export interface WorldIdentity {
   size?: number;
 }
 
-export const HELLO_BODY = (name: string, world?: WorldIdentity): { name: string; world?: WorldIdentity } =>
-  world ? { name, world } : { name };
+export const HELLO_BODY = (
+  name: string,
+  world?: WorldIdentity,
+  clientId?: string,
+): { name: string; world?: WorldIdentity; clientId?: string } => ({
+  name,
+  ...(world ? { world } : {}),
+  ...(clientId ? { clientId } : {}),
+});
 export const WELCOME_BODY = (hostSeq: number, world?: WorldIdentity): { hostSeq: number; world?: WorldIdentity } =>
   world ? { hostSeq, world } : { hostSeq };
 
@@ -251,6 +272,11 @@ export const PROGRESS_BODY = (have: number): { have: number } => ({ have });
 export interface RoomMember {
   readonly id: string;
   readonly name: string;
+  /**
+   * v10：座位是否在线。断线保留座位的宽限期内为 false（重连中）；
+   * 旧对端不发送该字段，解码后缺省（按在线处理）。
+   */
+  readonly connected?: boolean;
 }
 
 /** 编码成员快照控制帧（body 为 JSON 成员数组）。 */
@@ -273,7 +299,12 @@ export function decodeMembersMessage(msg: DecodedMessage): RoomMember[] | null {
       ) {
         return null;
       }
-      members.push({ id: (item as RoomMember).id, name: (item as RoomMember).name });
+      const connected = (item as RoomMember).connected;
+      members.push({
+        id: (item as RoomMember).id,
+        name: (item as RoomMember).name,
+        ...(typeof connected === 'boolean' ? { connected } : {}),
+      });
     }
     return members;
   } catch {
@@ -473,6 +504,96 @@ export function decodePlayerState(msg: DecodedMessage): PlayerStateBody | null {
   if (!body || typeof body.id !== 'string') return null;
   if (![body.hp, body.food, body.armor].every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
   return { id: body.id, hp: body.hp as number, food: body.food as number, armor: body.armor as number };
+}
+
+// ---------- v10 会话续传与房间聊天 ----------
+
+/** 聊天文本上限（字符，按 UTF-16 码元计；超出截断而非拒绝） */
+export const CHAT_MAX_LENGTH = 200;
+/** 聊天昵称上限 */
+export const CHAT_NAME_MAX = 32;
+/** 聊天消息标识上限（用于本地乐观回显去重） */
+export const CHAT_MID_MAX = 64;
+
+/**
+ * 清洗聊天文本：去掉控制字符（保留普通空格），折叠连续空白并裁剪到上限。
+ * 不引入任何随机量；空白文本返回空串（调用方视为无效消息丢弃）。
+ */
+export function sanitizeChatText(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  // 去掉 C0 / DEL 控制字符（含换行，聊天保持单行）
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    out += code < 0x20 || code === 0x7f ? ' ' : raw[i];
+  }
+  out = out.replace(/\s+/g, ' ').trim();
+  return out.length > CHAT_MAX_LENGTH ? out.slice(0, CHAT_MAX_LENGTH) : out;
+}
+
+/** 房间聊天消息（v10）：id / name 由宿主按成员表权威改写，mid 仅用于回显去重 */
+export interface ChatBody {
+  readonly id: string;
+  readonly name: string;
+  readonly text: string;
+  readonly mid?: string;
+}
+
+export const encodeChatMessage = (type: number, body: ChatBody): Uint8Array => encodeJson(type, body);
+
+export function decodeChat(msg: DecodedMessage): ChatBody | null {
+  const b = decodeJson<Partial<ChatBody>>(msg);
+  if (!b || typeof b.id !== 'string' || typeof b.name !== 'string') return null;
+  const text = sanitizeChatText(b.text);
+  if (!text) return null;
+  const name = sanitizeChatText(b.name).slice(0, CHAT_NAME_MAX) || '未知';
+  const mid = typeof b.mid === 'string' && b.mid.length > 0 && b.mid.length <= CHAT_MID_MAX ? b.mid : undefined;
+  return { id: b.id, name, text, ...(mid ? { mid } : {}) };
+}
+
+/** 会话续传请求（v10）：clientId 稳定标识同一访客，have 为已应用水位 */
+export interface ResumeBody {
+  readonly clientId: string;
+  readonly name: string;
+  readonly have: number;
+  readonly world?: unknown;
+}
+
+export const encodeResumeMessage = (type: number, body: ResumeBody): Uint8Array => encodeControl(type, body);
+
+export function decodeResume(msg: DecodedMessage): ResumeBody | null {
+  const b = decodeJson<Partial<ResumeBody>>(msg);
+  if (!b || typeof b.clientId !== 'string' || b.clientId.length === 0 || b.clientId.length > 128) return null;
+  if (typeof b.name !== 'string') return null;
+  if (typeof b.have !== 'number' || !Number.isInteger(b.have) || b.have < 0) return null;
+  return {
+    clientId: b.clientId,
+    name: b.name,
+    have: b.have,
+    ...(b.world !== undefined ? { world: b.world } : {}),
+  };
+}
+
+/** 会话续传应答（v10）：resumed=true 表示沿用宽限期内的旧座位 */
+export interface ResumeOkBody {
+  readonly hostSeq: number;
+  readonly resumed: boolean;
+  readonly peerId: string;
+  readonly world?: unknown;
+}
+
+export const encodeResumeOkMessage = (type: number, body: ResumeOkBody): Uint8Array => encodeControl(type, body);
+
+export function decodeResumeOk(msg: DecodedMessage): ResumeOkBody | null {
+  const b = decodeJson<Partial<ResumeOkBody>>(msg);
+  if (!b || typeof b.hostSeq !== 'number' || !Number.isFinite(b.hostSeq)) return null;
+  if (typeof b.resumed !== 'boolean' || typeof b.peerId !== 'string') return null;
+  return {
+    hostSeq: b.hostSeq,
+    resumed: b.resumed,
+    peerId: b.peerId,
+    ...(b.world !== undefined ? { world: b.world } : {}),
+  };
 }
 
 // ---------- CLI 服务端命令帧（v9 类型表扩展） ----------

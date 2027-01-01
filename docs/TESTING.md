@@ -242,6 +242,9 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   `survival-saturation` / `ai` / `logic` / `terrain` / `crafting`），不依赖 CJS 快照，
   已挂入 `verify`。
 - **multiplayer（v1.7.1「独乐不如众乐」PR-1~5，Vitest 全量内联）**：联机协议帧编解码 /
+  v10 升级（`test/multiplayer-upgrade.test.ts`：CHAT / RESUME / RESUME_OK 编解码、成员在线态、
+  断线保留座位与水位续传、座位迁移与宽限期到期、聊天权威身份与限流、链路泵断线 / 心跳超时 /
+  访客 `resumeRoom` 重连、面板聊天与重连按钮） /
   多访客房间（满房拒收、成员快照、水位补发）/ 位置与实体帧 / 出站预算
   （critical 豁免、窗口滚动、per-peer 计量、慢 peer 只收关键帧）/ 内存核对
   （编辑史单份、预算跟踪随 removePeer 收缩）/ 房间短码指纹与局域网面板

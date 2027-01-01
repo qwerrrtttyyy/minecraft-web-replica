@@ -63,7 +63,13 @@ export class HostTransport implements NetTransport {
   /** 建立（或取回）一个 peer 通道；幂等。返回底层传输便于测试断言。 */
   addPeer(peerId: string): NetTransport {
     const existing = this.peers.get(peerId);
-    if (existing) return existing.transport;
+    if (existing) {
+      const s = existing.transport.state?.();
+      const dead = s?.channel === 'closed' || s?.connection === 'failed' || s?.connection === 'closed';
+      if (!dead) return existing.transport;
+      // v10：旧通道已断开（断线重连后的新举手）：回收旧通道并重建，避免把新信令喂给死连接
+      this.removePeer(peerId);
+    }
     const signaling = new ManualSignaling();
     const transport = this.factory
       ? this.factory(peerId, signaling)

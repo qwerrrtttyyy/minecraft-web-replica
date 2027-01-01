@@ -96,6 +96,12 @@ export const SUITES = [
     cmd: 'npm run test:multiplayer-panel',
     label: '面板成员行复用 / 移出按钮',
   },
+  {
+    id: 'multiplayer-upgrade',
+    group: 'kernel',
+    cmd: 'npm run test:multiplayer-upgrade',
+    label: '联机体系升级 v10（会话续传 / 房间聊天 / 连接治理 / 面板）',
+  },
   { id: 'plugin-carrier', group: 'kernel', cmd: 'npm run test:plugin-carrier', label: '插件载体 / ABI' },
   {
     id: 'plugin-rust-v2',

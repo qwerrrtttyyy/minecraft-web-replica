@@ -17,3 +17,4 @@
 | [2026-12-12-vanilla-experience.md](2026-12-12-vanilla-experience.md)                     | 原版体验还原工程                        |
 | [2026-12-13-detail-update.md](2026-12-13-detail-update.md)                               | 细节更新（Detail Update）               |
 | [2026-12-13-modularization.md](2026-12-13-modularization.md)                             | 组装根模块化与解构拆分                  |
+| [2027-01-01-multiplayer-upgrade.md](2027-01-01-multiplayer-upgrade.md)                   | 联机体系升级 v10：续传 / 聊天 / 治理    |
