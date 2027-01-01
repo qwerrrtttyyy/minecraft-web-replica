@@ -21,6 +21,7 @@ import {
   paletteFor,
   rotateStructure,
   SHIPWRECK_PALETTE,
+  STARLIGHT_RUIN_PALETTE,
   STRUCTURE_BIOMES,
   STRUCTURE_BLOCK_NAMES,
   STRUCTURE_CELL,
@@ -718,6 +719,19 @@ export class DefaultGenerator implements IWorldGenerator {
     // 泛化 desert 落格之后，只把 desert 窗口里按列哈希 <0.06 抽出的干燥端改写为沙丘，
     // 其余群系零扰动。desert 仍是 94%，dunes 是 desert 的 6% 子集（旧 11 条谓词文本逐字保留）。
     if (biome === 'desert' && this.hash2i(x, z, 0x0d33) < 0.06) biome = 'desert_dunes';
+
+    // 1.6.12 行星式内容更新：4 个星象群系——与海洋细分 / 沙丘同口径，级联后按列哈希改写，
+    // 既有 39 群系谓词一字不改；hash2i 自带回绕（planet.wrapBlock），行星接缝两侧恒一致。
+    // | aurora_tundra  | snowy_tundra | 高纬变体（12%）：永冻土 + 极光晶簇荧光            |
+    // | starlit_meadow | plains       | 温和带荧光花海（4.5%），落格窗与 flower/birch 不重叠 |
+    // | meteor_wastes  | plains       | 旱地陨击遗迹（1.2%，避开近海低地）                |
+    // | star_reef      | coral_reef   | 暖浅海荧光礁（16%）                              |
+    if (biome === 'snowy_tundra' && this.hash2i(x, z, 0x5f41) < 0.12) biome = 'aurora_tundra';
+    else if (biome === 'plains' && t >= 0.3 && t <= 0.62 && m >= 0.35 && m <= 0.6 && this.hash2i(x, z, 0x5f42) < 0.045)
+      biome = 'starlit_meadow';
+    else if (biome === 'plains' && height > SEA_LEVEL + 2 && t >= 0.3 && m < 0.35 && this.hash2i(x, z, 0x5f43) < 0.012)
+      biome = 'meteor_wastes';
+    else if (biome === 'coral_reef' && this.hash2i(x, z, 0x5f44) < 0.16) biome = 'star_reef';
 
     // 1.7.0 大陆高地：只改写大陆核心内的陆地，海洋细化与旧 30 群系级联均保持原样。
     // 阈值同时看实际高度与构造场，避免普通孤山被误判为大陆，也避免高原被脊线噪声切碎。
@@ -1635,7 +1649,8 @@ export class DefaultGenerator implements IWorldGenerator {
             kind === 'village_house' ||
             kind === 'tropical_ruin' ||
             kind === 'wasteland_ruin' ||
-            kind === 'bronze_ruin'
+            kind === 'bronze_ruin' ||
+            kind === 'starlight_ruin'
           ) {
             if (originHeight <= SEA_LEVEL || this.slopeAt(wx, wz) > 0.35) continue;
           } else if (originHeight - depth < 5) {
@@ -1650,9 +1665,11 @@ export class DefaultGenerator implements IWorldGenerator {
                   ? WASTELAND_RUIN_PALETTE
                   : kind === 'bronze_ruin'
                     ? BRONZE_RUIN_PALETTE
-                    : kind === 'mineshaft'
-                      ? MINE_PALETTE
-                      : DUNGEON_PALETTE;
+                    : kind === 'starlight_ruin'
+                      ? STARLIGHT_RUIN_PALETTE
+                      : kind === 'mineshaft'
+                        ? MINE_PALETTE
+                        : DUNGEON_PALETTE;
           const shape = buildStructure(kind, palette);
           const baseY = originHeight - depth;
           // 群系 / 出生点按整座结构判定一次：逐格跳过会让跨区块结构在群系边界
@@ -1680,7 +1697,8 @@ export class DefaultGenerator implements IWorldGenerator {
             kind === 'village_house' ||
             kind === 'tropical_ruin' ||
             kind === 'wasteland_ruin' ||
-            kind === 'bronze_ruin'
+            kind === 'bronze_ruin' ||
+            kind === 'starlight_ruin'
           ) {
             // 按原点高度整平地基：低处补地板下的实心，高处削到基面 -1
             this.flattenFootprint(ctx, data, shape, wx, wz, baseY, this.ids[palette.floor]);

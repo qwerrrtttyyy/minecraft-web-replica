@@ -329,10 +329,12 @@ describe('mesher', () => {
         // 干草原等高差区块）与 v1.6.0 花海（十字面占比上升）后，最差 seed 的合并
         // 收益收敛到 12.5%。阈值从 15% 放宽到 10%，仍能证明 Greedy 有效；
         // 1.6.8 青铜遗迹给该区块追加多种铜材方块，进一步拆散可合并面，实测 9.8%，
-        // 阈值再放宽到 8%。「确有合并发生」与 diagnostics 的 mergeBudget 继续兜底。
+        // 阈值再放宽到 8%。1.6.12 行星式内容更新（星象群系荧光植物与晶簇十字面）
+        // 继续拆散可合并面，实测 7.3%，阈值放宽到 6%。「确有合并发生」与
+        // diagnostics 的 mergeBudget 继续兜底。
         ok(
           `quad 数下降（${tag}）`,
-          covG.quads <= covL.quads * 0.92,
+          covG.quads <= covL.quads * 0.94,
           `${covL.quads} → ${covG.quads}（${((1 - covG.quads / covL.quads) * 100).toFixed(1)}%）`,
         );
         ok(`顶点数 = quad × 4（${tag}）`, greedy.stats.vertices === covG.quads * 4, `${greedy.stats.vertices}`);

@@ -81,6 +81,7 @@ const EQUIP_MATERIAL: Record<EquipMaterial, string> = {
   leather: 'item:leather',
   copper: 'item:copper_ingot',
   bronze: 'item:bronze_ingot',
+  star_iron: 'item:star_ingot',
 };
 
 interface EquipTier {
@@ -99,6 +100,8 @@ const TOOL_TIERS: EquipTier[] = [
   { material: 'copper', prefix: 'copper', label: '铜' },
   // 青铜时代：铜锡合金档位，数值落在铁与钻石之间
   { material: 'bronze', prefix: 'bronze', label: '青铜' },
+  // 星铁：陨星金属档位（1.6.12 行星式内容更新），当前最高档
+  { material: 'star_iron', prefix: 'star', label: '星铁' },
 ];
 
 const ARMOR_TIERS: EquipTier[] = [
@@ -666,6 +669,111 @@ export const CRAFTING_RECIPES: Recipe[] = [
     pattern: ['PPP', 'PIP', ' P '],
     key: { P: '#planks', I: 'item:iron_ingot' },
     result: { material: 'item:shield', count: 1 },
+  },
+  // ---- 1.6.12 行星式内容更新：星辉建材 / 星铁块 / 观星台（星铁工具配方由 TOOL_TIERS 生成）----
+  {
+    id: 'meteorite_bricks',
+    label: '陨星砖',
+    pattern: ['MM', 'MM'],
+    key: { M: 'meteorite_rock' },
+    result: { material: 'meteorite_bricks', count: 4 },
+  },
+  {
+    id: 'meteorite_pillar',
+    label: '陨星柱',
+    pattern: ['M', 'M'],
+    key: { M: 'meteorite_rock' },
+    result: { material: 'meteorite_pillar', count: 2 },
+  },
+  {
+    id: 'chiseled_meteorite',
+    label: '錾制陨星岩',
+    shapeless: ['meteorite_bricks', 'meteorite_bricks'],
+    result: { material: 'chiseled_meteorite', count: 2 },
+  },
+  {
+    id: 'star_iron_block',
+    label: '星铁块',
+    pattern: ['III', 'III', 'III'],
+    key: { I: 'item:star_ingot' },
+    result: { material: 'star_iron_block', count: 1 },
+  },
+  {
+    id: 'star_ingot',
+    label: '星铁锭（星铁块拆解）',
+    shapeless: ['star_iron_block'],
+    result: { material: 'item:star_ingot', count: 9 },
+  },
+  {
+    id: 'star_lamp',
+    label: '星灯',
+    pattern: [' D ', 'DGD', ' D '],
+    key: { D: 'item:star_dust', G: 'star_glass' },
+    result: { material: 'star_lamp', count: 1 },
+  },
+  {
+    id: 'aurora_lantern',
+    label: '极光灯',
+    shapeless: ['item:aurora_shard', 'glass', 'torch'],
+    result: { material: 'aurora_lantern', count: 1 },
+  },
+  {
+    id: 'aurora_tile',
+    label: '极光晶砖',
+    pattern: ['AA', 'AA'],
+    key: { A: 'item:aurora_shard' },
+    result: { material: 'aurora_tile', count: 4 },
+  },
+  {
+    id: 'starstone_bricks',
+    label: '星辉石砖',
+    shapeless: ['stone', 'stone', 'stone', 'stone', 'item:star_dust'],
+    result: { material: 'starstone_bricks', count: 4 },
+  },
+  {
+    id: 'chiseled_starstone',
+    label: '錾制星辉石',
+    shapeless: ['starstone_bricks', 'starstone_bricks'],
+    result: { material: 'chiseled_starstone', count: 2 },
+  },
+  {
+    id: 'polished_moonlit',
+    label: '磨制月华石',
+    pattern: ['MM', 'MM'],
+    key: { M: 'moonlit_stone' },
+    result: { material: 'polished_moonlit', count: 4 },
+  },
+  {
+    id: 'moonlit_bricks',
+    label: '月华砖',
+    pattern: ['MM', 'MM'],
+    key: { M: 'polished_moonlit' },
+    result: { material: 'moonlit_bricks', count: 4 },
+  },
+  {
+    id: 'star_pearl_block',
+    label: '星珠块',
+    shapeless: ['item:star_pearl', 'item:star_pearl', 'item:star_pearl', 'item:star_pearl'],
+    result: { material: 'star_pearl_block', count: 1 },
+  },
+  {
+    id: 'star_pearl',
+    label: '星珠（星珠块拆解）',
+    shapeless: ['star_pearl_block'],
+    result: { material: 'item:star_pearl', count: 4 },
+  },
+  {
+    id: 'slag_pile',
+    label: '熔渣堆',
+    shapeless: ['meteor_slag', 'meteor_slag'],
+    result: { material: 'slag_pile', count: 1 },
+  },
+  {
+    id: 'astronomy_table',
+    label: '观星台',
+    pattern: ['MMM', 'MGD', 'MMM'],
+    key: { M: 'meteorite_bricks', G: 'star_glass', D: 'item:star_dust' },
+    result: { material: 'astronomy_table', count: 1 },
   },
 ]; /** 合成格里的一个材料：方块名或 'item:xxx' */
 export type GridMaterial = MaterialId;

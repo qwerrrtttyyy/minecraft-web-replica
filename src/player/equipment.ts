@@ -26,7 +26,16 @@ export type EquipKind =
   | 'boots';
 
 export type EquipSlot = 'head' | 'chest' | 'legs' | 'feet';
-export type EquipMaterial = 'wood' | 'stone' | 'iron' | 'gold' | 'diamond' | 'leather' | 'copper' | 'bronze';
+export type EquipMaterial =
+  | 'wood'
+  | 'stone'
+  | 'iron'
+  | 'gold'
+  | 'diamond'
+  | 'leather'
+  | 'copper'
+  | 'bronze'
+  | 'star_iron';
 export type ToolKind = 'pickaxe' | 'axe' | 'shovel';
 
 export interface EquipmentDef {
@@ -74,6 +83,8 @@ const TOOL_TIERS: Tier[] = [
   { material: 'copper', prefix: 'copper', label: '铜', attack: 5, miningSpeed: 5, durability: 190 },
   // 青铜：铜锡合金，档位落在铁与钻石之间（挖掘 6→7→8，耐久 250→400→1561）
   { material: 'bronze', prefix: 'bronze', label: '青铜', attack: 6.5, miningSpeed: 7, durability: 400 },
+  // 星铁：陨星金属，当前最高档（挖掘 6→7→8→9，耐久 250→400→1561→1750），既有档位一字不改
+  { material: 'star_iron', prefix: 'star', label: '星铁', attack: 8, miningSpeed: 9, durability: 1750 },
 ];
 
 const TOOL_KINDS: { kind: ToolKind; label: string }[] = [

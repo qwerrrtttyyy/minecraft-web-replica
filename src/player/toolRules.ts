@@ -53,6 +53,8 @@ const MATERIAL_TIERS: Record<EquipMaterial, number> = {
   // 青铜：合金档位介于铁与钻石之间，但黑曜石仍需钻石镐，故采集等级与铁同为 3
   bronze: 3,
   diamond: 4,
+  // 星铁：陨星金属，当前最高档，采集等级与钻石同为 4（可采黑曜石）
+  star_iron: 4,
   leather: 0,
 };
 

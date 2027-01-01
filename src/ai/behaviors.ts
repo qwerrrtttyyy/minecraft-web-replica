@@ -19,6 +19,7 @@ import elk from './behaviors/elk.json';
 import fox from './behaviors/fox.json';
 import goldenEagle from './behaviors/golden_eagle.json';
 import horse from './behaviors/horse.json';
+import meteorWisp from './behaviors/meteor_wisp.json';
 import parrot from './behaviors/parrot.json';
 import pig from './behaviors/pig.json';
 import rabbit from './behaviors/rabbit.json';
@@ -29,6 +30,7 @@ import skeleton from './behaviors/skeleton.json';
 import snowLeopard from './behaviors/snow_leopard.json';
 import spider from './behaviors/spider.json';
 import squid from './behaviors/squid.json';
+import starMoth from './behaviors/star_moth.json';
 import trader from './behaviors/trader.json';
 import villager from './behaviors/villager.json';
 import vulture from './behaviors/vulture.json';
@@ -67,6 +69,9 @@ export const snowLeopardBehavior = snowLeopard;
 export const goldenEagleBehavior = goldenEagle;
 /** 海鸥（动态海洋）：海岸/岛屿白天踱步，怕玩家起飞盘旋（起飞/落地由 Entity 同帧分支接管） */
 export const seagullBehavior = seagull;
+/** 行星式内容更新：星蛾夜里绕晶簇游荡；陨星浮灵敌对追击 */
+export const starMothBehavior = starMoth;
+export const meteorWispBehavior = meteorWisp;
 
 /**
  * 鱼类巡游行为树（深邃之海）：纯 Wander，速度按种类在 main 装配时给值。

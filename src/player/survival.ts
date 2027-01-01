@@ -212,6 +212,14 @@ export const ITEMS: Record<string, ItemDefinition> = {
   // 注意：信标（beacon）刻意不登记在 ITEMS —— 它是普通方块，合成产物与掉落都必须是
   // b:<id> 方块栈，才能走通用 doPlace 放置到金字塔顶。若在此登记同名物品，addDrop 会因
   // itemDef 优先而把掉落物路由成 i:beacon，而物品形态没有放置处理器，导致信标无法放置 / 回收再放。
+
+  // ---- 1.6.12 行星式内容更新：星铁材料链与星礁掉落物（星铁工具由 EQUIP_ITEMS 自动并入）----
+  raw_star_iron: { name: 'raw_star_iron', label: '粗星铁', tile: 'raw_star_iron' },
+  star_ingot: { name: 'star_ingot', label: '星铁锭', tile: 'star_ingot' },
+  star_dust: { name: 'star_dust', label: '星尘', tile: 'star_dust' },
+  aurora_shard: { name: 'aurora_shard', label: '极光碎片', tile: 'aurora_shard' },
+  starberry: foodDef('starberry', { label: '星莓', tile: 'starberry' }),
+  star_pearl: { name: 'star_pearl', label: '星珠', tile: 'star_pearl' },
   ...EQUIP_ITEMS,
 };
 
