@@ -280,16 +280,6 @@ export function registerSimulation(deps: SimulationDeps): void {
     },
   });
   scheduler.add({
-    name: 'snowMelt',
-    phase: 'simulate',
-    priority: 6,
-    update: (dt) => {
-      // 暂停 / 死亡 / 加载时不推进薄雪融化；联机访客由宿主同步结果
-      if (!playing()) return;
-      if (simulateWorldSystems) systems.snowMelt.update(dt, player.pos);
-    },
-  });
-  scheduler.add({
     name: 'gameplay',
     phase: 'simulate',
     priority: 3,
@@ -407,6 +397,17 @@ export function registerSimulation(deps: SimulationDeps): void {
           weather: weatherAt(seed, clock.dayCount),
         });
       }
+    },
+  });
+  // 薄雪层融化：注册位置与上游装配一致（botany 之后），执行顺序不同会改变写入时机
+  scheduler.add({
+    name: 'snowMelt',
+    phase: 'simulate',
+    priority: 6,
+    update: (dt) => {
+      // 暂停 / 死亡 / 加载时不推进薄雪融化；联机访客由宿主同步结果
+      if (!playing()) return;
+      if (simulateWorldSystems) systems.snowMelt.update(dt, player.pos);
     },
   });
   scheduler.add({
