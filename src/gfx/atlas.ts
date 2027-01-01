@@ -7359,6 +7359,54 @@ export class TextureAtlas {
       shadeEdges(p, 0.94);
     });
 
+    // 铁桶三件套（生存模式更新 v1.6.12）：只末位追加，绝不改动既有 tile 顺序。
+    // 统一 16×16 梯形铁桶身 + 提手 + 顶口液色（空桶深铁内腔 / 水桶蓝 / 奶桶乳白），手持复用物品平面渲染。
+    const paintBucketIcon = (p: Px, rng: () => number, fill: 'empty' | 'water' | 'milk') => {
+      p.clear();
+      // 提手：对称拱形像素
+      const handle: [number, number][] = [
+        [4, 4],
+        [5, 3],
+        [6, 2],
+        [7, 2],
+        [8, 2],
+        [9, 2],
+        [10, 3],
+        [11, 4],
+      ];
+      for (const [hx, hy] of handle) p.set(hx, hy, jitter(0xd2dae4, rng, 6));
+      // 桶身：y=5 顶口宽 12（x=2..13）向下收窄至 y=14 底宽 8（x=4..11）
+      for (let y = 5; y <= 14; y++) {
+        const left = y <= 5 ? 2 : y <= 8 ? 3 : 4;
+        const right = 15 - left;
+        for (let x = left; x <= right; x++) {
+          let base = 0x98a2b0;
+          if (x === left) base = 0xd0d8e2;
+          else if (x === right || x === right - 1) base = 0x68717e;
+          else if (y === 5 || y === 14) base = 0x7e8896;
+          p.set(x, y, jitter(base, rng, 6));
+        }
+        // 顶口内侧：空桶画暗铁内腔，水 / 奶画顶口液面色带（y=6..8）
+        if (y >= 6 && y <= 8) {
+          for (let x = left + 1; x < right; x++) {
+            if (fill === 'empty') {
+              p.set(x, y, jitter(y === 6 ? 0x4a525d : 0x5c6572, rng, 4));
+            } else if (fill === 'water') {
+              p.set(x, y, jitter(x <= left + 3 ? 0x5aa4f2 : 0x2c68c8, rng, 6));
+            } else {
+              p.set(x, y, jitter(x <= left + 3 ? 0xffffff : 0xece8da, rng, 4));
+            }
+          }
+        }
+      }
+      // 底边铁箍加亮一道
+      for (let x = 5; x <= 10; x++) p.set(x, 13, jitter(0xb4beca, rng, 4));
+      shadeEdges(p, 0.95);
+    };
+    this.painters.set('bucket', (p, rng) => paintBucketIcon(p, rng, 'empty'));
+    this.painters.set('water_bucket', (p, rng) => paintBucketIcon(p, rng, 'water'));
+    this.painters.set('milk_bucket', (p, rng) => paintBucketIcon(p, rng, 'milk'));
+
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

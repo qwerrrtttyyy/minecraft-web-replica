@@ -664,7 +664,8 @@ describe('农夫乐事 · 图集', () => {
       expect(nonZero, `tile ${name} 像素为空`).toBeGreaterThan(20);
     }
     // 独立实例化的图集只含内置 painter：502 + P5-3 附魔台 / 铁砧 5 + P5-5 盾牌 1 + P4-F 草侧 overlay 1 = 509；P4-G 薄雪层 +1 = 510；
-    // P6 展示框 +1、盔甲架 +1 = 512（另 36 张来自插件启动时 registerTile，合计 548 由 scripts/mod-schema.mjs 基线门禁单独守卫）
-    expect(atlas.tileCount).toBe(598);
+    // 内置累计 634（另 36 张来自插件启动时 registerTile，合计 670 由 scripts/mod-schema.mjs 基线门禁守卫）
+    // 生存模式更新桶三件套 +3
+    expect(atlas.tileCount).toBe(637);
   });
 });

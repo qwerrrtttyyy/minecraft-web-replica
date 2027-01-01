@@ -913,6 +913,14 @@ export const CRAFTING_RECIPES: Recipe[] = [
     shapeless: ['cave_pearl_block'],
     result: { material: 'item:cave_pearl', count: 4 },
   },
+  // 铁桶（生存模式更新 v1.6.14）：原版 V 形 3 铁锭（3×3 工作台；与汤锅 'I I'/'III' 不撞车）
+  {
+    id: 'bucket',
+    label: '铁桶',
+    pattern: ['I I', ' I '],
+    key: { I: 'item:iron_ingot' },
+    result: { material: 'item:bucket', count: 1 },
+  },
 ]; /** 合成格里的一个材料：方块名或 'item:xxx' */
 export type GridMaterial = MaterialId;
 
