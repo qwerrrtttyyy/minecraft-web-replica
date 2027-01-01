@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import { FIRE, flammableChanceOf } from '../core/tuning';
 import { type BlockId, blockKey, type System } from '../core/types';
-import type { Particles } from '../gfx/particles';
+import type { ParticlesLike } from '../server/view/particles';
 import type { EventService } from '../services/events';
 import { AIR, type BlockRegistry } from './blocks';
 import type { World } from './world';
@@ -52,7 +52,7 @@ export interface FireSystemOptions {
   world: World;
   registry: BlockRegistry;
   events: EventService;
-  particles: Particles;
+  particles: ParticlesLike;
   /** 对玩家造成伤害（一般接 SurvivalState.damage） */
   hurtPlayer: (amount: number, cause: string) => boolean;
   /** 可注入随机源（测试用确定性 rng） */
@@ -138,7 +138,7 @@ export class FireSystem implements System {
   private readonly world: World;
   private readonly registry: BlockRegistry;
   private readonly events: EventService;
-  private readonly particles: Particles;
+  private readonly particles: ParticlesLike;
   private readonly hurtPlayer: (amount: number, cause: string) => boolean;
   private readonly rng: () => number;
   private readonly getEntities: () => readonly FireEntityLike[];

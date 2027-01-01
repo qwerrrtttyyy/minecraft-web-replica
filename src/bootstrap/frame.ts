@@ -1,27 +1,23 @@
 /**
- * 帧系统层：把各领域 update 闭包按 phase / priority / tier 注册到软预算调度器，
- * 并注册唯一的引擎系统 `frame`。
+ * 帧系统层（浏览器装配路径）：把逻辑模拟与表现副作用组装到软预算调度器。
  *
- * 顺序与原装配根完全一致：input → simulate（天空 / 天气 / 光照 / 灾害 / 区块 / 玩法 /
- * 风 / 生态 / 粒子 / 火 / 温暖 / 寒冷）→ post（UI / 远平面）。
- * 每个系统只在需要时读 `session.mode`，暂停 / 死亡 / 加载期间不推进世界。
+ * 逻辑推进已抽到 `bootstrap/sim.ts`（headless 服务端共用）：本模块只补三件事——
+ * ① 用真实表现对象实现 SimFx 钩子；② 注册纯表现系统（粒子 / 画 / UI / 远平面）；
+ * ③ 注册 input 与标题电影镜头。注册顺序与原装配根一致，行为保持不变。
  */
 
 import { musicMoodAt } from '../audio/music';
 import { soundscapeAt } from '../audio/soundscape';
-import { GEO } from '../core/tuning';
 import { professionDef } from '../core/village';
-import { canPickup } from '../entity/basketball';
 import { canWritePlayerCamera } from '../photo/photoFrames';
-import { isHeatSource } from '../player/cooking';
 import { worldSimulationPolicy } from '../services/replay/policy';
-import { seasonAt, weatherAt } from '../world/ecology';
 import type { BaseParts } from './base';
 import type { EntityParts } from './entities';
 import type { UiMutableState } from './hud';
 import type { LaunchState } from './launch';
 import type { PanelParts } from './panels';
 import type { GameSession } from './session';
+import { registerSimulation, type SimFx, type SimulationDeps } from './sim';
 import type { SurvivalParts } from './survival';
 import type { SystemParts } from './systems';
 import type { WorldParts } from './world';
@@ -45,63 +41,75 @@ export function registerFrameSystems(deps: FrameDeps): void {
   const { registry } = worldParts;
   const { survival, smelting, cooking } = survivalParts;
   const { player, entities, drops, arrows, falling, tntList, aiService } = entityParts;
-  const {
-    fire,
-    warmth,
-    cold,
-    heat,
-    aridity,
-    desertHeat,
-    weather,
-    coldWave,
-    heatWave,
-    dustStorm,
-    sandStorm,
-    geology,
-    wind,
-    atmosphere,
-    botany,
-    flowerParticles,
-    leafParticles,
-    paintingRenderer,
-    geoQueue,
-    geoDamageAcc,
-    applyGeoWrite,
-  } = systemParts;
+  const { flowerParticles, leafParticles, paintingRenderer } = systemParts;
   const { furnacePanel, photo } = panels;
   const hud = session.hud;
   const { settings } = launch;
   const scheduler = services.scheduler;
 
-  // AI 每帧帧上下文复用对象（AIService.update 只读取、不持有）：避免每帧新建字面量
-  const aiFrameCtx = { playerPos: player.pos, daylight: 1, playerDead: false };
+  // ---- 逻辑模拟（与 headless 服务端同一份推进），表现副作用经 fx 回灌 ----
+  const fx: SimFx = {
+    canUpdatePlayer: () => !photo.active && canWritePlayerCamera(engine.cameraOwner),
+    attackCharge: (v) => hud.setAttackCharge(v),
+    pickup: () => sound.pickup(),
+    toast: (message) => hud.toast(message),
+    furnaceRefresh: () => furnacePanel.refresh(),
+    weatherVisual: (weather) => {
+      sky.weather = weather;
+      weatherParticles.setWeather(weather);
+    },
+    windVisual: (wind, focus, daylight) => {
+      chunks.setWind(wind);
+      flowerParticles.setWind(wind);
+      leafParticles.setWind(wind);
+      weatherParticles.setWind(wind);
+      flowerParticles.daylight = daylight;
+      flowerParticles.setFocus(focus.x, focus.y, focus.z);
+    },
+    seasonVisual: (atmosphere, focus) => {
+      chunks.setSeason(atmosphere.seasonMix);
+      sky.atmosphere = atmosphere;
+      leafParticles.setAutumn(atmosphere.seasonMix.autumn);
+      leafParticles.setDaylight(atmosphere.daylight);
+      leafParticles.setFocus(focus.x, focus.y, focus.z);
+    },
+    ambienceAudio: (atmosphere, dt, playing) => {
+      sound.updateAmbience(soundscapeAt(atmosphere), dt, playing);
+      sound.updateMusic(dt, musicMoodAt(atmosphere), playing);
+    },
+    paintingUpdate: (dt) => paintingRenderer.update(dt),
+  };
 
-  // 实体帧上下文 / 种群刷新参数复用对象（EntityManager.update / maintainPopulation 均只同步读取、
-  // 不持有）：与上方 aiFrameCtx 同理，省去每帧新建字面量与闭包。可变字段在调用点逐帧刷新。
-  const entityFrameCtx = {
-    playerPos: player.pos,
-    daylight: 1,
-    playerDead: false,
-    playing: true,
-    hurtPlayer: (amount: number, cause: string, kind?: 'attack', fromX?: number, fromZ?: number) =>
-      player.receiveAttack(amount, cause, kind, fromX, fromZ),
-    explode: (x: number, y: number, z: number, radius: number) => session.explode(x, y, z, radius),
+  const simDeps: SimulationDeps = {
+    scheduler,
+    registry,
+    generator,
+    world,
+    chunks,
+    clock: sky,
+    events: services.events,
+    player,
+    entities,
+    drops,
+    arrows,
+    falling,
+    tntList,
+    aiService,
+    survival,
+    smelting,
+    cooking,
+    systems: systemParts,
+    seed: launch.seed,
+    session,
+    input,
+    simulateWorldSystems: worldSimulationPolicy.simulateWorldSystems,
+    fx,
   };
-  const titleEntityFrameCtx = {
-    playerPos: player.pos,
-    daylight: 1,
-    playerDead: true,
-    playing: false,
-    hurtPlayer: () => false,
-    explode: () => {},
-  };
-  const populationOpts = {
-    survival: true,
-    daylight: 1,
-    flowerAt: (x: number, y: number, z: number) => botany.isFlowerAt(x, y, z),
-    wet: false,
-    biomeAt: (x: number, z: number) => generator.columnInfo?.(x, z)?.biome ?? 'ocean',
-  };
+  registerSimulation(simDeps);
+
+  // ---- 输入 ----
+  scheduler.add({ name: 'edges', phase: 'input', priority: 0, update: () => session.processEdges() });
+  scheduler.add({ name: 'photo', phase: 'input', priority: 10, update: (dt) => photo.update(dt) });
 
   // ---- 标题电影镜头 ----
   const cinematic = (t: number) => {
@@ -110,243 +118,24 @@ export function registerFrameSystems(deps: FrameDeps): void {
     engine.camera.position.set(c.x + Math.cos(a) * 17, c.y + 9 + Math.sin(t * 0.021) * 2.5, c.z + Math.sin(a) * 17);
     engine.camera.lookAt(c.x, c.y + 2.5, c.z);
   };
-
-  scheduler.add({ name: 'edges', phase: 'input', priority: 0, update: () => session.processEdges() });
-  scheduler.add({ name: 'photo', phase: 'input', priority: 10, update: (dt) => photo.update(dt) });
-
   scheduler.add({
-    name: 'sky',
-    phase: 'simulate',
-    priority: 0,
-    update: (dt, t) => {
-      // 暂停 / 死亡 / 加载时不推进昼夜，避免回到游戏后时间跳变
-      if (session.mode === 'playing' || session.mode === 'title') sky.update(dt, t);
-    },
-  });
-  scheduler.add({
-    name: 'weather',
-    phase: 'simulate',
-    priority: 1,
-    update: (dt, t) => {
-      if (session.mode !== 'playing') return;
-      weather.update(dt, t);
-      // 写入 sky 供实体光 / 云雾使用：sky.update 在上一帧已读过前一份快照，
-      // 天气以 0.4s 量级平滑变化，一帧延迟无感。
-      sky.weather = weather.current;
-      weatherParticles.setWeather(weather.current);
-      fire.rainTick(weather.current.form === 'rain' ? weather.current.intensity : 0);
-    },
-  });
-  scheduler.add({
-    name: 'light',
-    phase: 'simulate',
-    priority: 2,
-    update: () => {
-      // 光照 BFS 真分帧：initChunk / setBlocks 只跑一个预算，剩余队列在这里逐帧续接。
-      world.light.step(2);
-      world.light.flush();
-    },
-  });
-  scheduler.add({
-    name: 'coldWave',
-    phase: 'simulate',
-    priority: 6,
-    update: (dt) => {
-      // 暂停 / 死亡 / 加载时不推进寒潮，避免回到游戏后时间跳变
-      if (session.mode !== 'playing') return;
-      coldWave.update(dt);
-      heatWave.update(dt);
-      dustStorm.update(dt);
-      // 沙暴与沙尘暴同一灾害调度阶段推进（确定性周期，seed + 游戏日派生）
-      sandStorm.update(dt);
-    },
-  });
-  scheduler.add({
-    name: 'geology',
-    phase: 'simulate',
-    priority: 6,
-    update: (dt) => {
-      if (session.mode !== 'playing') return;
-      geology.update(dt);
-      // 总闸关闭：尚未落盘的持久改写不再执行，避免「关了开关地形还在变」；
-      // 只保留瞬时水面的 air 写回（update 刚发的 end 事件会排入），防止残留水块。
-      if (!geology.enabled && geoQueue.length > 0) {
-        const cleanup = geoQueue.peek().filter((w) => !w.record && w.material === 'air');
-        geoQueue.clear();
-        geoQueue.enqueue(cleanup);
-      }
-      // 分帧消费写入队列：事件同帧排入大量条目也只按预算改写
-      geoQueue.step(GEO.writesPerFrame, applyGeoWrite);
-      // 生存挑战：主震范围内按节拍掉血（走 survival.damage 的无敌帧）
-      const snap = geology.current;
-      if (snap.phase !== 'active' || snap.kind === 'none') {
-        geoDamageAcc.value = 0;
-        return;
-      }
-      const dx = player.pos.x - snap.epicenter.x;
-      const dz = player.pos.z - snap.epicenter.z;
-      if (Math.hypot(dx, dz) > GEO.damageRadius) return;
-      geoDamageAcc.value += dt;
-      if (geoDamageAcc.value >= GEO.damageInterval) {
-        geoDamageAcc.value = 0;
-        survival.damage(GEO.damage, '地震', true, 'quake');
-      }
-    },
-  });
-  scheduler.add({
-    name: 'chunks',
-    phase: 'simulate',
-    priority: 2,
-    update: (dt) => {
-      chunks.setCenter(player.pos.x, player.pos.z);
-      // 只有 playing 帧推进「游玩时间」：暂停（面板 / 菜单）与 loading 不算，
-      // 限时刷新增生不会因开着界面而流失寿命（逻辑时钟 world.time 仍每帧推进）
-      chunks.timeAdvances = session.mode === 'playing';
-      chunks.update(dt);
-    },
-  });
-  scheduler.add({
-    name: 'gameplay',
+    name: 'cinematic',
     phase: 'simulate',
     priority: 3,
-    update: (dt, t) => {
-      // 手柄每帧轮询：暂停时也要读 Start 键（processEdges 处理恢复）
-      input.pollGamepad(dt);
-      // 联机访客不本地推进生物 / 掉落物 / AI：生成、移动与死亡一律由宿主结算后经实体帧下发
-      if (worldSimulationPolicy.simulateWorldSystems) {
-        // 箭矢命中同样只在宿主侧结算：否则访客会把冻结实体的 hp 打空
-        arrows.update(dt, session.mode === 'playing');
-        drops.update(dt, player.pos, session.mode === 'playing');
-      }
-      if (session.mode === 'playing') {
-        // 冻结玩家而不是世界：摄影模式只跳过玩家更新（含玩家侧相机写入）
-        if (!photo.active && canWritePlayerCamera(engine.cameraOwner)) player.update(dt);
-        // 攻击蓄力条每帧同步（只读玩家蓄力值，暂停 / 摄影模式同样安全）
-        hud.setAttackCharge(player.isDrawingBow ? player.bowCharge : player.attackCharge);
-        // 以下系统会改世界：联机访客跳过本地推进，避免两端各跑一条时间线而分歧
-        if (worldSimulationPolicy.simulateWorldSystems) {
-          aiFrameCtx.playerPos = player.pos;
-          aiFrameCtx.daylight = sky.daylight;
-          aiFrameCtx.playerDead = survival.dead;
-          aiService.update(dt, aiFrameCtx);
-          entityFrameCtx.playerPos = player.pos;
-          entityFrameCtx.daylight = sky.daylight;
-          entityFrameCtx.playerDead = survival.dead;
-          entities.update(dt, entityFrameCtx);
-          // 篮球走近自动拾取（倒序原地遍历：despawn 会删除元素，倒序不受索引位移影响）
-          const entityList = entities.entities;
-          for (let ei = entityList.length - 1; ei >= 0; ei--) {
-            const e = entityList[ei];
-            if (!e || e.type.id !== 'basketball') continue;
-            const dx = e.pos.x - player.pos.x;
-            const dz = e.pos.z - player.pos.z;
-            const dy = e.pos.y - player.pos.y;
-            const speed = Math.hypot(e.vel.x, e.vel.y, e.vel.z);
-            if (!canPickup(Math.hypot(dx, dz), dy, speed, e.pickupCooldown)) continue;
-            const { x, y, z } = e.pos;
-            entities.despawn(e);
-            const picked = survival.addItem('basketball', 1);
-            sound.pickup();
-            if (picked) hud.toast('篮球已收回');
-            services.events.emit('basketball:pickup', { x, y, z });
-          }
-          populationOpts.survival = survival.isSurvival;
-          populationOpts.daylight = sky.daylight;
-          populationOpts.wet = weather.current.form !== 'none';
-          entities.maintainPopulation(dt, player.pos, populationOpts);
-          for (let ti = tntList.length - 1; ti >= 0; ti--) {
-            const tnt = tntList[ti];
-            tnt.update(dt);
-            if (tnt.done) tntList.splice(ti, 1);
-          }
-          falling.update(dt);
-        }
-        // 熔炉随游戏推进：燃烧 / 进度 / 产出（暂停时不推进，与昼夜同规则）
-        smelting.tick(dt);
-        furnacePanel.refresh();
-        // 汤锅（农夫乐事）：正下方是灶台 / 营火才受热；出菜发事件并标脏
-        cooking.tick(
-          dt,
-          (x, y, z) => isHeatSource(registry.get(world.getBlock(x, y - 1, z)).name),
-          (x, y, z, recipe) => {
-            services.events.emit('kitchen:cooked', { x, y, z, recipe: recipe.output, output: recipe.output, count: 1 });
-            session.markDirty();
-          },
-        );
-      } else if (session.mode === 'title') {
-        cinematic(t);
-        if (worldSimulationPolicy.simulateWorldSystems) {
-          titleEntityFrameCtx.playerPos = player.pos;
-          titleEntityFrameCtx.daylight = sky.daylight;
-          entities.update(dt, titleEntityFrameCtx);
-        }
-      }
+    update: (_dt, t) => {
+      if (session.mode === 'title') cinematic(t);
     },
   });
-  scheduler.add({
-    name: 'wind',
-    phase: 'simulate',
-    priority: 0,
-    update: (dt) => {
-      // 暂停 / 死亡时不推进风场，避免恢复瞬间相位跳变；标题屏仍可看到花海摆动
-      if (session.mode !== 'playing' && session.mode !== 'title') return;
-      wind.update(dt);
-      chunks.setWind(wind.current);
-      flowerParticles.setWind(wind.current);
-      leafParticles.setWind(wind.current);
-      weatherParticles.setWind(wind.current);
-      flowerParticles.daylight = sky.daylight;
-      flowerParticles.setFocus(player.pos.x, player.pos.y, player.pos.z);
-    },
-  });
-  scheduler.add({
-    name: 'atmosphere',
-    phase: 'simulate',
-    priority: 3,
-    update: (dt) => {
-      const playing = session.mode === 'playing';
-      // 氛围快照：只在世界推进时采样（标题屏也采样，暂停 / 死亡 / 加载冻结）
-      if (playing || session.mode === 'title') {
-        atmosphere.update(dt);
-        const atmo = atmosphere.current;
-        chunks.setSeason(atmo.seasonMix);
-        sky.atmosphere = atmo;
-        leafParticles.setAutumn(atmo.seasonMix.autumn);
-        leafParticles.setDaylight(atmo.daylight);
-        leafParticles.setFocus(player.pos.x, player.pos.y, player.pos.z);
-      }
-      const atmo = atmosphere.current;
-      // 环境声景 / 留白流 BGM：只在游玩中发声，暂停 / 标题 / 死亡 / 加载统一淡出，恢复后淡入
-      sound.updateAmbience(soundscapeAt(atmo), dt, playing);
-      sound.updateMusic(dt, musicMoodAt(atmo), playing);
-    },
-  });
-  scheduler.add({
-    name: 'botany',
-    phase: 'simulate',
-    priority: 4,
-    update: (dt) => {
-      // 暂停 / 死亡 / 加载时不推进生态，避免回到游戏时世界突然变化
-      if (session.mode !== 'playing') return;
-      player.daylight = sky.daylight;
-      if (worldSimulationPolicy.simulateWorldSystems) {
-        botany.update(dt, player.pos.x, player.pos.z, sky.daylight, {
-          day: sky.dayCount,
-          season: seasonAt(sky.dayCount),
-          weather: weatherAt(launch.seed, sky.dayCount),
-        });
-      }
-    },
-  });
+
+  // ---- 画渲染器（事件驱动；headless 由 fx.paintingUpdate 缺省跳过） ----
   scheduler.add({
     name: 'paintings',
     phase: 'simulate',
     priority: 4,
-    update: (dt) => {
-      // 事件驱动：没有画 / 没有变化时内部只做一次整数比较
-      paintingRenderer.update(dt);
-    },
+    update: (dt) => fx.paintingUpdate?.(dt),
   });
+
+  // ---- 粒子（纯表现，软预算可降级） ----
   scheduler.add({
     name: 'particles',
     phase: 'simulate',
@@ -378,39 +167,6 @@ export function registerFrameSystems(deps: FrameDeps): void {
     tier: 'background',
     maxDeferFrames: 2,
     update: (dt) => weatherParticles.update(dt),
-  });
-  scheduler.add({
-    name: 'fire',
-    phase: 'simulate',
-    priority: 7,
-    update: (dt) => {
-      // 暂停 / 死亡 / 加载时不推进火焰；联机访客由宿主同步火焰结果
-      if (session.mode !== 'playing') return;
-      if (worldSimulationPolicy.simulateWorldSystems) fire.update(dt, player.pos);
-    },
-  });
-  scheduler.add({
-    name: 'warmth',
-    phase: 'simulate',
-    priority: 8,
-    update: (dt) => {
-      // 暂停 / 死亡 / 加载时不推进温暖
-      if (session.mode !== 'playing') return;
-      warmth.update(dt, player.pos);
-    },
-  });
-  scheduler.add({
-    name: 'cold',
-    phase: 'simulate',
-    priority: 9,
-    update: (dt) => {
-      // 暂停 / 死亡 / 加载时不推进寒冷
-      if (session.mode !== 'playing') return;
-      cold.update(dt);
-      heat.update(dt);
-      aridity.update(dt);
-      desertHeat.update(dt);
-    },
   });
 
   // 村民在岗环境粒子：纯表现层，低频、少量、按职业色在工作站上方冒一簇；
@@ -445,13 +201,13 @@ export function registerFrameSystems(deps: FrameDeps): void {
     },
   });
 
+  // ---- post ----
   scheduler.add({
     name: 'ui',
     phase: 'post',
     priority: 0,
     update: (dt) => session.updateUiFrame(dt),
   });
-
   scheduler.add({
     name: 'farplane',
     phase: 'post',
@@ -465,6 +221,7 @@ export function registerFrameSystems(deps: FrameDeps): void {
       }
     },
   });
+
   // ---- 调度器驱动：唯一引擎系统，按阶段 / 优先级 / 软帧预算跑全部业务系统 ----
   engine.addSystem({
     name: 'frame',

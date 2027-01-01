@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { TextureAtlas } from '../gfx/atlas';
+import type { AtlasLike } from '../server/view/atlas';
 import type { BlockRegistry } from '../world/blocks';
 import type { World } from '../world/world';
 
@@ -16,7 +16,7 @@ export class PrimedTnt {
 
   constructor(
     private world: World,
-    atlas: TextureAtlas,
+    atlas: AtlasLike,
     registry: BlockRegistry,
     private scene: THREE.Scene,
     x: number,

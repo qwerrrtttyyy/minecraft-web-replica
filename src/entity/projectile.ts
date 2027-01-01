@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RANGED } from '../core/tuning';
-import type { TextureAtlas } from '../gfx/atlas';
-import type { Particles } from '../gfx/particles';
+import type { AtlasLike } from '../server/view/atlas';
+import type { ParticlesLike } from '../server/view/particles';
 import type { EventService } from '../services/events';
 import type { World } from '../world/world';
 import type { EntityManager } from './entity';
@@ -46,11 +46,11 @@ export class ArrowManager {
 
   constructor(
     private readonly scene: THREE.Scene,
-    private readonly atlas: TextureAtlas,
+    private readonly atlas: AtlasLike,
     private readonly world: World,
     private readonly entities: EntityManager,
     private readonly events: EventService,
-    private readonly particles: Particles,
+    private readonly particles: ParticlesLike,
   ) {}
 
   private projectileFor(tile: string): { geo: THREE.BufferGeometry; mat: THREE.MeshBasicMaterial } {
@@ -151,7 +151,7 @@ class Arrow {
     dt: number,
     world: World,
     entities: EntityManager,
-    particles: Particles,
+    particles: ParticlesLike,
     events: EventService,
     player: PlayerTarget | null = null,
   ): void {

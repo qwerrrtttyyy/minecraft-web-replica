@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { SoundEngine } from '../audio/sound';
 import { COMBAT, RANGED } from '../core/tuning';
 import { type BlockId, clamp, lerp, mulberry32, SEA_LEVEL, type System, WORLD_HEIGHT } from '../core/types';
 import { hashText } from '../core/village';
@@ -8,9 +7,10 @@ import { isBreedFood } from '../entity/breeding';
 import type { DropManager } from '../entity/droppedItem';
 import type { Entity, EntityManager } from '../entity/entity';
 import { PlayerModel } from '../entity/models';
-import type { TextureAtlas } from '../gfx/atlas';
-import type { Particles } from '../gfx/particles';
-import type { Input } from '../input/input';
+import type { InputLike } from '../input/input';
+import type { AtlasLike } from '../server/view/atlas';
+import type { ParticlesLike } from '../server/view/particles';
+import type { SoundLike } from '../server/view/sound';
 import type { EventService } from '../services/events';
 import type { ExtensionRegistry } from '../services/plugins/extensions';
 import { altitudeSprintAllowed, clampPlayerY } from '../world/altitude';
@@ -76,6 +76,15 @@ const SHAKE_MAX = 0.24;
 const SHAKE_TIME = 0.32;
 
 /**
+ * 玩家模型的结构端口：只暴露第三人称摆动真正读取的成员。
+ * headless 侧注入占位实现（真实 PlayerModel 的贴图来自 canvas，Node 不可用）。
+ */
+export interface PlayerModelLike {
+  readonly group: THREE.Group;
+  update(pos: THREE.Vector3, yaw: number, walkPhase: number, moving: boolean, swing: number, pitch: number): void;
+}
+
+/**
  * 玩家控制器：物理、第一/第三人称相机、挖掘/放置/进食/攻击、手持物品动画。
  * 创造模式与生存模式的差异集中在挖掘计时、掉落入包与飞行限制。
  */
@@ -116,7 +125,7 @@ export class Player implements System, PhysicsBody {
   remoteAttackTarget?: () => { kind: 'mob' | 'player'; id: string; x: number; z: number } | null;
   /** 与 `remoteAttackTarget` 配对：把一次远端挥击交给宿主（访客侧） */
   onRemoteAttack?: (target: { kind: 'mob' | 'player'; id: string; x: number; z: number }) => void;
-  readonly model: PlayerModel;
+  readonly model: PlayerModelLike;
   readonly heldMaterial: THREE.MeshBasicMaterial;
 
   /** 当前挖掘进度（0~1），null 表示未在挖掘 */
@@ -238,20 +247,22 @@ export class Player implements System, PhysicsBody {
   constructor(
     private world: World,
     private camera: THREE.PerspectiveCamera,
-    private input: Input,
+    private input: InputLike,
     private registry: BlockRegistry,
-    private atlas: TextureAtlas,
+    private atlas: AtlasLike,
     private events: EventService,
-    private sound: SoundEngine,
-    private particles: Particles,
+    private sound: SoundLike,
+    private particles: ParticlesLike,
     private survival: SurvivalState,
     readonly hotbar: HotbarState,
     private entities: EntityManager,
     scene: THREE.Scene,
     isMobile: boolean,
+    /** 玩家模型工厂：headless 注入占位模型（真实 PlayerModel 要画布纹理，Node 不可用） */
+    modelFactory?: () => PlayerModelLike,
   ) {
     this.autoJump = isMobile;
-    this.model = new PlayerModel();
+    this.model = modelFactory ? modelFactory() : new PlayerModel();
     this.model.group.visible = false;
     scene.add(this.model.group);
 

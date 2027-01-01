@@ -24,6 +24,58 @@ export interface InputEdge {
   absolute?: boolean;
 }
 
+/**
+ * 输入源的结构端口（P0 headless）：只暴露 gameplay / 会话真正读取的成员。
+ *
+ * 为什么抽接口：真实 Input 构造时绑定 DOM 事件与指针锁定，Node CLI 无法实例化；
+ * 把消费方（Player / SimSession）的类型放宽到本接口后，headless 侧注入 SyntheticInput
+ * 即可。浏览器路径仍传 Input，运行时行为完全不变。
+ */
+export interface InputLike {
+  enabled: boolean;
+  sensitivity: number;
+  invertY: boolean;
+  touchMoveX: number;
+  touchMoveZ: number;
+  touchSprint: boolean;
+  jumpHeld: boolean;
+  sneakHeld: boolean;
+  breakHeld: boolean;
+  placeHeld: boolean;
+  touchJump: boolean;
+  touchSneak: boolean;
+  touchBreak: boolean;
+  touchPlace: boolean;
+  touchBlock: boolean;
+  onGamepadConnected: ((label: string) => void) | null;
+  gamepadConnected: boolean;
+  pointerLockFailed: boolean;
+  readonly pressedKeys: string[];
+  readonly moveX: number;
+  readonly moveZ: number;
+  readonly jump: boolean;
+  readonly sneak: boolean;
+  readonly sprint: boolean;
+  readonly breaking: boolean;
+  readonly placing: boolean;
+  readonly block: boolean;
+  reset(): void;
+  addLook(dx: number, dy: number): void;
+  setTouchButtons(opts: { jump?: boolean; sneak?: boolean; break?: boolean; place?: boolean; block?: boolean }): void;
+  pushEdge(edge: InputEdge): void;
+  consumeLook(): [number, number];
+  consumeEdges(): InputEdge[];
+  sampleJump(now?: number): boolean;
+  consumeJumpBuffer(): void;
+  requestLock(): void;
+  exitLock(): void;
+  pollGamepad(dt: number): void;
+  getBindings(): KeyBindings;
+  getBinding(action: GameAction): string;
+  setBinding(action: GameAction, code: string): void;
+  resetBindings(): void;
+}
+
 export class Input {
   enabled = false;
   sensitivity = 1;
@@ -66,11 +118,12 @@ export class Input {
   private lastSpace = 0;
   private lastW = 0;
   private sprintLatch = false;
-  private touchJump = false;
-  private touchSneak = false;
-  private touchBreak = false;
-  private touchPlace = false;
-  private touchBlock = false;
+  /** 触控按钮状态（公开以匹配 InputLike：headless 合成输入需要直接写入） */
+  touchJump = false;
+  touchSneak = false;
+  touchBreak = false;
+  touchPlace = false;
+  touchBlock = false;
   /** 指针锁定不可用时（iframe / 无头环境）退化为拖拽视角 */
   private lockFailed = false;
   private dragging = false;
