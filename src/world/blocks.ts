@@ -44,6 +44,8 @@ export interface BlockDefinition {
    * 只影响渲染几何：矮花草不再顶满整格，花海层次更自然。
    */
   crossHeight?: number;
+  /** 倒挂十字面植物（钟乳石 / 滴藤）：几何从格顶向下悬垂，支撑要求来自上方 */
+  hanging?: boolean;
   /** 是否参与碰撞 */
   solid: boolean;
   /** 是否完全遮光（用于面剔除与环境光遮蔽） */
@@ -122,11 +124,12 @@ export const AIR: BlockId = 0;
  * 377 为「基础体验还原工程」的箱子 `chest`，378~379 为「附魔台与铁砧」的
  * `enchanting_table` / `anvil` ——「id 只追加」是硬规则，内置段不能后移，
  * 因此 mod 起点顺延到 380（容量 65156）；P4-G 薄雪层占 380、P5-13 雪层家族变体占
- * 381~387（层级编码进 id，见 src/world/snowLayer.ts），最终顺延到 388（容量 65148）；
- * P7-2 潮涌核心占 388（内置末位追加），mod 起点再顺延到 389（容量 65147）；
- * P8-A 信标占 389（内置末位追加），mod 起点再顺延到 390（容量 65146）。
+ * 381~387（层级编码进 id，见 src/world/snowLayer.ts），顺延到 388（容量 65148）；
+ * P7-2 潮涌核心占 388（内置末位追加），P8-A 信标占 389（内置末位追加），mod 起点顺延到 390（容量 65146）；
+ * 1.6.12「行星式内容更新」占 390~425（36 块），mod 起点顺延到 426（容量 65110）；
+ * 1.6.13「溶洞更新」占 426~457（32 块），mod 起点顺延到 458（容量 65078）。
  */
-export const MOD_BLOCK_ID_START = 390;
+export const MOD_BLOCK_ID_START = 458;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
@@ -134,7 +137,7 @@ export const MOD_BLOCK_ID_START = 390;
  */
 export const MAX_BLOCK_ID = 65535;
 /**
- * mod 方块槽位总数（390~65535，共 65146 个）
+ * mod 方块槽位总数（458~65535，共 65078 个）
  */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
@@ -243,7 +246,7 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 381）起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 458）起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
@@ -1821,4 +1824,176 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   // 放在矿物块金字塔顶端且头顶无实体遮挡即「激活」：作用半径内玩家获得 haste，
   // 四级金字塔额外授予 regeneration；扫描 / 增益 / 光束见 src/world/beacon.ts 与 gfx/beaconBeam.ts。
   cube('beacon', '信标', {}, { id: 389, lightEmission: 15, sound: 'stone', hardness: 3, drops: [{ name: 'self' }] });
+
+  // ---- 行星式内容更新（1.6.12，id 390~425 末位追加；mod 起点随后顺延到 426）----
+  // 主题：庆祝行星世界本身——陨星材料链、星辉生态、极光冻原与观星天象。
+  // 陨星链（8）：陨渣地表、陨星岩 / 陨铁矿（掉落粗星铁）、陨星砖、錾制、星铁块、陨击玻璃、陨星柱
+  cube('meteor_slag', '陨渣块', {}, { id: 390, hardness: 1.8 });
+  cube('meteorite_rock', '陨星岩', {}, { id: 391, hardness: 2.2 });
+  cube('meteorite_iron_ore', '陨铁矿石', {}, { id: 392, hardness: 3, drops: [{ name: 'item:raw_star_iron' }] });
+  cube('meteorite_bricks', '陨星砖', {}, { id: 393, hardness: 2.4 });
+  cube('chiseled_meteorite', '錾制陨星岩', {}, { id: 394, hardness: 2.4 });
+  cube('star_iron_block', '星铁块', {}, { id: 395, hardness: 4, sound: 'stone' });
+  cube(
+    'crater_glass',
+    '陨击玻璃',
+    {},
+    {
+      id: 396,
+      opaque: false,
+      transparentPass: true,
+      lightEmission: 3,
+      sound: 'glass',
+      hardness: 0.4,
+    },
+  );
+  cube('meteorite_pillar', '陨星柱', {}, { id: 397, hardness: 2.6 });
+  // 天象工艺（5）：星砂（熔成星璃）、星璃、星灯、极光灯、观星台（星辉遗迹的中央台座）
+  cube('starry_sand', '星砂', {}, { id: 398, sound: 'sand', hardness: 0.5, falling: true });
+  cube(
+    'star_glass',
+    '星璃',
+    {},
+    { id: 399, opaque: false, transparentPass: true, lightEmission: 4, sound: 'glass', hardness: 0.35, drops: [] },
+  );
+  cube('star_lamp', '星灯', {}, { id: 400, lightEmission: 15, sound: 'glass', hardness: 0.4 });
+  cube('aurora_lantern', '极光灯', {}, { id: 401, lightEmission: 14, sound: 'glass', hardness: 0.4 });
+  cube(
+    'astronomy_table',
+    '观星台',
+    { top: 'astronomy_table_top', bottom: 'astronomy_table_side', side: 'astronomy_table_side' },
+    { id: 402, hardness: 5 },
+  );
+  // 极光冻原（7）：永冻土、极光冰、极光苔、霜地衣、极光晶簇（掉极光碎片）、极地蕨、冰晶丛
+  cube('permafrost', '永冻土', {}, { id: 403, sound: 'dirt', hardness: 0.7 });
+  cube('aurora_ice', '极光冰', {}, { id: 404, lightEmission: 6, sound: 'glass', hardness: 0.6 });
+  plant('aurora_moss', '极光苔', undefined, { id: 405, lightEmission: 4, crossHeight: 0.34 });
+  plant('frost_lichen', '霜地衣', undefined, { id: 406, crossHeight: 0.5 });
+  plant('aurora_crystal', '极光晶簇', [{ name: 'item:aurora_shard', min: 1, max: 2 }], {
+    id: 407,
+    lightEmission: 11,
+    crossHeight: 0.7,
+  });
+  plant('polar_fern', '极地蕨', undefined, { id: 408, crossHeight: 0.7 });
+  plant('ice_shards', '冰晶丛', undefined, { id: 409, lightEmission: 7, crossHeight: 0.6 });
+  // 星辉草甸（8）：荧光草、星辰花、月见菊、星莓丛（掉星莓）、星辉晶簇（掉星尘）、月华石三件
+  plant('glow_grass', '荧光草', undefined, { id: 410, lightEmission: 2 });
+  plant('starwort', '星辰花', undefined, { id: 411 });
+  plant('moon_daisy', '月见菊', undefined, { id: 412 });
+  plant('starberry_bush', '星莓丛', [{ name: 'self' }, { name: 'item:starberry', count: 2 }], {
+    id: 413,
+    crossHeight: 0.7,
+  });
+  plant('star_crystal', '星辉晶簇', [{ name: 'item:star_dust', min: 1, max: 2 }], {
+    id: 414,
+    lightEmission: 10,
+    crossHeight: 0.7,
+  });
+  cube('moonlit_stone', '月华石', {}, { id: 415, hardness: 1.8 });
+  cube('polished_moonlit', '磨制月华石', {}, { id: 416, hardness: 2 });
+  cube('moonlit_bricks', '月华砖', {}, { id: 417, hardness: 2 });
+  // 星辉礁（4）：星辉珊瑚、珊瑚扇（水生）、荧光海葵（概率掉星珠）、星珠块
+  cube('star_coral', '星辉珊瑚', {}, { id: 418, hardness: 1.5 });
+  reg.register({
+    id: 419,
+    name: 'star_coral_fan',
+    label: '星辉珊瑚扇',
+    shape: 'cross',
+    solid: false,
+    opaque: false,
+    liquid: false,
+    transparentPass: false,
+    lightEmission: 0,
+    hardness: 0,
+    sound: 'plant',
+    waterPlant: true,
+    tiles: { top: 'star_coral_fan', bottom: 'star_coral_fan', side: 'star_coral_fan' },
+    crossHeight: 0.7,
+    drops: [{ name: 'star_coral_fan' }],
+  });
+  plant('glow_anemone', '荧光海葵', [{ name: 'item:star_pearl', chance: 0.35 }], {
+    id: 420,
+    waterPlant: true,
+    crossHeight: 1,
+    lightEmission: 6,
+  });
+  cube('star_pearl_block', '星珠块', {}, { id: 421, hardness: 1.2, sound: 'stone' });
+  // 通用星辉建材（4）：极光晶砖、星辉石砖、錾制星辉石、熔渣堆
+  cube('aurora_tile', '极光晶砖', {}, { id: 422, hardness: 1.8 });
+  cube('starstone_bricks', '星辉石砖', {}, { id: 423, hardness: 2 });
+  cube('chiseled_starstone', '錾制星辉石', {}, { id: 424, hardness: 2 });
+  cube('slag_pile', '熔渣堆', {}, { id: 425, hardness: 1.4 });
+
+  // ---- 溶洞更新（1.6.13，id 426~457 末位追加；mod 起点随后顺延到 458）----
+  // 主题：喀斯特溶洞——石灰岩 / 钙华 / 滴石建材，溶洞晶簇与荧光生态，地下暗河与溶洞厅。
+  // 溶洞石材（12）：石灰岩五件套 + 钙华三件套 + 滴石岩 + 方解石 + 方解石砖 + 暗河石
+  cube('limestone', '石灰岩', {}, { id: 426, hardness: 1.5 });
+  cube('polished_limestone', '磨制石灰岩', {}, { id: 427, hardness: 1.8 });
+  cube('limestone_bricks', '石灰岩砖', {}, { id: 428, hardness: 1.8 });
+  cube('chiseled_limestone', '錾制石灰岩', {}, { id: 429, hardness: 1.8 });
+  cube('limestone_pillar', '石灰岩柱', {}, { id: 430, hardness: 1.8 });
+  cube('travertine', '钙华', {}, { id: 431, hardness: 1.6 });
+  cube('polished_travertine', '磨制钙华', {}, { id: 432, hardness: 1.8 });
+  cube('travertine_bricks', '钙华砖', {}, { id: 433, hardness: 1.8 });
+  cube('dripstone_block', '滴石岩', {}, { id: 434, hardness: 1.4 });
+  cube('calcite', '方解石', {}, { id: 435, hardness: 1.8 });
+  cube('calcite_bricks', '方解石砖', {}, { id: 436, hardness: 1.8 });
+  cube('river_stone', '暗河石', {}, { id: 437, hardness: 1.6 });
+  // 溶洞矿脉与晶簇（4）：方解石矿石掉方解石碎片；溶洞晶块 / 晶簇自发光
+  cube(
+    'calcite_ore',
+    '方解石矿石',
+    {},
+    { id: 438, hardness: 3, drops: [{ name: 'item:calcite_shard', min: 1, max: 2 }] },
+  );
+  cube(
+    'cave_crystal_block',
+    '溶洞晶块',
+    {},
+    {
+      id: 439,
+      lightEmission: 7,
+      sound: 'glass',
+      hardness: 1.5,
+      drops: [{ name: 'item:calcite_shard', min: 1, max: 2 }],
+    },
+  );
+  plant(
+    'karst_crystal',
+    '溶洞晶簇',
+    [
+      { name: 'item:calcite_shard', min: 1, max: 2 },
+      { name: 'item:cave_pearl', chance: 0.2 },
+    ],
+    { id: 440, lightEmission: 12, crossHeight: 0.7 },
+  );
+  cube('cave_moss_block', '溶洞苔块', {}, { id: 441, lightEmission: 9, sound: 'plant', hardness: 0.5 });
+  // 溶洞生态（8）：溶洞苔 / 洞穴蕨 / 洞穴菇 / 菇盖块 / 钟乳石 / 石笋 / 滴藤 / 盲苇
+  plant('cave_moss', '溶洞苔', undefined, { id: 442, lightEmission: 5, crossHeight: 0.34 });
+  plant('cave_fern', '洞穴蕨', undefined, { id: 443, crossHeight: 0.7 });
+  plant('cave_mushroom', '洞穴菇', [{ name: 'self' }, { name: 'item:glowcap', count: 1 }], {
+    id: 444,
+    lightEmission: 6,
+    crossHeight: 0.6,
+  });
+  cube('mushroom_cap_block', '菇盖块', {}, { id: 445, lightEmission: 4, sound: 'plant', hardness: 0.4 });
+  plant('stalactite', '钟乳石', undefined, {
+    id: 446,
+    crossHeight: 0.9,
+    hanging: true,
+    sound: 'stone',
+    hardness: 0.5,
+  });
+  plant('stalagmite', '石笋', undefined, { id: 447, crossHeight: 0.85, sound: 'stone', hardness: 0.5 });
+  plant('drip_vine', '滴藤', undefined, { id: 448, crossHeight: 0.9, hanging: true });
+  plant('blind_reed', '盲苇', undefined, { id: 449, crossHeight: 1 });
+  // 溶洞建材与光源（8）：溶洞灯 / 荧光灯 / 滴石砖三件 / 磨制暗河石 / 暗河石砖 / 溶洞珍珠块
+  cube('cave_lantern', '溶洞灯', {}, { id: 450, lightEmission: 14, sound: 'glass', hardness: 0.4 });
+  cube('glow_lamp', '荧光灯', {}, { id: 451, lightEmission: 15, sound: 'glass', hardness: 0.4 });
+  cube('dripstone_bricks', '滴石砖', {}, { id: 452, hardness: 1.8 });
+  cube('chiseled_dripstone', '錾制滴石', {}, { id: 453, hardness: 1.8 });
+  cube('dripstone_pillar', '滴石柱', {}, { id: 454, hardness: 1.8 });
+  cube('polished_river_stone', '磨制暗河石', {}, { id: 455, hardness: 1.8 });
+  cube('river_stone_bricks', '暗河石砖', {}, { id: 456, hardness: 1.8 });
+  cube('cave_pearl_block', '溶洞珍珠块', {}, { id: 457, hardness: 1.2, sound: 'stone' });
 }

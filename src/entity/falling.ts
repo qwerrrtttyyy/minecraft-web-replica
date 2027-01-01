@@ -147,8 +147,9 @@ export class FallingSystem {
       const id = this.world.getBlock(x, yy, z);
       if (id === AIR) continue;
       const def = this.registry.get(id);
-      const supported = yy > 0 && this.world.isSolidAt(x, yy - 1, z);
-      if (def.falling && !supported) {
+      const supportedBelow = yy > 0 && this.world.isSolidAt(x, yy - 1, z);
+      const supported = def.hanging ? yy + 1 < WORLD_HEIGHT && this.world.isSolidAt(x, yy + 1, z) : supportedBelow;
+      if (def.falling && !supportedBelow) {
         if (started) return; // 上面的沙块等先落地的级联
         started = true;
         this.world.setBlock(x, yy, z, AIR);

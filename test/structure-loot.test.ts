@@ -34,8 +34,10 @@ import {
   BRONZE_RUIN_PALETTE,
   buildStructure,
   DUNGEON_PALETTE,
+  KARST_CAVERN_PALETTE,
   OCEAN_RUINS_PALETTE,
   SHIPWRECK_PALETTE,
+  STARLIGHT_RUIN_PALETTE,
   type StructurePalette,
   TROPIC_RUIN_PALETTE,
   WASTELAND_RUIN_PALETTE,
@@ -51,10 +53,12 @@ const KIND_PALETTES: Record<StructureLootKind, StructurePalette> = {
   tropical_ruin: TROPIC_RUIN_PALETTE,
   wasteland_ruin: WASTELAND_RUIN_PALETTE,
   bronze_ruin: BRONZE_RUIN_PALETTE,
+  starlight_ruin: STARLIGHT_RUIN_PALETTE,
+  karst_cavern: KARST_CAVERN_PALETTE,
 };
 
 describe('结构箱锚点', () => {
-  it('六种结构各配置 1 只箱（上限常量 = 1），锚点为模板空气格且脚下有支撑', () => {
+  it('八种结构各配置 1 只箱（上限常量 = 1），锚点为模板空气格且脚下有支撑', () => {
     expect(STRUCTURE_CHESTS_PER_STRUCTURE).toBe(1);
     expect(Object.keys(STRUCTURE_CHEST_ANCHORS).sort()).toEqual([...STRUCTURE_LOOT_KINDS].sort());
     for (const kind of STRUCTURE_LOOT_KINDS) {

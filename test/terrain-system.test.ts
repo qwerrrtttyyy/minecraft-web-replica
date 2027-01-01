@@ -223,8 +223,8 @@ describe('terrain-system', () => {
         ok('簇花末位追加为 id 189', !!bloom && bloom.id === 189, bloom ? `${bloom.id}` : 'missing');
         ok('簇花掉落自身', !!bloom && bloom.drops.length === 1 && bloom.drops[0].name === 'self');
         ok(
-          '方块总数由 168 增至 346（簇花 + 极寒冰 + 深邃之海 + 热带风光 + 荒芜的大陆 + 沙漠与绿洲 + 草原生态 + 山地之王 + 遥远的地平线 + 铜矿工艺与青铜时代 + 农夫乐事 + 原版体验还原工程床 + 作物 9 + 绘画台 + 村民职业与工作站 + 动态海洋 + 基础体验还原 + 附魔台与铁砧 + 薄雪层）',
-          reg.all().length === 346,
+          '方块总数由 168 增至 414（簇花 + 极寒冰 + 深邃之海 + 热带风光 + 荒芜的大陆 + 沙漠与绿洲 + 草原生态 + 山地之王 + 遥远的地平线 + 铜矿工艺与青铜时代 + 农夫乐事 + 原版体验还原工程床 + 作物 9 + 绘画台 + 村民职业与工作站 + 动态海洋 + 基础体验还原 + 附魔台与铁砧 + 薄雪层 + 潮涌核心 + 信标 + 行星式内容更新 + 溶洞更新）',
+          reg.all().length === 414,
           `${reg.all().length}`,
         );
         const atlasSrc = fs.readFileSync(path.join(__dirname, '../src/gfx/atlas.ts'), 'utf8');
@@ -238,8 +238,8 @@ describe('terrain-system', () => {
         );
       }
       ok(
-        '内置方块总数 346 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25 + 沙漠与绿洲 10 + 草原生态 4 + 山地之王 8 + 遥远的地平线 4 + 铜矿工艺与青铜时代 18 + 农夫乐事 16 + 原版体验还原工程 9 + 绘画台 1 + 村民职业与工作站 6 + 动态海洋 12 + 基础体验还原 1 + 附魔台与铁砧 2 + 薄雪层 1 + 信标 1）',
-        all.length === 346,
+        '内置方块总数 414 种（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25 + 沙漠与绿洲 10 + 草原生态 4 + 山地之王 8 + 遥远的地平线 4 + 铜矿工艺与青铜时代 18 + 农夫乐事 16 + 原版体验还原工程 9 + 绘画台 1 + 村民职业与工作站 6 + 动态海洋 12 + 基础体验还原 1 + 附魔台与铁砧 2 + 薄雪层 1 + 潮涌核心 1 + 信标 1 + 行星式内容更新 36 + 溶洞更新 32）',
+        all.length === 414,
         `${all.length}`,
       );
       ok(
@@ -747,7 +747,8 @@ describe('terrain-system', () => {
             (p.waterPlants ?? []).every((pl) => !!reg.byNameGet(pl.name)) &&
             (p.floaters ?? []).every((pl) => !!reg.byNameGet(pl.name)) &&
             (p.flowerBeds?.plants ?? []).every((pl) => !!reg.byNameGet(pl.name)) &&
-            (p.cavePlants ?? []).every((pl) => !!reg.byNameGet(pl.name))
+            (p.cavePlants ?? []).every((pl) => !!reg.byNameGet(pl.name)) &&
+            (p.ceilingPlants ?? []).every((pl) => !!reg.byNameGet(pl.name))
           );
         }),
       );
@@ -986,11 +987,11 @@ describe('terrain-system', () => {
                 const h = gen.surfaceHeight(wx, wz);
                 const biome = gen.biomeAt(wx, wz);
                 if (name === 'birch_log' || name === 'spruce_log') {
-                  // 白桦进入白桦林 / 暗林，云杉进入积雪针叶林
+                  // 白桦进入白桦林 / 暗林，云杉进入积雪针叶林；行星式：极光冻原云杉、星辉草甸白桦
                   const okBiome =
                     name === 'birch_log'
-                      ? ['forest', 'birch_forest', 'dark_forest', 'flower_forest'].includes(biome)
-                      : ['taiga', 'alpine', 'snowy_taiga', 'distant_ridge'].includes(biome);
+                      ? ['forest', 'birch_forest', 'dark_forest', 'flower_forest', 'starlit_meadow'].includes(biome)
+                      : ['taiga', 'alpine', 'snowy_taiga', 'distant_ridge', 'aurora_tundra'].includes(biome);
                   if (!okBiome || y <= h) fail(`${name} 不在正确群系 ${wx},${y},${wz} ${biome}`);
                 } else if (
                   name === 'acacia_log' ||
@@ -1217,8 +1218,8 @@ describe('terrain-system', () => {
       const { reg } = make(1);
       const all = reg.all();
       ok(
-        '方块总数增至 346（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25 + 沙漠与绿洲 10 + 草原生态 4 + 山地之王 8 + 遥远的地平线 4 + 铜矿工艺与青铜时代 18 + 农夫乐事 16 + 原版体验还原工程 9 + 绘画台 1 + 村民职业与工作站 6 + 动态海洋 12 + 基础体验还原 1 + 附魔台与铁砧 2 + 薄雪层 1 + 信标 1）',
-        all.length === 346,
+        '方块总数增至 414（141 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25 + 沙漠与绿洲 10 + 草原生态 4 + 山地之王 8 + 遥远的地平线 4 + 铜矿工艺与青铜时代 18 + 农夫乐事 16 + 原版体验还原工程 9 + 绘画台 1 + 村民职业与工作站 6 + 动态海洋 12 + 基础体验还原 1 + 附魔台与铁砧 2 + 薄雪层 1 + 潮涌核心 1 + 信标 1 + 行星式内容更新 36 + 溶洞更新 32）',
+        all.length === 414,
         `${all.length}`,
       );
       ok(
@@ -1417,8 +1418,8 @@ describe('terrain-system', () => {
         reg.byNameGet('coal_ore').drops[0].max === 2,
     );
     ok(
-      '方块总数 344（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25 + 沙漠与绿洲 10 + 草原生态 4 + 山地之王 8 + 遥远的地平线 4 + 铜矿工艺与青铜时代 18 + 农夫乐事 16 + 原版体验还原工程 9 + 绘画台 1 + 村民职业与工作站 6 + 动态海洋 12 + 基础体验还原 1 + 附魔台与铁砧 2 + 薄雪层 1 + 信标 1）',
-      reg.all().length === 346,
+      '方块总数 414（141 基线 + 内容植物扩充 11 + 铜 / 树种 5 + 砂岩家族 4 + 矿产扩充 3 + 簇花 1 + 极寒冰 3 + 深邃之海 29 + 热带风光 26 + 荒芜的大陆 25 + 沙漠与绿洲 10 + 草原生态 4 + 山地之王 8 + 遥远的地平线 4 + 铜矿工艺与青铜时代 18 + 农夫乐事 16 + 原版体验还原工程 9 + 绘画台 1 + 村民职业与工作站 6 + 动态海洋 12 + 基础体验还原 1 + 附魔台与铁砧 2 + 薄雪层 1 + 潮涌核心 1 + 信标 1 + 行星式内容更新 36 + 溶洞更新 32）',
+      reg.all().length === 414,
     );
     // 矿产扩充掉落闭环：银 / 锡粗矿、紫水晶宝石
     ok(

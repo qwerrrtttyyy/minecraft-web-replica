@@ -1142,6 +1142,8 @@ export class Player implements System, PhysicsBody {
     // 未注入重力系统时保留旧的植物连带行为
     if (this.falling) {
       this.falling.triggerColumn(hit.x, hit.y + 1, hit.z);
+      // 倒挂植物（钟乳石 / 滴藤）挂在被破坏方块的下方，也要检查失支撑
+      this.falling.triggerColumn(hit.x, hit.y - 1, hit.z);
     } else {
       const aboveId = this.world.getBlock(hit.x, hit.y + 1, hit.z);
       const above = this.registry.get(aboveId);
@@ -1149,6 +1151,13 @@ export class Player implements System, PhysicsBody {
         this.world.setBlock(hit.x, hit.y + 1, hit.z, AIR);
         this.events.emit('block:break', { x: hit.x, y: hit.y + 1, z: hit.z, block: aboveId });
         this.collectDrops(above, hit.x, hit.y + 1, hit.z);
+      }
+      const belowId = this.world.getBlock(hit.x, hit.y - 1, hit.z);
+      const below = this.registry.get(belowId);
+      if (below.hanging && needsSupport(below.shape)) {
+        this.world.setBlock(hit.x, hit.y - 1, hit.z, AIR);
+        this.events.emit('block:break', { x: hit.x, y: hit.y - 1, z: hit.z, block: belowId });
+        this.collectDrops(below, hit.x, hit.y - 1, hit.z);
       }
     }
   }
@@ -1978,7 +1987,7 @@ export class Player implements System, PhysicsBody {
     if (this.armorStands && this.armorStands.occupies(x, y, z)) return false;
     if (boxIntersectsBlock(this.pos, this.width, this.height, x, y, z)) return false;
     if (def.id === AIR) return false;
-    if (needsSupport(def.shape) && !this.world.isSolidAt(x, y - 1, z)) return false;
+    if (needsSupport(def.shape) && !this.world.isSolidAt(x, def.hanging ? y + 1 : y - 1, z)) return false;
     // 目标格已是同一方块时 setBlock 会返回 false：先拦住，否则扣了背包却没放下方块。
     // 火把 / 草丛这类非实心方块不会被上面的 existing.solid 挡住，所以这条必须存在。
     if (existing.id === def.id) return false;

@@ -572,12 +572,15 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     const climate = isFoliageFlag(flags) ? packedClimateAt(src, bx, by, bz) : NEUTRAL_PACKED_CLIMATE;
     // 植物高度：贴图仍是 16px，几何按群系高度压缩/拉伸，矮花不再顶满整格
     const height = Math.max(0.1, Math.min(1, def.crossHeight ?? 1));
+    const hanging = def.hanging === true;
     const x0 = bx + 0.15,
       x1 = bx + 0.85;
     const z0 = bz + 0.15,
       z1 = bz + 0.85;
-    const y0 = by,
-      y1 = by + height;
+    const y0 = hanging ? by + 1 - height : by,
+      y1 = hanging ? by + 1 : by + height;
+    const swayBottom = hanging ? height : 0;
+    const swayTop = hanging ? 0 : height;
 
     // 面 A（正面）
     qx[0] = x0;
@@ -595,10 +598,10 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     qu.set(CROSS_U);
     qv.set(CROSS_V);
     qb.set(CROSS_B);
-    qs[0] = 0;
-    qs[1] = 0;
-    qs[2] = height;
-    qs[3] = height;
+    qs[0] = swayBottom;
+    qs[1] = swayBottom;
+    qs[2] = swayTop;
+    qs[3] = swayTop;
     pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
     // 面 A（反面：顶点反序 + UV 反序，亮度保持原顺序）
     qx[0] = x0;
@@ -621,10 +624,10 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     qv[1] = cu(1);
     qv[2] = 0;
     qv[3] = 0;
-    qs[0] = height;
-    qs[1] = height;
-    qs[2] = 0;
-    qs[3] = 0;
+    qs[0] = swayTop;
+    qs[1] = swayTop;
+    qs[2] = swayBottom;
+    qs[3] = swayBottom;
     pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
 
     // 面 B（正面）
@@ -643,10 +646,10 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     qu.set(CROSS_U);
     qv.set(CROSS_V);
     qb.set(CROSS_B);
-    qs[0] = 0;
-    qs[1] = 0;
-    qs[2] = height;
-    qs[3] = height;
+    qs[0] = swayBottom;
+    qs[1] = swayBottom;
+    qs[2] = swayTop;
+    qs[3] = swayTop;
     pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
     // 面 B（反面）
     qx[0] = x1;
@@ -669,10 +672,10 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     qv[1] = cu(1);
     qv[2] = 0;
     qv[3] = 0;
-    qs[0] = height;
-    qs[1] = height;
-    qs[2] = 0;
-    qs[3] = 0;
+    qs[0] = swayTop;
+    qs[1] = swayTop;
+    qs[2] = swayBottom;
+    qs[3] = swayBottom;
     pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
   };
 

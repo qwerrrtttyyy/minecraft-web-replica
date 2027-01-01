@@ -28,6 +28,10 @@ export type StructureKind =
   | 'ranch_paddock'
   // 铜矿工艺与青铜时代
   | 'bronze_ruin'
+  // 1.6.12 行星式内容更新
+  | 'starlight_ruin'
+  // 1.6.13 溶洞更新
+  | 'karst_cavern'
   // 动态海洋与更真实的岛屿（独立放置路径，不走整平地基）
   | 'lighthouse'
   | 'pier';
@@ -60,6 +64,10 @@ export const STRUCTURE_BIOMES: Partial<Record<StructureKind, readonly string[]>>
   // 岛屿结构：灯塔立在岛最高点，栈桥架在海岸水面上（atoll 为 S2 新增群系）
   lighthouse: ['beach', 'palm_beach', 'volcano', 'skerry', 'mangrove', 'atoll'],
   pier: ['beach', 'palm_beach', 'skerry', 'mangrove', 'atoll', 'ocean'],
+  // 星辉遗迹只在行星式的三个星象群系出现
+  starlight_ruin: ['starlit_meadow', 'aurora_tundra', 'meteor_wastes'],
+  // 溶洞厅只在喀斯特群系地下出现
+  karst_cavern: ['karst_peak', 'karst_spring'],
 };
 
 export interface StructureTemplate {
@@ -84,6 +92,10 @@ export const STRUCTURE_KINDS: readonly StructureKind[] = [
   'ranch_paddock',
   // 铜矿工艺与青铜时代
   'bronze_ruin',
+  // 1.6.12 行星式内容更新
+  'starlight_ruin',
+  // 1.6.13 溶洞更新
+  'karst_cavern',
   // 动态海洋与更真实的岛屿（独立放置路径）
   'lighthouse',
   'pier',
@@ -256,6 +268,24 @@ export const BRONZE_RUIN_PALETTE: StructurePalette = {
   light: 'copper_bulb',
 };
 
+/** 1.6.12 行星式内容更新：星辉遗迹——陨星砖断垣观星台，月华砖地 + 陨击玻璃嵌面 + 星灯冷光 */
+export const STARLIGHT_RUIN_PALETTE: StructurePalette = {
+  wall: 'meteorite_bricks',
+  floor: 'moonlit_bricks',
+  roof: 'meteorite_bricks',
+  accent: 'crater_glass',
+  light: 'star_lamp',
+};
+
+/** 1.6.13 溶洞更新：溶洞厅——石灰岩溶厅 + 暗河石地 + 钙华点缀 + 溶洞灯暖光 */
+export const KARST_CAVERN_PALETTE: StructurePalette = {
+  wall: 'limestone',
+  floor: 'river_stone',
+  roof: 'dripstone_block',
+  accent: 'travertine',
+  light: 'cave_lantern',
+};
+
 /** 灯塔：白红条纹塔身 + 海晶玻璃灯室，塔顶 lighthouse_lamp 自发光 */
 export const LIGHTHOUSE_PALETTE: StructurePalette = {
   wall: 'white_wool',
@@ -293,6 +323,8 @@ export const STRUCTURE_CELL: Readonly<Record<StructureKind, number>> = {
   abandoned_barn: 96,
   ranch_paddock: 96,
   bronze_ruin: 112,
+  starlight_ruin: 112,
+  karst_cavern: 112,
   // 岛屿结构：灯塔稀疏地标，栈桥稍密（小网格更易在海岸遇到）
   lighthouse: 128,
   pier: 112,
@@ -312,6 +344,10 @@ export const STRUCTURE_CHANCE: Readonly<Record<StructureKind, number>> = {
   ranch_paddock: 0.22,
   // 青铜遗迹：稀有探索目标，112 格网格里约 18% 的格子有一座
   bronze_ruin: 0.18,
+  // 星辉遗迹：同为稀有探索目标（只在星象群系出现）
+  starlight_ruin: 0.18,
+  // 溶洞厅：喀斯特群系地下稀有探索目标
+  karst_cavern: 0.2,
   lighthouse: 0.12,
   pier: 0.18,
 };
@@ -327,6 +363,8 @@ export const STRUCTURE_SALT: Readonly<Record<StructureKind, number>> = {
   abandoned_barn: 0x1d09,
   ranch_paddock: 0x1d0a,
   bronze_ruin: 0x1d0b,
+  starlight_ruin: 0x1d0e,
+  karst_cavern: 0x1d0f,
   lighthouse: 0x1d0c,
   pier: 0x1d0d,
 };
@@ -342,6 +380,9 @@ export const STRUCTURE_DEPTH: Readonly<Record<StructureKind, number>> = {
   abandoned_barn: 0,
   ranch_paddock: 0,
   bronze_ruin: 0,
+  starlight_ruin: 0,
+  // 溶洞厅：地下 14 格处的溶洞大厅（走地下掏空路径，与矿井 / 地牢同口径）
+  karst_cavern: 14,
   // 岛屿结构走独立放置路径，深度字段仅用于补齐五张表（不参与整平地基）。
   // 【交接 S2】generator.ts stageStructures 需像 shipwreck/ocean_ruins 一样提前 continue 到独立放置，
   // 否则这两种 kind 会被通用路径「掏空包围盒」写进地形（见 stageStructures 的 carve 分支）。
@@ -632,6 +673,87 @@ export function buildStructure(kind: StructureKind, palette: StructurePalette): 
     return { kind, width: 7, height: 4, depth: 7, blocks };
   }
 
+  if (kind === 'starlight_ruin') {
+    // 7×7 星辉遗迹：陨星砖断垣观星台——中央观星台 + 陨星柱残段 + 星灯冷光 + 陨击玻璃嵌面。
+    // 墙体按周期缺口跳格，东南角整段坍塌，只剩高低两根陨星柱。
+    for (let dz = 0; dz < 7; dz++) {
+      for (let dx = 0; dx < 7; dx++) {
+        put(dx, 0, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.floor);
+      }
+    }
+    for (let dy = 1; dy <= 2; dy++) {
+      for (let dx = 0; dx < 7; dx++) {
+        for (const dz of [0, 6]) {
+          if (dx <= 2 && dz === 6) continue; // 东南角坍塌
+          if ((dx + dy * 2) % 4 === 0) continue;
+          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
+        }
+      }
+      for (let dz = 1; dz < 7; dz++) {
+        for (const dx of [0, 6]) {
+          if ((dz + dy * 2) % 4 === 0) continue;
+          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
+        }
+      }
+    }
+    // 中央观星台：星铁基座 + 观星台本体，对角陨星柱残段，星灯冷光
+    put(3, 1, 3, 'star_iron_block');
+    put(3, 2, 3, 'astronomy_table');
+    put(2, 1, 2, 'meteorite_pillar');
+    put(4, 1, 4, 'meteorite_pillar');
+    put(1, 1, 5, 'meteorite_bricks');
+    put(5, 1, 1, 'chiseled_meteorite');
+    put(1, 1, 1, palette.light);
+    put(5, 1, 5, palette.light);
+    // 坍塌侧的残柱与熔渣：东南角只剩高低两根陨星柱
+    put(0, 1, 6, 'meteorite_pillar');
+    put(0, 2, 6, 'meteorite_pillar');
+    put(3, 1, 6, 'slag_pile');
+    put(5, 1, 6, 'slag_pile');
+    return { kind, width: 7, height: 3, depth: 7, blocks };
+  }
+
+  if (kind === 'karst_cavern') {
+    // 9×5×9 溶洞厅：暗河石地面 + 石灰岩残壁 + 滴石岩穹顶 + 溶洞灯暖光
+    // 中央石笋柱 / 溶洞晶簇 / 洞穴苔与蕨，东侧空地留箱位（锚点 5,1,3）
+    for (let dz = 0; dz < 9; dz++) {
+      for (let dx = 0; dx < 9; dx++) {
+        put(dx, 0, dz, (dx + dz) % 4 === 0 ? palette.accent : palette.floor);
+        put(dx, 4, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.roof);
+      }
+    }
+    for (let dy = 1; dy <= 3; dy++) {
+      for (let dx = 0; dx < 9; dx++) {
+        for (const dz of [0, 8]) {
+          if ((dx + dy * 2) % 4 === 0) continue;
+          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
+        }
+      }
+      for (let dz = 1; dz < 9; dz++) {
+        for (const dx of [0, 8]) {
+          if ((dz + dy * 2) % 4 === 0) continue;
+          put(dx, dy, dz, (dx + dz) % 5 === 0 ? palette.accent : palette.wall);
+        }
+      }
+    }
+    // 中央滴石石柱：滴石岩基座 + 石笋，两侧溶洞晶簇
+    put(4, 1, 4, 'dripstone_block');
+    put(4, 2, 4, 'stalagmite');
+    put(2, 1, 2, 'karst_crystal');
+    put(6, 1, 6, 'karst_crystal');
+    put(2, 1, 6, 'cave_moss');
+    put(6, 1, 2, 'cave_fern');
+    put(3, 1, 6, 'stalagmite');
+    put(6, 1, 4, 'stalactite');
+    put(2, 1, 3, 'cave_crystal_block');
+    put(3, 1, 2, 'cave_moss_block');
+    put(5, 1, 7, 'mushroom_cap_block');
+    // 溶洞灯：西北与东南残垣上的暖光
+    put(1, 1, 1, palette.light);
+    put(7, 1, 7, palette.light);
+    return { kind, width: 9, height: 5, depth: 9, blocks };
+  }
+
   if (kind === 'haystack') {
     // 圆锥形干草堆：3×3 底 + 2×2 中层 + 单顶，全部用干草捆
     for (let dz = 0; dz < 3; dz++) {
@@ -794,6 +916,8 @@ export const STRUCTURE_BLOCK_NAMES: ReadonlySet<string> = new Set([
         TROPIC_RUIN_PALETTE,
         WASTELAND_RUIN_PALETTE,
         BRONZE_RUIN_PALETTE,
+        STARLIGHT_RUIN_PALETTE,
+        KARST_CAVERN_PALETTE,
       ]),
     ].flatMap((palette) => buildStructure(kind, palette).blocks.map((b) => b.block)),
   ),

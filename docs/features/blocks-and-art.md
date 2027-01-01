@@ -1,10 +1,10 @@
 # 特性 · 方块与美术
 
-> 方块 id 只追加（内置 343 种、最大 id 379），纹理全部代码逐像素绘制，不含任何原版资源。
+> 方块 id 只追加（内置 421 种、最大 id 457），纹理全部代码逐像素绘制，不含任何原版资源。
 
 ## 方块与美术
 
-在原有 26 种基础方块之后追加的建材 / 光源 / 植物一批（id 27 起，全部末位追加，旧存档 `edits` 差分保持有效；当前内置方块共 **343** 种，最大 id 379）：
+在原有 26 种基础方块之后追加的建材 / 光源 / 植物一批（id 27 起，全部末位追加，旧存档 `edits` 差分保持有效；当前内置方块共 **421** 种，最大 id 457）：
 
 | 类别 | 方块                                                                                                                                      |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -121,6 +121,37 @@ tile（内置 509→510）。
 | 融化     | 温度 >0.15 且天空光 ≥9 才可能融化；直射 ×1.6 / 阴影 ×0.55；火 / 营火 / 灶台 / 灯笼 / 蜡烛半径 1 内必化 |
 | 更新预算 | 每 0.5s 一拍、扫聚焦点半径 2 chunk 内已生成区块（远端暂不融，性能取舍）                                |
 | 踩踏反馈 | 脚步 / 落地触发 cloth 雪声 + 确定性雪雾 + 短时脚印贴花（8s 淡出，纯表现不进存档）                      |
+
+### 行星式内容更新（id 390~425）
+
+庆祝行星世界本身的一批内容（1.6.12）：陨星链 8（`meteor_slag` / `meteorite_rock` / `meteorite_iron_ore` /
+`meteorite_bricks` / `chiseled_meteorite` / `star_iron_block` / `crater_glass` / `meteorite_pillar`）、
+天象工艺 5（`starry_sand` / `star_glass` / `star_lamp` / `aurora_lantern` / `astronomy_table`）、
+极光冻原 7（`permafrost` / `aurora_ice` / `aurora_moss` / `frost_lichen` / `aurora_crystal` / `polar_fern` /
+`ice_shards`）、星辉草甸 8（`glow_grass` / `starwort` / `moon_daisy` / `starberry_bush` / `star_crystal` /
+`moonlit_stone` / `polished_moonlit` / `moonlit_bricks`）、星辉礁 4（`star_coral` / `star_coral_fan` /
+`glow_anemone` / `star_pearl_block`）与通用星辉建材 4（`aurora_tile` / `starstone_bricks` /
+`chiseled_starstone` / `slag_pile`）。配套星铁工具档（当前最高档）与流星雨 / 极光天象调度，
+详见 CHANGELOG 的「行星式内容更新」条目。
+
+### 潮涌核心与信标（id 388~389）
+
+「本色工程 / vanilla-max」P7-2 / P8-A 追加：`conduit`（潮涌核心，水下方块，激活后范围授予 haste / waterBreathing）与
+`beacon`（信标，矿物块金字塔顶端激活，授予 haste / regeneration）。两者均为 15 级光源，交互见
+[生存与合成](survival-and-crafting.md)。
+
+### 溶洞更新（id 426~457）
+
+喀斯特溶洞一批内容（1.6.13）：石灰岩五件套（`limestone` / `polished_limestone` / `limestone_bricks` /
+`chiseled_limestone` / `limestone_pillar`）、钙华三件套（`travertine` / `polished_travertine` / `travertine_bricks`）、
+滴石岩与滴石建材（`dripstone_block` / `dripstone_bricks` / `chiseled_dripstone` / `dripstone_pillar`）、
+方解石与暗河石（`calcite` / `calcite_bricks` / `river_stone` / `polished_river_stone` / `river_stone_bricks`）、
+溶洞矿脉与晶簇（`calcite_ore` / `cave_crystal_block` / `karst_crystal`）、溶洞生态（`cave_moss_block` /
+`cave_moss` / `cave_fern` / `cave_mushroom` / `mushroom_cap_block` / `stalactite` / `stalagmite` / `drip_vine` /
+`blind_reed`）与光源（`cave_lantern` / `glow_lamp` / `cave_pearl_block`）。配套方解石 / 溶洞珍珠 / 发光菇 /
+蝙蝠翼 / 甲虫壳物品链、洞穴蝙蝠与溶洞甲虫、溶洞厅结构与溶洞水文调度；溶洞灯 = 蝙蝠翼 + 方解石碎片 +
+溶洞苔块（3×3），荧光灯 = 方解石碎片 + 溶洞珍珠 + 甲虫壳（无序），溶洞苔块 / 菇盖块 / 溶洞晶块可合成；
+钟乳石 / 滴藤为倒挂十字面植物（需上方支撑）。详见 CHANGELOG 的「溶洞更新」条目。
 
 ### 植物杂交与品系
 

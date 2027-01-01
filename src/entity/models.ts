@@ -1034,6 +1034,188 @@ export function buildSquid(): MobModel {
 }
 
 /** 蜜蜂：黄黑条纹身体 + 半透明双翼，翅膀高频扇动（愿春风永续） */
+/** 星蛾（1.6.12 行星式内容更新）：夜行飞蛾——柔光蛾身、大而薄的双翅、羽状触角与腹端萤点 */
+export function buildStarMoth(): MobModel {
+  const group = new THREE.Group();
+  const bodyM = lambert(0xd8d4c4);
+  const bodyDark = lambert(0x8a8474);
+  const eyeM = lambert(0x141414);
+  const wingMat = sharedBasic(
+    'star_moth:wing',
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: 0xbfe8d8,
+        transparent: true,
+        opacity: 0.5,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+  );
+  const glowMat = sharedBasic('star_moth:glow', () => new THREE.MeshBasicMaterial({ color: 0xfff6d8 }));
+  const body = box(0.36, 0.32, 0.52, bodyM);
+  body.position.y = 0.5;
+  const head = box(0.26, 0.26, 0.2, bodyDark);
+  head.position.set(0, 0.54, 0.34);
+  const eyeL = box(0.06, 0.07, 0.02, eyeM);
+  eyeL.position.set(-0.1, 0.58, 0.45);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.1;
+  // 羽状触角：两根小短棒斜向前上
+  const antennaL = limb(0.03, 0.16, 0.03, bodyDark);
+  antennaL.position.set(-0.07, 0.68, 0.42);
+  antennaL.rotation.x = -0.7;
+  const antennaR = limb(0.03, 0.16, 0.03, bodyDark);
+  antennaR.position.set(0.07, 0.68, 0.42);
+  antennaR.rotation.x = -0.7;
+  // 大而薄的双翅（比蜜蜂更宽）
+  const wingL = box(0.52, 0.02, 0.3, wingMat);
+  wingL.position.set(-0.32, 0.62, 0);
+  wingL.rotation.z = 0.5;
+  const wingR = box(0.52, 0.02, 0.3, wingMat);
+  wingR.position.set(0.32, 0.62, 0);
+  wingR.rotation.z = -0.5;
+  // 腹端萤点：暗夜里可见的微光
+  const glow = box(0.1, 0.1, 0.14, glowMat);
+  glow.position.set(0, 0.5, -0.2);
+  group.add(body, head, eyeL, eyeR, antennaL, antennaR, wingL, wingR, glow);
+  return {
+    group,
+    animate(phase, _moving, _spin, pose) {
+      // 翅膀扇动比蜜蜂更缓更柔
+      const flap = Math.sin(phase * 10) * 0.85;
+      wingL.rotation.z = 0.5 + flap;
+      wingR.rotation.z = -0.5 - flap;
+      if (pose) applyPostureLayer(pose, { body, head, wings: [wingL, wingR] });
+    },
+  };
+}
+
+/** 陨星浮灵（1.6.12 行星式内容更新）：陨星荒原的敌对残响——浮空岩壳 + 裂纹橙光 */
+export function buildMeteorWisp(): MobModel {
+  const group = new THREE.Group();
+  const rock = lambert(0x4a4d55);
+  const rockDark = lambert(0x2e3138);
+  const crackMat = sharedBasic('meteor_wisp:crack', () => new THREE.MeshBasicMaterial({ color: 0xff9a5a }));
+  const eyeMat = sharedBasic('meteor_wisp:eye', () => new THREE.MeshBasicMaterial({ color: 0xffd8a8 }));
+  const shell = box(0.55, 0.5, 0.55, rock);
+  shell.position.y = 0.62;
+  const cap = box(0.42, 0.14, 0.42, rockDark);
+  cap.position.y = 0.92;
+  const eyeL = box(0.1, 0.12, 0.02, eyeMat);
+  eyeL.position.set(-0.12, 0.66, 0.28);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.12;
+  // 壳体裂纹：橙光从裂隙里透出
+  const crackF = box(0.36, 0.03, 0.02, crackMat);
+  crackF.position.set(0, 0.55, 0.28);
+  const crackL = box(0.02, 0.03, 0.36, crackMat);
+  crackL.position.set(-0.28, 0.55, 0);
+  const crackR = crackL.clone();
+  crackR.position.x = 0.28;
+  // 环绕的碎石残片
+  const shardL = limb(0.08, 0.2, 0.08, rockDark);
+  shardL.position.set(-0.3, 0.35, 0.1);
+  shardL.rotation.z = 0.5;
+  const shardR = limb(0.08, 0.2, 0.08, rockDark);
+  shardR.position.set(0.3, 0.35, 0.1);
+  shardR.rotation.z = -0.5;
+  group.add(shell, cap, eyeL, eyeR, crackF, crackL, crackR, shardL, shardR);
+  return {
+    group,
+    animate(phase, _moving, _spin, pose) {
+      // 壳体轻微起伏（浮空感），碎石随移动摆动
+      shell.position.y = 0.62 + Math.sin(phase * 3) * 0.03;
+      cap.position.y = shell.position.y + 0.3;
+      shardL.rotation.x = Math.sin(phase * 4) * 0.25;
+      shardR.rotation.x = -Math.sin(phase * 4) * 0.25;
+      if (pose) applyPostureLayer(pose, { body: shell, head: cap });
+    },
+  };
+}
+
+export function buildCaveBat(): MobModel {
+  const group = new THREE.Group();
+  const fur = lambert(0x4a3f38);
+  const furDark = lambert(0x322a26);
+  const eyeMat = sharedBasic('cave_bat:eye', () => new THREE.MeshBasicMaterial({ color: 0xd8c8a8 }));
+  const wingMat = lambert(0x3a312c);
+  const body = box(0.32, 0.28, 0.4, fur);
+  body.position.y = 0.62;
+  const head = box(0.24, 0.22, 0.2, furDark);
+  head.position.set(0, 0.68, 0.28);
+  const earL = limb(0.06, 0.14, 0.04, furDark);
+  earL.position.set(-0.09, 0.82, 0.28);
+  earL.rotation.z = 0.3;
+  const earR = limb(0.06, 0.14, 0.04, furDark);
+  earR.position.set(0.09, 0.82, 0.28);
+  earR.rotation.z = -0.3;
+  const eyeL = box(0.05, 0.05, 0.02, eyeMat);
+  eyeL.position.set(-0.07, 0.7, 0.38);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.07;
+  const wingL = box(0.5, 0.02, 0.32, wingMat);
+  wingL.position.set(-0.3, 0.66, 0);
+  wingL.rotation.z = 0.35;
+  const wingR = box(0.5, 0.02, 0.32, wingMat);
+  wingR.position.set(0.3, 0.66, 0);
+  wingR.rotation.z = -0.35;
+  group.add(body, head, earL, earR, eyeL, eyeR, wingL, wingR);
+  return {
+    group,
+    animate(phase, _moving, _spin, pose) {
+      const flap = Math.sin(phase * 14) * 0.75;
+      wingL.rotation.z = 0.35 + flap;
+      wingR.rotation.z = -0.35 - flap;
+      if (pose) applyPostureLayer(pose, { body, head, wings: [wingL, wingR] });
+    },
+  };
+}
+
+export function buildKarstBeetle(): MobModel {
+  const group = new THREE.Group();
+  const shell = lambert(0x5a4a3a);
+  const shellDark = lambert(0x3a3028);
+  const legMat = lambert(0x2e251e);
+  const eyeMat = sharedBasic('karst_beetle:eye', () => new THREE.MeshBasicMaterial({ color: 0xffd8a8 }));
+  const body = box(0.56, 0.3, 0.64, shell);
+  body.position.y = 0.42;
+  const ridge = box(0.12, 0.06, 0.56, shellDark);
+  ridge.position.y = 0.59;
+  const head = box(0.34, 0.24, 0.24, shellDark);
+  head.position.set(0, 0.4, 0.42);
+  const hornL = limb(0.05, 0.2, 0.05, shellDark);
+  hornL.position.set(-0.1, 0.52, 0.56);
+  hornL.rotation.x = -0.5;
+  const hornR = limb(0.05, 0.2, 0.05, shellDark);
+  hornR.position.set(0.1, 0.52, 0.56);
+  hornR.rotation.x = -0.5;
+  const eyeL = box(0.05, 0.05, 0.02, eyeMat);
+  eyeL.position.set(-0.12, 0.44, 0.55);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.12;
+  const legs: ReturnType<typeof limb>[] = [];
+  for (const x of [-0.32, 0.32]) {
+    for (const z of [-0.2, 0.04, 0.26]) {
+      const leg = limb(0.06, 0.24, 0.06, legMat);
+      leg.position.set(x, 0.24, z);
+      leg.rotation.z = x < 0 ? 0.6 : -0.6;
+      legs.push(leg);
+    }
+  }
+  group.add(body, ridge, head, hornL, hornR, eyeL, eyeR, ...legs);
+  return {
+    group,
+    animate(phase, moving, _spin, pose) {
+      if (moving) {
+        legs.forEach((leg, i) => {
+          leg.rotation.x = Math.sin(phase * 10 + i) * 0.35;
+        });
+      }
+      if (pose) applyPostureLayer(pose, { body, head });
+    },
+  };
+}
+
 export function buildBee(): MobModel {
   const group = new THREE.Group();
   const fur = lambert(0xe8b830);

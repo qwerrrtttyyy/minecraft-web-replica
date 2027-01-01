@@ -37,8 +37,10 @@ import type { GeneratorVersionId } from '../world/generatorVersion';
 import { clearTransientWrites, eruptionWrites, type GeoWrite, quakeWrites, tsunamiWrites } from '../world/geoHazards';
 import type { GeoPhase } from '../world/geology';
 import { type ItemFrameStore, isItemFramesSave } from '../world/itemFrames';
+import { KARST_FLOW_PERIOD_DAYS, karstFlowAt } from '../world/karstflow';
 import { isPaintingsSave, type PaintingStore } from '../world/paintings';
 import { normalizeWorldDescriptor, type WorldDescriptor } from '../world/planet';
+import { auroraIntensityAt, meteorShowerAt, STARFALL_PERIOD_DAYS } from '../world/starfall';
 import { sunShadowStrength } from '../world/sunShadows';
 import type { WeatherKind } from '../world/weather';
 import type { BaseParts } from './base';
@@ -110,6 +112,10 @@ export class GameSession {
   private saveAcc = 0;
   private debugAcc = 0;
   private journeyAcc = 0;
+  /** 已 toast 过的流星雨周期序号（每场流星雨只提示一次；-1 = 从未提示） */
+  private starfallAnnouncedShower = -1;
+  /** 已 toast 过的溶洞滴水周期序号（每轮只提示一次；-1 = 从未提示） */
+  private karstAnnouncedFlow = -1;
   private wasUnderwater = false;
   private hudStatsAcc = 0;
   /** 太阳阴影高度场的重建节流：累计秒数与上次重建时的玩家位置 */
@@ -2004,6 +2010,32 @@ export class GameSession {
       crack.set(null, 0);
     }
     if (this.mode === 'playing') {
+      // 行星式内容更新：流星雨之夜——窗口首日 toast 一次并广播（含当前极光强度，无限世界恒 0）
+      const shower = meteorShowerAt(this.worldParts.generator.seed, sky.dayCount);
+      const showerId = Math.floor(sky.dayCount / STARFALL_PERIOD_DAYS);
+      if (shower.active && this.starfallAnnouncedShower !== showerId) {
+        this.starfallAnnouncedShower = showerId;
+        const aurora = auroraIntensityAt(
+          world.planet.enabled ? world.planet.latitude(player.pos.z) : null,
+          1 - sky.daylight,
+        );
+        this.base.services.events.emit('sky:starfall', { day: sky.dayCount, intensity: shower.intensity, aurora });
+        hud.toast(shower.intensity >= 0.8 ? '流星雨今夜降临！星空格外明亮' : '流星雨今夜降临');
+        this.markDirty();
+      }
+      // 溶洞更新：溶洞滴水季——窗口首日 toast 一次并广播（地下河水位随强度抬升）
+      const flow = karstFlowAt(this.worldParts.generator.seed, sky.dayCount);
+      const flowId = Math.floor(sky.dayCount / KARST_FLOW_PERIOD_DAYS);
+      if (flow.active && this.karstAnnouncedFlow !== flowId) {
+        this.karstAnnouncedFlow = flowId;
+        this.base.services.events.emit('cave:karstflow', {
+          day: sky.dayCount,
+          intensity: flow.intensity,
+          riverLevel: flow.riverLevel,
+        });
+        hud.toast(flow.intensity >= 0.8 ? '溶洞滴水渐密，地下河水位上涨' : '溶洞滴水季来临，石乳渐长');
+        this.markDirty();
+      }
       if (world.planet.enabled) {
         this.journeyAcc += dt;
         if (this.journeyAcc >= 0.25) {

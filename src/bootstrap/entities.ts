@@ -12,6 +12,7 @@ import {
   alpacaBehavior,
   beeBehavior,
   bisonBehavior,
+  caveBatBehavior,
   chickenBehavior,
   cowBehavior,
   crabBehavior,
@@ -21,6 +22,8 @@ import {
   foxBehavior,
   goldenEagleBehavior,
   horseBehavior,
+  karstBeetleBehavior,
+  meteorWispBehavior,
   parrotBehavior,
   pigBehavior,
   rabbitBehavior,
@@ -31,6 +34,7 @@ import {
   snowLeopardBehavior,
   spiderBehavior,
   squidBehavior,
+  starMothBehavior,
   traderBehavior,
   villagerBehavior,
   vultureBehavior,
@@ -152,6 +156,12 @@ export function buildEntities(
   // 荒芜的大陆：秃鹫盘旋 / 蝎子夜行追击行为树
   aiService.registerType('vulture', vultureBehavior);
   aiService.registerType('scorpion', scorpionBehavior);
+  // 溶洞更新：洞穴蝙蝠夜行游荡 / 溶洞甲虫夜间追击
+  aiService.registerType('cave_bat', caveBatBehavior);
+  aiService.registerType('karst_beetle', karstBeetleBehavior);
+  // 行星式更新：补齐星蛾 / 陨星浮灵行为树注册（此前仅导出未挂到 AIService）
+  aiService.registerType('star_moth', starMothBehavior);
+  aiService.registerType('meteor_wisp', meteorWispBehavior);
   // 动态海洋：海鸥海岸踱步（起飞 / 怕玩家飞离由 Entity.update 同帧接管）
   aiService.registerType('seagull', seagullBehavior);
   // 大陆：雪豹伏击 / 金雕俯冲

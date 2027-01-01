@@ -37,6 +37,7 @@ const toMeshDef = (d: {
   tint?: boolean;
   seasonal?: boolean;
   crossHeight?: number;
+  hanging?: boolean;
   layerLevel?: number;
 }): MeshBlockDef => ({
   id: d.id,
@@ -51,6 +52,7 @@ const toMeshDef = (d: {
   tint: d.tint ?? false,
   seasonal: d.seasonal ?? false,
   crossHeight: d.crossHeight ?? 1,
+  hanging: d.hanging ?? false,
   // P5-13：层级变体几何高度 = layerLevel * heightStep；缺省按基础 1 层处理。
   layerHeight: d.layerLevel ? d.layerLevel * SNOW_LAYER.heightStep : SNOW_LAYER.heightStep,
 });

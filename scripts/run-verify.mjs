@@ -180,7 +180,7 @@ function run() {
   }
 
   if (!dryRun) {
-    // CI 按 8 个分组分别调用，结果文件名必须带分组 / profile：
+    // CI 按 7 个分组分别调用，结果文件名必须带分组 / profile：
     // 全写 verify-results.json 会让后一组覆盖前一组，最后只剩 browser 的 4 条。
     const suffix = group ? `group-${group}` : only ? `only-${only}` : profile === 'all' ? 'all' : `profile-${profile}`;
     const rel = suffix === 'all' ? RESULTS_FILE : RESULTS_FILE.replace(/\.json$/, `-${suffix}.json`);

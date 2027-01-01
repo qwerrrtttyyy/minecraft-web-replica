@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 2,
+  "root": {
+    "type": "selector",
+    "name": "beetle_root",
+    "recheck": true,
+    "children": [
+      {
+        "type": "sequence",
+        "name": "combat",
+        "children": [
+          {
+            "type": "condition",
+            "name": "can_see_player",
+            "nodeType": "DistanceLt",
+            "target": "player",
+            "dist": 14,
+            "horizontal": true
+          },
+          {
+            "type": "parallel",
+            "name": "chase_attack",
+            "children": [
+              {
+                "type": "action",
+                "name": "chase",
+                "nodeType": "ChasePlayer",
+                "speed": 0.95,
+                "stopDist": 0,
+                "speedFar": 0.95,
+                "speedClose": 0.8,
+                "closeDist": 2
+              },
+              {
+                "type": "action",
+                "name": "attack",
+                "nodeType": "AttackPlayer",
+                "damage": 2,
+                "cooldown": 1.4,
+                "attackRange": 1.5
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "action",
+        "name": "wander",
+        "nodeType": "Wander",
+        "speed": 0.95,
+        "idleMin": 2,
+        "idleMax": 4,
+        "walkMin": 2,
+        "walkMax": 4
+      }
+    ]
+  },
+  "goals": {
+    "attack": {
+      "type": "sequence",
+      "name": "combat",
+      "children": [
+        {
+          "type": "condition",
+          "name": "can_see_player",
+          "nodeType": "CanSeeTarget",
+          "target": "player",
+          "maxDist": 14
+        },
+        {
+          "type": "parallel",
+          "name": "chase_attack",
+          "children": [
+            {
+              "type": "action",
+              "name": "chase",
+              "nodeType": "ChasePlayer",
+              "speed": 0.95,
+              "stopDist": 0,
+              "speedFar": 0.95,
+              "speedClose": 0.8,
+              "closeDist": 2
+            },
+            {
+              "type": "action",
+              "name": "attack",
+              "nodeType": "AttackPlayer",
+              "damage": 2,
+              "cooldown": 1.4,
+              "attackRange": 1.5
+            }
+          ]
+        }
+      ]
+    },
+    "wander": {
+      "type": "action",
+      "name": "wander",
+      "nodeType": "Wander",
+      "speed": 0.95,
+      "idleMin": 1.5,
+      "idleMax": 3.5,
+      "walkMin": 2,
+      "walkMax": 4
+    }
+  }
+}

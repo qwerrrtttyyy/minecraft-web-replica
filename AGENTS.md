@@ -58,7 +58,7 @@ CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
   xvfb-run -a -s "-screen 0 1280x760x24" node scripts/run-verify.mjs --group browser
 ```
 
-CI（`.github/workflows/verify.yml`）分 8 个阶段调用同一执行器，与本地 `npm run verify`
+CI（`.github/workflows/verify.yml`）分 7 个阶段调用同一执行器，与本地 `npm run verify`
 等价，要求全部用例 **100% PASS**；`pages.yml` 把 `npm run build:web` 的多文件产物 `dist-web/`
 部署到 GitHub Pages。
 
@@ -144,13 +144,16 @@ mods/                  数据 mod
 | 378~379 | 基础体验还原（附魔台 / 铁砧）                                   |
 | 380     | 基础体验还原（雪面薄层 `snow_layer`）                           |
 | 381~387 | 基础体验还原（薄雪层家族变体 `snow_layer_2..8`，层级编码进 id） |
+| 388~389 | 基础体验还原（潮涌核心 `conduit` / 信标 `beacon`）              |
+| 390~425 | 行星式内容更新（陨星链 / 天象工艺 / 星辉生态与建材 / 观星台）   |
+| 426~457 | 溶洞更新（石灰岩 / 钙华 / 滴石建材、溶洞生态、暗河与溶洞厅）    |
 
-当前内置方块 **351** 种、最大 id **387**，新内置方块**从 388 起**。
-mod 自动分配器 `MOD_BLOCK_ID_START = 388`、容量 **65148**（388~65535），按注册顺序确定性分配。
+当前内置方块 **421** 种、最大 id **457**，新内置方块**从 458 起**。
+mod 自动分配器 `MOD_BLOCK_ID_START = 458`、容量 **65078**（458~65535），按注册顺序确定性分配。
 
 ### 其他
 
-- **群系**：39 个群系（含环礁 `atoll`），定义在 `src/world/terrainTypes.ts` 的 `BiomeId`，
+- **群系**：45 个群系（含环礁 `atoll`、行星式 4 个星象群系与溶洞 2 个喀斯特群系），定义在 `src/world/terrainTypes.ts` 的 `BiomeId`，
   地表与装饰规则收在 `BIOME_PROFILES` 一张表里。
 - **植物**：内置 28 种（id 92~119）、28 种花卉（id 120~147）；插件 22 种
   （id 159~164 / 181~188 / 190~197）。

@@ -97,7 +97,15 @@ export type BiomeId =
   | 'cloud_peaks'
   | 'continental_forest'
   // 岛屿更新：环礁群系（末尾追加，既有 38 项顺序不动）
-  | 'atoll';
+  | 'atoll'
+  // 1.6.12 行星式内容更新：4 个星象群系（末尾追加，既有 39 项顺序不动；存档 / 诊断按字符串记录 biome 名）
+  | 'aurora_tundra'
+  | 'starlit_meadow'
+  | 'meteor_wastes'
+  | 'star_reef'
+  // 1.6.13 溶洞更新：2 个喀斯特群系（末尾追加，既有 43 项顺序不动；存档 / 诊断按字符串记录 biome 名）
+  | 'karst_peak'
+  | 'karst_spring';
 
 /** 地表一列的自然属性（不依赖区块是否已生成） */
 export interface ColumnInfo {
@@ -201,6 +209,14 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
     skerry: 0,
     // 岛屿更新：环礁为低平珊瑚岛，无乔木
     atoll: 0,
+    // 1.6.12 行星式内容更新：极光冻原疏植云杉、星辉草甸疏植白桦，陨星荒原 / 星辉礁无乔木
+    aurora_tundra: 0.06,
+    starlit_meadow: 0.1,
+    meteor_wastes: 0,
+    star_reef: 0,
+    // 1.6.13 溶洞更新：峰林石山疏植橡树、溶洞泉谷疏林
+    karst_peak: 0.05,
+    karst_spring: 0.12,
   },
   oreRichness: 1,
   densityTerrain: false,
@@ -254,6 +270,8 @@ export interface BiomeProfile {
   };
   /** 地下弱光植物权重（荧光苔 / 月光花 / 荧光蕨） */
   cavePlants?: readonly { name: string; weight: number }[];
+  /** 洞穴顶部悬挂植物权重（钟乳石 / 滴藤）：在空气格上方有实心支撑的洞顶放置 */
+  ceilingPlants?: readonly { name: string; weight: number }[];
   /** 地下弱光植物每列命中概率（0 关闭） */
   caveChance?: number;
   /** 地表生成南瓜的概率（0 关闭） */
@@ -279,7 +297,13 @@ export interface BiomeProfile {
 }
 
 /** 深邃之海：4 个海洋细分群系。浅滩黏土等「海洋级共享规则」用这张小表判断 */
-export const MARINE_BIOMES: readonly BiomeId[] = ['deep_ocean', 'coral_reef', 'kelp_forest', 'frozen_ocean'];
+export const MARINE_BIOMES: readonly BiomeId[] = [
+  'deep_ocean',
+  'coral_reef',
+  'kelp_forest',
+  'frozen_ocean',
+  'star_reef',
+];
 
 /**
  * 薄雪覆盖群系（P4-G）：属于寒冷气候、地表会被薄雪层覆盖的群系。
@@ -1146,6 +1170,147 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
     },
     shallowPatch: { chance: 0.15, name: 'shell_sand' },
   },
+  // ---- 行星式内容更新（1.6.12，4 个星象群系，末尾追加；改写谓词见 base 级联尾部）----
+  // 极光冻原：积雪冻原的高纬变体——永冻土地表 + 极光晶簇荧光 + 极光冰斑
+  aurora_tundra: {
+    surface: 'permafrost',
+    filler: 'permafrost',
+    plants: [
+      { name: 'aurora_moss', weight: 0.03 },
+      { name: 'frost_lichen', weight: 0.022 },
+      { name: 'polar_fern', weight: 0.014 },
+      { name: 'aurora_crystal', weight: 0.006 },
+      { name: 'ice_shards', weight: 0.004 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [{ species: 'spruce', weight: 1 }],
+    shallowPatch: { chance: 0.08, name: 'aurora_ice' },
+  },
+  // 星辉草甸：平原温和带的荧光花海——草地 + 月华石浅斑 + 星辉晶簇夜光
+  starlit_meadow: {
+    surface: 'grass',
+    filler: 'dirt',
+    plants: [
+      { name: 'glow_grass', weight: 0.05 },
+      { name: 'starwort', weight: 0.02 },
+      { name: 'moon_daisy', weight: 0.02 },
+      { name: 'starberry_bush', weight: 0.012 },
+      { name: 'star_crystal', weight: 0.004 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0.04,
+    trees: [{ species: 'birch', weight: 1 }],
+    shallowPatch: { chance: 0.07, name: 'moonlit_stone' },
+  },
+  // 陨星荒原：平原旱地的陨击遗迹——陨渣地表 + 陨星岩层 + 矿石 / 玻璃散落
+  meteor_wastes: {
+    surface: 'meteor_slag',
+    filler: 'meteorite_rock',
+    plants: [
+      { name: 'meteorite_rock', weight: 0.006 },
+      { name: 'meteorite_iron_ore', weight: 0.0035 },
+      { name: 'crater_glass', weight: 0.003 },
+      { name: 'star_crystal', weight: 0.002 },
+      { name: 'dead_bush', weight: 0.003 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    strata: ['meteor_slag', 'meteorite_rock', 'meteor_slag', 'stone'],
+  },
+  // 星辉礁：暖浅海珊瑚礁的荧光变体——星辉珊瑚 + 海葵 + 星珠浅斑
+  star_reef: {
+    surface: 'sand',
+    filler: 'sand',
+    plants: [],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    waterPlants: [
+      { name: 'star_coral_fan', weight: 0.8 },
+      { name: 'glow_anemone', weight: 0.5 },
+      { name: 'seagrass', weight: 0.4 },
+    ],
+    waterPlantChance: 0.3,
+    coralPatch: {
+      chance: 0.4,
+      blocks: ['star_coral', 'tube_coral', 'brain_coral', 'bubble_coral'],
+    },
+    shallowPatch: { chance: 0.12, name: 'star_pearl_block' },
+  },
+  // ---- 溶洞更新（1.6.13，2 个喀斯特群系，末尾追加；改写谓词见 base 级联尾部）----
+  // 峰林石山：石灰岩峰丛 + 钙华层理 + 溶洞晶簇 / 石笋，地下洞穴荧光植物丰富
+  karst_peak: {
+    surface: 'limestone',
+    filler: 'limestone',
+    plants: [
+      { name: 'cave_fern', weight: 0.03 },
+      { name: 'cave_mushroom', weight: 0.014 },
+      { name: 'stalagmite', weight: 0.012 },
+      { name: 'karst_crystal', weight: 0.004 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [{ species: 'oak', weight: 1 }],
+    strata: ['limestone', 'limestone', 'travertine', 'limestone', 'dripstone_block', 'stone'],
+    cavePlants: [
+      { name: 'cave_moss', weight: 0.28 },
+      { name: 'cave_fern', weight: 0.24 },
+      { name: 'cave_mushroom', weight: 0.17 },
+      { name: 'karst_crystal', weight: 0.12 },
+      { name: 'stalagmite', weight: 0.1 },
+      { name: 'cave_crystal_block', weight: 0.05 },
+      { name: 'cave_moss_block', weight: 0.06 },
+      { name: 'moonflower', weight: 0.05 },
+      { name: 'glow_moss', weight: 0.05 },
+      { name: 'glow_fern', weight: 0.04 },
+    ],
+    ceilingPlants: [
+      { name: 'stalactite', weight: 0.55 },
+      { name: 'drip_vine', weight: 0.45 },
+    ],
+    caveChance: 0.32,
+    shallowPatch: { chance: 0.1, name: 'travertine' },
+  },
+  // 溶洞泉谷：草地覆盖的溶蚀谷地，石灰岩 / 钙华层理，地下溶洞生态最密
+  karst_spring: {
+    surface: 'grass',
+    filler: 'limestone',
+    plants: [
+      { name: 'cave_fern', weight: 0.04 },
+      { name: 'cave_mushroom', weight: 0.02 },
+      { name: 'stalagmite', weight: 0.01 },
+      { name: 'karst_crystal', weight: 0.005 },
+    ],
+    clayChance: 0,
+    cactusChance: 0,
+    caneChance: 0,
+    trees: [{ species: 'oak', weight: 1 }],
+    strata: ['limestone', 'limestone', 'river_stone', 'travertine', 'limestone', 'dripstone_block', 'stone'],
+    cavePlants: [
+      { name: 'cave_moss', weight: 0.26 },
+      { name: 'cave_fern', weight: 0.22 },
+      { name: 'cave_mushroom', weight: 0.19 },
+      { name: 'karst_crystal', weight: 0.14 },
+      { name: 'stalagmite', weight: 0.12 },
+      { name: 'cave_crystal_block', weight: 0.05 },
+      { name: 'cave_moss_block', weight: 0.07 },
+      { name: 'blind_reed', weight: 0.05 },
+      { name: 'moonflower', weight: 0.05 },
+      { name: 'glow_moss', weight: 0.05 },
+      { name: 'glow_fern', weight: 0.04 },
+    ],
+    ceilingPlants: [
+      { name: 'stalactite', weight: 0.5 },
+      { name: 'drip_vine', weight: 0.5 },
+    ],
+    caveChance: 0.4,
+    shallowPatch: { chance: 0.08, name: 'travertine' },
+  },
 };
 
 export interface ColumnBase {
@@ -1190,6 +1355,8 @@ export interface ResolvedProfile {
   flowerBedTotal: number;
   cavePlants: { id: number; weight: number }[];
   cavePlantTotal: number;
+  ceilingPlants: { id: number; weight: number }[];
+  ceilingPlantTotal: number;
   caveChance: number;
   pumpkinChance: number;
   strataIds: number[];

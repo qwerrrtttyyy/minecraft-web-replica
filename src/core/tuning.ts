@@ -325,6 +325,10 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   melon_slice: { food: 2, saturation: 1.2 },
   // PR-5：土豆烤熟后接近主食档
   baked_potato: { food: 5, saturation: 3.6 },
+  // 1.6.12 行星式内容更新：星莓——星辉草甸浆果，甜度对齐甜浆果
+  starberry: { food: 2, saturation: 1.2 },
+  // 1.6.13 溶洞更新：发光菇——溶洞洞穴菇，清淡菌香
+  glowcap: { food: 2, saturation: 1.2 },
 };
 
 /**
@@ -391,6 +395,19 @@ export const NEW_ITEMS: Record<string, { food?: number }> = {
   fur: {},
   horn: {},
   eagle_talon: {},
+  // ---- 1.6.12 行星式内容更新：星铁材料链与星礁掉落物（星莓可食，其余作材料）----
+  raw_star_iron: {},
+  star_ingot: {},
+  star_dust: {},
+  aurora_shard: {},
+  starberry: { food: FOOD_VALUES.starberry.food },
+  star_pearl: {},
+  // ---- 1.6.13 溶洞更新：方解石碎片 / 溶洞珍珠 / 发光菇 / 蝙蝠翼 / 甲虫壳 ----
+  calcite_shard: {},
+  cave_pearl: {},
+  glowcap: { food: FOOD_VALUES.glowcap.food },
+  bat_wing: {},
+  beetle_shell: {},
 };
 
 /**
@@ -510,6 +527,50 @@ export const BEES = {
   pollinateTime: 1.6,
   /** 寻花半径（格） */
   forageRadius: 9,
+} as const;
+
+/** 星蛾数值（1.6.12 行星式内容更新）：夜行飞行生物，星象群系夜里绕晶簇飞舞 */
+export const STAR_MOTH = {
+  /** 同屏星蛾上限 */
+  cap: 3,
+  width: 0.4,
+  height: 0.35,
+  speed: 1.5,
+  health: 3,
+} as const;
+
+/** 陨星浮灵数值（1.6.12 行星式内容更新）：陨星荒原夜间的敌对浮游残响 */
+export const METEOR_WISP = {
+  /** 同屏浮灵上限 */
+  cap: 3,
+  width: 0.6,
+  height: 0.55,
+  speed: 1.15,
+  health: 8,
+  damage: 3,
+  attackRange: 1.7,
+} as const;
+
+/** 洞穴蝙蝠数值（1.6.13 溶洞更新）：夜行飞行生物，喀斯特群系夜里出现 */
+export const CAVE_BAT = {
+  /** 同屏洞穴蝙蝠上限 */
+  cap: 3,
+  width: 0.45,
+  height: 0.35,
+  speed: 1.8,
+  health: 3,
+} as const;
+
+/** 溶洞甲虫数值（1.6.13 溶洞更新）：喀斯特群系夜间敌对，硬壳慢行 */
+export const KARST_BEETLE = {
+  /** 同屏甲虫上限 */
+  cap: 3,
+  width: 0.6,
+  height: 0.4,
+  speed: 0.95,
+  health: 7,
+  damage: 2,
+  attackRange: 1.5,
 } as const;
 
 /** 蟹数值（热带风光）：沙滩被动生物，低矮小体；只在热带群系地表少量刷新 */
