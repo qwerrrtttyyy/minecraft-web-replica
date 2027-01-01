@@ -6133,6 +6133,66 @@ export class TextureAtlas {
         for (let x = 6; x < 10; x++) p.set(x, y, wood);
       }
     });
+    // P7-2 潮涌核心：深海底 + 青色宝珠 + 四辐条（方块六面同图）
+    this.painters.set('conduit', (p, rng) => {
+      const base = 0x1c4f5e;
+      const rim = 0x12323d;
+      const spoke = 0x2f8f9e;
+      const pearl = 0x8ff0dd;
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          p.set(x, y, jitter(edge ? rim : base, rng, 5));
+        }
+      }
+      // 四向辐条
+      for (let i = 2; i <= 13; i++) {
+        p.set(i, 7, spoke);
+        p.set(i, 8, spoke);
+        p.set(7, i, spoke);
+        p.set(8, i, spoke);
+      }
+      // 中心宝珠（半径 3 圆盘 + 高光）
+      for (let y = 4; y <= 11; y++) {
+        for (let x = 4; x <= 11; x++) {
+          const dx = x - 7.5;
+          const dy = y - 7.5;
+          if (dx * dx + dy * dy > 9.5) continue;
+          const hi = dx * dx + dy * dy < 2.5;
+          p.set(x, y, jitter(hi ? 0xd8fff2 : pearl, rng, 5));
+        }
+      }
+    });
+    // P8-A 信标：玻璃罩壳 + 中央能量柱（深蓝底、青白光芯），六面同图
+    this.painters.set('beacon', (p, rng) => {
+      const shell = 0x245f7a;
+      const shellDark = 0x16394d;
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          p.set(x, y, jitter(edge ? shellDark : shell, rng, 6));
+        }
+      }
+      // 四向骨架（与潮涌核心同风格的辐条语言）
+      const rib = 0x3b8fb0;
+      for (let i = 2; i <= 13; i++) {
+        p.set(i, 7, rib);
+        p.set(i, 8, rib);
+        p.set(7, i, rib);
+        p.set(8, i, rib);
+      }
+      // 中心光芯（半径 4 圆盘 + 高亮内核）
+      for (let y = 3; y <= 12; y++) {
+        for (let x = 3; x <= 12; x++) {
+          const dx = x - 7.5;
+          const dy = y - 7.5;
+          const d2 = dx * dx + dy * dy;
+          if (d2 > 16) continue;
+          const core = d2 <= 4;
+          p.set(x, y, jitter(core ? 0xeafcff : 0x9fe8ff, rng, 6));
+        }
+      }
+    });
     // ---- 基础体验还原工程 第二轮（1.6.10-alpha.2）：箱子 2 张 + 钓鱼竿 1 张，末位追加 ----
     this.painters.set('chest_top', (p, rng) => {
       // 木板底纹 + 深色包边 + 金属角钉

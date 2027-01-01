@@ -17,7 +17,7 @@ import { equipmentDef } from './equipment';
  */
 
 export const BASE_ATTACK = 3;
-const MIN_MINE_TIME = 0.06;
+export const MIN_MINE_TIME = 0.06;
 
 export function baseMiningTime(hardness: number): number {
   return Math.max(MIN_MINE_TIME, hardness * 1.1);
