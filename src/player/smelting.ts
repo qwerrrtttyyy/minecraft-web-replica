@@ -47,6 +47,10 @@ export const SMELT_RECIPES: Record<string, string> = {
   bison_meat: 'cooked_bison_meat',
   // 原版体验还原工程 PR-5：土豆烤熟（营火「直接烤」共用同一张表）
   potato: 'baked_potato',
+  // 1.6.12 行星式内容更新：粗星铁炼成星铁锭；星砂熔成星璃；陨渣烧出陨击玻璃
+  raw_star_iron: 'star_ingot',
+  starry_sand: 'star_glass',
+  meteor_slag: 'crater_glass',
 };
 
 /** 燃料表：燃料可烧炼的物品件数（原版比例） */

@@ -202,6 +202,13 @@ export const ITEMS: Record<string, ItemDefinition> = {
   item_frame: { name: 'item_frame', label: '展示框', tile: 'item_frame' },
   /** P6 盔甲架：放在实心块顶面，可右手持物 / 空手转向；生存模式取下必掉回物品 */
   armor_stand: { name: 'armor_stand', label: '盔甲架', tile: 'armor_stand' },
+  // ---- 1.6.12 行星式内容更新：星铁材料链与星礁掉落物（星铁工具由 EQUIP_ITEMS 自动并入）----
+  raw_star_iron: { name: 'raw_star_iron', label: '粗星铁', tile: 'raw_star_iron' },
+  star_ingot: { name: 'star_ingot', label: '星铁锭', tile: 'star_ingot' },
+  star_dust: { name: 'star_dust', label: '星尘', tile: 'star_dust' },
+  aurora_shard: { name: 'aurora_shard', label: '极光碎片', tile: 'aurora_shard' },
+  starberry: foodDef('starberry', { label: '星莓', tile: 'starberry' }),
+  star_pearl: { name: 'star_pearl', label: '星珠', tile: 'star_pearl' },
   ...EQUIP_ITEMS,
 };
 
