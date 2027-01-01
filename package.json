@@ -164,7 +164,17 @@
     "test:fishing": "vitest run test/fishing.test.ts",
     "termux:env": "scripts/termux-env.sh doctor",
     "termux:setup": "scripts/termux-env.sh setup",
-    "termux:launch": "scripts/termux-launch.sh"
+    "termux:check": "scripts/termux-env.sh check",
+    "termux:info": "scripts/termux-env.sh info",
+    "termux:clean": "scripts/termux-env.sh clean",
+    "termux:reset": "scripts/termux-env.sh reset",
+    "termux:launch": "scripts/termux-launch.sh",
+    "termux:serve": "scripts/termux-launch.sh --serve",
+    "termux:daemon": "scripts/termux-launch.sh --daemon",
+    "termux:stop": "scripts/termux-launch.sh --stop",
+    "termux:status": "scripts/termux-launch.sh --status",
+    "termux:restart": "scripts/termux-launch.sh --restart",
+    "termux:wake": "scripts/termux-launch.sh --daemon --wake-lock --port 8080"
   },
   "dependencies": {
     "qr-creator": "^1.0.0",
