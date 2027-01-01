@@ -2,6 +2,7 @@ import type { TextureAtlas } from '../gfx/atlas';
 import { CHEST_SLOTS, type ChestSlot } from '../player/chest';
 import { itemDef } from '../player/survival';
 import type { BlockRegistry } from '../world/blocks';
+import { toggleLayer } from './transitions';
 
 /**
  * 箱子储物界面：上半 27 格箱内槽位，下半背包材料列表。
@@ -30,6 +31,8 @@ export interface ChestHost {
 
 export class ChestPanel {
   readonly root: HTMLElement;
+  /** 逻辑开合状态：与 DOM 显隐解耦（退场动画期间元素仍在屏幕上，但业务上已经关了） */
+  private openFlag = false;
   private gridEl!: HTMLElement;
   private bagEl!: HTMLElement;
   private titleEl!: HTMLElement;
@@ -67,18 +70,20 @@ export class ChestPanel {
   }
 
   get isOpen() {
-    return this.root.style.display !== 'none';
+    return this.openFlag;
   }
 
   show(title = '箱子') {
     this.titleEl.textContent = title;
-    this.root.style.display = '';
+    this.openFlag = true;
+    toggleLayer(this.root, true);
     this.bagSignature = '';
     this.refresh();
   }
 
   hide() {
-    this.root.style.display = 'none';
+    this.openFlag = false;
+    toggleLayer(this.root, false);
   }
 
   refresh() {

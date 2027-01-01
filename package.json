@@ -64,6 +64,7 @@
     "test:experiments3d": "vitest run test/3d-experiments.test.ts",
     "test:farmers-delight": "vitest run test/farmers-delight.test.ts",
     "test:feel": "vitest run test/feel.test.ts",
+    "test:ux-flow": "vitest run test/ux-flow.test.ts",
     "test:gen-hash": "vitest run test/gen-hash.test.ts",
     "test:generator-version": "vitest run test/generator-version.test.ts test/save-migration.test.ts",
     "test:geology": "vitest run test/geology.test.ts",
