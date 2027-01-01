@@ -1,5 +1,5 @@
 /**
- * 测试清单（唯一权威）—— `npm run verify`（--profile all）与 CI 的 7 个阶段都读这份清单。
+ * 测试清单（唯一权威）—— `npm run verify`（--profile all）与 CI 的 8 个阶段都读这份清单。
  *
  * 新增 / 删除 / 重排测试只改这里：
  * - package.json 的 `verify` / `verify:node` 只是统一执行器调用（CI 与本地同链）；
@@ -18,7 +18,10 @@ export const GROUPS = [
   { id: 'engine', label: '网格 / 地形 / 服务', browser: false },
   { id: 'content', label: '内容 / 摄影 / 3D 实验', browser: false },
   { id: 'gameplay', label: '玩法系统', browser: false },
-  { id: 'browser', label: '浏览器实景（需 Xvfb）', browser: true },
+  // 浏览器实景拆成两段并行 job：smoke 单套约 5.5 分钟，其余 7 套合计约 3 分钟；
+  // 拆开后 CI 墙钟从「verify + 整组 browser」串行约 9.5 分钟降到约 6.5 分钟。
+  { id: 'browser', label: '浏览器实景 · 核心冒烟（需 Xvfb）', browser: true },
+  { id: 'browser-ui', label: '浏览器实景 · 界面 / 视觉（需 Xvfb）', browser: true },
 ];
 
 /** @type {{ id: string, group: string, cmd: string, label: string }[]} */
@@ -389,27 +392,27 @@ export const SUITES = [
     label: '基础体验还原 第二轮：钓鱼竿物品与配方 / 战利品表 / 状态机 / 经验常量',
   },
 
-  // ---- 7. 浏览器实景（整组必须在同一个 xvfb-run 会话内）----
+  // ---- 7/8. 浏览器实景（每个分组各自在一个 xvfb-run 会话内执行；smoke 单独成组以便 CI 并行）----
   { id: 'smoke', group: 'browser', cmd: 'npm run test:smoke', label: '桌面 + 移动端冒烟 125 项' },
-  { id: 'options', group: 'browser', cmd: 'npm run test:options', label: '设置页持久化 67 项' },
-  { id: 'options-closure', group: 'browser', cmd: 'npm run test:options-closure', label: '设置项持久化闭环' },
-  { id: 'mobile', group: 'browser', cmd: 'npm run test:mobile', label: '移动端组合回归' },
-  { id: 'visual', group: 'browser', cmd: 'npm run test:visual', label: '像素级视觉回归' },
+  { id: 'options', group: 'browser-ui', cmd: 'npm run test:options', label: '设置页持久化 67 项' },
+  { id: 'options-closure', group: 'browser-ui', cmd: 'npm run test:options-closure', label: '设置项持久化闭环' },
+  { id: 'mobile', group: 'browser-ui', cmd: 'npm run test:mobile', label: '移动端组合回归' },
+  { id: 'visual', group: 'browser-ui', cmd: 'npm run test:visual', label: '像素级视觉回归' },
   {
     id: 'glass-adjacency',
-    group: 'browser',
+    group: 'browser-ui',
     cmd: 'npm run test:glass-adjacency',
     label: '玻璃邻接 / aAdj 运行时冒烟',
   },
   {
     id: 'grass-overlay',
-    group: 'browser',
+    group: 'browser-ui',
     cmd: 'npm run test:grass-overlay',
     label: '草侧 overlay / aAdj 族 1 运行时冒烟',
   },
   {
     id: 'decor-entities',
-    group: 'browser',
+    group: 'browser-ui',
     cmd: 'npm run test:decor-entities',
     label: '装饰实体（画 / 展示框 / 盔甲架）运行时冒烟',
   },
@@ -417,9 +420,9 @@ export const SUITES = [
 
 /** profile = 分组子集；`--group` 可覆盖。 */
 export const PROFILES = {
-  all: ['gate', 'build', 'kernel', 'engine', 'content', 'gameplay', 'browser'],
+  all: ['gate', 'build', 'kernel', 'engine', 'content', 'gameplay', 'browser', 'browser-ui'],
   node: ['gate', 'build', 'kernel', 'engine', 'content', 'gameplay'],
-  browser: ['gate', 'build', 'browser'],
+  browser: ['gate', 'build', 'browser', 'browser-ui'],
   logic: ['build', 'kernel', 'engine', 'content', 'gameplay'],
 };
 

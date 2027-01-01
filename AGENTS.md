@@ -43,7 +43,7 @@ npm run check:rules      # Agent 规则集门禁（ID / 级别 / 清单 / 索引
 
 **命令清单不要在文档里复制第二份**：`scripts/test-suites.mjs` 是唯一权威清单，
 `npm run verify:list` 打印它，`npm run verify:check` 校验它与 package.json、CI 工作流一致，
-`npm run check:ci` 校验 CI 的 7 个阶段与清单分组一一对应。
+`npm run check:ci` 校验 CI 的 8 个阶段与清单分组一一对应。
 
 单组运行：`node scripts/run-verify.mjs --group <分组>` 或 `--only <用例>`，
 `--dry-run` 只打印命令，`--keep-going` 失败后继续跑完并汇总。
@@ -55,7 +55,7 @@ CHROME_PATH=/usr/bin/chromium MC_HEADLESS=0 MC_GL=desktop \
   xvfb-run -a -s "-screen 0 1280x760x24" node scripts/run-verify.mjs --group browser
 ```
 
-CI（`.github/workflows/verify.yml`）分 7 个阶段调用同一执行器，与本地 `npm run verify`
+CI（`.github/workflows/verify.yml`）分 8 个阶段调用同一执行器，与本地 `npm run verify`
 等价，要求全部用例 **100% PASS**；`pages.yml` 把 `npm run build:web` 的多文件产物 `dist-web/`
 部署到 GitHub Pages。
 
