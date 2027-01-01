@@ -14,7 +14,7 @@ import { ItemFrameRenderer } from '../gfx/itemFrameRenderer';
 import { LeafParticles } from '../gfx/leafParticles';
 import { PaintingIcons } from '../gfx/paintingIcons';
 import { PaintingRenderer } from '../gfx/paintingRenderer';
-import { FluidFlowSystem } from '../world/fluidFlow';
+import type { FluidFlowSystem } from '../world/fluidFlow';
 import type { BaseParts } from './base';
 import { buildCoreSystems, type CoreSystemParts } from './coreSystems';
 import type { BootstrapCtx } from './ctx';
@@ -154,7 +154,6 @@ export function buildSystems(
 
   return {
     ...core,
-    fluids,
     flowerParticles,
     leafParticles,
     paintingRenderer,

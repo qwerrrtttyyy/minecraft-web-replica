@@ -121,7 +121,7 @@ describe('铁桶三件套：物品、配方与图集', () => {
     const atlas = new TextureAtlas();
     const names = atlas.tileNames();
     const n = names.length;
-    expect(n).toBe(515);
+    expect(n).toBe(517);
     expect(names.slice(n - 3)).toEqual(['bucket', 'water_bucket', 'milk_bucket']);
     expect(names.indexOf('shield')).toBeLessThan(n - 3);
     for (const name of ['bucket', 'water_bucket', 'milk_bucket']) {

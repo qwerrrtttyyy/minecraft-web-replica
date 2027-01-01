@@ -115,8 +115,8 @@
   - 奶桶满饥饿也可饮用：`SurvivalState.drinkMilk()` 回复生命 2（`MILK_HEAL`），暖度低于 60 时暖身 +12（`MILK_WARMTH_GAIN`）
     且封顶 60（`MILK_WARMTH_CAP`，原本高于 60 不会降温），发 `survival:eat` 事件；喝完铁桶回到原手持槽位。创造/死亡态不结算。
 - **分级水流模拟（`src/world/fluidFlow.ts` 的 `FluidFlowSystem`）**：
-  - 水源保持原 `water` id（`fluidLevel` 缺省 0）；流水为末位追加的 `water_flow_1..7`（方块 id `388..394`，`fluidLevel = 1..7`，`hidden: true`）。
-    `MOD_BLOCK_ID_START` 顺延到 `395`；内置方块 + 薄雪变体共 358 种、最大 id 394。
+  - 水源保持原 `water` id（`fluidLevel` 缺省 0）；流水为末位追加的 `water_flow_1..7`（方块 id `390..396`，`fluidLevel = 1..7`，`hidden: true`）。
+    `MOD_BLOCK_ID_START` 顺延到 `397`；内置方块 + 薄雪变体共 360 种、最大 id 396。
   - 分级液面（`waterSurfaceY`）：水源顶面仍 0.88 逐位不变，流水 L 顶面为 `0.88 × (8-L)/8`；相邻两格液面有落差时补一条阶梯竖面。
     流水为非普通立方体，greedy=true 时也走逐面路径不合并。
   - 模拟规则（每 0.2s 一拍，单拍预算 160 格，主队列上限 16384，单帧最多 4 拍）：拉式目标态——非水源格按「上方液体下落成 L1 /
