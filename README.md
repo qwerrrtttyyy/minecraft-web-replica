@@ -49,7 +49,7 @@
 | 联机       | 多访客房间，宿主权威同步编辑、位置、实体与玩家状态                                                                                               | [多人联机](docs/features/multiplayer.md)                       |
 | 扩展       | CraftAPI 门面 + 插件 / 事件服务 + WASM 载体                                                                                                      | [扩展 API](docs/features/extension-api.md)                     |
 | 移动端     | 帧预算调度、触控适配、真机基准                                                                                                                   | [实验性内容与移动端](docs/features/experimental-and-mobile.md) |
-
+| 无头服务端 | Node CLI 跑完整模拟（同一份逻辑内核），固定步长驱动，JSON Lines 状态输出；前端可自由选择                                                         | [架构文档](docs/ARCHITECTURE.md)                               |
 > 完整的特性清单见 [docs/features/](docs/features/)；版本沿革见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 快速开始
@@ -61,6 +61,11 @@ npm install
 npm run dev      # 开发服务器
 npm run build    # 类型检查 + 构建为单文件 dist/index.html（可直接双击打开）
 npm run lint     # Biome 代码质量门禁（构建 / CI 前置）
+
+# Headless CLI 服务端：无渲染依赖地跑完整游戏模拟
+npm run build:server
+npm run server -- --seed 42 --ticks 900 --out state.jsonl        # 本地批处理：JSON Lines 全量快照
+npm run server -- --serve --port 8080 --tick-rate 30            # 服务模式：WebSocket 状态流，任意前端可连
 ```
 
 构建产物是**自包含的单文件 HTML**（three.js 已内联），无网络、无外部资源即可运行。

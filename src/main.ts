@@ -7,6 +7,7 @@
 import './ui/styles.css';
 import './ui/vanilla-ui.css';
 import './ui/ui-polish.css';
+import './ui/ux-flow.css';
 import { boot } from './bootstrap/boot';
 
 void boot();

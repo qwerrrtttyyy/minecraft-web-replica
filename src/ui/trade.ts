@@ -5,6 +5,7 @@ import type { MaterialId } from '../player/crafting';
 import type { BlockRegistry } from '../world/blocks';
 import type { CraftingHost } from './crafting';
 import { materialIcon, materialLabel } from './materialView';
+import { toggleLayer } from './transitions';
 
 /**
  * 交易面板（1.6.3-alpha.1「村民与流浪商人」）。
@@ -87,6 +88,8 @@ export function tradeGroupOf(offer: { give: { mat: string }; get: { mat: string 
 
 export class TradePanel {
   readonly root: HTMLElement;
+  /** 逻辑开合状态：与 DOM 显隐解耦（退场动画期间元素仍在屏幕上，但业务上已经关了） */
+  private openFlag = false;
   private titleEl!: HTMLElement;
   private badgeEl!: HTMLImageElement;
   private listEl!: HTMLElement;
@@ -142,7 +145,7 @@ export class TradePanel {
   }
 
   get isOpen() {
-    return this.root.style.display !== 'none';
+    return this.openFlag;
   }
 
   /** 当前交易对象的实体 id（关闭事件载荷用） */
@@ -169,14 +172,16 @@ export class TradePanel {
     } else {
       this.badgeEl.style.display = 'none';
     }
-    this.root.style.display = '';
+    this.openFlag = true;
+    toggleLayer(this.root, true);
     this.refresh();
   }
 
   hide() {
     this.offers = [];
     this.hint = '';
-    this.root.style.display = 'none';
+    this.openFlag = false;
+    toggleLayer(this.root, false);
   }
 
   /** 点击 ✕：面板不自行 hide，交给宿主决定（要发事件 + 恢复游戏） */

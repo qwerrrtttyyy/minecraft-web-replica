@@ -33,18 +33,18 @@ jobs:
       # 每段只调用统一执行器，命令链只在清单里维护一份，不在这里复制；
       # npm run check:ci 校验阶段与分组一一对应（缺阶段 / 错位 / 绕过执行器都会 FAIL）。
       # 阶段 1（gate）经清单执行 check:rules / check:docs / check:version / check:tasks 等静态门禁。
-      - name: 阶段 1/7 · 静态门禁（gate）
+      - name: 阶段 1/8 · 静态门禁（gate）
         run: node scripts/run-verify.mjs --group gate
-      - name: 阶段 2/7 · 构建与快照（build）
+      - name: 阶段 2/8 · 构建与快照（build）
         run: node scripts/run-verify.mjs --group build
-      - name: 阶段 3/7 · WASM / 插件 / 性能（kernel）
+      - name: 阶段 3/8 · WASM / 插件 / 性能（kernel）
         run: node scripts/run-verify.mjs --group kernel
       # engine 组含 test:vitest：--coverage 把该套件换成 test:coverage，产出 coverage/lcov.info。
-      - name: 阶段 4/7 · 网格 / 地形 / 服务（engine）+ 覆盖率
+      - name: 阶段 4/8 · 网格 / 地形 / 服务（engine）+ 覆盖率
         run: node scripts/run-verify.mjs --group engine --coverage
-      - name: 阶段 5/7 · 内容 / 摄影 / 3D 实验（content）
+      - name: 阶段 5/8 · 内容 / 摄影 / 3D 实验（content）
         run: node scripts/run-verify.mjs --group content
-      - name: 阶段 6/7 · 玩法系统（gameplay）
+      - name: 阶段 6/8 · 玩法系统（gameplay）
         run: node scripts/run-verify.mjs --group gameplay
       - name: 上传阶段验证结果
         if: always()
@@ -63,7 +63,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # 阶段 7：浏览器实景与上面并行，单独准备 Xvfb / Mesa / Chrome。
+  # 阶段 7/8：浏览器实景核心冒烟与上面并行，单独准备 Xvfb / Mesa / Chrome。
+  # 浏览器实景拆成两个并行 job（browser 只跑 smoke，browser-ui 跑其余 7 套），
+  # 把 CI 墙钟从「整组串行」约 9.5 分钟压到约 6.5 分钟；两个 job 各自准备环境并前置构建。
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -79,13 +81,38 @@ jobs:
       - name: 前置构建（build，供浏览器实景使用）
         run: node scripts/run-verify.mjs --group build
       # 浏览器测试在 Xvfb 下以 headful + Mesa llvmpipe 运行，要求 100% PASS（不加盲重试掩盖真缺陷）。
-      - name: 阶段 7/7 · 浏览器实景（browser，Xvfb + Mesa llvmpipe）
+      - name: 阶段 7/8 · 浏览器实景 · 核心冒烟（browser，Xvfb + Mesa llvmpipe）
         run: xvfb-run -a -s "-screen 0 1280x760x24" node scripts/run-verify.mjs --group browser
-      - name: 上传实景截图与结果
+      - name: 上传实景截图与结果（核心冒烟）
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-artifacts
+          name: test-artifacts-browser
+          path: test/artifacts
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # 阶段 8/8：浏览器实景界面 / 视觉组，与 browser 并行。
+  browser-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: 准备 Node 22 与锁定依赖
+        uses: ./.github/actions/setup-node-deps
+      - name: 准备浏览器环境（Xvfb / Mesa / Chrome）
+        uses: ./.github/actions/prepare-browser-env
+      # 浏览器实景依赖阶段 2 构建出的 dist/index.html：独立 job 里先跑 build 组做前置
+      # （不带阶段号，避免与 verify job 的阶段 2 重复计数）。
+      - name: 前置构建（build，供浏览器实景使用）
+        run: node scripts/run-verify.mjs --group build
+      - name: 阶段 8/8 · 浏览器实景 · 界面 / 视觉（browser-ui，Xvfb + Mesa llvmpipe）
+        run: xvfb-run -a -s "-screen 0 1280x760x24" node scripts/run-verify.mjs --group browser-ui
+      - name: 上传实景截图与结果（界面 / 视觉）
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-artifacts-browser-ui
           path: test/artifacts
           if-no-files-found: ignore
           retention-days: 14

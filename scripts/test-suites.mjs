@@ -1,5 +1,5 @@
 /**
- * 测试清单（唯一权威）—— `npm run verify`（--profile all）与 CI 的 7 个阶段都读这份清单。
+ * 测试清单（唯一权威）—— `npm run verify`（--profile all）与 CI 的 8 个阶段都读这份清单。
  *
  * 新增 / 删除 / 重排测试只改这里：
  * - package.json 的 `verify` / `verify:node` 只是统一执行器调用（CI 与本地同链）；
@@ -18,7 +18,10 @@ export const GROUPS = [
   { id: 'engine', label: '网格 / 地形 / 服务', browser: false },
   { id: 'content', label: '内容 / 摄影 / 3D 实验', browser: false },
   { id: 'gameplay', label: '玩法系统', browser: false },
-  { id: 'browser', label: '浏览器实景（需 Xvfb）', browser: true },
+  // 浏览器实景拆成两段并行 job：smoke 单套约 5.5 分钟，其余 7 套合计约 3 分钟；
+  // 拆开后 CI 墙钟从「verify + 整组 browser」串行约 9.5 分钟降到约 6.5 分钟。
+  { id: 'browser', label: '浏览器实景 · 核心冒烟（需 Xvfb）', browser: true },
+  { id: 'browser-ui', label: '浏览器实景 · 界面 / 视觉（需 Xvfb）', browser: true },
 ];
 
 /** @type {{ id: string, group: string, cmd: string, label: string }[]} */
@@ -119,6 +122,24 @@ export const SUITES = [
   },
   { id: 'section', group: 'engine', cmd: 'npm run test:section', label: '16³ section 调度' },
   { id: 'services', group: 'engine', cmd: 'npm run test:services', label: '容器 / 事件 / 插件 / 存档校验' },
+  {
+    id: 'server-headless',
+    group: 'engine',
+    cmd: 'npm run test:server',
+    label: 'Headless CLI 内核（确定性 / 模拟推进 / 输入通道 / 爆炸结算）',
+  },
+  {
+    id: 'server-session',
+    group: 'engine',
+    cmd: 'npm run test:server:session',
+    label: 'CLI 服务端会话（命令帧编解码 + WebSocket 端到端：快照 / 状态 / 输入驱动）',
+  },
+  {
+    id: 'server-plugins',
+    group: 'engine',
+    cmd: 'npm run test:server:plugins',
+    label: 'Headless 插件宿主（能力端口 / 分级启用 / 权限不放宽 / 生命周期）',
+  },
   { id: 'diagnostics', group: 'engine', cmd: 'npm run test:diagnostics', label: '运行时诊断注入回归' },
   { id: 'weather', group: 'engine', cmd: 'npm run test:weather', label: '天候 / 季节 / 冻伤' },
   // test:atmosphere 登记在 content 组（与 sun-shadows 同组），同一套件只保留一条。
@@ -223,6 +244,24 @@ export const SUITES = [
 
   // ---- 6. 玩法系统 ----
   { id: 'feel', group: 'gameplay', cmd: 'npm run test:feel', label: '跳跃缓冲 / 挖掘裂痕' },
+  {
+    id: 'planet-update',
+    group: 'gameplay',
+    cmd: 'npm run test:planet-update',
+    label: '行星式内容更新：方块段 / 星象群系 / 星铁闭环 / 生物 / 星辉遗迹 / 天象调度',
+  },
+  {
+    id: 'karst-update',
+    group: 'gameplay',
+    cmd: 'npm run test:karst-update',
+    label: '溶洞更新：方块段 / 喀斯特群系 / 溶洞生态与工艺 / 洞穴生物 / 溶洞厅 / 溶洞水文',
+  },
+  {
+    id: 'ux-flow',
+    group: 'gameplay',
+    cmd: 'npm run test:ux-flow',
+    label: 'UX 流程与动效：转场契约 / 屏幕流转 / 流程信息',
+  },
   { id: 'botany', group: 'gameplay', cmd: 'npm run test:botany', label: '植物随机刻 34 组' },
   { id: 'plant-energy', group: 'gameplay', cmd: 'npm run test:plant-energy', label: '植物内在能量 55 组' },
   { id: 'crossbreed', group: 'gameplay', cmd: 'npm run test:crossbreed', label: '杂交品系 18 项' },
@@ -284,18 +323,6 @@ export const SUITES = [
     group: 'gameplay',
     cmd: 'npm run test:desert-perf',
     label: '沙漠与绿洲每拍成本守卫（蔓延 + 热应激 + 沙暴，开 / 关对照 min-of-5）',
-  },
-  {
-    id: 'planet-update',
-    group: 'gameplay',
-    cmd: 'npm run test:planet-update',
-    label: '行星式内容更新：方块段 / 星象群系 / 星铁闭环 / 生物 / 星辉遗迹 / 天象调度',
-  },
-  {
-    id: 'karst-update',
-    group: 'gameplay',
-    cmd: 'npm run test:karst-update',
-    label: '溶洞更新：方块段 / 喀斯特群系 / 溶洞生态与工艺 / 洞穴生物 / 溶洞厅 / 溶洞水文',
   },
   {
     id: 'geology',
@@ -401,27 +428,27 @@ export const SUITES = [
     label: '基础体验还原 第二轮：钓鱼竿物品与配方 / 战利品表 / 状态机 / 经验常量',
   },
 
-  // ---- 7. 浏览器实景（整组必须在同一个 xvfb-run 会话内）----
+  // ---- 7/8. 浏览器实景（每个分组各自在一个 xvfb-run 会话内执行；smoke 单独成组以便 CI 并行）----
   { id: 'smoke', group: 'browser', cmd: 'npm run test:smoke', label: '桌面 + 移动端冒烟 125 项' },
-  { id: 'options', group: 'browser', cmd: 'npm run test:options', label: '设置页持久化 67 项' },
-  { id: 'options-closure', group: 'browser', cmd: 'npm run test:options-closure', label: '设置项持久化闭环' },
-  { id: 'mobile', group: 'browser', cmd: 'npm run test:mobile', label: '移动端组合回归' },
-  { id: 'visual', group: 'browser', cmd: 'npm run test:visual', label: '像素级视觉回归' },
+  { id: 'options', group: 'browser-ui', cmd: 'npm run test:options', label: '设置页持久化 67 项' },
+  { id: 'options-closure', group: 'browser-ui', cmd: 'npm run test:options-closure', label: '设置项持久化闭环' },
+  { id: 'mobile', group: 'browser-ui', cmd: 'npm run test:mobile', label: '移动端组合回归' },
+  { id: 'visual', group: 'browser-ui', cmd: 'npm run test:visual', label: '像素级视觉回归' },
   {
     id: 'glass-adjacency',
-    group: 'browser',
+    group: 'browser-ui',
     cmd: 'npm run test:glass-adjacency',
     label: '玻璃邻接 / aAdj 运行时冒烟',
   },
   {
     id: 'grass-overlay',
-    group: 'browser',
+    group: 'browser-ui',
     cmd: 'npm run test:grass-overlay',
     label: '草侧 overlay / aAdj 族 1 运行时冒烟',
   },
   {
     id: 'decor-entities',
-    group: 'browser',
+    group: 'browser-ui',
     cmd: 'npm run test:decor-entities',
     label: '装饰实体（画 / 展示框 / 盔甲架）运行时冒烟',
   },
@@ -429,9 +456,9 @@ export const SUITES = [
 
 /** profile = 分组子集；`--group` 可覆盖。 */
 export const PROFILES = {
-  all: ['gate', 'build', 'kernel', 'engine', 'content', 'gameplay', 'browser'],
+  all: ['gate', 'build', 'kernel', 'engine', 'content', 'gameplay', 'browser', 'browser-ui'],
   node: ['gate', 'build', 'kernel', 'engine', 'content', 'gameplay'],
-  browser: ['gate', 'build', 'browser'],
+  browser: ['gate', 'build', 'browser', 'browser-ui'],
   logic: ['build', 'kernel', 'engine', 'content', 'gameplay'],
 };
 
