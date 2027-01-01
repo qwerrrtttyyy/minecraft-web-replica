@@ -38,17 +38,17 @@
 
 ## 当前能力速览
 
-| 能力       | 现状                                                                                                                    | 详见                                                           |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| 世界与地形 | 39 个群系（含环礁与动态海洋岛屿），默认 / 超平坦两种世界类型，经典高度场 / 3D 密度场两种生成方式，五阶段生成管线        | [地形与群系](docs/features/terrain-and-biomes.md)              |
-| 方块与美术 | 内置方块 343 种、最大 id 379，全部程序化像素纹理                                                                        | [方块与美术](docs/features/blocks-and-art.md)                  |
-| 生存与合成 | 生命 / 饥饿 / 呼吸 / 挖掘 / 掉落 / 背包 / 经验与等级 / 附魔台与铁砧 / 盾牌与格挡 / 箱子储物 / 钓鱼 + 3×3 合成与熔炉烧炼 | [生存与合成](docs/features/survival-and-crafting.md)           |
-| 光照       | 天空光 / 方块光双通道，烘焙进顶点色，昼夜与火把不增加 draw call                                                         | [光照与天空](docs/features/lighting-and-sky.md)                |
-| 生态       | 内置 28 种植物（id 92~119）、28 种花卉（id 120~147）；插件 22 种植物、16 条规则                                         | [生态扩展点](docs/features/ecosystem-and-content.md)           |
-| 实体 AI    | 感知 v2 / 记忆 / A* 寻路 / 目标效用 / 战斗五层 + 四档难度                                                               | [扩展 API](docs/features/extension-api.md)                     |
-| 联机       | 多访客房间，宿主权威同步编辑、位置、实体与玩家状态                                                                      | [多人联机](docs/features/multiplayer.md)                       |
-| 扩展       | CraftAPI 门面 + 插件 / 事件服务 + WASM 载体                                                                             | [扩展 API](docs/features/extension-api.md)                     |
-| 移动端     | 帧预算调度、触控适配、真机基准                                                                                          | [实验性内容与移动端](docs/features/experimental-and-mobile.md) |
+| 能力       | 现状                                                                                                                             | 详见                                                           |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 世界与地形 | 43 个群系（含环礁、动态海洋岛屿与行星式星象群系），默认 / 超平坦两种世界类型，经典高度场 / 3D 密度场两种生成方式，五阶段生成管线 | [地形与群系](docs/features/terrain-and-biomes.md)              |
+| 方块与美术 | 内置方块 387 种、最大 id 423，全部程序化像素纹理                                                                                 | [方块与美术](docs/features/blocks-and-art.md)                  |
+| 生存与合成 | 生命 / 饥饿 / 呼吸 / 挖掘 / 掉落 / 背包 / 经验与等级 / 附魔台与铁砧 / 盾牌与格挡 / 箱子储物 / 钓鱼 + 3×3 合成与熔炉烧炼          | [生存与合成](docs/features/survival-and-crafting.md)           |
+| 光照       | 天空光 / 方块光双通道，烘焙进顶点色，昼夜与火把不增加 draw call                                                                  | [光照与天空](docs/features/lighting-and-sky.md)                |
+| 生态       | 内置 28 种植物（id 92~119）、28 种花卉（id 120~147）；插件 22 种植物、16 条规则                                                  | [生态扩展点](docs/features/ecosystem-and-content.md)           |
+| 实体 AI    | 感知 v2 / 记忆 / A* 寻路 / 目标效用 / 战斗五层 + 四档难度                                                                        | [扩展 API](docs/features/extension-api.md)                     |
+| 联机       | 多访客房间，宿主权威同步编辑、位置、实体与玩家状态                                                                               | [多人联机](docs/features/multiplayer.md)                       |
+| 扩展       | CraftAPI 门面 + 插件 / 事件服务 + WASM 载体                                                                                      | [扩展 API](docs/features/extension-api.md)                     |
+| 移动端     | 帧预算调度、触控适配、真机基准                                                                                                   | [实验性内容与移动端](docs/features/experimental-and-mobile.md) |
 
 > 完整的特性清单见 [docs/features/](docs/features/)；版本沿革见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -109,14 +109,14 @@ npm run verify:node   # 跳过浏览器实景（无 GPU 环境用这个）
 npm run verify:list   # 打印当前清单（唯一权威顺序）
 ```
 
-| 命令                          | 内容                                                                                                                                                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `npm run check:version`       | package.json / version.ts / README 三处版本一致 + 源码禁硬编码版本字面量                                                                                                                                     |
-| `npm run check:docs`          | 文档一致性：数量、id 段、测试登记、活文档索引完备、入口文档体量预算                                                                                                                                          |
-| `npm run check:rules`         | Agent 规则集门禁：规则 ID、级别、清单与索引一致性                                                                                                                                                            |
-| `npm run typecheck` / `build` | TypeScript strict + 单文件 `dist/index.html`                                                                                                                                                                 |
-| `npm run lint` / `check`      | Biome 静态门禁（lint + format + import 排序）                                                                                                                                                                |
-| `npm run verify`              | 100+ 测试组全量（`test:terrain-system` / `test:ocean` / `test:wasteland` / `test:desert` / `test:desert-perf` / `test:farmers-delight` / `test:painting` / `test:profession` / `test:wind` / `test:bee` 等） |
+| 命令                          | 内容                                                                                                                                                                                                                                |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check:version`       | package.json / version.ts / README 三处版本一致 + 源码禁硬编码版本字面量                                                                                                                                                            |
+| `npm run check:docs`          | 文档一致性：数量、id 段、测试登记、活文档索引完备、入口文档体量预算                                                                                                                                                                 |
+| `npm run check:rules`         | Agent 规则集门禁：规则 ID、级别、清单与索引一致性                                                                                                                                                                                   |
+| `npm run typecheck` / `build` | TypeScript strict + 单文件 `dist/index.html`                                                                                                                                                                                        |
+| `npm run lint` / `check`      | Biome 静态门禁（lint + format + import 排序）                                                                                                                                                                                       |
+| `npm run verify`              | 100+ 测试组全量（`test:terrain-system` / `test:ocean` / `test:wasteland` / `test:desert` / `test:desert-perf` / `test:farmers-delight` / `test:painting` / `test:profession` / `test:wind` / `test:bee` / `test:planet-update` 等） |
 
 玩法与内容专项回归（均在 `npm run verify` 链中，详情见 [docs/TESTING.md](docs/TESTING.md)）：
 `test:wind` / `test:bee` / `test:ocean` / `test:tide` / `test:current` / `test:islands` /

@@ -1,10 +1,10 @@
 # 特性 · 方块与美术
 
-> 方块 id 只追加（内置 343 种、最大 id 379），纹理全部代码逐像素绘制，不含任何原版资源。
+> 方块 id 只追加（内置 387 种、最大 id 423），纹理全部代码逐像素绘制，不含任何原版资源。
 
 ## 方块与美术
 
-在原有 26 种基础方块之后追加的建材 / 光源 / 植物一批（id 27 起，全部末位追加，旧存档 `edits` 差分保持有效；当前内置方块共 **343** 种，最大 id 379）：
+在原有 26 种基础方块之后追加的建材 / 光源 / 植物一批（id 27 起，全部末位追加，旧存档 `edits` 差分保持有效；当前内置方块共 **387** 种，最大 id 423）：
 
 | 类别 | 方块                                                                                                                                      |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -121,6 +121,18 @@ tile（内置 509→510）。
 | 融化     | 温度 >0.15 且天空光 ≥9 才可能融化；直射 ×1.6 / 阴影 ×0.55；火 / 营火 / 灶台 / 灯笼 / 蜡烛半径 1 内必化 |
 | 更新预算 | 每 0.5s 一拍、扫聚焦点半径 2 chunk 内已生成区块（远端暂不融，性能取舍）                                |
 | 踩踏反馈 | 脚步 / 落地触发 cloth 雪声 + 确定性雪雾 + 短时脚印贴花（8s 淡出，纯表现不进存档）                      |
+
+### 行星式内容更新（id 388~423）
+
+庆祝行星世界本身的一批内容（1.6.12）：陨星链 8（`meteor_slag` / `meteorite_rock` / `meteorite_iron_ore` /
+`meteorite_bricks` / `chiseled_meteorite` / `star_iron_block` / `crater_glass` / `meteorite_pillar`）、
+天象工艺 5（`starry_sand` / `star_glass` / `star_lamp` / `aurora_lantern` / `astronomy_table`）、
+极光冻原 7（`permafrost` / `aurora_ice` / `aurora_moss` / `frost_lichen` / `aurora_crystal` / `polar_fern` /
+`ice_shards`）、星辉草甸 8（`glow_grass` / `starwort` / `moon_daisy` / `starberry_bush` / `star_crystal` /
+`moonlit_stone` / `polished_moonlit` / `moonlit_bricks`）、星辉礁 4（`star_coral` / `star_coral_fan` /
+`glow_anemone` / `star_pearl_block`）与通用星辉建材 4（`aurora_tile` / `starstone_bricks` /
+`chiseled_starstone` / `slag_pile`）。配套星铁工具档（当前最高档）与流星雨 / 极光天象调度，
+详见 CHANGELOG 的「行星式内容更新」条目。
 
 ### 植物杂交与品系
 
