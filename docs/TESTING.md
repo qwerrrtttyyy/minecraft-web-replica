@@ -1,10 +1,10 @@
 # 测试体系（持续更新）
 
-`scripts/test-suites.mjs` 是**分组运行与自检清单**：`npm run verify` / CI 的 7 阶段仍以 package.json 的完整聚合链为准，清单提供分组入口和一致性自检。
+`scripts/test-suites.mjs` 是**分组运行与自检清单**：`npm run verify` / CI 的 8 阶段仍以 package.json 的完整聚合链为准，清单提供分组入口和一致性自检。
 不要在 `package.json`、workflow 或文档里再复制第二份命令链——`node scripts/run-verify.mjs --check`
 会校验清单引用的 script / 文件存在、所有 `test:*` 入口都有归属、没有孤儿测试脚本。
 
-workflow 的 7 个阶段与清单必须一致：`npm run check:ci`（= `test:ci-suites`，verify 链 gate 阶段）
+workflow 的 8 个阶段与清单必须一致：`npm run check:ci`（= `test:ci-suites`，verify 链 gate 阶段）
 解析 `.github/workflows/verify.yml` 里所有 `npm run <script>` 调用（注释行不计），与
 `scripts/test-suites.mjs` 登记的套件做集合比对，缺一即 FAIL 并指出「该出现在哪个阶段」。
 它自带自检（喂一份删掉整个阶段的假 yml，必须报出缺失套件），所以守卫本身不会静默失效。
@@ -14,9 +14,9 @@ workflow 阶段 6 的 15 个套件而本地全绿，这类洞只由该守卫兜�
 ## 常用命令
 
 ```bash
-npm run verify          # 全量：gate → build → kernel → engine → content → gameplay → browser
+npm run verify          # 全量：gate → build → kernel → engine → content → gameplay → browser → browser-ui
 npm run verify:node     # 不含浏览器实景（本地 / 无 GPU 环境）
-npm run verify:browser  # gate + build + browser
+npm run verify:browser  # gate + build + browser + browser-ui
 npm run verify:logic    # 跳过静态门禁，只跑纯逻辑链
 npm run verify:list     # 打印当前清单（唯一权威顺序，--json 可机读）
 npm run verify:check    # 清单一致性自检
