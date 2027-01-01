@@ -161,7 +161,10 @@
     "test:experience": "vitest run test/experience.test.ts",
     "test:enchanting": "vitest run test/enchanting.test.ts",
     "test:chest": "vitest run test/chest.test.ts",
-    "test:fishing": "vitest run test/fishing.test.ts"
+    "test:fishing": "vitest run test/fishing.test.ts",
+    "termux:env": "scripts/termux-env.sh doctor",
+    "termux:setup": "scripts/termux-env.sh setup",
+    "termux:launch": "scripts/termux-launch.sh"
   },
   "dependencies": {
     "qr-creator": "^1.0.0",
