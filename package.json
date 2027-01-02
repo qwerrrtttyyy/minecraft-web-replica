@@ -132,6 +132,7 @@
     "test:server": "vitest run test/server-headless.test.ts",
     "test:server:plugins": "vitest run test/server-plugins.test.ts",
     "test:server:session": "vitest run test/server-session.test.ts",
+    "test:server:session:v10": "vitest run test/server-session-v10.test.ts",
     "test:services": "vitest run test/services.test.ts",
     "test:smelting": "vitest run test/smelting.test.ts",
     "test:smoke": "node test/survival-smoke.mjs",

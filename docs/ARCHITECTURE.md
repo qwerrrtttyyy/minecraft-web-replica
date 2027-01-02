@@ -966,8 +966,15 @@ randomSelector(Wander, EatGrass)]`。要点：
   `services/replay/protocol.ts` v10 信封（与浏览器联机同版本），并扩展类型表：`COMMAND`(28) 上行输入注入 / `FULL_SNAPSHOT`(29) join 单播 /
   `STATE`(30) 节流广播；下行增量复用 `EDIT`(3)、`ENTITY_SPAWN_BATCH`(25)、`ENTITY_DESPAWN_BATCH`(26)、
   `ENTITY_MOVE`(14)、`MEMBERS`(8)。实体表每 5s 全量校正一次，兜住丢帧漂移。
+- **v10 对等能力（与浏览器联机宿主同一口径）**：服务端同样处理 `HELLO`(1) 报名（昵称 + 稳定 `clientId`，
+  校验世界身份）、`CHAT`(31) 房间聊天（权威改写身份 / 限流 / 禁言 / 聊天史回放）、`RESUME`(32) 与
+  `RESUME_OK`(33) 会话续传（断线保留座位并沿用座位 id、按 `have` 补发缺口）、`PROGRESS`(6) 水位自愈；
+  成员表带 `connected` / `muted`。判定口径抽到共享模块：`services/replay/worldIdentity.ts`（世界身份）、
+  `services/replay/limits.ts`（v10 共享限额）——服务端只依赖这两个轻量模块，不把整棵浏览器会话图拖进 Node 侧。
+  座位宽限期与聊天限流走**虚拟时钟**（按 `flush` 累计的 dt，不读墙钟），断线重连与限流行为因此可离线复现。
 - 端到端回归：`test/server-session.test.ts`（裸 WebSocket 客户端：join 拿快照 → STATE 持续 → COMMAND 驱动玩家
-  → ping 回执）；另有一次性 CLI 探针验证 `--serve` 真实进程闭环。
+  → ping 回执）与 `test/server-session-v10.test.ts`（8 项：HELLO 报名 / 聊天权威改写 / 限流 / 禁言 /
+  续传沿用座位 / 座位过期 / 水位自愈 / 世界身份拒绝）；另有一次性 CLI 探针验证 `--serve` 真实进程闭环。
 - 尚未做：官方 Web 前端 adapter（P1 剩余）、存档读档、插件宿主 headless 兼容（P2）。
 
 ## 9. 后续路线（带验收标准）

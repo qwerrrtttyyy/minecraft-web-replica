@@ -15,9 +15,13 @@
 4. **成员禁言**：房主 `mutePeer` 禁言 / 解除；成员表带 `muted`，被禁言访客聊天输入禁用、直发帧被宿主丢弃。
 5. **面板**：聊天区（输入 / 发送 / 历史）、「重新连接」按钮、重连中 / 已禁言标记与状态栏计数。
 6. **热路径优化**：失联判定逐帧只记递增帧号（泵采样折算 `lastHeard`），面板聊天渲染只比较末条签名。
+7. **Headless CLI 服务端对齐 v10**（第二阶段）：服务端同样处理 `HELLO` / `CHAT` / `RESUME` / `PROGRESS`，
+   成员表带 `connected` / `muted`；共享口径抽到 `services/replay/worldIdentity.ts` 与
+   `services/replay/limits.ts`；座位宽限期与聊天限流走虚拟时钟（不读墙钟，便于离线复现）。
 
 ## 验收
 
 - `npm run test:multiplayer-upgrade`（19 项）与既有联机回归全绿；
+- `npm run test:server:session:v10`（8 项，服务端 v10 专项）全绿；
 - `npm run typecheck` / `npm run check` / `npm run check:docs` / `npm run check:tasks` 通过；
 - 协议旧帧仍被丢弃并计数（两端须同版本）。

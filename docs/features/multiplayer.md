@@ -36,6 +36,12 @@
 - **v10 连接治理**：`MEMBERS` 成员项新增可选 `connected`（旧格式缺省按在线处理），面板把重连中成员
   标成「（重连中）」；链路泵统一处理传输断开、心跳超时、座位过期与成员表清理；房主移出成员立即除名。
   失联判定在热路径只记递增帧号、泵采样时才折算 `lastHeard`，避免逐帧读取时钟。
+- **v10 服务端对等能力（headless CLI）**：`src/server/net/serverSession.ts` 与浏览器联机宿主
+  对齐同一套 v10 语义——`HELLO` 报名（昵称 + 稳定 `clientId`，并校验世界身份，不符者定向拒绝）、
+  `CHAT` 房间聊天（服务端按成员表权威改写身份、150ms 限流丢弃计数、禁言丢弃、聊天史回放）、
+  `RESUME` / `RESUME_OK` 会话续传（断线保留座位 30s、沿用座位 id、按水位补发缺口、过期后按新成员接入）、
+  `PROGRESS` 水位自愈（落后即补发缺口）。座位宽限期与聊天限流走**虚拟时钟**（按 `flush` 累计的 dt），
+  不读墙钟，因此断线重连与限流行为可离线复现。
 - 联机能力已开放成第三方插件可用：UI / 逐帧系统经 `TOKENS.UiCapabilities`，传输工厂注册 /
   自定义消息类型经 `TOKENS.NetCapabilities`（权限 `ui:panel` / `loop:frame` / `net:transport` /
   `net:message`），详见 [docs/ARCHITECTURE.md](../ARCHITECTURE.md) 的扩展点总览。

@@ -21,7 +21,6 @@
  */
 import { type BlockId, type EditSource, parseBlockKey, WORLD_HEIGHT } from '../../core/types';
 import { MAX_BLOCK_ID } from '../../world/blocks';
-import { isPlanetSize, type WorldDescriptor } from '../../world/planet';
 import { EditLog, type NetEdit } from './editLog';
 import {
   decodeEntityDespawn,
@@ -31,6 +30,7 @@ import {
   decodeEntitySpawnBatch,
   type EntityNetEvent,
 } from './entitySync';
+import { DEFAULT_CHAT_HISTORY_LIMIT, DEFAULT_CHAT_MIN_INTERVAL_MS, DEFAULT_RESUME_GRACE_MS, HOST_NAME } from './limits';
 import type { OutboundClass } from './outboundBudget';
 import { decodePositionsMessage, encodePositionsMessage, type NetPosition } from './position';
 import {
@@ -86,50 +86,20 @@ import {
   type WorldIdentity,
 } from './protocol';
 import type { NetTransport } from './transport';
+import {
+  identityOf,
+  identityText,
+  parseRemoteIdentity,
+  sameWorldIdentity,
+  type WorldIdentitySource,
+} from './worldIdentity';
 
 /** 握手所需的最小世界身份面；宿主可只提供这一部分。 */
-export interface SessionWorldIdentity {
-  generator?: { readonly seed?: number } | undefined;
-  planet?: { readonly descriptor: WorldDescriptor } | undefined;
-}
+export type SessionWorldIdentity = WorldIdentitySource;
 
 /** 会话需要的世界写入面（`World` 天然满足）；generator / planet 仅用于握手身份。 */
 export interface SessionWorld extends SessionWorldIdentity {
   applyRemoteEdit(k: string, id: BlockId, opts?: { persist?: boolean }): boolean;
-}
-
-/** 从世界运行时提取身份；缺少 seed 的旧测试存根不发送，缺少 planet 时按 infinite 处理。 */
-function identityOf(world: SessionWorldIdentity | undefined): WorldIdentity | undefined {
-  const seed = world?.generator?.seed;
-  if (typeof seed !== 'number' || !Number.isFinite(seed)) return undefined;
-  const descriptor = world?.planet?.descriptor ?? { type: 'infinite' as const };
-  if (descriptor.type === 'infinite') return { seed, type: 'infinite' };
-  if (descriptor.type === 'planet' && isPlanetSize(descriptor.size)) {
-    return { seed, type: 'planet', size: descriptor.size };
-  }
-  return undefined;
-}
-
-/** 远端字段存在时严格解析；undefined 表示旧对端未提供，null 表示字段损坏。 */
-function parseRemoteIdentity(value: unknown): WorldIdentity | undefined | null {
-  if (value === undefined) return undefined;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const w = value as Record<string, unknown>;
-  if (typeof w.seed !== 'number' || !Number.isFinite(w.seed)) return null;
-  if (w.type === 'infinite') return { seed: w.seed, type: 'infinite' };
-  if (w.type === 'planet' && typeof w.size === 'number' && isPlanetSize(w.size)) {
-    return { seed: w.seed, type: 'planet', size: w.size };
-  }
-  return null;
-}
-
-function sameWorldIdentity(a: WorldIdentity, b: WorldIdentity): boolean {
-  return a.seed === b.seed && a.type === b.type && (a.type === 'infinite' || a.size === b.size);
-}
-
-function identityText(w: WorldIdentity | undefined | null): string {
-  if (!w) return '未知';
-  return w.type === 'planet' ? `planet:${w.size}@${w.seed}` : `infinite@${w.seed}`;
 }
 
 const GUEST_NAME = 'guest';
@@ -145,16 +115,16 @@ const COMPACT_CELL_LIMIT = 200_000;
 const RESYNC_RETRY_HEARTBEATS = 2;
 /** 房间默认人数上限（含宿主不计入在线名单，仅计访客） */
 export const DEFAULT_ROOM_CAPACITY = 8;
-/** v10：断线保留座位的默认宽限期（毫秒）；期内重连按原座位续传 */
-export const DEFAULT_RESUME_GRACE_MS = 30_000;
 /** v10：宿主判定对端失联的超时（毫秒）；正常 1s 一次 PING 应答 */
 export const DEFAULT_PEER_TIMEOUT_MS = 15_000;
-/** v10：单个访客聊天的默认最小间隔（毫秒），用于防刷屏 */
-export const DEFAULT_CHAT_MIN_INTERVAL_MS = 150;
-/** 宿主自己的聊天发送者名称（可被 hostName 覆盖） */
-export const HOST_NAME = '宿主';
-/** v10：宿主保留的聊天史条数（加入 / 续传时回放给新成员） */
-export const DEFAULT_CHAT_HISTORY_LIMIT = 50;
+// v10 共享限额集中在 limits.ts（浏览器宿主与 headless CLI 服务端同一口径）；
+// 这里保留再导出，既有引用方不必改 import 路径。
+export {
+  DEFAULT_CHAT_HISTORY_LIMIT,
+  DEFAULT_CHAT_MIN_INTERVAL_MS,
+  DEFAULT_RESUME_GRACE_MS,
+  HOST_NAME,
+} from './limits';
 
 /**
  * 慢 peer 阈值（PR-4）：编辑水位落后宿主超过这个值就认定它消费不过来，

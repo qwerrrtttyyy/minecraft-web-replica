@@ -141,6 +141,12 @@ export const SUITES = [
     label: 'CLI 服务端会话（命令帧编解码 + WebSocket 端到端：快照 / 状态 / 输入驱动）',
   },
   {
+    id: 'server-session-v10',
+    group: 'engine',
+    cmd: 'npm run test:server:session:v10',
+    label: 'CLI 服务端会话 v10（房间聊天 / 会话续传 / 成员在线态）',
+  },
+  {
     id: 'server-plugins',
     group: 'engine',
     cmd: 'npm run test:server:plugins',

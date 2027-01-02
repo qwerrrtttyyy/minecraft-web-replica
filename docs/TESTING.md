@@ -255,6 +255,13 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   带宽对照为确定性合成基准（`test/multiplayer-experiment.test.ts`：1 宿主 + N 访客
   回环星型，四档 arm），数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §14；真实帧率 /
   内存与扫码识别仍需真机复测。
+- **test:server:session:v10**（`npm run test:server:session:v10`，已挂入 `engine` 组）：CLI 服务端会话 v10
+  专项回归。裸 WebSocket 客户端直连 CLI 服务端，覆盖 `HELLO` 报名（昵称 + 稳定 `clientId` 生效、
+  成员表带 `connected`）、`CHAT` 权威改写身份（客户端自报 `id`/`name` 作废）、聊天限流丢弃计数、
+  禁言丢弃与 `muted` 标记、`RESUME` 宽限期内沿用旧座位 id 并按水位补发缺口、座位过期后按新成员接入
+  （`resumed=false`）、`PROGRESS` 水位落后补发缺口、世界身份不符的连接被定向拒绝。
+  座位宽限期与聊天限流走服务端**虚拟时钟**（按 `flush` 累计的 dt），因此断线重连与限流行为
+  可离线复现，不引入墙钟断言。
 - **test:mesher-hotspot**（`npm run test:mesher-hotspot`，已挂入 `verify`）：生产路径输出护栏。
   脚本用 seed 2026 的 24 区块（`SnapshotMeshSource` + Greedy 默认配置）打包四通道几何，
   硬断言是**逐通道顶点总数**（`opaque 134812 / emissive 0 / transparent 552 / water 7832`）——
