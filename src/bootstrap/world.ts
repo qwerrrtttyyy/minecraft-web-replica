@@ -25,9 +25,11 @@ import type { LaunchState } from './launch';
  * 但软件光栅器在 1280×760 上会被拖慢到影响帧预算。auto 档据此自动关闭，
  * `?rt=on` 仍可强制开启（对照 / 截图）。
  */
-function isSoftwareRenderer(renderer: { getContext(): WebGLRenderingContext | WebGL2RenderingContext }): boolean {
+function isSoftwareRenderer(renderer: unknown): boolean {
   try {
-    const gl = renderer.getContext();
+    // WebGPU 实验轨道没有 WebGL 上下文：按「未知 / 软件」保守处理，太阳阴影默认关闭
+    const gl = (renderer as { getContext?: () => WebGLRenderingContext | WebGL2RenderingContext }).getContext?.();
+    if (!gl) return true;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
     return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);

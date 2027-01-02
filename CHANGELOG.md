@@ -182,6 +182,297 @@
   每轮有独立性格系数），地下河相对水位随强度在 0.35~1 之间抬升；窗口首日 HUD toast 并广播
   `cave:karstflow` 事件（载荷含当日强度与水位）。
 
+### WebGPU 实验轨道（基于现行 main 重做）
+
+- 现行 main 已移除 PostFX / QualityGovernor 体系并换过区块材质注入点，旧实验分支补丁不再适用。
+  本轮按新基线重建编译期双轨（`__WEBGPU_BUILD__` define + `three/webgpu` / `tsl-compute` 别名）、
+  后端决策接缝、Engine 结构接口与异步 init 门闩；默认构建逐位不变，auto 恒 WebGL、
+  仅显式 `?renderer=webgpu` 启用、总闸关闭回退。
+- 阶段 3 的 compute 内核与 storage 直连渲染材质按新基线重落：只读镜像与可写节点共用
+  `StorageBufferAttribute`，`createSkyColumnRenderMaterial()` 在片元阶段直读 storage。
+  真机同场 A/B：CPU 真源与两路径像素 `mismatches=0`、非零点 27120/27120 全对应，
+  含读回约 8~10 ms vs 直连约 4~5 ms（约 1.6~2.1×，精确数值见 `bench/compute-render-report.json`）。
+  边界：单区块实验面板、不接主渲染链、不替换生成 Worker、不承诺帧率收益；
+  现行 main 的 GLSL / ShaderMaterial 在 WebGPU 下有已知的 NodeMaterial 兼容提示，
+  `test:visual:webgpu` 单独计数并从页面错误断言排除，不冒充主场景视觉等价。
+  `test:visual:webgpu:atmos` 用 `?atmos=legacy` 做天穹对照（main 已移除后处理体系）。
+- 清单同步：`test:tsl-compute` / `test:tsl-compute-render`（gate）、`test:webgpu` /
+  `test:renderer-factory`（kernel）、`build:webgpu`（build）登记进 SUITES；
+  6 个真机入口登记为 MANUAL，5 个真机脚本登记为 TOOLS。CI 8 阶段结构不改。
+  新增规格 / 计划 / 基准文档并登记索引。
+
+### WebGPU 轨道：灰度开关 / 能力探测 / 一键回滚（L3 结构准备，1/4）
+
+- `options.ts` 新增 `webgpuRollout: off | canary | full`（默认 off，`pick` 校验），
+  经 `boot → buildBase → selectRenderer` 逐级透传；档位只在启动期读取。
+- `renderBackend.ts` 新增 `canAutoPromote` / `resolveWithRollout` 与
+  `WEBGPU_L2_COMPLETE` 闸门（`rendererFactory` 恒 false、由分级门禁把守）：
+  只有 L2 全达成 + 实验总闸开 + canary/full + auto 档 + 能力齐备才可能升格。
+  **auto 恒 WebGL 红线不动**，L3 第 1 项仍 PEND。
+- 新增 `probeWebGPUCapability` 异步适配器探测（`requestAdapter()`），返回 null /
+  抛异常 / 非安全上下文一律倒向 WebGL。
+- 持久化一键回滚：`WEBGPU_ROLLBACK_KEY` + `set/isActive/clear`；决策层见标记即
+  强制 `forced-webgl` 且不安装 TSL 注册处，下次加载走完整默认 GLSL 主链。
+  Engine 新增 `rollbackRenderer()`（设备丢失重建失败自动触发 / 运行期显式调用）、
+  `deviceLostRollbacks` 诊断计数；`base` 接 `onRendererRollback` 与
+  `?resetRollback=1` 运维清除通道。不做「换 WebGL 后端却留着节点材质」的假恢复。
+- `test/renderer-factory.test.ts` 新增 6 组数值化用例；`check:rollout` 14 项契约
+  登记 gate；`test:rollback` 真机确认回滚态强制 WebGL 出画面；reset 后 WebGPU
+  路径容器下 device lost，归档为 `partial` / `ok=false`，不冒充通过。
+- 默认产物增约 1.2 kB 纯决策逻辑（灰度档位 / 回滚标记），不含任何
+  WebGPURenderer / TSL 节点材质代码；auto 仍恒 WebGL，行为逐位不变。
+- L3 门禁第 4 项从「选项里出现 webgpu」收紧为逐环能力检查；L3 0/4 → **1/4**，
+  当前级别仍 L1。边界：不宣称 auto 升格、跨浏览器能力或帧率收益。
+
+### WebGPU 轨道：单轮达成被跨轮复测推翻，判定收紧（L2 口径纠偏）
+
+- 上一轮据三次独立运行的 3/3 档更快把「多数档端到端更快」判为达成；本轮真机
+  全组复测出现 **1/3 档更快**（CPU 与 GPU 同向抖动），单轮数字不足以支撑达成。
+- `test:path-ab` 支持 `MC_PATH_REPEATS=3` 同页连续 3 轮，新增
+  `test:path-ab:stability` 与 `bench/path-ab-stability-report.json`：归档每档每轮
+  是否更快、`perScale` 全轮达标数、每轮等价性与更快档数。容器结果 `ok=false`
+  （3 轮仅 1/3 档全轮更快），判定「不成立，需真实 GPU 环境复测」。
+- 就绪度门禁该项从「单轮 `fasterCount>=2`」收紧为「单轮结构完整且逐像素等价
+  - 跨轮报告所有档全轮更快 + 每轮多数档更快 + 口径契约」，**回到 PEND**
+    （L2 2/3 → 1/3），不把单轮结果包装成通过。旧 `compute-ab-report.json` 作为
+    「含读回形状不划算」历史证据写进 evidence。
+- `check:path-ab` 11 → **12 项**，新增「同页多轮框架与跨轮报告齐备、门禁基于跨轮
+  判定」；契约不再依赖一次运行的 `fasterCount`，避免真机组重生成报告把门禁变红。
+
+### WebGPU 轨道：生产路径形状同场对照（L2 口径对齐，后被上条收紧）
+
+- 新增 `test:path-ab` / `test/webgpu-path-ab.mjs`：把「相对原版 CPU 多数档更快」
+  的判定口径从**含读回**旧形状（已不代表生产路径）换成**免读回直连**。两路都
+  走到「结果能用于画面」再停表，共用同一个 RT / readPixels / renderAsync，
+  交错配对 6 轮取 min：A = `cpuSkyColumns` + DataTexture 上传；
+  B = `compute.dispatch` + 节点材质只读 storage（无 `getArrayBufferAsync`）。
+- 三轮独立真机运行，三档 [1,4,8] 全档逐像素等价、非零点与 CPU 真源全对应，
+  **三轮均 3/3 档更快**（8 档省 2.1~3.8ms）。`bench/path-ab-report.json`
+  记 `ok=true / fasterCount=3`；旧 `bench/compute-ab-report.json` 留作「含读回
+  形状不划算」的历史证据。
+- 新增 `check:path-ab` 11 项口径契约（公平性 / 交错配对 / 等价性 / 诚实字段），
+  就绪度门禁该项改为基于本报告 + 契约，L2 1/3 → **2/3**，当前级别仍 L1。
+- 诚实边界：容器 SwiftShader 下渲染读回主导，这是端到端形状对照而非主场景帧率
+  测量；不宣称帧率收益或主场景逐像素视觉等价。
+
+### WebGPU 轨道：派发去重与上传收益跨轮次稳定性框架（L2 基础设施）
+
+- `tslSkyBridge.ts` 新增派发去重：FNV-1a 指纹扫整列 + 中心坐标 + 遮光表版本，
+  仅当「指纹相同 + 同一活跃 compute 实例 + 门控为 1 + 非回退态」四条件成立时
+  跳过上传与 dispatch。改一格方块 / 跨区块 / 注册表变化 / 设备丢失重建实例都会
+  立即重派；失败与 `disable()` 清指纹。诊断与探针新增 `skipped` 计数。
+  这是**结构性收益**（少传 512KiB / 少一次派发），不宣称省时。
+- `check:sky-bridge` 19 → **23 项**，含指纹数值化对照（同列同参稳定、单格 /
+  坐标 / 表版本变化必然改指纹）与四条件 / 实例变化 / 失败重派的断言。
+- `test:upload:ab` 支持 `MC_UPLOAD_ROUNDS`，新增 `test:upload:stability`
+  （同页 3 轮同场 A/B）与 `bench/upload-stability-report.json`：归档每轮等价性、
+  达标档数、三档 `savedMin` 与 `perScale` 跨轮达标次数。默认 1 轮报告形状不变。
+- 真机 3 轮：每轮三档逐字节等价，`savedMin` 在 -0.1~0.7ms 漂移，
+  **0/3 档跨轮稳定达标**，报告 `ok=false`。L2「跨轮次稳定」门禁从「缺框架」
+  收紧为「单轮 + 3 轮报告 + 每档跨轮达标 + 每轮等价」全检，仍保持 PEND。
+- 三个真机脚本统一 Biome 兼容 JSON 输出，报告重生成不再让静态门禁变红。
+- 真机实证：新产物 `dispatches=2 / skipped=3`（去重前同场景 4 次），
+  5 次同步机会跳过 3 次、少传约 1.5MiB，画面正常 / 兼容提示 0 / 零回退。
+
+### WebGPU 轨道：主场景帧预算与稳态多轮基准（L2 首个达成项）
+
+- 新增 `test:frame-budget` / `test/webgpu-frame-budget.mjs`：同一实验产物、固定
+  seed 直达 playing、网格收敛预热后，用页面内 rAF 采样器采 3 轮 × 90 帧间隔
+  （min / p50 / p95 / max / mean），并归档引擎 fps / draw call / 三角面 / 驻留
+  网格 / 天空光桥派发状态与 storage 显存口径，输出 `bench/frame-budget-report.json`。
+- 真机（容器 SwiftShader）：p50=358.3ms、p95=540.5ms、fps≈2.8、漂移 37.59ms，
+  `drawCalls=566`、`bridge.dispatch=25 / fallback=false`。显式写
+  `claimsFpsGain=false` / `claimsBudgetMet=false`：只建立可复现基准，不宣称
+  帧率达标或相对原版更快；设备丢失按 SKIP-ENV 处理，不写 ok 报告。
+- 分级门禁该项从「文件存在」收紧为「脚本 + 清单登记 + 报告 3 轮 / 聚合字段 +
+  桥状态 + 两个诚实字段」全检，L2 0/3 → **1/3**，当前级别仍 L1。
+- 诚实边界：rAF 间隔是主循环帧节奏，不是 GPU 耗时分解；软件适配器远未达
+  16.67ms 预算，需在真实 GPU 环境复测并与 WebGL 同场对照。
+
+### WebGPU 轨道：compute 天空光列接入主渲染链（L1 收官 13/13）
+
+- 新增 `tslSkyBridge.ts`，把 `?gwlight=storage` 的屏幕 UV 近似诊断层换成生产级
+  接线：storage 索引 `idx = y*256 + lz*16 + lx` 与 `cpuSkyColumns` /
+  `initColumnLight` 第 1 步逐点一致，节点材质用 `positionGeometry` 反推同一索引；
+  输入取 `chunk.blockColumn()` + `buildLightTables()`，与 CPU 真源同源。
+- 派发时机由 `ChunkManager.update()` 每 0.5s 节流驱动，只 `dispatch` 不读回；
+  活跃 compute 实例由 WebGPU 后端创建时登记（设备丢失重建自动更新），
+  实验轨道默认开启，`?gwlight=cpu` 全 CPU 对照，dispatch 失败时门控 uniform
+  置 0 自动回退 CPU `aLight`。`dispose()` 关闭桥，探针 `__mcSkyBridge` 可观测
+  派发 / 失败 / 回退次数。
+- `materialBackend` 注册处新增 `createSkyColumnBridge`，`computeBackend` 新增
+  活跃实例注册处与 `SkyColumnBridgeHandle` 纯形状；ChunkManager 不直接 import
+  任何 `three/webgpu` 代码，默认 WebGL 轨道逐位不变。
+- 新增 `check:sky-bridge` **19 项**契约（含 256×层数索引逐点数值对照）。
+  真机 `test:visual:webgpu` 出画面、兼容提示 0、`dispatch=4 / fallback=false`，
+  归档 `bench/sky-bridge-report.json`。
+- 分级门禁 L1 12/13 → **13/13**，当前级别 **L1**；修正「当前级别」判定为最高
+  **连续**达成级（此前取第一个，L1 达成后仍显示 L0）。下一步转向 L2 性能达标。
+- 诚实边界：compute 只产出第 1 步天空光列，BFS / 方块光 / `aLight` 打包仍 CPU，
+  storage 只覆盖 `vLight.x`；单区块镜像同步中心区块，所有区块共用该列
+  （refined 档亮度 152→108 即覆盖生效的副作用），不宣称视觉等价或帧率收益。
+
+### WebGPU 轨道：片元细节全链节点化（L1 最后一组 GLSL 注入）
+
+- 新增 `tslChunkFoliage.ts`：`FOLIAGE_GLSL` 的 foliageHash / Noise / Tint
+  （锚点与 `FOLIAGE_ANCHORS` 同源，标量广播显式写 `vec3` 避开 WGSL 限制）、
+  花抖动 / `folMask` / 群系染色 / 季相 / 冬雪顶（`dFdx` / `dFdy` 面法线），
+  以及 `SUN_SHADOW_GLSL` 的 6 步几何步进（`occ` 单调 max，构图期展开可省
+  break；只压暗天空光并褪太阳染色）。至此 `injectLight` 全部 GLSL 注入
+  在实验轨道都有 TSL 等价。
+- `colorNode` 按 GLSL 串联注入顺序消费：邻接族 → 花抖动 → folMask → 光照 →
+  染色 → 雪顶；`vFolPos` 用未位移原始坐标，阴影 / 季相 uniform 与主链同源，
+  number 型继续靠 `onFrameUpdate` 回读。默认轨道仍走原 GLSL 链，逐位不变。
+- 新增 `check:chunk-foliage` 20 项契约自检（逐式常量 / 注入顺序 / 6 步展开
+  等价性 / uniform 同源 / 双轨零影响）。真机 `test:visual:webgpu` 确认
+  全链在 WGSL 下编译通过、出画面、兼容提示 0，归档
+  `bench/chunk-light-report.json` 的 `foliage` / `visual.foliageAfter`。
+- 生产化门禁 L1 11/13 → **12/13**：「其余 GLSL 注入点」达成，只剩 compute
+  结果升格为生产光照真源一项。不宣称两后端逐像素视觉等价或帧率收益。
+
+### WebGPU 轨道：顶点位移节点化（L1 风摆 / 浪形）
+
+- 新增 `tslChunkMotion.ts`：用 `MeshBasicNodeMaterial.positionNode` 等价重写
+  `injectSway` / `injectWaterWave` 的 `begin_vertex` 注入，delta 基于
+  `positionGeometry`、世界坐标用 `modelWorldMatrix` 计算，坐标系与时机一致。
+- 风摆逐式复刻世界坐标相位 / 每株哈希 / 阵风 / 弯曲 / 抖动 / 无风呼吸与
+  `aSway>0` 门控；浪形的 5 频多向浪在**构图期展开**（`fi` 只依赖循环常量，
+  数值与 GLSL 运行期 for 一致），叠加潮汐后 `clamp(-0.12, 0.5)`、只改 y。
+- number 型 uniform 统一用 `onFrameUpdate` 每帧回读主链，避免时间 / 风场脱钩；
+  ChunkManager 按通道分发 `motion: 'sway'` ×2 / `'wave'` ×1，默认轨道不变。
+- 新增 `check:chunk-motion` 18 项契约自检。真机 `test:visual:webgpu` 确认
+  `positionNode` 在 WGSL 下编译通过、出画面、兼容提示 0，归档
+  `bench/chunk-light-report.json` 的 `motion` / `visual.motionAfter`。
+- 生产化门禁 L1 9/11 → **11/13**（新增两项具体达成，「其余注入点」清单
+  相应去掉风摆 / 浪形，仍诚实保持 PEND）。
+
+### WebGPU 轨道：邻接族节点化（L1 边框剔除 / 草侧 overlay）
+
+- `aAdj` 高 4 位族选择子 + 低 4 位四边邻接位。`tslChunkLight.ts` 逐式重写
+  `installBorderAdjacency`（族 0，透明通道）与 `installGrassOverlay`（族 1，
+  不透明通道）：`fract(uv())*16` 局部坐标、四边位解码、1px 边框 alpha 清零、
+  `Vector4` uniform 采样 overlay tile、边缘 2px smoothstep 淡出。
+  **顺序与 GLSL 注入点一致**：都在 color_fragment 之后、光照之前消费 diffuseColor。
+- ChunkManager 按通道分发 `borderAdjacency` / `grassOverlayUv`，后者与
+  `atlas.uv(GRASS_OVERLAY_TILE)` 同源；默认轨道仍走原 GLSL 链，逐位不变。
+- `check:chunk-light` 25 → **32 项**（族解码 / 局部坐标 / 四边位 / overlay UV /
+  光照前顺序 / 按通道分发 / 签名常量）。真机 `test:visual:webgpu` 确认
+  `select` / `Vector4` uniform / `aAdj` 在 WGSL 下编译通过、出画面、兼容提示 0，
+  归档 `bench/chunk-light-report.json` 的 `adjacency` / `visual.adjacencyAfter`。
+- 生产化门禁 L1 7/9 → **9/11**（新增两项具体达成，「其余注入点」清单相应
+  去掉 overlay / 边框，仍诚实保持 PEND）。
+
+### WebGPU 轨道：图集平铺 TSL 等价切片（L1 贴图正确性）
+
+- 此前节点材质用 `texture(map, uv())` 直接采样，Greedy Meshing 合并大 quad 的
+  UV 是 0..w，会采到图集相邻 tile —— **贴图是错的**。`tslChunkLight.ts` 逐式
+  复刻 `installTiledAtlas` 的 `vTileOrigin + fract(vMapUv) * uTileSize`：
+  `aTileOrigin` 顶点属性 + `fract(uv())` + `Vector2` uniform；区块无 uv transform，
+  `texture()` 自带 `colorSpaceToWorking`，与 GLSL sRGB 解码口径一致。
+- `tileUvSize` 由 ChunkManager 传 `this.atlas.tileUvSize`，与 GLSL 安装同源，
+  图集扩容自动跟随；默认轨道仍走原 GLSL 注入链，逐位不变。
+- `check:chunk-light` 20 → **25 项**（同式 / uniform 口径 / 同源传参 / sRGB /
+  签名常量）。真机 `test:visual:webgpu` 出画面、兼容提示 0；色彩数
+  **11552 → 2496**、截图 703109B → 424786B，是跨 tile 杂色消失而非画质倒退，
+  归档 `bench/chunk-light-report.json` 的 `tiledAtlas` / `visual.tiledAtlasAfter`。
+- 生产化门禁 L1 6/8 → **7/9**（新增「图集平铺等价」达成项，「其余注入点」清单
+  相应去掉 `installTiledAtlas`，仍诚实保持 PEND）。
+
+### WebGPU 轨道：区块核心光照链节点化（L1 主渲染链推进）
+
+- 新增 `tslChunkLight.ts`：把 `injectLight` 主公式逐式重写为 TSL 节点图
+  （aLight packed8 解包 → skyPart / lit / blockLit → skyTint / blockTint /
+  lightTint → diffuse）。`daylight` 用 `onFrameUpdate` 每帧回读主链对象，
+  `sunTint` 用 `THREE.Color` 引用，避免昼夜亮度脱钩。
+- ChunkManager 四个通道在实验轨道整体切到节点材质，整段 GLSL 注入链由
+  `if (!nodeTrack)` 包裹；默认轨道注册处为 null，逐位不变。节点轨道 `aLight`
+  解包固定 packed8，运行期 float2 切换仍只在 GLSL 轨道支持。
+- **修掉 WebGPU 顶点格式硬障碍**：`WebGPUAttributeUtils` 不支持 `Uint8Array`
+  的 `itemSize=1` 顶点，导致 `createRenderPipeline` 失败、画面全黑。节点轨道把
+  `aLight` / `aAdj` 提升为 `Float32Array`（数值逐位不变），默认轨道保持紧凑 8 位。
+- `?gwlight=storage` 让 compute 只读 `skyStorage()` 镜像作为**诊断覆盖层**首次
+  进入 ChunkManager 材质构造链；默认关闭、容器 SwiftShader 下不稳定，
+  且列数据与 `aLight` 不是同一份，**不冒充生产光照真源**。
+- 新增 `check:chunk-light` 20 项契约自检与 `bench/chunk-light-report.json` 归档。
+  真机色彩数 **6961 → 11552**（区块烘焙光照首次在 WebGPU 轨道生效），
+  `test:visual:webgpu` 出画面且兼容提示 0。
+- 生产化门禁 L1 5/7 → **6/8**（把「注入点整体节点化」与「compute 生产级接入」
+  拆成诚实可验的两项待办，不用字符串命中冒充达成）。
+
+### WebGPU 轨道：天穹节点化与零兼容提示红线（L1 视觉等价推进）
+
+- 新增 `tslDome.ts`：把 `sky.ts` 最后一个裸 `ShaderMaterial` 重写为 TSL 节点材质，
+  逐式复刻 `varying(normalize(position))`、smootherstep 天顶混合、太阳光晕、
+  霞光带、月光、雨后彩虹、水下混色、encodeSRGB 与蓝噪声抖动；两条轨道共用
+  同一份 `domeUniforms`，每帧更新路径不变，默认轨道仍走原 GLSL。
+- **颜色空间口径**：GLSL 手动 encodeSRGB 写显示域，而 WebGPU 输出 pass 会再编码一次；
+  节点材质改为「encodeSRGB + 显示域抖动 → srgbToLinear 逆回线性」交给输出 pass，
+  避免双重编码。不宣称逐像素相同（量化 / 插值微差），只对齐公式与口径。
+- 兼容提示 **1 → 0**：`test:visual:webgpu` 删掉「已知边界」计数改为零容忍，
+  `test:device-lost` 同样零容忍；`test:tsl-materials` 扩到 **29 项**
+  （uniform 共用 / 顶点方向 / 关键公式 / 颜色空间护栏）。
+- 生产化门禁 L1 4/7 → **5/7**；下一步最高价值为区块 6 处 GLSL 注入点的 TSL 等价重写。
+
+### WebGPU 轨道：设备丢失检测与自动恢复（L1 稳定性）
+
+- three 0.170 在 `device.lost` 时只打日志并停渲染，画面会永久冻结。
+  `backend.ts` 覆盖公开 `onDeviceLost` 钩子并保留默认日志，Engine 新增
+  `deviceLostRecoveries` 与 `recoverRenderer()`：复用 `contextLost` 暂停渲染，
+  用原工厂重建后端并 `await init()`，复原 pixelRatio / size / colorSpace，
+  换 canvas、dispose 旧渲染器、丢弃停顿 dt 后自动继续；新设备 init 之前就重新挂监视，
+  `recovering` 防重入、失败交给 `onRendererError`。不改 three 内部字段，
+  WebGL 路径逐位不变。
+- 新增 `check:device-lost` 15 项源码级契约与 `test:device-lost` 真机脚本：
+  由实验轨道探针主动 `GPUDevice.destroy()`，观测
+  `deviceLostRecoveries 0→1`、`deviceLostLog=true`、截图 `49960B→81487B`、
+  canvas 数前后一致、零页面脚本错误；归档 `bench/device-lost-report.json`。
+- 环境口径：容器下渲染器可能回退到 WebGL 后端（无 GPUDevice）→ SKIP-ENV 重试；
+  重建时也可能降级（报告 `after.hasDevice=false`），只记录不作硬断言，
+  不把环境降级包装成通过。天穹 dome 的 `NodeMaterial` 兼容提示按每次
+  renderer 生命周期 1 条单独计数。
+- 生产化门禁 L1 3/7 → **4/7**；下一步最高价值仍为 GLSL 注入点与天穹 dome 的
+  TSL 等价重写。
+
+### WebGPU 轨道：L1 首个视觉等价切片与注册链消费者
+
+- 新增虚拟 id `tsl-materials` 双轨与 `materialBackend` 注册处（纯契约、不 import
+  `three/webgpu`）。`snowTracks.ts` 的雪迹贴花在实验轨道改用 TSL 节点材质：
+  `attribute('aAlpha','float')` / `texture(map,uv())` /
+  `Discard(alpha.lessThan(0.003))` / `vec4(tex.rgb, alpha)` 与 GLSL 原版逐式对照，
+  严格 `<` 阈值不借用节点材质内建 `alphaTestNode`（`<=` 边界不等价）；
+  默认轨道注册处为 null，仍走原 GLSL `ShaderMaterial`，逐位不变。
+- compute 注册链首次拥有真实消费者：`tslMaterials` 真实现调用
+  `getSkyColumnComputeFactory()` 并提供 `createComputePanel()`（实例化内核 + 只读
+  storage 节点材质）。实验产物 `dist-webgpu/index.html` 内容级扫描现可检出
+  `[tsl-compute]` / `skyStorage`，整条内核链不再被 tree-shaking 摇掉；
+  产物 2555.91 → 2572.56 kB（+16.65 kB）。
+- `test:visual:webgpu` 兼容提示 **2 → 1**（只剩天穹 dome），出画面与像素断言达标；
+  已知边界断言收紧为「恰好 1 条」，并写明日后 dome 节点化后须改成 0。
+- 新增 `test:tsl-materials` 21 项契约自检（节点图 / GLSL 同式 / 注册装卸载 /
+  compute 消费者 / 双轨接线 / 主链零影响护栏），并入 gate 组。
+- 生产化门禁 L1 2/6 → **3/7**：雪迹切片、实验产物内联内核、默认产物内容级扫描
+  三项达成；`bench/production-readiness.json` 与
+  [生产化分级设计](docs/specs/2027-01-01-webgpu-productionization-design.md) 同步。
+
+### WebGPU 轨道：生产化性能与就绪度分级
+
+- **上传量优化**：遮光代价表按引用相等跳过上传（零比对成本），单区块每轮
+  768 → 512 KiB、批量同省 256 KiB，内核与光照语义不变。新增 `test:upload:ab`
+  同页三路交错 A/B（`full` / `cached` 生产 / `kernelZero` 对照），三路均逐字节等价；
+  「内核逐层写零省 sky 上传」经三轮交错测量收益在 -0.6~+0.9 ms 抖动、仅 1/3 档
+  达 0.3 ms 下限，按纪律判定不成立并回退为实验对照档，不宣称计时胜利。
+- **扩大批量**：`createSkyColumnRenderMaterial` 支持多区块（uv.y 推导全局层号），
+  新增 `test:compute:render:batch`（`MC_CHUNKS=4`）。真机一次 dispatch 覆盖 4 区块，
+  非零点 107992/107992 全对应、两路径像素 `mismatches=0`，含读回约 13 ms vs
+  直连约 9 ms（约 1.5×）。归档 `bench/compute-render-batch-report.json`。
+- **生产化就绪度**：新增 `test:production-readiness` 分级门禁（L0 实验 / L1 稳定可选 /
+  L2 性能达标 / L3 默认后端），21 项自动检查归档 `bench/production-readiness.json`；
+  当前 L0 9/9、L1 2/5、L2 0/3、L3 0/4，级别 L0。L0 任何退化直接 FAIL。
+  新增 [生产化分级设计](docs/specs/2027-01-01-webgpu-productionization-design.md)，
+  明确验收纪律与 L0→L3 路线；下一步最高价值为 GLSL 注入点的 TSL 等价重写。
+- 测量纪律升级：同页三路轮换顺序（ABBA 式）交错配对计时，取各自最小值，
+  避免串行测量在容器抖动下出现「优化后反而更慢」假象；跨轮次归档只写约数与口径。
+
 ### 测试与文档
 
 - 新增 `test/karst-update.test.ts`（57 项断言：方块段完整性 / 光源与掉落语义 / 2 喀斯特群系配置与固定 seed

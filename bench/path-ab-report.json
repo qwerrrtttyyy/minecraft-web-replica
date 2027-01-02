@@ -1,0 +1,135 @@
+{
+  "ok": true,
+  "equivalent": true,
+  "scales": [
+    {
+      "chunks": 1,
+      "size": 65536,
+      "width": 256,
+      "height": 256,
+      "cpuMs": 8.29999999993015,
+      "gpuMs": 7.100000000093132,
+      "savedMs": 1.1999999998370185,
+      "ratio": 1.1690140844818702,
+      "pixelMismatches": 0,
+      "expectedNonzero": 27120,
+      "observedNonzero": 27120,
+      "matched": 27120,
+      "equivalent": true,
+      "repeats": [
+        {
+          "round": 0,
+          "cpuMs": 6.199999999953434,
+          "gpuMs": 6.799999999930151,
+          "savedMs": -0.5999999999767169,
+          "ratio": 0.9117647058848706,
+          "faster": false
+        },
+        {
+          "round": 1,
+          "cpuMs": 6,
+          "gpuMs": 7.199999999953434,
+          "savedMs": -1.1999999999534339,
+          "ratio": 0.833333333338723,
+          "faster": false
+        },
+        {
+          "round": 2,
+          "cpuMs": 8.29999999993015,
+          "gpuMs": 7.100000000093132,
+          "savedMs": 1.1999999998370185,
+          "ratio": 1.1690140844818702,
+          "faster": true
+        }
+      ]
+    },
+    {
+      "chunks": 4,
+      "size": 262144,
+      "width": 256,
+      "height": 1024,
+      "cpuMs": 13.699999999953434,
+      "gpuMs": 14.399999999906868,
+      "savedMs": -0.6999999999534339,
+      "ratio": 0.9513888888918083,
+      "pixelMismatches": 0,
+      "expectedNonzero": 107992,
+      "observedNonzero": 107992,
+      "matched": 107992,
+      "equivalent": true,
+      "repeats": [
+        {
+          "round": 0,
+          "cpuMs": 11.599999999976717,
+          "gpuMs": 8.100000000093132,
+          "savedMs": 3.4999999998835847,
+          "ratio": 1.4320987654127584,
+          "faster": true
+        },
+        {
+          "round": 1,
+          "cpuMs": 14,
+          "gpuMs": 14.900000000023283,
+          "savedMs": -0.9000000000232831,
+          "ratio": 0.9395973154347734,
+          "faster": false
+        },
+        {
+          "round": 2,
+          "cpuMs": 13.699999999953434,
+          "gpuMs": 14.399999999906868,
+          "savedMs": -0.6999999999534339,
+          "ratio": 0.9513888888918083,
+          "faster": false
+        }
+      ]
+    },
+    {
+      "chunks": 8,
+      "size": 524288,
+      "width": 256,
+      "height": 2048,
+      "cpuMs": 23.5,
+      "gpuMs": 18.29999999993015,
+      "savedMs": 5.200000000069849,
+      "ratio": 1.2841530054693824,
+      "pixelMismatches": 0,
+      "expectedNonzero": 216036,
+      "observedNonzero": 216036,
+      "matched": 216036,
+      "equivalent": true,
+      "repeats": [
+        {
+          "round": 0,
+          "cpuMs": 18.600000000093132,
+          "gpuMs": 15.5,
+          "savedMs": 3.1000000000931323,
+          "ratio": 1.2000000000060085,
+          "faster": true
+        },
+        {
+          "round": 1,
+          "cpuMs": 21.599999999976717,
+          "gpuMs": 20.5,
+          "savedMs": 1.099999999976717,
+          "ratio": 1.0536585365842301,
+          "faster": true
+        },
+        {
+          "round": 2,
+          "cpuMs": 23.5,
+          "gpuMs": 18.29999999993015,
+          "savedMs": 5.200000000069849,
+          "ratio": 1.2841530054693824,
+          "faster": true
+        }
+      ]
+    }
+  ],
+  "backend": "WebGPUBackend",
+  "fasterCount": 2,
+  "scaleCount": 3,
+  "rounds": 6,
+  "note": "两路都含同一个渲染读回，差异是「CPU 扫描 + 纹理上传」vs「compute 派发 + storage 直连」；容器 SwiftShader 下渲染读回主导，不宣称帧率收益或主场景视觉等价。",
+  "verdict": "成立：2/3 档生产路径端到端快于原版 CPU 且逐像素等价"
+}

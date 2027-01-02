@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { SNOW_LAYER } from '../core/tuning';
+import { getMaterialFactories } from './materialBackend';
 import { SnowTrackPool } from './snowTrackState';
 
 const TEX = 64;
@@ -58,7 +59,7 @@ export class SnowTracks {
   private readonly geometry: THREE.BufferGeometry;
   private readonly posAttr: THREE.BufferAttribute;
   private readonly alphaAttr: THREE.BufferAttribute;
-  private readonly material: THREE.ShaderMaterial;
+  private readonly material: THREE.Material;
 
   constructor(scene: THREE.Scene) {
     const n = this.pool.poolSize;
@@ -90,9 +91,14 @@ export class SnowTracks {
     // 占位包围球：顶点由 CPU 每槽写入，关闭剔除避免整批被误剔
     this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
 
-    this.material = new THREE.ShaderMaterial({
-      uniforms: { map: { value: buildFootprintTexture() } },
-      vertexShader: /* glsl */ `
+    const map = buildFootprintTexture();
+    // 实验轨道（WEBGPU=1）：注册处提供 TSL 节点材质等价切片；默认轨道恒为原 GLSL ShaderMaterial
+    const nodeMaterial = getMaterialFactories()?.createSnowTrackMaterial(map) as THREE.Material | undefined;
+    this.material =
+      nodeMaterial ??
+      new THREE.ShaderMaterial({
+        uniforms: { map: { value: map } },
+        vertexShader: /* glsl */ `
         attribute float aAlpha;
         varying vec2 vUv;
         varying float vAlpha;
@@ -102,7 +108,7 @@ export class SnowTracks {
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
       `,
-      fragmentShader: /* glsl */ `
+        fragmentShader: /* glsl */ `
         uniform sampler2D map;
         varying vec2 vUv;
         varying float vAlpha;
@@ -113,13 +119,13 @@ export class SnowTracks {
           gl_FragColor = vec4(tex.rgb, a);
         }
       `,
-      transparent: true,
-      depthTest: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
 
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.frustumCulled = false;

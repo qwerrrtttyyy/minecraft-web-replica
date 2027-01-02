@@ -9,6 +9,8 @@
     "includes": [
       "**",
       "!!**/dist",
+      "!!**/dist-web",
+      "!!**/dist-webgpu",
       "!!**/dist-server",
       "!!**/test/artifacts",
       "!!**/node_modules",

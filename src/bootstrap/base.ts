@@ -11,6 +11,9 @@ import { Engine } from '../core/engine';
 import type { Options } from '../core/options';
 import { TextureAtlas } from '../gfx/atlas';
 import { Particles } from '../gfx/particles';
+import type { RendererCapability } from '../gfx/renderBackend';
+import { setWebGPURollback } from '../gfx/renderBackend';
+import { installWebGPUMaterialBackend, selectRenderer } from '../gfx/rendererFactory';
 import { WeatherParticles } from '../gfx/weatherParticles';
 import { Input } from '../input/input';
 import {
@@ -45,7 +48,12 @@ export interface BaseParts {
 /**
  * 构造渲染与基础服务。返回 null 表示 WebGL 不可用（已在 uiRoot 内渲染降级文案）。
  */
-export function buildBase(app: HTMLElement): BaseParts | null {
+export function buildBase(
+  app: HTMLElement,
+  experimental = false,
+  rollout: 'off' | 'canary' | 'full' = 'off',
+  probedCapability: RendererCapability | null = null,
+): BaseParts | null {
   const uiRoot = document.createElement('div');
   uiRoot.id = 'ui';
   document.body.appendChild(uiRoot);
@@ -54,18 +62,49 @@ export function buildBase(app: HTMLElement): BaseParts | null {
 
   // 调试 / 基准参数必须在创建渲染器之前解析：MSAA 只能在上下文创建时决定
   const qs = new URLSearchParams(location.search);
+  /** 运维通道：?resetRollback=1 清除一键回滚标记（不改变默认后端决策） */
+  if (qs.get('resetRollback') === '1') {
+    try {
+      localStorage.removeItem('mc-ts-webgpu-rollback');
+    } catch {
+      /* 存储不可用时忽略 */
+    }
+  }
   /** 性能对照开关：?perf=off 在同一构建内恢复 D1–D4 的旧行为（真机 A/B 用） */
   const perfProfile = qs.get('perf') === 'off' ? 'off' : 'on';
   /** D5 真机基准：?bench=1 运行 35 秒固定场景并输出 JSON */
   const benchMode = qs.get('bench') === '1';
   const aaParam = qs.get('aa');
 
+  // WebGPU 实验轨道：后端决策的真源在 gfx/rendererFactory。
+  // experimental 由 boot 用 loadOptions() 预读（与 launch 的 settings.experimental 同源）。
+  const selection = selectRenderer(location.search, experimental, undefined, rollout, undefined, probedCapability);
+  if (selection.resolution.kind === 'webgpu') installWebGPUMaterialBackend();
+  /** 同步构造失败与异步 init 失败共用同一块降级文案 */
+  const showRendererFallback = (detail: string) => {
+    uiRoot.innerHTML = `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e8e8e8;font-size:15px;background:#1a1a22;padding:24px;text-align:center">${detail}</div>`;
+  };
+  const webglFallback =
+    '当前浏览器不支持 WebGL，无法运行本演示。请更换现代浏览器（Chrome / Edge / Safari / Firefox）。';
   let engine: Engine;
   try {
-    engine = new Engine(app, { aa: aaParam === 'msaa' ? 'msaa' : 'off' });
+    engine = new Engine(app, {
+      aa: aaParam === 'msaa' ? 'msaa' : 'off',
+      backendKind: selection.resolution.kind,
+      rendererResolution: selection.resolution,
+      createRenderer: selection.createRenderer ?? undefined,
+      initRenderer: selection.initRenderer ?? undefined,
+      watchDeviceLost: selection.watchDeviceLost ?? undefined,
+      onRendererError: () => showRendererFallback('渲染器初始化失败，请刷新重试或用 ?renderer=webgl 回退。'),
+      onRendererRollback: () => {
+        setWebGPURollback(localStorage);
+        showRendererFallback(
+          'WebGPU 后端已回滚：刷新页面将以 WebGL 默认模式启动（本标记可用 ?resetRollback=1 清除）。',
+        );
+      },
+    });
   } catch {
-    uiRoot.innerHTML =
-      '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e8e8e8;font-size:15px;background:#1a1a22;padding:24px;text-align:center">当前浏览器不支持 WebGL，无法运行本演示。请更换现代浏览器（Chrome / Edge / Safari / Firefox）。</div>';
+    showRendererFallback(webglFallback);
     return null;
   }
 

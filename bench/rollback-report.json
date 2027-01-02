@@ -1,0 +1,20 @@
+{
+  "ok": false,
+  "partial": true,
+  "note": "回滚态已真机验证；清除标记后的 WebGPU 路径因容器 SwiftShader device lost 未能验证，按 SKIP-ENV 处理，不包装成通过。",
+  "generatedAt": "2027-01-02T06:47:27.192Z",
+  "rolledBack": {
+    "backend": "webgl",
+    "reason": "forced-webgl",
+    "fellBack": true,
+    "distinct": 1881,
+    "shotBytes": 417324
+  },
+  "afterReset": {
+    "status": "env",
+    "reason": "device lost",
+    "marker": null
+  },
+  "claimsAutoPromotion": false,
+  "claimsFpsGain": false
+}

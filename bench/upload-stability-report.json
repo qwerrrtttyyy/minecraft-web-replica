@@ -1,0 +1,45 @@
+{
+  "ok": false,
+  "roundCount": 3,
+  "perScale": [
+    {
+      "chunks": 1,
+      "passedRounds": 0,
+      "roundCount": 3
+    },
+    {
+      "chunks": 4,
+      "passedRounds": 0,
+      "roundCount": 3
+    },
+    {
+      "chunks": 8,
+      "passedRounds": 1,
+      "roundCount": 3
+    }
+  ],
+  "rounds": [
+    {
+      "round": 0,
+      "equivalent": true,
+      "meaningfulCount": 1,
+      "scaleCount": 3,
+      "savedMin": [0.09999999997671694, -0.10000000009313226, 0.5000000001164153]
+    },
+    {
+      "round": 1,
+      "equivalent": true,
+      "meaningfulCount": 0,
+      "scaleCount": 3,
+      "savedMin": [0.19999999995343387, -0.09999999997671694, -0.19999999995343387]
+    },
+    {
+      "round": 2,
+      "equivalent": true,
+      "meaningfulCount": 0,
+      "scaleCount": 3,
+      "savedMin": [-0.09999999986030161, 0.2999999999301508, -0.5000000001164153]
+    }
+  ],
+  "verdict": "不成立：容器 SwiftShader 抖动淹没 0.1ms 级收益；3 轮仅 0/3 档跨轮稳定达标，需真实 GPU 环境复测"
+}

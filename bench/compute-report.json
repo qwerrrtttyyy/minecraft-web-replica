@@ -1,0 +1,53 @@
+{
+  "ok": true,
+  "backend": "WebGPUBackend",
+  "scales": [
+    {
+      "chunks": 1,
+      "size": 65536,
+      "columns": 256,
+      "mismatches": 0,
+      "nonzero": 27120,
+      "max": 15,
+      "cpuMs": 0.1000000000349246,
+      "dispatchMs": 0,
+      "gpuMs": 3.6000000000349246,
+      "readbackMs": 3.6000000000349246,
+      "ratio": 35.99999998777639,
+      "dispatchRatio": 0,
+      "head": [0, 0, 0, 0, 0, 0, 0, 0]
+    },
+    {
+      "chunks": 4,
+      "size": 262144,
+      "columns": 1024,
+      "mismatches": 0,
+      "nonzero": 107992,
+      "max": 15,
+      "cpuMs": 0.7000000000116415,
+      "dispatchMs": 0,
+      "gpuMs": 3.7000000000116415,
+      "readbackMs": 3.7000000000116415,
+      "ratio": 5.285714285643011,
+      "dispatchRatio": 0,
+      "head": [0, 0, 0, 0, 0, 0, 0, 0]
+    },
+    {
+      "chunks": 8,
+      "size": 524288,
+      "columns": 2048,
+      "mismatches": 0,
+      "nonzero": 216036,
+      "max": 15,
+      "cpuMs": 0.40000000002328306,
+      "dispatchMs": 0.1000000000349246,
+      "gpuMs": 6.599999999976717,
+      "readbackMs": 6.499999999941792,
+      "ratio": 16.499999998981366,
+      "dispatchRatio": 0.2500000000727596,
+      "head": [0, 0, 0, 0, 0, 0, 0, 0]
+    }
+  ],
+  "attempt": 1,
+  "generatedAt": "2027-01-02T03:51:41.307Z"
+}

@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "generatedAt": "2027-01-02T06:57:22.268Z",
+  "before": {
+    "backend": "webgpu",
+    "recoveries": 0,
+    "canvases": 2,
+    "hasProbe": true,
+    "hasDevice": true
+  },
+  "after": {
+    "backend": "webgpu",
+    "recoveries": 1,
+    "canvases": 2,
+    "hasDevice": false
+  },
+  "shotBeforeBytes": 203657,
+  "shotAfterBytes": 206066,
+  "sawDeviceLostLog": true,
+  "errs": [],
+  "detail": "恢复 0→1，canvas 2→2，截图 203657B→206066B，deviceLostLog=true，错误=[]，恢复后GPUDevice=false，断言={\"sawDeviceLostLog\":true,\"recovered\":true,\"canvasStable\":true,\"nonBlank\":true,\"noErrors\":true}"
+}

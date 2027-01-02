@@ -130,6 +130,15 @@ context. Worker side is limited to pure data (`MeshSource` / `MeshSnapshot`) —
 imports across the thread boundary. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details
 and [AGENTS.md](AGENTS.md) for the agent-facing rule set (81 rules with stable IDs).
 
+## Optional WebGPU track
+
+The default build always uses WebGL. Only the `WEBGPU=1` experimental build
+(`npm run build:webgpu`) inlines `three/webgpu` and the TSL compute kernel;
+it is enabled only by an explicit `?renderer=webgpu` with the experiment flag on.
+The stage-3 compute-storage direct-render A/B lives in `npm run test:compute:render`
+and [BENCHMARKS.md](docs/BENCHMARKS.md). It is a single-chunk lab panel, not the
+main render path, and does not replace the generation worker.
+
 ## Versioning
 
 Dual-track versioning, single source of truth in `src/core/version.ts`:

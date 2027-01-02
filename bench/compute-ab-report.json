@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "backend": "WebGPUBackend",
+  "rejected": "遮光表跳过上传：同场收益 0~1.4ms 抖动、不稳定，已回退",
+  "scales": [
+    {
+      "chunks": 1,
+      "size": 65536,
+      "columns": 256,
+      "cpuMs": 0.29999999998835847,
+      "legacyMs": 23.5,
+      "currentMs": 1.6999999999534339,
+      "dispatchMs": 0,
+      "legacyMismatches": 0,
+      "currentMismatches": 0,
+      "reuseSpeedup": 13.823529412143358,
+      "vsOriginal": 5.6666666667313415,
+      "readbackShare": 1,
+      "nonzero": 27120
+    },
+    {
+      "chunks": 4,
+      "size": 262144,
+      "columns": 1024,
+      "cpuMs": 0.5,
+      "legacyMs": 29.70000000001164,
+      "currentMs": 4.7999999999883585,
+      "dispatchMs": 0.1000000000349246,
+      "legacyMismatches": 0,
+      "currentMismatches": 0,
+      "reuseSpeedup": 6.187500000017432,
+      "vsOriginal": 9.599999999976717,
+      "readbackShare": 0.9791666666593402,
+      "nonzero": 107992
+    },
+    {
+      "chunks": 8,
+      "size": 524288,
+      "columns": 2048,
+      "cpuMs": 2.7999999999883585,
+      "legacyMs": 24.599999999976717,
+      "currentMs": 5.899999999965075,
+      "dispatchMs": 0.09999999997671694,
+      "legacyMismatches": 0,
+      "currentMismatches": 0,
+      "reuseSpeedup": 4.169491525444464,
+      "vsOriginal": 2.107142857139145,
+      "readbackShare": 0.9830508474614731,
+      "nonzero": 216036
+    }
+  ],
+  "attempt": 1,
+  "generatedAt": "2027-01-02T03:52:34.287Z"
+}

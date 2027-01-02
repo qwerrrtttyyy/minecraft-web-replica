@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "backend": "WebGPUBackend",
+  "width": 256,
+  "height": 256,
+  "chunks": 1,
+  "flipY": true,
+  "cpuMismatches": 0,
+  "pixelMismatches": 0,
+  "expectedNonzero": 27120,
+  "observedNonzero": 27120,
+  "matched": 27120,
+  "grayMax": 255,
+  "grayMean": 246.0380162241888,
+  "readbackMs": 6.599999999976717,
+  "directMs": 3.800000000046566,
+  "computeReadbackMs": 1.599999999976717,
+  "ratio": 1.736842105235747,
+  "savedMs": 2.799999999930151,
+  "attempt": 1,
+  "generatedAt": "2027-01-02T03:57:14.869Z"
+}
