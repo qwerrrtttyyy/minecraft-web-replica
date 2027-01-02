@@ -269,6 +269,12 @@ export const SUITES = [
     label: '溶洞更新：方块段 / 喀斯特群系 / 溶洞生态与工艺 / 洞穴生物 / 溶洞厅 / 溶洞水文',
   },
   {
+    id: 'lava-update',
+    group: 'gameplay',
+    cmd: 'npm run test:lava-update',
+    label: '岩浆湖洞与熔岩喷涌：方块段 / 13 日喷涌调度 / 灼伤 / 引燃 / 喷涌与瞬时清理',
+  },
+  {
     id: 'ux-flow',
     group: 'gameplay',
     cmd: 'npm run test:ux-flow',

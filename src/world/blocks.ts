@@ -127,9 +127,10 @@ export const AIR: BlockId = 0;
  * 381~387（层级编码进 id，见 src/world/snowLayer.ts），顺延到 388（容量 65148）；
  * P7-2 潮涌核心占 388（内置末位追加），P8-A 信标占 389（内置末位追加），mod 起点顺延到 390（容量 65146）；
  * 1.6.12「行星式内容更新」占 390~425（36 块），mod 起点顺延到 426（容量 65110）；
- * 1.6.13「溶洞更新」占 426~457（32 块），mod 起点顺延到 458（容量 65078）。
+ * 1.6.13「溶洞更新」占 426~457（32 块）；
+ * 1.6.14「岩浆湖洞与熔岩喷涌」占 458~465（8 块），mod 起点顺延到 466（容量 65070）。
  */
-export const MOD_BLOCK_ID_START = 458;
+export const MOD_BLOCK_ID_START = 466;
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
@@ -137,7 +138,7 @@ export const MOD_BLOCK_ID_START = 458;
  */
 export const MAX_BLOCK_ID = 65535;
 /**
- * mod 方块槽位总数（458~65535，共 65078 个）
+ * mod 方块槽位总数（466~65535，共 65070 个）
  */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
@@ -1996,4 +1997,44 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   cube('polished_river_stone', '磨制暗河石', {}, { id: 455, hardness: 1.8 });
   cube('river_stone_bricks', '暗河石砖', {}, { id: 456, hardness: 1.8 });
   cube('cave_pearl_block', '溶洞珍珠块', {}, { id: 457, hardness: 1.2, sound: 'stone' });
+
+  // ---- 岩浆湖洞与熔岩喷涌（1.6.14，id 458~465 末位追加；mod 起点顺延到 466）----
+  // 主题：岩浆湖 / 岩浆洞建材与晶簇、岩浆块与喷涌口、黑石。lava 是新增的岩浆液体，
+  // 复用既有 liquid / transparentPass / 光照管线渲染与游泳，危害与引燃走 LavaSystem。
+  cube(
+    'lava',
+    '岩浆',
+    { top: 'lava_top', bottom: 'lava_bottom', side: 'lava_side' },
+    {
+      id: 458,
+      solid: false,
+      opaque: false,
+      liquid: true,
+      transparentPass: true,
+      lightEmission: 15,
+      hardness: 100,
+      drops: [],
+    },
+  );
+  cube(
+    'magma_block',
+    '岩浆块',
+    {},
+    {
+      id: 459,
+      hardness: 0.5,
+      lightEmission: 4,
+      drops: [{ name: 'item:magma_clump' }],
+    },
+  );
+  cube('lava_stone', '熔岩石', {}, { id: 460, hardness: 2, lightEmission: 1 });
+  cube('lava_bricks', '熔岩砖', {}, { id: 461, hardness: 2 });
+  cube('magma_bricks', '岩浆砖', {}, { id: 462, hardness: 2, lightEmission: 2 });
+  cube('lava_fountain', '熔岩喷涌口', {}, { id: 463, hardness: 3, lightEmission: 12 });
+  plant('magma_crystal', '岩浆晶簇', [{ name: 'item:lava_shard', min: 1, max: 2 }], {
+    id: 464,
+    lightEmission: 12,
+    crossHeight: 0.7,
+  });
+  cube('blackstone', '黑石', {}, { id: 465, hardness: 1.5 });
 }

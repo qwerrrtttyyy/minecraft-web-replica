@@ -15,6 +15,7 @@ import {
   ISLAND_STRUCTURE_KINDS,
   islandStructureBaseY,
   KARST_CAVERN_PALETTE,
+  LAVA_CHAMBER_PALETTE,
   LIGHTHOUSE_PALETTE,
   MINE_PALETTE,
   OCEAN_RUINS_PALETTE,
@@ -1714,9 +1715,11 @@ export class DefaultGenerator implements IWorldGenerator {
                       ? STARLIGHT_RUIN_PALETTE
                       : kind === 'karst_cavern'
                         ? KARST_CAVERN_PALETTE
-                        : kind === 'mineshaft'
-                          ? MINE_PALETTE
-                          : DUNGEON_PALETTE;
+                        : kind === 'lava_chamber'
+                          ? LAVA_CHAMBER_PALETTE
+                          : kind === 'mineshaft'
+                            ? MINE_PALETTE
+                            : DUNGEON_PALETTE;
           const shape = buildStructure(kind, palette);
           const baseY = originHeight - depth;
           // 群系 / 出生点按整座结构判定一次：逐格跳过会让跨区块结构在群系边界

@@ -66,9 +66,10 @@ export const ATLAS_MIN_FREE_TILES = 1024;
  * vanilla-max P6「盔甲架」追加 1 张（armor_stand）、P7-2「潮涌核心」追加 1 张（conduit）、P8-A「信标」追加 1 张（beacon），合计 514；
  * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 550）；
  * 1.6.12 行星式内容更新追加 47 张（方块 tile 37 + 物品 6 + 星铁工具 4）涨到 597；
- * 1.6.13 溶洞更新追加 37 张（方块 tile 32 + 物品 5）涨到 634。
+ * 1.6.13 溶洞更新追加 37 张（方块 tile 32 + 物品 5）涨到 634；
+ * 1.6.14 岩浆湖洞与熔岩喷涌追加 13 张（方块 tile 10 + 物品 3）涨到 647。
  */
-export const ATLAS_USED_TILES_BASELINE = 634;
+export const ATLAS_USED_TILES_BASELINE = 647;
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;

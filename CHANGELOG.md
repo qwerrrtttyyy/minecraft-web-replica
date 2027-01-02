@@ -73,6 +73,50 @@
   `services/replay/limits.ts`（v10 共享限额）；服务端只依赖轻量模块，不把整棵浏览器会话图拖进 Node 侧。
 - 新增 `test/server-session-v10.test.ts`（8 项：HELLO 报名 / 聊天权威改写 / 限流 / 禁言 /
   续传沿用座位 / 座位过期 / 水位自愈 / 世界身份拒绝），登记为 `test:server:session:v10`（engine 组）。
+## [未发布] 岩浆湖洞与熔岩喷涌：岩浆 / 喷涌口与地下湖洞 - 2027-01-01
+
+> 未发布口径的变更记录（VERSION / RELEASE 保持 `1.6.11` / `v1` 不动）。目标：围绕岩浆湖 / 火山岛与荒芜大陆做一次
+> 内容更新——岩浆液体与岩浆建材、岩浆喷涌口的 13 日周期喷涌、地下 7×5×7 岩浆湖洞。红线：不改联机协议、
+> 不改既有方块 / 物品 id 与数值契约表（新增内容一律末位追加）；不新增依赖；不引入新的随机源（无
+> `Math.random`）；群系只在 `BiomeId` 末尾追加（本次不新增群系），既有 45 条群系谓词一字不改。
+
+### 方块与美术
+
+- **方块段 458~465（8 种，末位追加）**：`lava`（液体，light 15，无掉落）、`magma_block`（掉
+  `magma_clump`）、`lava_stone`、`lava_bricks`、`magma_bricks`、`lava_fountain`（light 12，喷涌口锚点）、
+  `magma_crystal`（plant，掉 `lava_shard` 1~2）、`blackstone`。全部程序化像素纹理（图集 tile 基线
+  634 → 647，新增 13 张：lava 3 面 + 7 个单面方块 + 3 个物品图标）；`MOD_BLOCK_ID_START` 458 → 466
+  （容量 65070）。
+- **新物品**：`magma_clump` / `lava_shard` / `lava_pearl`，登记创造 / 生存物品表与 JEI / 合成索引。
+
+### 生成 / 结构 / 战利品
+
+- **岩浆湖洞**：7×5×7 地下结构（地下 14，cell 112，chance 0.18，salt 0x1d10），只在 `volcano` /
+  `wasteland` 出现；地面为熔岩石 + 岩浆块点缀，残壁为熔岩砖，穹顶为岩浆砖，中央 3×3 熔岩池（y1~2）
+  中柱为 `lava_fountain`，四角 / 东侧为 `magma_crystal` 与 `magma_block` 装饰；箱锚点 `(5,1,3)`，
+  战利品为 `lava_shard` / `magma_clump` / `lava_pearl`。
+- **喷涌调度**（`src/world/lavaEruption.ts`）：每 13 个游戏日一个循环，第 9~11 日（0 起）为窗口、
+  第 10 日峰值；全局窗口发 `lava:eruption` 事件 / HUD toast，每口喷涌口用坐标 + 种子哈希独立相位
+  （0~12 偏移），只有落在窗口内才触发，事件为 `lava:vent:eruption`。
+
+### 玩法 / 工艺
+
+- `LavaSystem`（`src/world/lava.ts`）以水平半径 6、垂直半高 4 扫描玩家附近：岩浆接触 4 伤 /
+  脚下岩浆块 1 伤，引燃可燃方块（含空气下方支撑），粒子与 `fire:ignite` 事件；伤害只认玩家 /
+  实体脚与身体格或脚下岩浆块，扫描范围内的远处岩浆不会扣血。喷涌写入瞬时 lava（record=false，
+  8~12 秒后回落 air），不污染存档差分；同一喷涌口同一周期相位只触发一次。总闸为
+  `settings.weather`，HUD 开关、启动设置与 `applyAllSettings` 均同步 `lava.enabled`，关闭后
+  不产生新伤害 / 引燃 / 喷发，已有瞬时 lava 仍会清理。
+- 配方：`lava_bricks` / `magma_block` / `magma_bricks` / `magma_crystal` / `lava_fountain`；
+  烧炼：`lava_stone` → `blackstone`。
+
+### 测试与文档
+
+- 新增 `test/lava-update.test.ts`（6 个用例：方块 / 物品账本、13 日调度与逐口相位、灼伤 / 引燃、
+  离开后停止伤害、远处不接触 / 脚下岩浆块 / 总闸关闭、喷涌去重与瞬时清理），登记为
+  `test:lava-update`（gameplay 组）；结构 / 战利品 / 草原顺序账本同步加入 `lava_chamber`。
+  账本守卫同步：内置方块 422 种、最大 id 465、mod 起点 466、容量 65070；图集基线 647。
+  文档同步（README / README_EN / AGENTS / TESTING / ARCHITECTURE / features / scripts/mod-schema.mjs）。
 
 ## [1.6.13] 溶洞更新：石灰岩、滴石与地下暗河 - 2027-01-01
 

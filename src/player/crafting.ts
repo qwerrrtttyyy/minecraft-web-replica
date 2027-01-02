@@ -913,6 +913,38 @@ export const CRAFTING_RECIPES: Recipe[] = [
     shapeless: ['cave_pearl_block'],
     result: { material: 'item:cave_pearl', count: 4 },
   },
+  // ---- 1.6.14 岩浆湖洞与熔岩喷涌：熔岩 / 岩浆材料链 ----
+  {
+    id: 'lava_bricks',
+    label: '熔岩砖（熔岩石 2×2）',
+    pattern: ['LL', 'LL'],
+    key: { L: 'lava_stone' },
+    result: { material: 'lava_bricks', count: 4 },
+  },
+  {
+    id: 'magma_block',
+    label: '岩浆块（岩浆碎块 + 圆石）',
+    shapeless: ['item:magma_clump', 'cobblestone'],
+    result: { material: 'magma_block', count: 1 },
+  },
+  {
+    id: 'magma_bricks',
+    label: '岩浆砖（岩浆碎块 4×4 砌成）',
+    shapeless: ['item:magma_clump', 'item:magma_clump', 'item:magma_clump', 'item:magma_clump'],
+    result: { material: 'magma_bricks', count: 4 },
+  },
+  {
+    id: 'magma_crystal',
+    label: '岩浆晶簇（岩浆碎片 + 岩浆碎块 + 岩浆珠）',
+    shapeless: ['item:lava_shard', 'item:magma_clump', 'item:lava_pearl'],
+    result: { material: 'magma_crystal', count: 1 },
+  },
+  {
+    id: 'lava_fountain',
+    label: '熔岩喷涌口（熔岩砖 + 岩浆珠）',
+    shapeless: ['lava_bricks', 'lava_bricks', 'lava_bricks', 'lava_bricks', 'item:lava_pearl'],
+    result: { material: 'lava_fountain', count: 1 },
+  },
 ]; /** 合成格里的一个材料：方块名或 'item:xxx' */
 export type GridMaterial = MaterialId;
 
