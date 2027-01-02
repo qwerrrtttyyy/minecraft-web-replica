@@ -115,6 +115,7 @@
     "test:planet": "vitest run test/planet.test.ts",
     "test:planet-update": "vitest run test/planet-update.test.ts",
     "test:karst-update": "vitest run test/karst-update.test.ts",
+    "test:lava-update": "vitest run test/lava-update.test.ts",
     "test:plant-energy": "vitest run test/plant-energy.test.ts",
     "test:plugin-carrier": "vitest run test/plugin-carrier.test.ts",
     "test:plugin-net-caps": "vitest run test/plugin-net-capabilities.test.ts",

@@ -186,6 +186,10 @@ export interface GameEvents {
   'sky:starfall': { day: number; intensity: number; aurora: number };
   /** 溶洞更新：溶洞滴水季开始（每轮只广播一次）；riverLevel 为地下河相对水位 0.35~1 */
   'cave:karstflow': { day: number; intensity: number; riverLevel: number };
+  /** 1.6.14 岩浆喷涌：单口熔岩喷涌口触发（含本次写入的瞬时岩浆格数） */
+  'lava:vent:eruption': { x: number; y: number; z: number; day: number; intensity: number; blocks: number };
+  /** 1.6.14 岩浆喷涌：全球喷涌窗口开启（HUD toast / 音效） */
+  'lava:eruption': { day: number; intensity: number };
   'game:pause': { paused: boolean };
   'save:done': { bytes: number };
   /** v1.2.0 新增：服务与插件生命周期 */

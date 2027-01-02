@@ -110,9 +110,9 @@ describe('prairie', () => {
 
     // == 3. 结构 ==
     ok(
-      'STRUCTURE_KINDS 顺序固定，草原三项之后追加青铜遗迹 / 星辉遗迹 / 溶洞厅，动态海洋追加灯塔 / 栈桥',
-      STRUCTURE_KINDS.slice(-8).join(',') ===
-        'haystack,abandoned_barn,ranch_paddock,bronze_ruin,starlight_ruin,karst_cavern,lighthouse,pier',
+      'STRUCTURE_KINDS 顺序固定，草原三项之后追加青铜遗迹 / 星辉遗迹 / 溶洞厅 / 灯塔 / 栈桥 / 岩浆湖洞',
+      STRUCTURE_KINDS.slice(-9).join(',') ===
+        'haystack,abandoned_barn,ranch_paddock,bronze_ruin,starlight_ruin,karst_cavern,lighthouse,pier,lava_chamber',
     );
     ok(
       '三种结构的网格 / 概率 / 盐 / 下挖深度入账本',

@@ -55,6 +55,8 @@ export const SMELT_RECIPES: Record<string, string> = {
   limestone: 'calcite',
   travertine: 'polished_travertine',
   dripstone_block: 'travertine',
+  // 1.6.14 岩浆湖洞与熔岩喷涌：熔岩石冷却成黑石
+  lava_stone: 'blackstone',
 };
 
 /** 燃料表：燃料可烧炼的物品件数（原版比例） */

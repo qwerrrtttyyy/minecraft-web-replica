@@ -38,6 +38,7 @@ import { clearTransientWrites, eruptionWrites, type GeoWrite, quakeWrites, tsuna
 import type { GeoPhase } from '../world/geology';
 import { type ItemFrameStore, isItemFramesSave } from '../world/itemFrames';
 import { KARST_FLOW_PERIOD_DAYS, karstFlowAt } from '../world/karstflow';
+import { LAVA_PERIOD_DAYS, lavaEruptionAt } from '../world/lavaEruption';
 import { isPaintingsSave, type PaintingStore } from '../world/paintings';
 import { normalizeWorldDescriptor, type WorldDescriptor } from '../world/planet';
 import { auroraIntensityAt, meteorShowerAt, STARFALL_PERIOD_DAYS } from '../world/starfall';
@@ -116,6 +117,8 @@ export class GameSession {
   private starfallAnnouncedShower = -1;
   /** 已 toast 过的溶洞滴水周期序号（每轮只提示一次；-1 = 从未提示） */
   private karstAnnouncedFlow = -1;
+  /** 已 toast 过的全球喷涌周期序号（-1 = 从未提示） */
+  private lavaAnnouncedEruption = -1;
   private wasUnderwater = false;
   private hudStatsAcc = 0;
   /** 太阳阴影高度场的重建节流：累计秒数与上次重建时的玩家位置 */
@@ -249,6 +252,7 @@ export class GameSession {
       entities: entityParts.entities,
       falling: entityParts.falling,
       fire: systemParts.fire,
+      lava: systemParts.lava,
       weather: systemParts.weather,
       coldWave: systemParts.coldWave,
       heatWave: systemParts.heatWave,
@@ -1192,6 +1196,10 @@ export class GameSession {
       this.hud.toast(`地动预警 · 震级 ${Math.round(magnitude * 100)}%`);
     });
     events.on('geo:tsunami:warning', () => this.hud.toast('海啸预警 · 海水正在退去'));
+    events.on('lava:vent:eruption', ({ intensity }) => {
+      // 粒子由 LavaSystem 直接发射；事件层只保留高强度提示，避免双倍粒子。
+      if (intensity >= 0.85) this.hud.toast('熔岩喷涌！');
+    });
     events.on('geo:eruption:start', ({ center }) => {
       particles.burst(
         center.x,
@@ -2023,6 +2031,20 @@ export class GameSession {
         hud.toast(shower.intensity >= 0.8 ? '流星雨今夜降临！星空格外明亮' : '流星雨今夜降临');
         this.markDirty();
       }
+      // 岩浆喷涌：全球窗口首日 toast 一次并广播（单口喷涌由 LavaSystem 按口相位触发）
+      const lavaEruption = lavaEruptionAt(this.worldParts.generator.seed, sky.dayCount);
+      const lavaEruptionId = Math.floor(sky.dayCount / LAVA_PERIOD_DAYS);
+      if (this.launch.settings.weather && lavaEruption.active && this.lavaAnnouncedEruption !== lavaEruptionId) {
+        this.lavaAnnouncedEruption = lavaEruptionId;
+        this.base.services.events.emit('lava:eruption', {
+          day: sky.dayCount,
+          intensity: lavaEruption.intensity,
+        });
+        hud.toast(
+          lavaEruption.intensity >= 0.85 ? '熔岩喷涌来袭！岩浆湖 / 喷涌口活跃' : '熔岩喷涌季开始，地下岩浆活跃',
+        );
+        this.markDirty();
+      }
       // 溶洞更新：溶洞滴水季——窗口首日 toast 一次并广播（地下河水位随强度抬升）
       const flow = karstFlowAt(this.worldParts.generator.seed, sky.dayCount);
       const flowId = Math.floor(sky.dayCount / KARST_FLOW_PERIOD_DAYS);
@@ -2089,8 +2111,19 @@ export class GameSession {
     const { player } = this.entityParts;
     const { survival } = this.survivalParts;
     const { entities, falling } = this.entityParts;
-    const { botany, fire, weather, coldWave, heatWave, dustStorm, sandStorm, geology, flowerParticles, leafParticles } =
-      this.systemParts;
+    const {
+      botany,
+      fire,
+      lava,
+      weather,
+      coldWave,
+      heatWave,
+      dustStorm,
+      sandStorm,
+      geology,
+      flowerParticles,
+      leafParticles,
+    } = this.systemParts;
 
     engine.camera.fov = settings.fov;
     engine.camera.updateProjectionMatrix();
@@ -2116,6 +2149,7 @@ export class GameSession {
     sky.setCloudsEnabled(settings.showClouds);
     falling.enabled = settings.blockGravity;
     fire.enabled = settings.fireSpread;
+    lava.enabled = settings.weather;
     weather.enabled = settings.weather;
     coldWave.enabled = settings.weather && settings.coldWave;
     heatWave.enabled = settings.weather && settings.heatWave;

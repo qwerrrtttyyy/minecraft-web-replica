@@ -731,18 +731,19 @@ painter **之后**追加注册，既有 tile 索引（0..63 及其后各段）�
 由 `main.ts` 构造并挂进引擎；熔炉本体为纯逻辑类 `Smelting`，由主循环 `tick(dt)` 驱动。
 状态只存内存与存档可选字段，不写世界方块差分：
 
-| 模块                                | 接口                                                                            | 职责                                                                                                           |
-| ----------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `src/world/blocks.ts` / `mesher.ts` | `BlockShape`（新增 `'slab' \| 'candle'`）、`emitFace(..., bounds?)` / `emitBox` | 火光方块地基：营火 / 灯笼 / 蜡烛 / 火焰（id 174~177）与任意盒几何，`icon` / `makeBlockGeometry` 同步支持子盒   |
-| `src/core/tuning.ts`                | `FOOD_VALUES` / `FLAMMABLE` / `WARMTH` / `FIRE` / `NEW_ITEMS`                   | 数值中心：16 种可食物与饱和度、103 条可燃概率、温暖与火焰参数集中一处；`NEW_ITEMS` 食物值从 `FOOD_VALUES` 派生 |
-| `src/world/fire.ts`                 | `FireSystem` / `isHeatBlock` / `isFireNear` / `scanHeatSources`                 | 火焰蔓延与伤害：双热源、6 邻引燃、寿命熄灭、支撑检查、玩家 / 实体灼伤、刷怪规避                                |
-| `src/player/smelting.ts`            | `Smelting` / `SMELT_RECIPES` / `FUEL_UNITS` / `FurnaceSave`                     | per-block 熔炉状态机：输入 / 燃料 / 输出 + 燃烧 / 进度，10s 烧一件，破坏 `take()` 掉落，存档往返               |
-| `src/ui/furnace.ts`                 | `FurnacePanel`                                                                  | 熔炉三槽面板 + 进度 / 燃烧条；打开时不暂停游戏                                                                 |
-| `src/world/warmth.ts`               | `WarmthSystem` / `warmthTarget` / `approach` / `MAX_WARMTH`                     | 轻量温暖：靠近热源升、远离降，达标降低回血饥饿门槛                                                             |
-| `src/ui/campfire.ts`                | `CampfirePanel` / `CAMPFIRE_STACK_LIMIT`                                        | 营火两槽「直接烤」面板：点输出即时烤熟 1 个，无燃料无进度；关闭退回槽内材料                                    |
-| `src/player/survival.ts`            | `SurvivalState.saturation` / `eat()` / `serialize()` / `restore()`              | 完整饱和度：进食叠加、exhaustion 先扣饱和度、回血门槛、旧档缺省                                                |
-| `src/save/save.ts`                  | `SaveData.saturation?` / `warmth?` / `furnaces?`（`cells`） / `isFurnaceSave`   | 存档可选字段与逐条校验；不 bump save version                                                                   |
-| `src/core/options.ts`               | `fireSpread`                                                                    | 设置项「火焰蔓延」默认开启，设置页「实验性玩法」组可关                                                         |
+| 模块                                    | 接口                                                                            | 职责                                                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `src/world/blocks.ts` / `mesher.ts`     | `BlockShape`（新增 `'slab' \| 'candle'`）、`emitFace(..., bounds?)` / `emitBox` | 火光方块地基：营火 / 灯笼 / 蜡烛 / 火焰（id 174~177）与任意盒几何，`icon` / `makeBlockGeometry` 同步支持子盒   |
+| `src/core/tuning.ts`                    | `FOOD_VALUES` / `FLAMMABLE` / `WARMTH` / `FIRE` / `NEW_ITEMS`                   | 数值中心：16 种可食物与饱和度、103 条可燃概率、温暖与火焰参数集中一处；`NEW_ITEMS` 食物值从 `FOOD_VALUES` 派生 |
+| `src/world/fire.ts`                     | `FireSystem` / `isHeatBlock` / `isFireNear` / `scanHeatSources`                 | 火焰蔓延与伤害：双热源、6 邻引燃、寿命熄灭、支撑检查、玩家 / 实体灼伤、刷怪规避                                |
+| `src/world/lava.ts` / `lavaEruption.ts` | `LavaSystem` / `lavaEruptionAt` / `lavaVentErupts`                              | 岩浆接触伤害、可燃邻格引燃、喷涌口周期喷发与瞬时 lava 清理；13 日窗口和逐口相位均为种子 + 游戏日纯函数         |
+| `src/player/smelting.ts`                | `Smelting` / `SMELT_RECIPES` / `FUEL_UNITS` / `FurnaceSave`                     | per-block 熔炉状态机：输入 / 燃料 / 输出 + 燃烧 / 进度，10s 烧一件，破坏 `take()` 掉落，存档往返               |
+| `src/ui/furnace.ts`                     | `FurnacePanel`                                                                  | 熔炉三槽面板 + 进度 / 燃烧条；打开时不暂停游戏                                                                 |
+| `src/world/warmth.ts`                   | `WarmthSystem` / `warmthTarget` / `approach` / `MAX_WARMTH`                     | 轻量温暖：靠近热源升、远离降，达标降低回血饥饿门槛                                                             |
+| `src/ui/campfire.ts`                    | `CampfirePanel` / `CAMPFIRE_STACK_LIMIT`                                        | 营火两槽「直接烤」面板：点输出即时烤熟 1 个，无燃料无进度；关闭退回槽内材料                                    |
+| `src/player/survival.ts`                | `SurvivalState.saturation` / `eat()` / `serialize()` / `restore()`              | 完整饱和度：进食叠加、exhaustion 先扣饱和度、回血门槛、旧档缺省                                                |
+| `src/save/save.ts`                      | `SaveData.saturation?` / `warmth?` / `furnaces?`（`cells`） / `isFurnaceSave`   | 存档可选字段与逐条校验；不 bump save version                                                                   |
+| `src/core/options.ts`                   | `fireSpread`                                                                    | 设置项「火焰蔓延」默认开启，设置页「实验性玩法」组可关                                                         |
 
 **火焰蔓延**：`FireSystem` 内部以 `Map<key, {x,y,z,age,life}>` 跟踪热源，由玩家周围
 定期扫描发现 + 自身点燃直接入表。每拍最多处理 `FIRE.maxPerTick` 个火源，对 6 邻判定：
@@ -757,6 +758,14 @@ painter **之后**追加注册，既有 tile 索引（0..63 及其后各段）�
 `fire:extinguish` 暂无内置音效、保留订阅作为插件钩子。营火面板打开时 `mode` 保持
 `playing` 但输入被禁用，`FireSystem` 经 `isPlayerBusy`（`hud.campfireOpen`）跳过玩家灼伤，
 实体伤害不变；面板底部常驻提示「营火中无法移动，Esc 关闭；火焰不会灼伤你」。
+
+**岩浆与喷涌**：`LavaSystem` 复用液体方块的渲染 / 游泳管线，只在玩法层处理岩浆接触伤害、
+岩浆块脚下伤害、邻格引燃和喷涌口喷发。扫描半径只负责发现热源与喷涌口；伤害必须命中玩家 /
+实体的脚 / 身体格或脚下岩浆块，不能因数格内存在岩浆而扣血。喷涌调度在 `lavaEruption.ts`
+中以 13 个游戏日为周期，全球窗口为第 9~11 日（0 起，第 10 日峰值），单口偏移由坐标 + 种子
+哈希决定；喷发写入的临时 lava 与火焰一样使用 `record=false`，到期只清理本系统写入且仍为
+lava 的格子。`settings.weather` 是总闸，运行时开关经 HUD 设置回调与 `applyAllSettings`
+同步到 `lava.enabled`；关闭后不产生新伤害 / 引燃 / 喷发，已有临时 lava 仍会到期清理。
 
 **熔炉与烹饪（融合远端）**：熔炉本体为 `Smelting` 的 per-block 状态（`input/fuel/output`
 
