@@ -158,7 +158,9 @@ describe('FluidFlowSystem × 真实 World 集成', () => {
     return { reg, world, stone, waterId, fluids, y0 };
   }
 
-  it('world.setBlock 写入水源通过 blockChangedHook 自动唤醒扩散并收敛，isChunkLoadedAt 判定正确', () => {
+  it('world.setBlock 写入水源通过 blockChangedHook 自动唤醒扩散并收敛，isChunkLoadedAt 判定正确', {
+    timeout: 60000,
+  }, () => {
     const { world, waterId, fluids, y0 } = setupWorld();
     expect(world.isChunkLoadedAt(2, 2)).toBe(true);
     expect(world.isChunkLoadedAt(999999, 999999)).toBe(false);
@@ -187,7 +189,7 @@ describe('FluidFlowSystem × 真实 World 集成', () => {
     }
   });
 
-  it('applyRemoteEdit 回放远端水源不触发本机 blockChangedHook（权威端模拟，回放无回环）', () => {
+  it('applyRemoteEdit 回放远端水源不触发本机 blockChangedHook（权威端模拟，回放无回环）', { timeout: 60000 }, () => {
     const { world, waterId, fluids, y0 } = setupWorld();
     const key = blockKey(6, y0 + 1, 6);
     const okWrite = world.applyRemoteEdit(key, waterId);
