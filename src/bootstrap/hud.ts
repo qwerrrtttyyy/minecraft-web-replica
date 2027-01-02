@@ -50,6 +50,7 @@ import type { FireSystem } from '../world/fire';
 import type { GeneratorVersionId } from '../world/generatorVersion';
 import type { GeologySystem } from '../world/geology';
 import type { HeatWaveSystem } from '../world/heatWave';
+import type { LavaSystem } from '../world/lava';
 import type { WorldDescriptor } from '../world/planet';
 import type { SandStormSystem } from '../world/sandStorm';
 import type { WeatherSystem } from '../world/weatherSystem';
@@ -130,6 +131,7 @@ export interface HudDeps {
   aiService: AIService;
   falling: FallingSystem;
   fire: FireSystem;
+  lava: LavaSystem;
   weather: WeatherSystem;
   coldWave: ColdWaveSystem;
   heatWave: HeatWaveSystem;
@@ -249,6 +251,7 @@ export function buildHud(deps: HudDeps): HudBundle {
     aiService,
     falling,
     fire,
+    lava,
     weather,
     coldWave,
     heatWave,
@@ -550,6 +553,7 @@ export function buildHud(deps: HudDeps): HudBundle {
     onWeather: (v) => {
       settings.weather = v;
       weather.enabled = v;
+      lava.enabled = v;
       coldWave.enabled = settings.weather && settings.coldWave;
       heatWave.enabled = settings.weather && settings.heatWave;
       dustStorm.enabled = settings.weather && settings.dustStorm;
@@ -731,6 +735,7 @@ export function createApplyAllSettings(deps: {
   entities: EntityManager;
   falling: FallingSystem;
   fire: FireSystem;
+  lava: LavaSystem;
   weather: WeatherSystem;
   coldWave: ColdWaveSystem;
   heatWave: HeatWaveSystem;
@@ -778,6 +783,7 @@ export function createApplyAllSettings(deps: {
     d.sky.setCloudsEnabled(settings.showClouds);
     d.falling.enabled = settings.blockGravity;
     d.fire.enabled = settings.fireSpread;
+    d.lava.enabled = settings.weather;
     d.weather.enabled = settings.weather;
     d.coldWave.enabled = settings.weather && settings.coldWave;
     d.heatWave.enabled = settings.weather && settings.heatWave;

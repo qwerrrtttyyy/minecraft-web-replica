@@ -131,8 +131,8 @@ const checks = [
     missingTestRefs.length === 0,
     `文档指向不存在的测试脚本：${missingTestRefs.map(([d, p]) => `${d} → ${p}`).join('；')}`,
   ],
-  ['README 写明内置方块 421 种', /\*\*421\*\*|421 种|共 421/.test(readme), 'README 应写明内置方块 421 种'],
-  ['README 写明最大方块 id 464', /最大 id 464/.test(readme), 'README 应写明最大 id 464'],
+  ['README 写明内置方块 429 种', /\*\*429\*\*|429 种|共 429/.test(readme), 'README 应写明内置方块 429 种'],
+  ['README 写明最大方块 id 472', /最大 id 472/.test(readme), 'README 应写明最大 id 472'],
   ['README 已登记 test:wind', readme.includes('test:wind'), 'README 测试表应包含 test:wind'],
   ['README 已登记 test:bee', readme.includes('test:bee'), 'README 测试表应包含 test:bee'],
   ['README 已登记 test:ocean', readme.includes('test:ocean'), 'README 测试表应包含 test:ocean'],
@@ -142,7 +142,7 @@ const checks = [
   ['AGENTS 写明 28 种植物', /28 种/.test(agents), 'AGENTS 应写明 28 种植物'],
   ['AGENTS 写明新花卉 id 190~197', /190~197/.test(agents), 'AGENTS 应写明新花卉 id 190~197'],
   ['AGENTS 写明深邃之海段 id 201~229', /201~229/.test(agents), 'AGENTS 应写明深邃之海 id 段'],
-  ['AGENTS 写明下一个内置 id 从 465 起', /从 465 起|从 \*\*465\*\* 起/.test(agents), 'AGENTS 应写明新内置从 465 起'],
+  ['AGENTS 写明下一个内置 id 从 473 起', /从 473 起|从 \*\*473\*\* 起/.test(agents), 'AGENTS 应写明新内置从 473 起'],
   ['AGENTS 写明内置插件段 id 307~314', /307~314/.test(agents), 'AGENTS 应写明飘摇的植物 id 段 307~314'],
   ['AGENTS 写明荒芜的大陆段 id 256~280', /256~280/.test(agents), 'AGENTS 应写明荒芜的大陆 id 段'],
   ['AGENTS 写明沙漠与绿洲段 id 281~290', /281~290/.test(agents), 'AGENTS 应写明沙漠与绿洲 id 段'],
@@ -158,7 +158,7 @@ const checks = [
     /381~387/.test(agents) && /snow_layer_2/.test(agents),
     'AGENTS 应写明雪层变体段 381~387',
   ],
-  ['AGENTS 写明 mod 起点顺延到 465', /MOD_BLOCK_ID_START = 465/.test(agents), 'AGENTS 应写明 mod 起点顺延到 465'],
+  ['AGENTS 写明 mod 起点顺延到 473', /MOD_BLOCK_ID_START = 473/.test(agents), 'AGENTS 应写明 mod 起点顺延到 473'],
   ['AGENTS 写明农夫乐事段 id 333~348', /333~348/.test(agents), 'AGENTS 应写明农夫乐事 id 段 333~348'],
   [
     'README 已登记 test:farmers-delight',
@@ -319,7 +319,24 @@ const checks = [
     'README.md 与 docs/TESTING.md 测试表均应包含 test:karst-update',
   ],
   ['CHANGELOG 已记录溶洞更新', changelog.includes('溶洞更新'), 'CHANGELOG 应记录「溶洞更新」'],
+  ['AGENTS 写明岩浆段 id 458~465', /458~465/.test(agents), 'AGENTS 应写明岩浆湖洞与熔岩喷涌 id 段 458~465'],
   ['AGENTS 写明溶洞段 id 426~457', /426~457/.test(agents), 'AGENTS 应写明溶洞更新 id 段 426~457'],
+  [
+    'verify 与 verify:node 均包含 test:lava-update',
+    verifyChain.includes('test:lava-update') && nodeVerifyChain.includes('test:lava-update'),
+    '两条 verify 链均应包含 test:lava-update',
+  ],
+  ['测试清单包含 lava-update', /id:\s*'lava-update'/.test(suites), 'scripts/test-suites.mjs 应登记 lava-update'],
+  [
+    'README / TESTING 已登记 test:lava-update',
+    readme.includes('test:lava-update') && testing.includes('test:lava-update'),
+    'README.md 与 docs/TESTING.md 测试表均应包含 test:lava-update',
+  ],
+  [
+    'CHANGELOG 已记录岩浆湖洞与熔岩喷涌',
+    changelog.includes('岩浆湖洞与熔岩喷涌'),
+    'CHANGELOG 应记录「岩浆湖洞与熔岩喷涌」',
+  ],
 ];
 
 /* ===== 文档体系守卫（2026-12 文档重构新增） ===== */

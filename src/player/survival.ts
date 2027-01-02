@@ -242,6 +242,10 @@ export const ITEMS: Record<string, ItemDefinition> = {
   glowcap: foodDef('glowcap', { label: '发光菇', tile: 'glowcap' }),
   bat_wing: { name: 'bat_wing', label: '蝙蝠翼', tile: 'bat_wing' },
   beetle_shell: { name: 'beetle_shell', label: '甲虫壳', tile: 'beetle_shell' },
+  // ---- 1.6.14 岩浆湖洞与熔岩喷涌：岩浆碎块 / 岩浆碎片 / 岩浆珠 ----
+  magma_clump: { name: 'magma_clump', label: '岩浆碎块', tile: 'magma_clump' },
+  lava_shard: { name: 'lava_shard', label: '岩浆碎片', tile: 'lava_shard' },
+  lava_pearl: { name: 'lava_pearl', label: '岩浆珠', tile: 'lava_pearl' },
   ...EQUIP_ITEMS,
 };
 

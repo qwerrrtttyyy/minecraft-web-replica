@@ -53,9 +53,10 @@ describe('MultiplayerPanel 成员行复用', () => {
     expect(document.querySelector<HTMLButtonElement>('.mp-peer-row button')).toBe(btn);
   });
 
-  it('点击「移出」调用 link.kickPeer；访客侧不渲染按钮；离开成员的行被清掉', () => {
+  it('点击「移出 / 禁言」调用 link；访客侧不渲染按钮；离开成员的行被清掉', () => {
     const { internals, link } = makePanel();
     const kick = vitest.spyOn(link, 'kickPeer');
+    const mute = vitest.spyOn(link, 'mutePeer');
 
     internals.renderPeerStats(
       [
@@ -65,11 +66,17 @@ describe('MultiplayerPanel 成员行复用', () => {
       new Map(),
       true,
     );
+    // v10：每位成员两个操作按钮（移出 + 禁言），顺序固定
     const buttons = document.querySelectorAll<HTMLButtonElement>('.mp-peer-row button');
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(4);
+    expect(buttons[0].textContent).toBe('移出');
+    expect(buttons[1].textContent).toBe('禁言');
     buttons[0].click();
     expect(kick).toHaveBeenCalledWith('g-1');
+    buttons[1].click();
+    expect(mute).toHaveBeenCalledWith('g-1', true);
     kick.mockRestore();
+    mute.mockRestore();
 
     // 访客视角（canKick=false）不出现按钮
     internals.renderPeerStats([['host', '宿主']], new Map(), false);

@@ -408,6 +408,10 @@ export const NEW_ITEMS: Record<string, { food?: number }> = {
   glowcap: { food: FOOD_VALUES.glowcap.food },
   bat_wing: {},
   beetle_shell: {},
+  // ---- 1.6.14 岩浆湖洞与熔岩喷涌：岩浆碎块 / 岩浆碎片 / 岩浆珠 ----
+  magma_clump: {},
+  lava_shard: {},
+  lava_pearl: {},
 };
 
 /**
@@ -843,6 +847,24 @@ export const FIRE = {
   particleBudget: 24,
   sparkChance: 0.3,
   smokeChance: 0.5,
+} as const;
+
+/**
+ * 岩浆 / 熔岩喷涌数值中心（1.6.14 岩浆湖洞与熔岩喷涌）：
+ * 伤害与引燃走 LavaSystem，喷涌周期与窗口见 world/lavaEruption.ts（纯逻辑单真源）。
+ */
+export const LAVA = {
+  scanRadius: 6,
+  scanVertical: 4,
+  scanTick: 0.25,
+  damageInterval: 0.5,
+  damage: 4,
+  magmaDamage: 1,
+  particleBudget: 24,
+  sparkChance: 0.4,
+  igniteChance: 0.5,
+  igniteRadius: 2,
+  maxIgnitePerTick: 16,
 } as const;
 
 /**

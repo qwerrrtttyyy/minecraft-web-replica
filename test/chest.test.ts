@@ -32,10 +32,10 @@ describe('箱子方块与账本', () => {
     expect(chest?.label).toBe('箱子');
     expect(chest?.shape).toBe('cube');
     expect(chest?.sound).toBe('wood');
-    expect(reg.all().length).toBe(421);
-    expect(Math.max(...reg.all().map((b) => b.id))).toBe(464);
-    expect(MOD_BLOCK_ID_START).toBe(465);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 465 + 1);
+    expect(reg.all().length).toBe(429);
+    expect(Math.max(...reg.all().map((b) => b.id))).toBe(472);
+    expect(MOD_BLOCK_ID_START).toBe(473);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 473 + 1);
     expect(MAX_BLOCK_ID).toBe(65535);
   });
 

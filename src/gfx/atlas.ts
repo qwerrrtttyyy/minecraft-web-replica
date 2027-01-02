@@ -6746,6 +6746,141 @@ export class TextureAtlas {
         p.set(x + 1, y, 0xc2d6d0);
       }
     });
+    // ---- 岩浆湖洞与熔岩喷涌（1.6.14）：8 方块面 + 3 物品图标，末位追加 ----
+    // 岩浆三面分明：顶面亮橙 / 侧面暗流 / 底面深红，液体通道走 transparentPass。
+    this.painters.set('lava_side', (p, rng) => {
+      fillNoise(p, rng, 0xb93a12, 7);
+      for (let i = 0; i < 10; i++) {
+        const x = (rng() * TILE) | 0;
+        const y = 2 + ((rng() * 11) | 0);
+        for (let k = 0; k < 3; k++)
+          p.set(Math.min(TILE - 1, x + ((rng() * 2) | 0) - 1), Math.min(TILE - 1, y + k), jitter(0xf07a2a, rng, 10));
+      }
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0xe86a22);
+        p.set(i, 15, 0x7a2410);
+      }
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('lava_top', (p, rng) => {
+      fillNoise(p, rng, 0xd94f18, 6);
+      for (let i = 0; i < 14; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0xffb066, rng, 12));
+      for (let i = 0; i < 6; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x7a2410, rng, 12));
+    });
+    this.painters.set('lava_bottom', (p, rng) => {
+      fillNoise(p, rng, 0x7a2410, 8);
+      for (let i = 0; i < 6; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0xb93a12, rng, 10));
+    });
+    // 岩浆块：黑色玄武岩底 + 橙红裂纹
+    this.painters.set('magma_block', (p, rng) => {
+      fillNoise(p, rng, 0x2a2024, 9);
+      blob(p, rng, 0x3a2b30, 8, 6);
+      for (let i = 0; i < 12; i++) {
+        const x = 1 + ((rng() * 14) | 0);
+        const y = 1 + ((rng() * 14) | 0);
+        for (let k = 0; k < 3; k++)
+          p.set(Math.min(TILE - 1, x + ((rng() * 2) | 0) - 1), Math.min(TILE - 1, y + k), jitter(0xff7a2a, rng, 12));
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 熔岩石：暗石 + 橙色熔气斑
+    this.painters.set('lava_stone', (p, rng) => {
+      fillNoise(p, rng, 0x3a3238, 8);
+      blob(p, rng, 0x2a2428, 7, 6);
+      for (let i = 0; i < 8; i++) {
+        const x = 2 + ((rng() * 12) | 0);
+        const y = 2 + ((rng() * 12) | 0);
+        p.set(x, y, jitter(0xff8a3a, rng, 14));
+        p.set(x + 1, y, 0xc24a18);
+      }
+      shadeEdges(p, 0.9);
+    });
+    // 熔岩砖：橙红砂浆 + 黑色砖缝
+    this.painters.set('lava_bricks', (p, rng) => {
+      fillNoise(p, rng, 0xb9452a, 7);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x5c2418, rng, 6));
+      for (let y = 0; y < 5; y++) p.set(7, y, 0x5c2418);
+      for (let y = 6; y < 11; y++) {
+        p.set(2, y, 0x5c2418);
+        p.set(12, y, 0x5c2418);
+      }
+      for (let y = 12; y < TILE; y++) p.set(7, y, 0x5c2418);
+      for (let i = 0; i < 8; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0xff9a4a, rng, 10));
+      shadeEdges(p, 0.9);
+    });
+    // 岩浆砖：深色砖 + 暖核发光
+    this.painters.set('magma_bricks', (p, rng) => {
+      fillNoise(p, rng, 0x3a2a30, 8);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x241a20, rng, 6));
+      for (let y = 0; y < 5; y++) p.set(7, y, 0x241a20);
+      for (let y = 6; y < 11; y++) {
+        p.set(2, y, 0x241a20);
+        p.set(12, y, 0x241a20);
+      }
+      for (let y = 12; y < TILE; y++) p.set(7, y, 0x241a20);
+      for (let i = 0; i < 7; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0xff7a2a, rng, 12));
+      shadeEdges(p, 0.92);
+    });
+    // 熔岩喷涌口：黑色基座 + 中央发光喷口
+    this.painters.set('lava_fountain', (p, rng) => {
+      fillNoise(p, rng, 0x2a2024, 9);
+      for (let y = 0; y < 10; y++) {
+        const w = y < 3 ? 13 : y < 8 ? 11 : 9;
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(0x3a2b30, rng, 6));
+      }
+      for (let y = 10; y < 16; y++) {
+        const w = 7 - Math.floor((y - 10) / 2);
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(0x2a2024, rng, 6));
+      }
+      for (let y = 5; y <= 13; y++) {
+        const w = y < 9 ? 3 : 2;
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(y < 8 ? 0xffb066 : 0xff6a2a, rng, 12));
+      }
+      p.set(7, 4, 0xffe0b0);
+      p.set(8, 4, 0xffe0b0);
+      shadeEdges(p, 0.92);
+    });
+    // 岩浆晶簇：暗底 + 紫红晶尖
+    this.painters.set('magma_crystal', (p, rng) => {
+      fillNoise(p, rng, 0x2a1a24, 8);
+      for (const [cx, cy, h, w] of [
+        [6, 12, 9, 3],
+        [10, 13, 7, 2],
+        [4, 13, 6, 2],
+      ] as const) {
+        for (let y = cy - h; y <= cy; y++) {
+          for (let x = cx - w; x <= cx + w; x++) {
+            const d = Math.abs(x - cx) + Math.abs(y - (cy - h)) * 1.4;
+            if (d > w + 1) continue;
+            p.set(x, y, jitter(d < w - 1 ? 0xe86a8a : 0x8a3a5a, rng, 10));
+          }
+        }
+      }
+      p.set(6, 2, 0xffd0e0);
+      p.set(10, 6, 0xffb0c8);
+      p.set(4, 8, 0xff8aa8);
+      shadeEdges(p, 0.9);
+    });
+    // 黑石：近黑 + 冷灰斑
+    this.painters.set('blackstone', (p, rng) => {
+      fillNoise(p, rng, 0x1e1c22, 10);
+      blob(p, rng, 0x2a2730, 8, 6);
+      for (let i = 0; i < 10; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x3a3742, rng, 8));
+      shadeEdges(p, 0.94);
+    });
+    // 物品图标
+    this.painters.set('magma_clump', pilePainter(0xc25a2a, 0xffb066, 0x6a2a18));
+    this.painters.set('lava_shard', pilePainter(0xe86a2a, 0xffd0a0, 0x8a3a18));
+    this.painters.set('lava_pearl', (p, rng) => {
+      p.clear();
+      for (let y = 4; y <= 12; y++) {
+        const w = y < 7 ? 3 : y < 11 ? 5 : 3;
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(y === 4 ? 0xfff0d8 : 0xffb066, rng, 10));
+      }
+      p.set(7, 5, 0xffffff);
+      p.set(8, 6, 0xffe0b0);
+      shadeEdges(p, 0.95);
+    });
     // 青铜盔甲图标：头盔 / 胸甲 / 护腿 / 靴子
     this.painters.set('bronze_helmet', (p, rng) => {
       p.clear();

@@ -57,6 +57,8 @@ export const SMELT_RECIPES: Record<string, string> = {
   dripstone_block: 'travertine',
   // 「生存模式更新」（v1.6.14）：湿海绵入炉复原为干海绵，形成可复用吸水链
   wet_sponge: 'sponge',
+  // 1.6.14 岩浆湖洞与熔岩喷涌：熔岩石冷却成黑石
+  lava_stone: 'blackstone',
 };
 
 /** 燃料表：燃料可烧炼的物品件数（原版比例） */

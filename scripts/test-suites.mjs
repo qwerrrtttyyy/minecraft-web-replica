@@ -96,6 +96,12 @@ export const SUITES = [
     cmd: 'npm run test:multiplayer-panel',
     label: '面板成员行复用 / 移出按钮',
   },
+  {
+    id: 'multiplayer-upgrade',
+    group: 'kernel',
+    cmd: 'npm run test:multiplayer-upgrade',
+    label: '联机体系升级 v10（会话续传 / 房间聊天 / 连接治理 / 面板）',
+  },
   { id: 'plugin-carrier', group: 'kernel', cmd: 'npm run test:plugin-carrier', label: '插件载体 / ABI' },
   {
     id: 'plugin-rust-v2',
@@ -133,6 +139,12 @@ export const SUITES = [
     group: 'engine',
     cmd: 'npm run test:server:session',
     label: 'CLI 服务端会话（命令帧编解码 + WebSocket 端到端：快照 / 状态 / 输入驱动）',
+  },
+  {
+    id: 'server-session-v10',
+    group: 'engine',
+    cmd: 'npm run test:server:session:v10',
+    label: 'CLI 服务端会话 v10（房间聊天 / 会话续传 / 成员在线态）',
   },
   {
     id: 'server-plugins',
@@ -255,6 +267,12 @@ export const SUITES = [
     group: 'gameplay',
     cmd: 'npm run test:karst-update',
     label: '溶洞更新：方块段 / 喀斯特群系 / 溶洞生态与工艺 / 洞穴生物 / 溶洞厅 / 溶洞水文',
+  },
+  {
+    id: 'lava-update',
+    group: 'gameplay',
+    cmd: 'npm run test:lava-update',
+    label: '岩浆湖洞与熔岩喷涌：方块段 / 13 日喷涌调度 / 灼伤 / 引燃 / 喷涌与瞬时清理',
   },
   {
     id: 'ux-flow',

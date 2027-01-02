@@ -34,6 +34,7 @@ import { classifyZone, clearTransientWrites, type GeoWrite, GeoWriteQueue } from
 import { GeologySystem } from '../world/geology';
 import { HeatSystem } from '../world/heat';
 import { HeatWaveSystem } from '../world/heatWave';
+import { LavaSystem } from '../world/lava';
 import { SandStormSystem } from '../world/sandStorm';
 import { SnowMeltSystem } from '../world/snowMelt';
 import { WarmthSystem } from '../world/warmth';
@@ -109,6 +110,8 @@ export interface CoreSystemParts {
    * 本机写库经 blockChangedHook 唤醒邻格，远端回放不触发（避免联机回环）。
    */
   fluids: FluidFlowSystem;
+  /** 岩浆 / 熔岩喷涌（1.6.14）：灼伤 / 引燃 / 喷涌口触发 */
+  lava: LavaSystem;
   geoQueue: GeoWriteQueue;
   /** 瞬时水面坐标（geo 消退时写回 air） */
   geoTransient: GeoWrite[];
@@ -387,8 +390,23 @@ export function buildCoreSystems(deps: CoreSystemDeps): CoreSystemParts {
     isPlayerBusy: deps.isPlayerBusy ?? (() => false),
   });
 
+  // 岩浆 / 喷涌（1.6.14）：与火焰同口径，总闸随「天气与季节」
+  const lava = new LavaSystem({
+    world,
+    registry,
+    events,
+    particles,
+    hurtPlayer: (amount: number, cause: string) => survival.damage(amount, cause),
+    getEntities,
+    isPlayerBusy: deps.isPlayerBusy ?? (() => false),
+    getDay: () => clockDayCount(),
+    seed,
+  });
+  lava.enabled = settings.weather;
+
   return {
     fire,
+    lava,
     warmth,
     cold,
     heat,

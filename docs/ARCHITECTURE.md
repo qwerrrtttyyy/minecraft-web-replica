@@ -731,18 +731,19 @@ painter **之后**追加注册，既有 tile 索引（0..63 及其后各段）�
 由 `main.ts` 构造并挂进引擎；熔炉本体为纯逻辑类 `Smelting`，由主循环 `tick(dt)` 驱动。
 状态只存内存与存档可选字段，不写世界方块差分：
 
-| 模块                                | 接口                                                                            | 职责                                                                                                           |
-| ----------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `src/world/blocks.ts` / `mesher.ts` | `BlockShape`（新增 `'slab' \| 'candle'`）、`emitFace(..., bounds?)` / `emitBox` | 火光方块地基：营火 / 灯笼 / 蜡烛 / 火焰（id 174~177）与任意盒几何，`icon` / `makeBlockGeometry` 同步支持子盒   |
-| `src/core/tuning.ts`                | `FOOD_VALUES` / `FLAMMABLE` / `WARMTH` / `FIRE` / `NEW_ITEMS`                   | 数值中心：16 种可食物与饱和度、103 条可燃概率、温暖与火焰参数集中一处；`NEW_ITEMS` 食物值从 `FOOD_VALUES` 派生 |
-| `src/world/fire.ts`                 | `FireSystem` / `isHeatBlock` / `isFireNear` / `scanHeatSources`                 | 火焰蔓延与伤害：双热源、6 邻引燃、寿命熄灭、支撑检查、玩家 / 实体灼伤、刷怪规避                                |
-| `src/player/smelting.ts`            | `Smelting` / `SMELT_RECIPES` / `FUEL_UNITS` / `FurnaceSave`                     | per-block 熔炉状态机：输入 / 燃料 / 输出 + 燃烧 / 进度，10s 烧一件，破坏 `take()` 掉落，存档往返               |
-| `src/ui/furnace.ts`                 | `FurnacePanel`                                                                  | 熔炉三槽面板 + 进度 / 燃烧条；打开时不暂停游戏                                                                 |
-| `src/world/warmth.ts`               | `WarmthSystem` / `warmthTarget` / `approach` / `MAX_WARMTH`                     | 轻量温暖：靠近热源升、远离降，达标降低回血饥饿门槛                                                             |
-| `src/ui/campfire.ts`                | `CampfirePanel` / `CAMPFIRE_STACK_LIMIT`                                        | 营火两槽「直接烤」面板：点输出即时烤熟 1 个，无燃料无进度；关闭退回槽内材料                                    |
-| `src/player/survival.ts`            | `SurvivalState.saturation` / `eat()` / `serialize()` / `restore()`              | 完整饱和度：进食叠加、exhaustion 先扣饱和度、回血门槛、旧档缺省                                                |
-| `src/save/save.ts`                  | `SaveData.saturation?` / `warmth?` / `furnaces?`（`cells`） / `isFurnaceSave`   | 存档可选字段与逐条校验；不 bump save version                                                                   |
-| `src/core/options.ts`               | `fireSpread`                                                                    | 设置项「火焰蔓延」默认开启，设置页「实验性玩法」组可关                                                         |
+| 模块                                    | 接口                                                                            | 职责                                                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `src/world/blocks.ts` / `mesher.ts`     | `BlockShape`（新增 `'slab' \| 'candle'`）、`emitFace(..., bounds?)` / `emitBox` | 火光方块地基：营火 / 灯笼 / 蜡烛 / 火焰（id 174~177）与任意盒几何，`icon` / `makeBlockGeometry` 同步支持子盒   |
+| `src/core/tuning.ts`                    | `FOOD_VALUES` / `FLAMMABLE` / `WARMTH` / `FIRE` / `NEW_ITEMS`                   | 数值中心：16 种可食物与饱和度、103 条可燃概率、温暖与火焰参数集中一处；`NEW_ITEMS` 食物值从 `FOOD_VALUES` 派生 |
+| `src/world/fire.ts`                     | `FireSystem` / `isHeatBlock` / `isFireNear` / `scanHeatSources`                 | 火焰蔓延与伤害：双热源、6 邻引燃、寿命熄灭、支撑检查、玩家 / 实体灼伤、刷怪规避                                |
+| `src/world/lava.ts` / `lavaEruption.ts` | `LavaSystem` / `lavaEruptionAt` / `lavaVentErupts`                              | 岩浆接触伤害、可燃邻格引燃、喷涌口周期喷发与瞬时 lava 清理；13 日窗口和逐口相位均为种子 + 游戏日纯函数         |
+| `src/player/smelting.ts`                | `Smelting` / `SMELT_RECIPES` / `FUEL_UNITS` / `FurnaceSave`                     | per-block 熔炉状态机：输入 / 燃料 / 输出 + 燃烧 / 进度，10s 烧一件，破坏 `take()` 掉落，存档往返               |
+| `src/ui/furnace.ts`                     | `FurnacePanel`                                                                  | 熔炉三槽面板 + 进度 / 燃烧条；打开时不暂停游戏                                                                 |
+| `src/world/warmth.ts`                   | `WarmthSystem` / `warmthTarget` / `approach` / `MAX_WARMTH`                     | 轻量温暖：靠近热源升、远离降，达标降低回血饥饿门槛                                                             |
+| `src/ui/campfire.ts`                    | `CampfirePanel` / `CAMPFIRE_STACK_LIMIT`                                        | 营火两槽「直接烤」面板：点输出即时烤熟 1 个，无燃料无进度；关闭退回槽内材料                                    |
+| `src/player/survival.ts`                | `SurvivalState.saturation` / `eat()` / `serialize()` / `restore()`              | 完整饱和度：进食叠加、exhaustion 先扣饱和度、回血门槛、旧档缺省                                                |
+| `src/save/save.ts`                      | `SaveData.saturation?` / `warmth?` / `furnaces?`（`cells`） / `isFurnaceSave`   | 存档可选字段与逐条校验；不 bump save version                                                                   |
+| `src/core/options.ts`                   | `fireSpread`                                                                    | 设置项「火焰蔓延」默认开启，设置页「实验性玩法」组可关                                                         |
 
 **火焰蔓延**：`FireSystem` 内部以 `Map<key, {x,y,z,age,life}>` 跟踪热源，由玩家周围
 定期扫描发现 + 自身点燃直接入表。每拍最多处理 `FIRE.maxPerTick` 个火源，对 6 邻判定：
@@ -757,6 +758,14 @@ painter **之后**追加注册，既有 tile 索引（0..63 及其后各段）�
 `fire:extinguish` 暂无内置音效、保留订阅作为插件钩子。营火面板打开时 `mode` 保持
 `playing` 但输入被禁用，`FireSystem` 经 `isPlayerBusy`（`hud.campfireOpen`）跳过玩家灼伤，
 实体伤害不变；面板底部常驻提示「营火中无法移动，Esc 关闭；火焰不会灼伤你」。
+
+**岩浆与喷涌**：`LavaSystem` 复用液体方块的渲染 / 游泳管线，只在玩法层处理岩浆接触伤害、
+岩浆块脚下伤害、邻格引燃和喷涌口喷发。扫描半径只负责发现热源与喷涌口；伤害必须命中玩家 /
+实体的脚 / 身体格或脚下岩浆块，不能因数格内存在岩浆而扣血。喷涌调度在 `lavaEruption.ts`
+中以 13 个游戏日为周期，全球窗口为第 9~11 日（0 起，第 10 日峰值），单口偏移由坐标 + 种子
+哈希决定；喷发写入的临时 lava 与火焰一样使用 `record=false`，到期只清理本系统写入且仍为
+lava 的格子。`settings.weather` 是总闸，运行时开关经 HUD 设置回调与 `applyAllSettings`
+同步到 `lava.enabled`；关闭后不产生新伤害 / 引燃 / 喷发，已有临时 lava 仍会到期清理。
 
 **熔炉与烹饪（融合远端）**：熔炉本体为 `Smelting` 的 per-block 状态（`input/fuel/output`
 
@@ -963,11 +972,18 @@ randomSelector(Wander, EatGrass)]`。要点：
   （`src/server/net/wsServer.ts`，Node `http` + 手写 RFC6455 子集：粘包 / 分片重组 / ping-pong / close）。
   任意前端（浏览器 WebSocket、Node 客户端、其他语言）都可直接连接，这是「前端自由」的验收口径。
 - 权威会话 `src/server/net/serverSession.ts`：服务端是唯一权威（编辑序号 / 生物结算 / 伤害），帧层完全复用
-  `services/replay/protocol.ts` v9 信封，并扩展类型表：`COMMAND`(28) 上行输入注入 / `FULL_SNAPSHOT`(29) join 单播 /
+  `services/replay/protocol.ts` v10 信封（与浏览器联机同版本），并扩展类型表：`COMMAND`(28) 上行输入注入 / `FULL_SNAPSHOT`(29) join 单播 /
   `STATE`(30) 节流广播；下行增量复用 `EDIT`(3)、`ENTITY_SPAWN_BATCH`(25)、`ENTITY_DESPAWN_BATCH`(26)、
   `ENTITY_MOVE`(14)、`MEMBERS`(8)。实体表每 5s 全量校正一次，兜住丢帧漂移。
+- **v10 对等能力（与浏览器联机宿主同一口径）**：服务端同样处理 `HELLO`(1) 报名（昵称 + 稳定 `clientId`，
+  校验世界身份）、`CHAT`(31) 房间聊天（权威改写身份 / 限流 / 禁言 / 聊天史回放）、`RESUME`(32) 与
+  `RESUME_OK`(33) 会话续传（断线保留座位并沿用座位 id、按 `have` 补发缺口）、`PROGRESS`(6) 水位自愈；
+  成员表带 `connected` / `muted`。判定口径抽到共享模块：`services/replay/worldIdentity.ts`（世界身份）、
+  `services/replay/limits.ts`（v10 共享限额）——服务端只依赖这两个轻量模块，不把整棵浏览器会话图拖进 Node 侧。
+  座位宽限期与聊天限流走**虚拟时钟**（按 `flush` 累计的 dt，不读墙钟），断线重连与限流行为因此可离线复现。
 - 端到端回归：`test/server-session.test.ts`（裸 WebSocket 客户端：join 拿快照 → STATE 持续 → COMMAND 驱动玩家
-  → ping 回执）；另有一次性 CLI 探针验证 `--serve` 真实进程闭环。
+  → ping 回执）与 `test/server-session-v10.test.ts`（8 项：HELLO 报名 / 聊天权威改写 / 限流 / 禁言 /
+  续传沿用座位 / 座位过期 / 水位自愈 / 世界身份拒绝）；另有一次性 CLI 探针验证 `--serve` 真实进程闭环。
 - 尚未做：官方 Web 前端 adapter（P1 剩余）、存档读档、插件宿主 headless 兼容（P2）。
 
 ## 9. 后续路线（带验收标准）
@@ -1068,6 +1084,11 @@ PanelHost、帧系统与插件事件接入；房间短码 / 二维码为纯前�
   准星命中远端目标时本地只挥手；伤害就地落账走既有 `combat:damage-incoming` 管道，护甲减伤 / 扣耐久零改动生效。
 - **房间权限（v9）**：只有宿主能执行权威操作——`kickPeer(peerId)` 移出成员（KICK 帧 + 自退）、
   仲裁攻击意图；访客的越权调用一律被拒（返回 false）。生成 / 移除经 50ms 批量窗口合帧（v8）。
+- **联机体系升级（v10）**：协议 `PROTOCOL_VERSION = 10`，新增 `CHAT`(31) / `RESUME`(32) /
+  `RESUME_OK`(33)。会话层维护 `clientId -> 座位` 映射与断线座位表：`suspendPeer` 保留座位并广播
+  `connected=false`，`expireSeats` 到期除名，`pollTimeouts` 做心跳失联判定；`RESUME` 以访客水位
+  `have` 预置回放日志并按缺口补发，换 peerId 时迁移座位与表现层表。聊天由宿主按成员表权威重写
+  `id/name` 并做 150ms 限流；本地聊天史按 `mid` 去重。面板新增聊天区与「重新连接」入口（`resumeRoom`）。
 
 **确定性掉落接缝**：`rollDrops(specs, ctx)` 是掉落判定的唯一接缝——测试直接对纯函数
 断言概率 / 区间 / 条件，玩家与实体只是两个 adapter（分别以 `b:x,y,z` 与 `e:id:serial`

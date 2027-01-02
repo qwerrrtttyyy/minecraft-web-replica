@@ -4,6 +4,120 @@
 版本号遵循「双轨版本」约定：正式版 `vN`（里程碑）/ 迭代版 `X.Y.Z`（日常迭代），
 唯一来源为 `src/core/version.ts`。本文件是版本沿革的唯一记录；README 只描述项目当前状态。
 
+## [未发布] 联机体系升级：会话续传、房间聊天与连接治理（协议 v10） - 2027-01-01
+
+> 联机从「连上后只能断线重来」升级为可持续运营的房间体系：断线保留座位并按水位续传、
+> 房间内聊天、心跳失联与座位宽限期治理。协议 `PROTOCOL_VERSION` 9 → 10（两端须同版本，
+> 旧版帧照旧被丢弃并计数）；不新增依赖，不改方块 / 物品 id 与单机模拟。
+
+### 会话续传（RESUME / RESUME_OK）
+
+- 访客带稳定 `clientId` 加入；宿主维护 `clientId -> 座位` 映射。传输断开或超过 `peerTimeoutMs`
+  （默认 15s）无任何帧时，`suspendPeer` 把座位标为「重连中」并保留 30s（`resumeGraceMs` 可配），
+  不再立即除名。
+- 宽限期内访客以同一 `clientId` 发 `RESUME`（携带已应用水位 `have`），宿主回 `RESUME_OK`
+  （`resumed` 标记是否沿用旧座位）并只补 `have` 之后的编辑缺口；新会话的 `EditLog` 以 `have`
+  预置水位（`seedAppliedThrough`），不会把已应用的旧 seq 误登记成丢包。
+- 同一 `clientId` 换了新 peerId 时，宿主迁移座位键（水位 / 冷却 / 限流 / 失联时刻）并通知链路
+  迁移远端位置 / 状态 / RTT / 信令桶，避免同一访客出现两条身份。
+- 宽限期到期由 `expireSeats` 真正除名并广播成员快照；过期后仍可用同一 `clientId` 续传，按新座位
+  接入（`resumed=false`）但水位仍从 `have` 续上。
+- 访客面板新增「重新连接」按钮（仅访客可用，`MultiplayerLink.resumeRoom`）：重新举手并产出新一轮
+  待搬运信令，手工信令按 ①/③ 再交换一次即可续传；链路 `status()` 新增 `reconnecting` / `resumed`。
+
+### 房间聊天（CHAT）
+
+- 宿主与访客共用面板聊天区（输入框 + 发送 + 聊天史，仅房间内可用）。
+- 访客提交文本经控制字符清洗 / 空白折叠 / 200 字截断后，由宿主按成员表权威重写 `id` 与 `name`
+  再广播全房间；访客伪造身份无效。单访客默认 150ms 最小间隔防刷屏（超限计入 `droppedChatCount`）。
+- 本地聊天史保留最近 50 条并按 `mid` 去重：访客乐观回显与宿主回声只留一条；宿主自身消息以
+  `hostName`（默认「宿主」）广播。
+- 宿主保留最近 50 条聊天史（`chatHistoryLimit` 可配），新成员加入或续传时定向回放；接收端按 `mid`
+  去重，重连不会出现重复聊天。
+- **成员禁言**：房主可在成员行「禁言 / 解除」（`mutePeer`，仅宿主可调用）；被禁言访客的聊天帧由宿主
+  丢弃并计数，访客端聊天输入禁用并提示「你已被房主禁言」；`MEMBERS` 成员项新增可选 `muted`，面板把
+  禁言成员标成「（已禁言）」。
+
+### 热路径优化
+
+- 失联判定：`HostSession.onMessage` 不再逐帧读取时钟，只记录递增帧号；`pollTimeouts` 采样时才把帧
+  活动折算进 `lastHeard`（单测守卫：连续 50 帧进度上报 0 次时钟读取）。
+- 面板聊天区只在「条数 + 末条 mid/文本」变化时重绘，避免 300ms 轮询反复拼接整份聊天史。
+- `status().members` 对访客角色也返回成员快照（含 `connected` / `muted`），不再只对宿主可见。
+
+### 连接治理与面板
+
+- `MEMBERS` 成员项新增可选 `connected`（旧格式缺省按在线处理）；面板把重连中成员标为「（重连中）」，
+  状态栏显示重连中人数；房主移出成员立即除名。
+- 宿主侧 `HostTransport.addPeer` 回收已关闭的旧通道再重建，断线重连的新信令不会喂给死连接。
+- 新增 `test/multiplayer-upgrade.test.ts`（19 项：协议往返 / 会话续传 / 座位迁移 / 聊天 / 聊天史回放 /
+  禁言 / 失联热路径 / 链路泵 / 面板），登记为 `test:multiplayer-upgrade`（kernel 组）；既有联机回归同步通过。
+
+### Headless CLI 服务端对齐 v10
+
+此前浏览器联机宿主已具备 v10 能力，headless CLI 服务端仍停在 v9 语义（成员表只有 `id/name`、
+忽略 `CHAT` / `RESUME`、断线即除名）。本轮把服务端补齐到同一口径，两条联机栈不再行为漂移：
+
+- **`HELLO` 报名**：客户端上报昵称与稳定 `clientId`；服务端维护 `clientId -> 座位` 映射，
+  世界身份（种子 / 类型 / 行星尺寸）与本机不符时定向拒绝该连接（只拒这一方，不误伤房间其他人）。
+- **`CHAT` 房间聊天**：服务端按成员表权威改写 `id` / `name`（客户端自报身份作废）后广播全房间；
+  150ms 最小间隔限流与禁言丢弃均计入丢弃计数；服务端保留最近 50 条聊天史，新成员加入 / 续传时定向回放。
+- **`RESUME` / `RESUME_OK` 会话续传**：断线保留座位 30s（`resumeGraceMs` 可配），宽限期内以同一
+  `clientId` 重连时**沿用原座位 id**（成员表引用稳定，禁言状态一并继承）并按 `have` 补发编辑缺口；
+  座位过期后按新成员接入（`resumed=false`）但水位仍从 `have` 续上。
+- **`PROGRESS` 水位自愈**：客户端上报已应用水位，落后即按缺口补发；水位回退（客户端丢帧）时
+  立即补发、不受补发冷却限制。
+- **虚拟时钟**：座位宽限期与聊天限流改走按 `flush` 累计的虚拟时钟，不读墙钟——断线重连与限流
+  行为因此可离线复现（不引入墙钟断言）。
+- 抽出共享模块：`services/replay/worldIdentity.ts`（世界身份判定，两端同一口径）、
+  `services/replay/limits.ts`（v10 共享限额）；服务端只依赖轻量模块，不把整棵浏览器会话图拖进 Node 侧。
+- 新增 `test/server-session-v10.test.ts`（8 项：HELLO 报名 / 聊天权威改写 / 限流 / 禁言 /
+  续传沿用座位 / 座位过期 / 水位自愈 / 世界身份拒绝），登记为 `test:server:session:v10`（engine 组）。
+## [未发布] 岩浆湖洞与熔岩喷涌：岩浆 / 喷涌口与地下湖洞 - 2027-01-01
+
+> 未发布口径的变更记录（VERSION / RELEASE 保持 `1.6.11` / `v1` 不动）。目标：围绕岩浆湖 / 火山岛与荒芜大陆做一次
+> 内容更新——岩浆液体与岩浆建材、岩浆喷涌口的 13 日周期喷涌、地下 7×5×7 岩浆湖洞。红线：不改联机协议、
+> 不改既有方块 / 物品 id 与数值契约表（新增内容一律末位追加）；不新增依赖；不引入新的随机源（无
+> `Math.random`）；群系只在 `BiomeId` 末尾追加（本次不新增群系），既有 45 条群系谓词一字不改。
+
+### 方块与美术
+
+- **方块段 458~465（8 种，末位追加）**：`lava`（液体，light 15，无掉落）、`magma_block`（掉
+  `magma_clump`）、`lava_stone`、`lava_bricks`、`magma_bricks`、`lava_fountain`（light 12，喷涌口锚点）、
+  `magma_crystal`（plant，掉 `lava_shard` 1~2）、`blackstone`。全部程序化像素纹理（图集 tile 基线
+  634 → 647，新增 13 张：lava 3 面 + 7 个单面方块 + 3 个物品图标）；`MOD_BLOCK_ID_START` 458 → 466
+  （容量 65070）。
+- **新物品**：`magma_clump` / `lava_shard` / `lava_pearl`，登记创造 / 生存物品表与 JEI / 合成索引。
+
+### 生成 / 结构 / 战利品
+
+- **岩浆湖洞**：7×5×7 地下结构（地下 14，cell 112，chance 0.18，salt 0x1d10），只在 `volcano` /
+  `wasteland` 出现；地面为熔岩石 + 岩浆块点缀，残壁为熔岩砖，穹顶为岩浆砖，中央 3×3 熔岩池（y1~2）
+  中柱为 `lava_fountain`，四角 / 东侧为 `magma_crystal` 与 `magma_block` 装饰；箱锚点 `(5,1,3)`，
+  战利品为 `lava_shard` / `magma_clump` / `lava_pearl`。
+- **喷涌调度**（`src/world/lavaEruption.ts`）：每 13 个游戏日一个循环，第 9~11 日（0 起）为窗口、
+  第 10 日峰值；全局窗口发 `lava:eruption` 事件 / HUD toast，每口喷涌口用坐标 + 种子哈希独立相位
+  （0~12 偏移），只有落在窗口内才触发，事件为 `lava:vent:eruption`。
+
+### 玩法 / 工艺
+
+- `LavaSystem`（`src/world/lava.ts`）以水平半径 6、垂直半高 4 扫描玩家附近：岩浆接触 4 伤 /
+  脚下岩浆块 1 伤，引燃可燃方块（含空气下方支撑），粒子与 `fire:ignite` 事件；伤害只认玩家 /
+  实体脚与身体格或脚下岩浆块，扫描范围内的远处岩浆不会扣血。喷涌写入瞬时 lava（record=false，
+  8~12 秒后回落 air），不污染存档差分；同一喷涌口同一周期相位只触发一次。总闸为
+  `settings.weather`，HUD 开关、启动设置与 `applyAllSettings` 均同步 `lava.enabled`，关闭后
+  不产生新伤害 / 引燃 / 喷发，已有瞬时 lava 仍会清理。
+- 配方：`lava_bricks` / `magma_block` / `magma_bricks` / `magma_crystal` / `lava_fountain`；
+  烧炼：`lava_stone` → `blackstone`。
+
+### 测试与文档
+
+- 新增 `test/lava-update.test.ts`（6 个用例：方块 / 物品账本、13 日调度与逐口相位、灼伤 / 引燃、
+  离开后停止伤害、远处不接触 / 脚下岩浆块 / 总闸关闭、喷涌去重与瞬时清理），登记为
+  `test:lava-update`（gameplay 组）；结构 / 战利品 / 草原顺序账本同步加入 `lava_chamber`。
+  账本守卫同步：内置方块 422 种、最大 id 465、mod 起点 466、容量 65070；图集基线 647。
+  文档同步（README / README_EN / AGENTS / TESTING / ARCHITECTURE / features / scripts/mod-schema.mjs）。
+
 ## [1.6.13] 溶洞更新：石灰岩、滴石与地下暗河 - 2027-01-01
 
 > 未发布口径的变更记录（VERSION / RELEASE 保持 `1.6.11` / `v1` 不动）。目标：围绕喀斯特溶洞做一次

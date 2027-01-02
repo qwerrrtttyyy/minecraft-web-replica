@@ -141,6 +141,7 @@ export function registerSimulation(deps: SimulationDeps): void {
   const fx = deps.fx ?? {};
   const {
     fire,
+    lava,
     warmth,
     cold,
     heat,
@@ -418,6 +419,16 @@ export function registerSimulation(deps: SimulationDeps): void {
       // 暂停 / 死亡 / 加载时不推进火焰；联机访客由宿主同步火焰结果
       if (!playing()) return;
       if (simulateWorldSystems) fire.update(dt, player.pos);
+    },
+  });
+  scheduler.add({
+    name: 'lava',
+    phase: 'simulate',
+    priority: 7,
+    update: (dt) => {
+      // 暂停 / 死亡 / 加载时不推进岩浆；联机访客由宿主同步结果
+      if (!playing()) return;
+      if (simulateWorldSystems) lava.update(dt, player.pos);
     },
   });
   scheduler.add({

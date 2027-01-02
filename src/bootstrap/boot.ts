@@ -126,6 +126,7 @@ export async function boot(): Promise<void> {
     aiService: entityParts.aiService,
     falling: entityParts.falling,
     fire: systemParts.fire,
+    lava: systemParts.lava,
     weather: systemParts.weather,
     coldWave: systemParts.coldWave,
     heatWave: systemParts.heatWave,
