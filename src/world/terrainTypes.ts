@@ -487,6 +487,13 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
       // v1.7.0：经济作物零星野化在平原
       { name: 'cotton_bush', weight: 0.0035 },
       { name: 'grape_vine', weight: 0.0025 },
+      // 「灌木丛与草丛」：平原草甸上的灌木与草丛
+      { name: 'hazel_bush', weight: 0.003 },
+      { name: 'currant_bush', weight: 0.0025 },
+      { name: 'blue_fescue', weight: 0.02 },
+      { name: 'tufted_hairgrass', weight: 0.018 },
+      { name: 'fountain_grass', weight: 0.012 },
+      { name: 'clumping_grass', weight: 0.015 },
     ],
     clayChance: 0,
     cactusChance: 0,
@@ -532,6 +539,10 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
       // v1.7.0：葡萄藤与兰花长在林下
       { name: 'grape_vine', weight: 0.0035 },
       { name: 'orchid', weight: 0.003 },
+      // 「灌木丛与草丛」：林下醋栗灌木与丛生草
+      { name: 'gooseberry_bush', weight: 0.003 },
+      { name: 'tufted_hairgrass', weight: 0.015 },
+      { name: 'fountain_grass', weight: 0.01 },
     ],
     clayChance: 0,
     cactusChance: 0,
@@ -577,6 +588,7 @@ export const BIOME_PROFILES: Readonly<Record<BiomeId, BiomeProfile>> = {
       { name: 'brown_mushroom', weight: 0.006 },
       { name: 'sweet_berry_bush', weight: 0.008 },
       { name: 'lingonberry_bush', weight: 0.01 },
+      { name: 'gooseberry_bush', weight: 0.0025 },
       { name: 'snowdrop', weight: 0.006 },
     ],
     clayChance: 0,

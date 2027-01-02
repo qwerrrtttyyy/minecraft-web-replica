@@ -66,8 +66,8 @@ describe('薄雪层 · 登记与账本', () => {
     const { buildLightTables } = await import('../src/world/lightColumn');
     const tables = buildLightTables([layer!]);
     expect(tables.opacity[layer!.id]).toBe(0);
-    expect(MOD_BLOCK_ID_START).toBe(473);
-    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 473 + 1);
+    expect(MOD_BLOCK_ID_START).toBe(480);
+    expect(MOD_BLOCK_ID_CAPACITY).toBe(65535 - 480 + 1);
     // 既有最大内置 id 未被挤占
     expect(reg.byNameGet('anvil')?.id).toBe(379);
   });
@@ -87,7 +87,7 @@ describe('薄雪层 · 登记与账本', () => {
       sound: 'stone',
       tiles: { top: 'stone', bottom: 'stone', side: 'stone' },
     });
-    expect(mod.id).toBe(473);
+    expect(mod.id).toBe(480);
   });
 });
 

@@ -2674,6 +2674,105 @@ function builtinPainters(): Record<string, Painter> {
         p.set(x + 1, y, jitter(0x5a4028, rng, 6));
       }
     },
+    // ---- 内容更新「灌木丛与草丛」：全部追加在末尾，既有 tile 索引保持不变（DATA-003）----
+    // 灌木：底部叶团 + 果实点（与 rose_bush / sweet_berry_bush 同 painter，果实配色不同）
+    hazel_bush: bushPainter(0x4a5a24, 0x6b7a34, 0xa86a2a, 0xc88a4a),
+    currant_bush: bushPainter(0x3f6a2f, 0x5a8a3a, 0xd03848, 0xf06a70),
+    gooseberry_bush: bushPainter(0x35682a, 0x4f8a3a, 0xd8e0c0, 0xf4f8e4),
+    // 草丛：灰度叶丛（tint 方块，shader 按群系色相乘），与 tall_grass 同口径
+    blue_fescue: (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 5; i++) {
+        const x0 = 3 + i * 2;
+        const h = 5 + ((rng() * 6) | 0);
+        for (let k = 0; k < h; k++) {
+          const y = 15 - k;
+          const x = x0 + Math.round(Math.sin(k * 0.5 + i) * 0.8);
+          p.set(x, y, gray(k === h - 1 ? 0x9aa8b8 : i % 2 ? 0x6f8a9a : 0x7aa8b8));
+        }
+      }
+    },
+    tufted_hairgrass: (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 6; i++) {
+        const x0 = 2 + i * 2;
+        const h = 6 + ((rng() * 7) | 0);
+        for (let k = 0; k < h; k++) {
+          const y = 15 - k;
+          const x = x0 + Math.round(Math.sin(k * 0.45 + i) * 0.9);
+          p.set(x, y, gray(k === h - 1 ? 0x93c45e : i % 2 ? 0x6fa03e : 0x82b44e));
+        }
+      }
+    },
+    fountain_grass: (p, rng) => {
+      p.clear();
+      // 优雅弧形叶丛 + 顶部花穗
+      for (let i = 0; i < 5; i++) {
+        const x0 = 3 + i * 2;
+        const h = 7 + ((rng() * 6) | 0);
+        for (let k = 0; k < h; k++) {
+          const y = 15 - k;
+          const x = x0 + Math.round(Math.sin(k * 0.5 + i) * 1.2);
+          p.set(x, y, gray(k === h - 1 ? 0xa8b84e : i % 2 ? 0x8aa84e : 0x7a983e));
+        }
+      }
+      for (const x of [6, 7, 8, 9]) {
+        for (let y = 0; y <= 3; y++) p.set(x, y, gray(0x8a9a5a));
+      }
+    },
+    clumping_grass: (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 5; i++) {
+        const x0 = 2 + i * 3;
+        const h = 5 + ((rng() * 5) | 0);
+        for (let k = 0; k < h; k++) {
+          const y = 15 - k;
+          const x = x0 + Math.round(Math.sin(k * 0.4 + i) * 0.7);
+          p.set(x, y, gray(k === h - 1 ? 0x93c45e : i % 2 ? 0x6fa03e : 0x72a43e));
+        }
+      }
+    },
+    // 灌木果实物品图标（透明底扁平精灵）
+    hazelnut: (p, rng) => {
+      p.clear();
+      for (let y = 5; y < 14; y++) {
+        const w = y <= 6 || y >= 12 ? 2 : 3;
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(0x9a6a3a, rng, 8));
+      }
+      p.set(7, 6, 0xc0905a);
+      p.set(6, 8, 0xc0905a);
+      p.set(8, 4, 0x6a4a2a);
+      p.set(7, 4, 0x6a4a2a);
+    },
+    currant: (p, rng) => {
+      p.clear();
+      for (const [cx, cy] of [
+        [6, 9],
+        [10, 8],
+        [8, 12],
+      ] as const) {
+        for (let y = -2; y <= 2; y++) {
+          for (let x = -2; x <= 2; x++) {
+            if (x * x + y * y > 5) continue;
+            p.set(cx + x, cy + y, jitter(x < 0 && y < 0 ? 0xf06a70 : 0xd03848, rng, 8));
+          }
+        }
+      }
+      p.set(8, 4, 0x4f8a34);
+      p.set(9, 4, 0x3f7a24);
+    },
+    gooseberry: (p, rng) => {
+      p.clear();
+      for (let y = 5; y < 14; y++) {
+        const w = y <= 6 || y >= 12 ? 2 : 3;
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(0xc8d8a0, rng, 7));
+      }
+      // 纵向浅色条纹 + 顶部果蒂
+      p.set(7, 8, 0xe8f0d0);
+      p.set(9, 9, 0xe8f0d0);
+      p.set(8, 4, 0x4f8a34);
+      p.set(8, 3, 0x3f7a24);
+    },
   };
 }
 

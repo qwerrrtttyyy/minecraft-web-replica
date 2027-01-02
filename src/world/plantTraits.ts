@@ -293,6 +293,37 @@ export const PLANT_TRAITS: Readonly<Record<string, PlantTrait>> = {
   corn_stage0: crop,
   corn_stage1: crop,
   corn_stage2: { ...crop, harvest: { item: 'item:corn', count: 1 } },
+  // ---- 内容更新「灌木丛与草丛」：灌木与草丛 ----
+  // 灌木：采收后掉落坚果 / 浆果，走农作物能量体系
+  hazel_bush: {
+    ...crop,
+    bloom: 76,
+    growthCost: 22,
+    shareRadius: 2,
+    sharePower: 10,
+    harvest: { item: 'item:hazelnut', count: 2 },
+  },
+  currant_bush: {
+    ...crop,
+    bloom: 74,
+    growthCost: 20,
+    shareRadius: 2,
+    sharePower: 10,
+    harvest: { item: 'item:currant', count: 2 },
+  },
+  gooseberry_bush: {
+    ...crop,
+    bloom: 78,
+    growthCost: 24,
+    shareRadius: 2,
+    sharePower: 12,
+    harvest: { item: 'item:gooseberry', count: 2 },
+  },
+  // 草丛：低阈值低消耗的地被草，负责把能量网络铺开
+  blue_fescue: { metabolism: 'solar', bloom: 52, growthCost: 10, shareRadius: 1, sharePower: 7 },
+  tufted_hairgrass: { metabolism: 'solar', bloom: 54, growthCost: 11, shareRadius: 1, sharePower: 7 },
+  fountain_grass: { metabolism: 'solar', bloom: 58, growthCost: 13, shareRadius: 1, sharePower: 8 },
+  clumping_grass: { metabolism: 'solar', bloom: 50, growthCost: 9, shareRadius: 1, sharePower: 6 },
 };
 
 export function plantTrait(name: string): PlantTrait | undefined {

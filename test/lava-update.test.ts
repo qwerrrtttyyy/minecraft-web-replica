@@ -60,11 +60,11 @@ function makeSystem(blocks: Map<string, number>, over: Partial<ConstructorParame
 }
 
 describe('1.6.14 岩浆湖洞与熔岩喷涌', () => {
-  it('方块 / 物品账本：458~465 末位追加（流水 466~472 随后），mod 起点顺延到 473', () => {
+  it('方块 / 物品账本：458~465 末位追加（流水 466~472、灌木丛与草丛 473~479 随后），mod 起点顺延到 480', () => {
     const reg = new BlockRegistry();
     registerBuiltinBlocks(reg);
-    expect(reg.all().length).toBe(429);
-    expect(Math.max(...reg.all().map((b) => b.id))).toBe(472);
+    expect(reg.all().length).toBe(436);
+    expect(Math.max(...reg.all().map((b) => b.id))).toBe(479);
     expect(reg.byNameGet('lava')?.id).toBe(458);
     expect(reg.byNameGet('magma_block')?.id).toBe(459);
     expect(reg.byNameGet('lava_stone')?.id).toBe(460);

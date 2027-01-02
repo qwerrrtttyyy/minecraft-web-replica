@@ -77,9 +77,12 @@ describe('mesher-hotspot', () => {
      * P4-G 薄雪层：寒冷群系地表新增 1/8 高薄壳（天空光列免吸收，BFS 仍按格衰减），
      * 合并后仍多出雪被边界侧沿与地表顶面；实测 opaque 134812 → 137244（+2432，约 +1.8%）；
      * 透明 / 水通道不变。
+     * 1.6.14 灌木丛与草丛：平原 / 森林 / 针叶林新增榛子 / 红醋栗 / 醋栗灌木与
+     * 蓝羊茅 / 丛生发草 / 狼尾草 / 丛生草（十字面植被），出生区 fixture 实测
+     * opaque 139516 → 140496（+980），其余通道不变。
      */
     const EXPECTED_VERTICES: Record<string, number> = {
-      opaque: 139516,
+      opaque: 140496,
       emissive: 0,
       transparent: 552,
       water: 7832,

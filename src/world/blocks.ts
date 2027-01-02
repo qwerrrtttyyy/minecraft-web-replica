@@ -135,10 +135,11 @@ export const AIR: BlockId = 0;
  * 1.6.12「行星式内容更新」占 390~425（36 块），mod 起点顺延到 426（容量 65110）；
  * 1.6.13「溶洞更新」占 426~457（32 块）；
  * 1.6.14「岩浆湖洞与熔岩喷涌」占 458~465（8 块）；
- * 「生存模式更新」（v1.6.14）流水家族 `water_flow_1..7` 末位追加占 466~472，
- * mod 起点顺延到 473（容量 65063）。
+ * 「生存模式更新」（v1.6.14）流水家族 `water_flow_1..7` 末位追加占 466~472；
+ * 「灌木丛与草丛」（v1.6.14）占 473~479（3 灌木 + 4 草丛），
+ * mod 起点顺延到 480（容量 65056）。
  */
-export const MOD_BLOCK_ID_START = 473;
+export const MOD_BLOCK_ID_START = 480;
 
 /** 流水最大水平扩散等级（1..7；水源 fluidLevel=0 保持原 water id） */
 export const FLOW_MAX_LEVEL = 7;
@@ -162,7 +163,7 @@ export function flowWaterId(level: number): BlockId {
 export const MAX_BLOCK_ID = 65535;
 
 /**
- * mod 方块槽位总数（473~65535，共 65063 个）
+ * mod 方块槽位总数（480~65535，共 65056 个）
  */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
@@ -2087,4 +2088,16 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
       hidden: true,
     });
   }
+
+  // ---- 内容更新「灌木丛与草丛」（id 473~479 末位追加，旧存档 edits 差分保持有效）----
+  // 灌木丛：可采集坚果 / 浆果的灌木植物，生长于草地与林地，群系自然生成。
+  // 与 rose_bush / sweet_berry_bush 同口径：果实有自己的颜色，不参与群系染色。
+  plant('hazel_bush', '榛子灌木', [{ name: 'self' }, { name: 'item:hazelnut', chance: 0.5 }], { id: 473 });
+  plant('currant_bush', '红醋栗灌木', [{ name: 'self' }, { name: 'item:currant', chance: 0.5 }], { id: 474 });
+  plant('gooseberry_bush', '醋栗灌木', [{ name: 'self' }, { name: 'item:gooseberry', chance: 0.5 }], { id: 475 });
+  // 草丛：低矮丛生观赏草，装饰草地与草甸，可由草方块蔓延生长。
+  plant('blue_fescue', '蓝羊茅', undefined, { id: 476, tint: true });
+  plant('tufted_hairgrass', '丛生发草', undefined, { id: 477, tint: true });
+  plant('fountain_grass', '狼尾草', undefined, { id: 478, tint: true, crossHeight: 0.9 });
+  plant('clumping_grass', '丛生草', undefined, { id: 479, tint: true });
 }

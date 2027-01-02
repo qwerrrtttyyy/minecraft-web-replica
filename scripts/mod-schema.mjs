@@ -68,9 +68,10 @@ export const ATLAS_MIN_FREE_TILES = 1024;
  * 1.6.12 行星式内容更新追加 47 张（方块 tile 37 + 物品 6 + 星铁工具 4）涨到 597；
  * 1.6.13 溶洞更新追加 37 张（方块 tile 32 + 物品 5）涨到 634；
  * 1.6.14 岩浆湖洞与熔岩喷涌追加 13 张（方块 tile 10 + 物品 3）涨到 647；
- * 「生存模式更新」（v1.6.14）铁桶三件套 3 张（桶 / 水桶 / 奶桶）+ 纸书闭环 3 张（纸 / 书 / 附魔书）涨到 653。
+ * 「生存模式更新」（v1.6.14）铁桶三件套 3 张（桶 / 水桶 / 奶桶）+ 纸书闭环 3 张（纸 / 书 / 附魔书）涨到 653；
+ * 内容更新「灌木丛与草丛」追加 10 张（7 方块 + 3 灌木果实物品图标）涨到 663。
  */
-export const ATLAS_USED_TILES_BASELINE = 653;
+export const ATLAS_USED_TILES_BASELINE = 663;
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;

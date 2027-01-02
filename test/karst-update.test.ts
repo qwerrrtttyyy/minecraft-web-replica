@@ -83,17 +83,17 @@ describe('karst-update', () => {
     ];
     ok('溶洞更新 32 个方块全部注册', KARST_BLOCKS.length === 32 && KARST_BLOCKS.every((n) => !!reg.byNameGet(n)));
     ok(
-      '方块段 426~457 连续无空洞（mod 起点顺延到 473）',
+      '方块段 426~457 连续无空洞（岩浆 458~465、流水 466~472、灌木丛与草丛 473~479，mod 起点顺延到 480）',
       KARST_BLOCKS.every((n, i) => reg.byNameGet(n)?.id === 426 + i),
       KARST_BLOCKS.map((n) => reg.byNameGet(n)?.id).join(','),
     );
     ok(
-      '内置方块总数 429（382 + 溶洞 32 + 岩浆湖洞与熔岩喷涌 8 + 流水 7）',
-      reg.all().length === 429,
+      '内置方块总数 436（382 + 溶洞 32 + 岩浆湖洞与熔岩喷涌 8 + 流水 7 + 灌木丛与草丛 7）',
+      reg.all().length === 436,
       `${reg.all().length}`,
     );
-    ok('内置最大 id 472', Math.max(...reg.all().map((d) => d.id)) === 472);
-    ok('mod 分配器起点 473、容量 65063', MOD_BLOCK_ID_START === 473 && MOD_BLOCK_ID_CAPACITY === 65535 - 473 + 1);
+    ok('内置最大 id 479', Math.max(...reg.all().map((d) => d.id)) === 479);
+    ok('mod 分配器起点 480、容量 65056', MOD_BLOCK_ID_START === 480 && MOD_BLOCK_ID_CAPACITY === 65535 - 480 + 1);
     ok(
       '旧 id 锚点不漂移（石灰岩 426 / 行星式末位 425 / 潮涌核心 388）',
       reg.byNameGet('limestone')?.id === 426 &&

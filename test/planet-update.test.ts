@@ -91,17 +91,17 @@ describe('planet-update', () => {
       PLANET_BLOCKS.every((n) => !!reg.byNameGet(n)),
     );
     ok(
-      '方块段 390~425 连续无空洞（溶洞段 426~457、岩浆段 458~465、流水 466~472，mod 起点顺延到 473）',
+      '方块段 390~425 连续无空洞（溶洞段 426~457、岩浆段 458~465、流水 466~472、灌木丛与草丛 473~479，mod 起点顺延到 480）',
       PLANET_BLOCKS.every((n, i) => reg.byNameGet(n)?.id === 390 + i),
       PLANET_BLOCKS.map((n) => reg.byNameGet(n)?.id).join(','),
     );
     ok(
-      '内置方块总数 429（344 + 潮涌核心 / 信标 2 + 行星式 36 + 溶洞 32 + 岩浆湖洞与熔岩喷涌 8 + 流水 7）',
-      reg.all().length === 429,
+      '内置方块总数 436（344 + 潮涌核心 / 信标 2 + 行星式 36 + 溶洞 32 + 岩浆湖洞与熔岩喷涌 8 + 流水 7 + 灌木丛与草丛 7）',
+      reg.all().length === 436,
       `${reg.all().length}`,
     );
-    ok('内置最大 id 472', Math.max(...reg.all().map((d) => d.id)) === 472);
-    ok('mod 分配器起点 473、容量 65063', MOD_BLOCK_ID_START === 473 && MOD_BLOCK_ID_CAPACITY === 65535 - 473 + 1);
+    ok('内置最大 id 479', Math.max(...reg.all().map((d) => d.id)) === 479);
+    ok('mod 分配器起点 480、容量 65056', MOD_BLOCK_ID_START === 480 && MOD_BLOCK_ID_CAPACITY === 65535 - 480 + 1);
     ok(
       '旧 id 锚点不漂移（薄雪层 380 / 箱子 377）',
       reg.byNameGet('snow_layer')?.id === 380 && reg.byNameGet('chest')?.id === 377,

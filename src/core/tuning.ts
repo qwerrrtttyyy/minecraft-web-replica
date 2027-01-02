@@ -329,6 +329,10 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   starberry: { food: 2, saturation: 1.2 },
   // 1.6.13 溶洞更新：发光菇——溶洞洞穴菇，清淡菌香
   glowcap: { food: 2, saturation: 1.2 },
+  // 内容更新「灌木丛与草丛」：灌木果实（生食小食物档，量级对齐甜浆果 / 葡萄）
+  hazelnut: { food: 3, saturation: 1.8 },
+  currant: { food: 2, saturation: 1.2 },
+  gooseberry: { food: 2, saturation: 1.2 },
 };
 
 /**

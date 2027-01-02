@@ -141,6 +141,15 @@ interface BotanyIds {
   tallGrass: BlockId;
   fern: BlockId;
   tallFern: BlockId;
+  /** 内容更新「灌木丛与草丛」：灌木 */
+  hazelBush: BlockId;
+  currantBush: BlockId;
+  gooseberryBush: BlockId;
+  /** 内容更新「灌木丛与草丛」：草丛 */
+  blueFescue: BlockId;
+  tuftedHairgrass: BlockId;
+  fountainGrass: BlockId;
+  clumpingGrass: BlockId;
   /** 农夫乐事：沃土（作物在上面的生长概率翻倍） */
   richSoil: BlockId;
 }
@@ -282,6 +291,15 @@ export class Botany {
       tallGrass: byName('tall_grass'),
       fern: byName('fern'),
       tallFern: byName('tall_fern'),
+      // 内容更新「灌木丛与草丛」：灌木
+      hazelBush: byName('hazel_bush'),
+      currantBush: byName('currant_bush'),
+      gooseberryBush: byName('gooseberry_bush'),
+      // 内容更新「灌木丛与草丛」：草丛
+      blueFescue: byName('blue_fescue'),
+      tuftedHairgrass: byName('tufted_hairgrass'),
+      fountainGrass: byName('fountain_grass'),
+      clumpingGrass: byName('clumping_grass'),
       richSoil: byName('rich_soil'),
     };
 
@@ -336,7 +354,16 @@ export class Botany {
       const id = byName(name);
       if (id) this.flowers.add(id);
     }
-    for (const id of [this.id.tallGrass, this.id.fern, this.id.tallFern, byName('beach_grass')]) {
+    for (const id of [
+      this.id.tallGrass,
+      this.id.fern,
+      this.id.tallFern,
+      byName('beach_grass'),
+      this.id.blueFescue,
+      this.id.tuftedHairgrass,
+      this.id.fountainGrass,
+      this.id.clumpingGrass,
+    ]) {
       if (id) this.spreadable.add(id);
     }
     // 1.6.6 沙漠与绿洲：芦苇临水 / 沙面成片蔓延、绿洲花成片（走 tickSpread 沙面路径）
@@ -378,6 +405,10 @@ export class Botany {
     }
     for (const id of [this.id.tallGrass, this.id.fern, this.id.tallFern]) {
       if (id) this.meadow.push({ id, weight: 3 });
+    }
+    // 「灌木丛与草丛」草丛：低权重自然蔓延到草地
+    for (const id of [this.id.blueFescue, this.id.tuftedHairgrass, this.id.fountainGrass, this.id.clumpingGrass]) {
+      if (id) this.meadow.push({ id, weight: 1 });
     }
     this.meadowTotal = this.meadow.reduce((sum, m) => sum + m.weight, 0);
     for (const id of [this.id.redMushroom, this.id.brownMushroom]) {
