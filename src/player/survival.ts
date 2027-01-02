@@ -4,7 +4,9 @@ import type { EventService } from '../services/events';
 import { type DamageKind, EXTENSION_POINTS } from '../services/plugins/extensions';
 import { altitudeExhaustionScale } from '../world/altitude';
 import type { BlockRegistry } from '../world/blocks';
+import type { BuffId } from '../world/buffs';
 import { paintingIdOf } from '../world/paintings';
+import { parseEnchantedBook } from './enchanting';
 import { EQUIPMENT } from './equipment';
 import { levelProgressOf, MAX_LEVEL, totalXpForLevel, xpToNextLevel } from './experience';
 
@@ -14,6 +16,10 @@ import { levelProgressOf, MAX_LEVEL, totalXpForLevel, xpToNextLevel } from './ex
  */
 
 export const MAX_HEALTH = 20;
+/** 生存模式更新（v1.6.14）：奶桶饮用数值（不走饥饿 food 分支，满饥饿也可喝） */
+export const MILK_HEAL = 2;
+export const MILK_WARMTH_GAIN = 12;
+export const MILK_WARMTH_CAP = 60;
 export const MAX_HUNGER = 20;
 export const MAX_BREATH = 15;
 
@@ -36,6 +42,8 @@ export interface ItemDefinition {
   saturation?: number;
   /** 右键时种植的方块名（种子 / 浆果等可种植物品） */
   plant?: string;
+  /** 铁桶三件套标记：bucket / water_bucket / milk_bucket（由 player.tryBucketUse 处理交互） */
+  bucket?: 'empty' | 'water' | 'milk';
 }
 
 /** 由装备定义表生成物品条目，保证 id / label / tile 与 EQUIPMENT 单一来源一致 */
@@ -80,6 +88,15 @@ export const ITEMS: Record<string, ItemDefinition> = {
   bow: { name: 'bow', label: '弓', tile: 'bow', food: NEW_ITEMS.bow.food },
   /** 基础体验还原工程 第二轮：钓鱼竿（右键对水面抛竿，咬钩窗口收竿得鱼） */
   fishing_rod: { name: 'fishing_rod', label: '钓鱼竿', tile: 'fishing_rod' },
+  // ---- 生存模式更新（v1.6.14）铁桶三件套：均不设 food 字段，避免走普通 eat() 满饥饿拒吃分支 ----
+  bucket: { name: 'bucket', label: '铁桶', tile: 'bucket', bucket: 'empty' },
+  water_bucket: { name: 'water_bucket', label: '水桶', tile: 'water_bucket', bucket: 'water' },
+  milk_bucket: { name: 'milk_bucket', label: '奶桶', tile: 'milk_bucket', bucket: 'milk' },
+  // ---- 「生存模式更新」（v1.6.14）纸书与附魔书闭环：纸 / 书为普通物品，附魔书走编码键 ----
+  paper: { name: 'paper', label: '纸', tile: 'paper' },
+  book: { name: 'book', label: '书', tile: 'book' },
+  /** 附魔书的「基名」；实际库存键形如 `i:enchanted_book:<ench>:<lvl>`，由 itemDef 前缀解析 */
+  enchanted_book: { name: 'enchanted_book', label: '附魔书', tile: 'enchanted_book' },
   arrow: { name: 'arrow', label: '箭', tile: 'arrow', food: NEW_ITEMS.arrow.food },
   /** 雪球：0 伤害但击退拉满的投掷物（PR-2；复用雪块贴图，不新增图集） */
   snowball: { name: 'snowball', label: '雪球', tile: 'snow' },
@@ -206,6 +223,33 @@ export const ITEMS: Record<string, ItemDefinition> = {
   item_frame: { name: 'item_frame', label: '展示框', tile: 'item_frame' },
   /** P6 盔甲架：放在实心块顶面，可右手持物 / 空手转向；生存模式取下必掉回物品 */
   armor_stand: { name: 'armor_stand', label: '盔甲架', tile: 'armor_stand' },
+  /**
+   * P7-2 潮涌核心：手持右键水格放入水体（需实心底面），激活后范围增益。
+   * 它是「物品形态」：放置走 Player.tryPlaceConduit 的专用水格校验，故必须在 ITEMS 登记，
+   * 否则合成产物 / 掉落拾取无法以 i:conduit 入包。
+   */
+  conduit: { name: 'conduit', label: '潮涌核心', tile: 'conduit' },
+  // 注意：信标（beacon）刻意不登记在 ITEMS —— 它是普通方块，合成产物与掉落都必须是
+  // b:<id> 方块栈，才能走通用 doPlace 放置到金字塔顶。若在此登记同名物品，addDrop 会因
+  // itemDef 优先而把掉落物路由成 i:beacon，而物品形态没有放置处理器，导致信标无法放置 / 回收再放。
+
+  // ---- 1.6.12 行星式内容更新：星铁材料链与星礁掉落物（星铁工具由 EQUIP_ITEMS 自动并入）----
+  raw_star_iron: { name: 'raw_star_iron', label: '粗星铁', tile: 'raw_star_iron' },
+  star_ingot: { name: 'star_ingot', label: '星铁锭', tile: 'star_ingot' },
+  star_dust: { name: 'star_dust', label: '星尘', tile: 'star_dust' },
+  aurora_shard: { name: 'aurora_shard', label: '极光碎片', tile: 'aurora_shard' },
+  starberry: foodDef('starberry', { label: '星莓', tile: 'starberry' }),
+  star_pearl: { name: 'star_pearl', label: '星珠', tile: 'star_pearl' },
+  // ---- 1.6.13 溶洞更新：方解石碎片 / 溶洞珍珠 / 发光菇（食物）/ 蝙蝠翼 / 甲虫壳 ----
+  calcite_shard: { name: 'calcite_shard', label: '方解石碎片', tile: 'calcite_shard' },
+  cave_pearl: { name: 'cave_pearl', label: '溶洞珍珠', tile: 'cave_pearl' },
+  glowcap: foodDef('glowcap', { label: '发光菇', tile: 'glowcap' }),
+  bat_wing: { name: 'bat_wing', label: '蝙蝠翼', tile: 'bat_wing' },
+  beetle_shell: { name: 'beetle_shell', label: '甲虫壳', tile: 'beetle_shell' },
+  // ---- 1.6.14 岩浆湖洞与熔岩喷涌：岩浆碎块 / 岩浆碎片 / 岩浆珠 ----
+  magma_clump: { name: 'magma_clump', label: '岩浆碎块', tile: 'magma_clump' },
+  lava_shard: { name: 'lava_shard', label: '岩浆碎片', tile: 'lava_shard' },
+  lava_pearl: { name: 'lava_pearl', label: '岩浆珠', tile: 'lava_pearl' },
   ...EQUIP_ITEMS,
 };
 
@@ -215,13 +259,16 @@ const PAINTING_TILE = 'painting_item';
 /**
  * 物品名 → 定义。
  *
- * 静态表 `ITEMS` 查不到时再解析动态物品（`painting:<id>`）：画是玩家在绘画台上现画的，
- * 数量不定、id 不固定，不能往静态表里塞 N 条记录；动态定义让画和普通物品一样
- * 能入包 / 堆叠 / 消耗 / 显示，而静态表（方块库、JEI、配方）保持只有真正的内置物品。
+ * 静态表 `ITEMS` 查不到时再解析动态物品（附魔书编码键、`painting:<id>`）：
+ * 画是玩家在绘画台上现画的，附魔书的组合无穷，都不能往静态表里塞记录；
+ * 动态定义让它们和普通物品一样能入包 / 堆叠 / 消耗 / 显示，
+ * 而静态表（方块库、JEI、配方）保持只有真正的内置物品。
  */
 export function itemDef(name: string): ItemDefinition | undefined {
   const base = ITEMS[name];
   if (base) return base;
+  const book = parseEnchantedBook(name);
+  if (book) return { name, label: `附魔书 · ${book.label}`, tile: 'enchanted_book' };
   const id = paintingIdOf(name);
   return id === null ? undefined : { name, label: `画 #${id}`, tile: PAINTING_TILE };
 }
@@ -257,6 +304,8 @@ export interface SurvivalContext {
   inBubbleColumn?: boolean;
   /** 1.7.0 大陆：脚部海拔；缺省 0，旧测试与插件调用保持原有消耗 */
   altitude?: number;
+  /** P7-2 状态效果查询（潮涌核心 / 信标等授予）；缺省视为无任何 buff */
+  hasBuff?: (id: BuffId) => boolean;
 }
 
 export class SurvivalState {
@@ -288,9 +337,16 @@ export class SurvivalState {
 
   private exhaustion = 0;
   private regenAcc = 0;
+  /** P8-A 信标「生命恢复」累加器（秒）：独立于饱食回血，不消耗饥饿 */
+  private beaconRegenAcc = 0;
   private starveAcc = 0;
   private drownAcc = 0;
   private iframes = 0;
+  /**
+   * P8-B：外部状态效果查询（信标等来源授予，由组装根注入玩家 buffs）；未注入时视为无效果。
+   * 目前只用于「抗性 I」：受到伤害 -20%。
+   */
+  buffs: { has(id: BuffId): boolean; clear?(): void } | null = null;
 
   constructor(
     private events: EventService,
@@ -485,6 +541,9 @@ export class SurvivalState {
       });
       amount = Math.max(0, payload.amount);
     }
+    // P8-B 信标「抗性 I」：在护甲 / 附魔管道结算后再减免 20%
+    // （饥饿 / 摔落等也一并减，属简化口径；原版对虚空与饥饿有例外）
+    if (this.buffs?.has('resistance')) amount *= 0.8;
     if (amount <= 0) return false;
     if (useIframes) this.iframes = 0.32;
     this.health = Math.max(0, this.health - amount);
@@ -530,6 +589,7 @@ export class SurvivalState {
     this.deathCause = '';
     this.exhaustion = 0;
     this.regenAcc = 0;
+    this.beaconRegenAcc = 0;
     this.starveAcc = 0;
     this.drownAcc = 0;
     this.iframes = 1.5;
@@ -557,6 +617,22 @@ export class SurvivalState {
     return true;
   }
 
+  /**
+   * 饮用奶桶（v1.6.14）：不受饥饿值上限限制，回复生命 MILK_HEAL 并温和暖身（不超过 MILK_WARMTH_CAP），
+   * 发出 survival:eat 事件；铁桶返还由调用方（convertHeldBucket）处理。
+   */
+  drinkMilk(): boolean {
+    if (!this.isSurvival || this.dead) return false;
+    this.heal(MILK_HEAL);
+    if (this.warmth < MILK_WARMTH_CAP) {
+      this.warmth = clamp(Math.min(MILK_WARMTH_CAP, this.warmth + MILK_WARMTH_GAIN), 0, 100);
+    }
+    // 饮用奶制品清除自身全部状态效果（潮涌核心 / 信标等来源的 buff 一并解除）
+    this.buffs?.clear?.();
+    this.events.emit('survival:eat', { item: 'milk_bucket', hunger: this.hunger, saturation: this.saturation });
+    return true;
+  }
+
   tick(dt: number, ctx: SurvivalContext) {
     this.iframes = Math.max(0, this.iframes - dt);
     if (!this.isSurvival) {
@@ -575,12 +651,18 @@ export class SurvivalState {
       this.breath = Math.min(MAX_BREATH, this.breath + dt * 6);
       this.drownAcc = 0;
     } else if (ctx.underwater) {
-      this.breath = Math.max(0, this.breath - dt);
-      if (this.breath <= 0) {
-        this.drownAcc += dt;
-        if (this.drownAcc >= 1) {
-          this.drownAcc = 0;
-          this.damage(2, '溺水', false, 'drown');
+      // P7-2 水下呼吸（潮涌核心）：持续回氧并清空溺水累积
+      if (ctx.hasBuff?.('waterBreathing')) {
+        this.breath = Math.min(MAX_BREATH, this.breath + dt * 8);
+        this.drownAcc = 0;
+      } else {
+        this.breath = Math.max(0, this.breath - dt);
+        if (this.breath <= 0) {
+          this.drownAcc += dt;
+          if (this.drownAcc >= 1) {
+            this.drownAcc = 0;
+            this.damage(2, '溺水', false, 'drown');
+          }
         }
       }
     } else {
@@ -618,6 +700,18 @@ export class SurvivalState {
     } else {
       this.regenAcc = 0;
     }
+    // P8-A 信标（四级金字塔）：生命恢复，1 点 / 2.5s（原版 Regeneration I 口径），
+    // 与饱食回血分开累计，也不产生饥饿消耗——信标是外部能源。
+    if (ctx.hasBuff?.('regeneration')) {
+      this.beaconRegenAcc += dt;
+      if (this.beaconRegenAcc >= 2.5) {
+        this.beaconRegenAcc = 0;
+        this.heal(1);
+      }
+    } else {
+      this.beaconRegenAcc = 0;
+    }
+
     if (this.hunger <= 0) {
       this.starveAcc += dt;
       if (this.starveAcc >= 4) {

@@ -34,22 +34,22 @@
 物理碰撞、实体 AI、触控适配、存档与扩展 API。构建产物是**单个自包含 HTML**，
 离线、无外部资源、`file://` 双击即可运行；所有纹理均为代码逐像素绘制，不含任何原版资源。
 
-> 当前正式版：v1 ｜ 当前非正式版：1.6.10-beta.2（双轨版本号，规则见 [版本轨道](#版本轨道)）
+> 当前正式版：v1 ｜ 当前非正式版：1.6.14（双轨版本号，规则见 [版本轨道](#版本轨道)）
 
 ## 当前能力速览
 
-| 能力       | 现状                                                                                                                    | 详见                                                           |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| 世界与地形 | 39 个群系（含环礁与动态海洋岛屿），默认 / 超平坦两种世界类型，经典高度场 / 3D 密度场两种生成方式，五阶段生成管线        | [地形与群系](docs/features/terrain-and-biomes.md)              |
-| 方块与美术 | 内置方块 343 种、最大 id 379，全部程序化像素纹理                                                                        | [方块与美术](docs/features/blocks-and-art.md)                  |
-| 生存与合成 | 生命 / 饥饿 / 呼吸 / 挖掘 / 掉落 / 背包 / 经验与等级 / 附魔台与铁砧 / 盾牌与格挡 / 箱子储物 / 钓鱼 + 3×3 合成与熔炉烧炼 | [生存与合成](docs/features/survival-and-crafting.md)           |
-| 光照       | 天空光 / 方块光双通道，烘焙进顶点色，昼夜与火把不增加 draw call                                                         | [光照与天空](docs/features/lighting-and-sky.md)                |
-| 生态       | 内置 28 种植物（id 92~119）、28 种花卉（id 120~147）；插件 22 种植物、16 条规则                                         | [生态扩展点](docs/features/ecosystem-and-content.md)           |
-| 实体 AI    | 感知 v2 / 记忆 / A* 寻路 / 目标效用 / 战斗五层 + 四档难度                                                               | [扩展 API](docs/features/extension-api.md)                     |
-| 联机       | 多访客房间，宿主权威同步编辑、位置、实体与玩家状态                                                                      | [多人联机](docs/features/multiplayer.md)                       |
-| 扩展       | CraftAPI 门面 + 插件 / 事件服务 + WASM 载体                                                                             | [扩展 API](docs/features/extension-api.md)                     |
-| 移动端     | 帧预算调度、触控适配、真机基准                                                                                          | [实验性内容与移动端](docs/features/experimental-and-mobile.md) |
-
+| 能力       | 现状                                                                                                                                                                                                                                          | 详见                                                           |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 世界与地形 | 45 个群系（含环礁、动态海洋岛屿、行星式星象群系、溶洞喀斯特群系与火山 / 荒原地底岩浆湖洞），默认 / 超平坦两种世界类型，经典高度场 / 3D 密度场两种生成方式，五阶段生成管线                                                                     | [地形与群系](docs/features/terrain-and-biomes.md)              |
+| 方块与美术 | 内置方块 **436** 种（含雪层变体共 443）、最大 id 479，含岩浆 / 岩浆建材 / 喷涌口 / 岩浆晶簇与灌木丛 / 草丛，全部程序化像素纹理                                                                                                                | [方块与美术](docs/features/blocks-and-art.md)                  |
+| 生存与合成 | 生命 / 饥饿 / 呼吸 / 挖掘 / 掉落 / 背包 / 经验与等级 / 附魔台与铁砧（含附魔书）/ 盾牌与格挡 / 箱子储物 / 钓鱼 / 铁桶取水倒水与挤奶 / 分级水流（海绵吸水、冲刷装饰、生物与掉落物顺流漂移）/ 死亡掉落装备 / 岩浆危害与喷涌 + 3×3 合成与熔炉烧炼 | [生存与合成](docs/features/survival-and-crafting.md)           |
+| 光照       | 天空光 / 方块光双通道，烘焙进顶点色，昼夜与火把不增加 draw call                                                                                                                                                                               | [光照与天空](docs/features/lighting-and-sky.md)                |
+| 生态       | 内置 28 种植物（id 92~119）、28 种花卉（id 120~147）；插件 22 种植物、16 条规则                                                                                                                                                               | [生态扩展点](docs/features/ecosystem-and-content.md)           |
+| 实体 AI    | 感知 v2 / 记忆 / A* 寻路 / 目标效用 / 战斗五层 + 四档难度                                                                                                                                                                                     | [扩展 API](docs/features/extension-api.md)                     |
+| 联机       | 多访客房间，宿主权威同步编辑、位置、实体与玩家状态                                                                                                                                                                                            | [多人联机](docs/features/multiplayer.md)                       |
+| 扩展       | CraftAPI 门面 + 插件 / 事件服务 + WASM 载体                                                                                                                                                                                                   | [扩展 API](docs/features/extension-api.md)                     |
+| 移动端     | 帧预算调度、触控适配、真机基准                                                                                                                                                                                                                | [实验性内容与移动端](docs/features/experimental-and-mobile.md) |
+| 无头服务端 | Node CLI 跑完整模拟（同一份逻辑内核），固定步长驱动，JSON Lines 状态输出；前端可自由选择                                                                                                                                                      | [架构文档](docs/ARCHITECTURE.md)                               |
 > 完整的特性清单见 [docs/features/](docs/features/)；版本沿革见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 快速开始
@@ -61,6 +61,11 @@ npm install
 npm run dev      # 开发服务器
 npm run build    # 类型检查 + 构建为单文件 dist/index.html（可直接双击打开）
 npm run lint     # Biome 代码质量门禁（构建 / CI 前置）
+
+# Headless CLI 服务端：无渲染依赖地跑完整游戏模拟
+npm run build:server
+npm run server -- --seed 42 --ticks 900 --out state.jsonl        # 本地批处理：JSON Lines 全量快照
+npm run server -- --serve --port 8080 --tick-rate 30            # 服务模式：WebSocket 状态流，任意前端可连
 ```
 
 构建产物是**自包含的单文件 HTML**（three.js 已内联），无网络、无外部资源即可运行。
@@ -109,20 +114,20 @@ npm run verify:node   # 跳过浏览器实景（无 GPU 环境用这个）
 npm run verify:list   # 打印当前清单（唯一权威顺序）
 ```
 
-| 命令                          | 内容                                                                                                                                                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `npm run check:version`       | package.json / version.ts / README 三处版本一致 + 源码禁硬编码版本字面量                                                                                                                                     |
-| `npm run check:docs`          | 文档一致性：数量、id 段、测试登记、活文档索引完备、入口文档体量预算                                                                                                                                          |
-| `npm run check:rules`         | Agent 规则集门禁：规则 ID、级别、清单与索引一致性                                                                                                                                                            |
-| `npm run typecheck` / `build` | TypeScript strict + 单文件 `dist/index.html`                                                                                                                                                                 |
-| `npm run lint` / `check`      | Biome 静态门禁（lint + format + import 排序）                                                                                                                                                                |
-| `npm run verify`              | 100+ 测试组全量（`test:terrain-system` / `test:ocean` / `test:wasteland` / `test:desert` / `test:desert-perf` / `test:farmers-delight` / `test:painting` / `test:profession` / `test:wind` / `test:bee` 等） |
+| 命令                          | 内容                                                                                                                                                                                                                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run check:version`       | package.json / version.ts / README 三处版本一致 + 源码禁硬编码版本字面量                                                                                                                                                                                                       |
+| `npm run check:docs`          | 文档一致性：数量、id 段、测试登记、活文档索引完备、入口文档体量预算                                                                                                                                                                                                            |
+| `npm run check:rules`         | Agent 规则集门禁：规则 ID、级别、清单与索引一致性                                                                                                                                                                                                                              |
+| `npm run typecheck` / `build` | TypeScript strict + 单文件 `dist/index.html`                                                                                                                                                                                                                                   |
+| `npm run lint` / `check`      | Biome 静态门禁（lint + format + import 排序）                                                                                                                                                                                                                                  |
+| `npm run verify`              | 100+ 测试组全量（`test:terrain-system` / `test:ocean` / `test:wasteland` / `test:desert` / `test:desert-perf` / `test:farmers-delight` / `test:painting` / `test:profession` / `test:wind` / `test:bee` / `test:planet-update` / `test:karst-update` / `test:lava-update` 等） |
 
 玩法与内容专项回归（均在 `npm run verify` 链中，详情见 [docs/TESTING.md](docs/TESTING.md)）：
 `test:wind` / `test:bee` / `test:ocean` / `test:tide` / `test:current` / `test:islands` /
 `test:wasteland` / `test:desert` / `test:desert-perf` / `test:farmers-delight` /
 `test:painting` / `test:profession` / `test:experience` / `test:enchanting` / `test:chest` /
-`test:structure-loot` / `test:fishing` / `test:atmosphere`（天空 / 雾 / 光比纯模型）/
+`test:structure-loot` / `test:survival-buckets` / `test:lava-update` / `test:fishing` / `test:atmosphere`（天空 / 雾 / 光比纯模型）/
 `test:sun-shadows`（高度场光线追踪太阳阴影）。
 
 完整测试矩阵、各测试组职责与断言数见 [docs/TESTING.md](docs/TESTING.md)。
@@ -179,7 +184,7 @@ npm run verify:list   # 打印当前清单（唯一权威顺序）
 
 - **激进改进阶段**：接口、存档格式与玩法仍在快速演进，破坏性变更是常态，
   请勿将本项目作为依赖或用于生产。
-- **已知限制**：方块 id 是 16 位（`Uint16Array`，上限 65535），mod 分配器起点 380；真正的天花板是纹理图集（4096 格）；
+- **已知限制**：方块 id 是 16 位（`Uint16Array`，上限 65535），mod 分配器起点 480；真正的天花板是纹理图集（4096 格）；
   JS 插件只做能力裁剪、没有沙箱（真正的隔离只在 WASM 载体）；浏览器软渲染（llvmpipe）
   帧率有限，真实 GPU 未做 profiling；部分子系统仅有 AI 编写的测试覆盖。
 - **最好的验证方式不是相信本文件，而是亲手跑 `npm run verify` 或打开

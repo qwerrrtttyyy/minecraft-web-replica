@@ -35,6 +35,8 @@ export interface MultiplayerPanelOptions {
   readonly onCopy: (text: string) => Promise<void>;
   /** 从剪贴板读文本；不支持时返回 null */
   readonly onPaste: () => Promise<string | null>;
+  /** v10：访客断线后重新发起续传（重新举手并产出待搬运信令） */
+  readonly onReconnect?: () => void;
 }
 
 export class MultiplayerPanel {
@@ -51,10 +53,10 @@ export class MultiplayerPanel {
   private memberEl!: HTMLElement;
   /** 成员状态行（生命 / 饥饿 / 护甲 / RTT），随 PLAYER_STATE 刷新 */
   private statsEl!: HTMLElement;
-  /** 复用的行节点：避免每 300ms 重建导致「移出」按钮被吞点击 */
+  /** 复用的行节点：避免每 300ms 重建导致「移出 / 禁言」按钮被吞点击 */
   private readonly peerRows = new Map<
     string,
-    { row: HTMLElement; label: HTMLElement; btn: HTMLButtonElement | null }
+    { row: HTMLElement; label: HTMLElement; btn: HTMLButtonElement | null; muteBtn: HTMLButtonElement | null }
   >();
   private shortCodeEl!: HTMLElement;
   private qrBox!: HTMLElement;
@@ -65,6 +67,11 @@ export class MultiplayerPanel {
   /** 上次画出二维码的房间码载荷；不变不重绘（300ms 轮询下省掉重复绘制） */
   private lastQrPayload = '';
   private capacityInput!: HTMLInputElement;
+  /** v10：房间聊天 UI 与重连按钮 */
+  private chatLogEl!: HTMLElement;
+  private chatInput!: HTMLInputElement;
+  private lastChatSig = '';
+  private reconnectBtn!: HTMLButtonElement;
   private timer = 0;
 
   constructor(opts: MultiplayerPanelOptions) {
@@ -79,7 +86,10 @@ export class MultiplayerPanel {
     joinBtn.addEventListener('click', () => this.onJoinClick());
     const pasteBtn = h('button', 'mc-btn mc-btn-small', '粘贴') as HTMLButtonElement;
     pasteBtn.addEventListener('click', () => void this.onPasteClick());
-    actions.append(hostBtn, joinBtn, pasteBtn);
+    this.reconnectBtn = h('button', 'mc-btn mc-btn-small', '重新连接') as HTMLButtonElement;
+    this.reconnectBtn.disabled = true;
+    this.reconnectBtn.addEventListener('click', () => this.onReconnectClick());
+    actions.append(hostBtn, joinBtn, pasteBtn, this.reconnectBtn);
     // 人数上限：仅宿主开房时生效，默认与会话层一致（8）
     const capLabel = h('label', 'mp-cap', '人数上限 ') as HTMLLabelElement;
     this.capacityInput = h('input', 'mc-input') as HTMLInputElement;
@@ -127,7 +137,24 @@ export class MultiplayerPanel {
     this.statsEl = h('div', 'mp-peer-stats', '');
     this.statsEl.style.cssText = 'display:flex;flex-direction:column;gap:2px;font-size:11px';
     this.peerBox = h('div', 'mp-peers');
-    this.root.append(this.statusEl, this.memberEl, this.statsEl, this.logEl, this.peerBox);
+    this.root.append(this.statusEl, this.memberEl, this.statsEl);
+    // v10：房间聊天（宿主与访客通用；未开房时禁用输入）
+    this.root.appendChild(h('div', 'mp-label', '房间聊天'));
+    this.chatLogEl = h('div', 'mp-log mp-chat-log', '');
+    this.chatInput = h('input', 'mc-input mp-chat-input') as HTMLInputElement;
+    this.chatInput.placeholder = '说点什么…（回车发送）';
+    this.chatInput.maxLength = 200;
+    this.chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.onChatSend();
+      }
+    });
+    const chatSendBtn = h('button', 'mc-btn mc-btn-small', '发送') as HTMLButtonElement;
+    chatSendBtn.addEventListener('click', () => this.onChatSend());
+    const chatRow = h('div', 'mp-chat-row');
+    chatRow.append(this.chatInput, chatSendBtn);
+    this.root.append(this.chatLogEl, chatRow, this.logEl, this.peerBox);
 
     this.root.appendChild(
       h(
@@ -182,6 +209,21 @@ export class MultiplayerPanel {
     else this.flash(`已投递 ${n} 条信令`);
   }
 
+  /** v10：访客重新发起续传；宿主侧按钮禁用 */
+  private onReconnectClick(): void {
+    this.opts.onReconnect?.();
+    this.refresh();
+    this.flash('已生成重连信令：把 ① 这串发给宿主，再把宿主新回传的粘到 ③ 投递');
+  }
+
+  /** v10：发送聊天输入框内容 */
+  private onChatSend(): void {
+    if (this.link.sendChat(this.chatInput.value)) {
+      this.chatInput.value = '';
+    }
+    this.refresh();
+  }
+
   private async onCopyClick(): Promise<void> {
     await this.copyText(this.link.code(), this.hostCode);
   }
@@ -226,7 +268,24 @@ export class MultiplayerPanel {
     this.renderPeerSlots(s);
     this.renderRoomHeader(s);
     this.renderReturn(s);
+    this.renderChat(s);
     void this.renderQr(s);
+  }
+
+  /** v10：聊天史只在变化时重绘（避免 300ms 轮询重建 DOM / 丢输入焦点） */
+  private renderChat(s: LinkStatus): void {
+    const active = s.role !== 'none';
+    const muted = active && s.selfMuted;
+    this.chatInput.disabled = !active || muted;
+    this.chatInput.placeholder = muted ? '你已被房主禁言' : '说点什么…（回车发送）';
+    const log = this.link.getChatLog();
+    // 热路径优化：只比较「条数 + 末条 mid/文本」判断是否有新消息，避免每 300ms 拼接整份聊天史
+    const last = log[log.length - 1];
+    const sig = `${log.length}|${last?.mid ?? ''}|${last?.text ?? ''}`;
+    if (sig === this.lastChatSig) return;
+    this.lastChatSig = sig;
+    this.chatLogEl.textContent = log.map((m) => `${m.name}：${m.text}`).join('\n');
+    this.chatLogEl.scrollTop = this.chatLogEl.scrollHeight;
   }
 
   private renderStatus(s: LinkStatus): void {
@@ -237,9 +296,11 @@ export class MultiplayerPanel {
       ? ` · 出站 ${(ob.sentBytes / 1024).toFixed(1)}KiB` + (dropsTotal > 0 ? `（超预算丢 ${dropsTotal}）` : '')
       : '';
     const slowText = s.slowPeers.length > 0 ? ` · 慢连接 ${s.slowPeers.join('、')}` : '';
+    const reconnText = s.reconnecting.length > 0 ? ` · 重连中 ${s.reconnecting.length}` : '';
+    const muteText = s.selfMuted ? ' · 已禁言' : '';
     this.statusEl.textContent =
       `${s.roleName} · 信令 ${s.signaling} · 连接 ${s.connection} · 通道 ${s.channel}` +
-      (s.role === 'none' ? '' : ` · 进度 #${s.progress}${outboundText}${slowText}`) +
+      (s.role === 'none' ? '' : ` · 进度 #${s.progress}${outboundText}${slowText}${reconnText}${muteText}`) +
       // 持续出现通常意味着两端协议版本不一致——摆在状态栏上省得猜
       (s.rejected > 0 ? ` · 丢弃帧 ${s.rejected}` : '');
     this.logEl.textContent = s.logs.join('\n');
@@ -259,7 +320,9 @@ export class MultiplayerPanel {
         ? s.members
             .map((m) => {
               const rtt = pings.get(m.id);
-              return rtt === undefined ? m.name : `${m.name} ${Math.round(rtt)}ms`;
+              const base = m.connected === false ? `${m.name}（重连中）` : m.name;
+              const label = m.muted ? `${base}（已禁言）` : base;
+              return rtt === undefined ? label : `${label} ${Math.round(rtt)}ms`;
             })
             .join('、')
         : '暂无访客';
@@ -272,7 +335,10 @@ export class MultiplayerPanel {
     }
     this.memberEl.textContent = `在线 ${s.members.length}${cap} 人：${names}`;
     this.renderPeerStats(
-      s.members.map((m) => [m.id, m.name] as const),
+      s.members.map((m) => {
+        const base = m.connected === false ? `${m.name}（重连中）` : m.name;
+        return [m.id, m.muted ? `${base}（已禁言）` : base] as const;
+      }),
       pings,
       true,
     );
@@ -288,6 +354,12 @@ export class MultiplayerPanel {
     canKick: boolean,
   ): void {
     const states = this.link.getPlayerStates();
+    const mutedIds = new Set(
+      this.link
+        .status()
+        .members.filter((m) => m.muted)
+        .map((m) => m.id),
+    );
     const wanted = new Set<string>();
     const ordered: HTMLElement[] = [];
     for (const [id, name] of ids) {
@@ -298,7 +370,7 @@ export class MultiplayerPanel {
         row.className = 'mp-peer-row';
         const label = document.createElement('span');
         row.append(label);
-        entry = { row, label, btn: null };
+        entry = { row, label, btn: null, muteBtn: null };
         this.peerRows.set(id, entry);
       }
       const st = states.get(id);
@@ -317,6 +389,17 @@ export class MultiplayerPanel {
         entry.btn.remove();
         entry.btn = null;
       }
+      if (canKick && !entry.muteBtn) {
+        const muteBtn = document.createElement('button');
+        muteBtn.className = 'mp-btn';
+        muteBtn.onclick = () => this.link.mutePeer(id, !this.link.isPeerMuted(id));
+        entry.row.append(muteBtn);
+        entry.muteBtn = muteBtn;
+      } else if (!canKick && entry.muteBtn) {
+        entry.muteBtn.remove();
+        entry.muteBtn = null;
+      }
+      if (entry.muteBtn) entry.muteBtn.textContent = mutedIds.has(id) ? '解除' : '禁言';
       ordered.push(entry.row);
     }
     // 已离开的成员：清掉行节点，避免残留
@@ -344,6 +427,7 @@ export class MultiplayerPanel {
   private renderReturn(s: LinkStatus): void {
     const active = s.role !== 'none';
     this.deliverBtn.disabled = !active;
+    this.reconnectBtn.disabled = s.role !== 'guest';
     this.returnLabel.textContent =
       s.role === 'guest' ? '③ 把宿主的后续信令粘进来投回去' : '③ 同伴回传的这串（粘进来投递）';
   }

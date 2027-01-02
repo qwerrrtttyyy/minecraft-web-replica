@@ -6016,6 +6016,970 @@ export class TextureAtlas {
     };
     metalTools(0xc46a45, 0x8a4426, 0xe8a37e, 'copper', false);
     metalTools(0xc9a15a, 0x8a6a34, 0xe8cf96, 'bronze', true);
+    // ---- 行星式内容更新（1.6.12）：星铁材料 / 星礁掉落物图标 + 星铁工具图标 ----
+    this.painters.set('raw_star_iron', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 30; i++) p.set(3 + ((rng() * 10) | 0), 4 + ((rng() * 9) | 0), jitter(0x6d6a64, rng, 8));
+      for (const [x, y] of [
+        [6, 6],
+        [9, 8],
+        [7, 10],
+      ] as const) {
+        p.set(x, y, 0xbfe3ef);
+        p.set(x + 1, y, 0x8fb4c4);
+      }
+    });
+    this.painters.set('star_ingot', ingotPainter(0xbfe3ef, 0x7fa8b8, 0xe8f7fc));
+    this.painters.set('star_dust', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 22; i++) p.set(4 + ((rng() * 8) | 0), 5 + ((rng() * 7) | 0), jitter(0xfff6d8, rng, 12));
+      p.set(7, 8, 0xffffff);
+      p.set(9, 7, 0xf0e2b8);
+    });
+    this.painters.set('aurora_shard', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 7; i++) p.set(5 + i, 12 - i, jitter(0x9fe8d8, rng, 8));
+      for (let i = 0; i < 4; i++) {
+        p.set(6 + i, 11 - i, jitter(0x6cc8b0, rng, 8));
+        p.set(8 + i, 10 - i, jitter(0xc9f2e4, rng, 8));
+      }
+      p.set(11, 4, 0xeafaf4);
+    });
+    this.painters.set('starberry', (p, rng) => {
+      p.clear();
+      ellipse(p, 8, 8, 3.2, 3.4, 0x5f8fd8, rng, 8);
+      p.set(7, 6, 0xa8ccf0);
+      p.set(9, 9, 0x3d6aac);
+      p.set(8, 4, 0x4c8f2b);
+    });
+    this.painters.set('star_pearl', (p, rng) => {
+      p.clear();
+      ellipse(p, 8, 9, 3, 3, 0xe8ecf0, rng, 5);
+      p.set(6, 7, 0xffffff);
+      p.set(9, 10, 0xbfc8d0);
+    });
+    // 星铁工具图标：冷青金属端；锹由既有 tier 未覆盖，单独补
+    metalTools(0xbfe3ef, 0x7fa8b8, 0xe8f7fc, 'star', false);
+    this.painters.set('star_shovel', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 10; i++) p.set(3 + i, 13 - i, jitter(0x8a5a2e, rng, 5));
+      rect(p, 9, 2, 5, 5, 0xbfe3ef);
+      rect(p, 10, 3, 3, 2, 0xe8f7fc);
+      p.set(13, 6, 0x7fa8b8);
+    });
+    // ---- 行星式内容更新（1.6.12）：陨星 / 星辉 / 极光 / 星礁方块纹理，全部程序化、确定性 ----
+    // 陨渣块：深灰炉渣底 + 锈斑
+    this.painters.set('meteor_slag', (p, rng) => {
+      fillNoise(p, rng, 0x3d4048, 5);
+      blob(p, rng, 0x2e3138, 6, 3);
+      for (let i = 0; i < 8; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x6e4a34, rng, 8));
+    });
+    // 陨星岩：褐灰岩面 + 暗坑
+    this.painters.set('meteorite_rock', (p, rng) => {
+      fillNoise(p, rng, 0x6d6a64, 6);
+      blob(p, rng, 0x5a5751, 5, 3);
+      blob(p, rng, 0x7d7a72, 4, 2);
+      for (let i = 0; i < 5; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, 0x3a3d44);
+    });
+    // 陨铁矿石：陨星岩底 + 星铁晶斑
+    this.painters.set('meteorite_iron_ore', (p, rng) => {
+      fillNoise(p, rng, 0x66625c, 6);
+      blob(p, rng, 0x54514b, 4, 3);
+      for (const [x, y] of [
+        [4, 4],
+        [10, 3],
+        [6, 9],
+        [11, 10],
+        [3, 11],
+        [9, 6],
+      ] as const) {
+        p.set(x, y, 0xbfe3ef);
+        p.set(x + 1, y, jitter(0x9cc4d4, rng, 6));
+        p.set(x, y + 1, jitter(0x8fb4c4, rng, 6));
+      }
+    });
+    // 陨星砖：暗色砖排（错缝）
+    this.painters.set('meteorite_bricks', (p, rng) => {
+      fillNoise(p, rng, 0x5d626c, 5);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x474c55, rng, 4));
+      for (let y = 0; y < 5; y++) p.set(7, y, jitter(0x474c55, rng, 4));
+      for (let y = 6; y < 11; y++) {
+        p.set(2, y, jitter(0x474c55, rng, 4));
+        p.set(12, y, jitter(0x474c55, rng, 4));
+      }
+      for (let y = 12; y < TILE; y++) p.set(7, y, jitter(0x474c55, rng, 4));
+    });
+    // 錾制陨星岩：砖底 + 边框刻纹
+    this.painters.set('chiseled_meteorite', (p, rng) => {
+      fillNoise(p, rng, 0x666b76, 4);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x3a3f48);
+        p.set(i, 15, 0x3a3f48);
+        p.set(0, i, 0x3a3f48);
+        p.set(15, i, 0x3a3f48);
+      }
+      rect(p, 4, 4, 8, 8, 0x4c515b);
+      rect(p, 6, 6, 4, 4, 0x7d8590);
+      p.set(7, 7, 0x9aa4b0);
+    });
+    // 星铁块：冷青金属板 + 铆钉
+    this.painters.set('star_iron_block', (p, rng) => {
+      fillNoise(p, rng, 0xa8cfdd, 4);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x8fb4c4);
+        p.set(i, 15, 0x7fa4b4);
+        p.set(0, i, 0x9cc4d4);
+        p.set(15, i, 0x8fb4c4);
+      }
+      for (const [x, y] of [
+        [3, 3],
+        [12, 3],
+        [3, 12],
+        [12, 12],
+        [7, 7],
+        [8, 8],
+      ] as const) {
+        p.set(x, y, 0xe8f7fc);
+        p.set(x + 1, y, 0x7fa8b8);
+      }
+    });
+    // 陨击玻璃：烟色玻璃 + 放射裂痕
+    this.painters.set('crater_glass', (p, rng) => {
+      fillNoise(p, rng, 0x2c3440, 3);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        for (let r = 2; r < 8; r++)
+          p.set(8 + Math.round(Math.cos(a) * r), 8 + Math.round(Math.sin(a) * r), jitter(0x4c5a6c, rng, 6));
+      }
+      p.set(8, 8, 0x9fc8d8);
+    });
+    // 陨星柱：竖向棱纹
+    this.painters.set('meteorite_pillar', (p, rng) => {
+      fillNoise(p, rng, 0x66625c, 4);
+      for (const x of [3, 8, 12]) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x54514b, rng, 4));
+      for (let y = 0; y < TILE; y++) {
+        p.set(0, y, 0x4a4742);
+        p.set(15, y, 0x4a4742);
+      }
+    });
+    // 星砂：淡紫砂面 + 星点
+    this.painters.set('starry_sand', (p, rng) => {
+      fillNoise(p, rng, 0xcfd0e2, 5);
+      blob(p, rng, 0xc0c2d8, 5, 3);
+      for (const [x, y] of [
+        [4, 3],
+        [11, 5],
+        [7, 9],
+        [3, 12],
+        [12, 12],
+        [9, 7],
+      ] as const)
+        p.set(x, y, 0xf7f3ff);
+    });
+    // 星璃：微光玻璃 + 星芒
+    this.painters.set('star_glass', (p, rng) => {
+      fillNoise(p, rng, 0xd7ecf5, 3);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0xbcd8e6);
+        p.set(i, 15, 0xbcd8e6);
+        p.set(0, i, 0xbcd8e6);
+        p.set(15, i, 0xbcd8e6);
+      }
+      for (const [x, y] of [
+        [5, 4],
+        [10, 8],
+        [6, 11],
+      ] as const) {
+        p.set(x, y, 0xffffff);
+        p.set(x + 1, y + 1, 0xeef8fc);
+      }
+    });
+    // 星灯：暗色灯框 + 亮芯
+    this.painters.set('star_lamp', (p, rng) => {
+      fillNoise(p, rng, 0x2b2f3a, 3);
+      rect(p, 3, 3, 10, 10, 0x3a3f4c);
+      rect(p, 4, 4, 8, 8, 0xfff6d8);
+      rect(p, 6, 6, 4, 4, 0xffffff);
+    });
+    // 极光灯：暗框 + 青绿极光芯
+    this.painters.set('aurora_lantern', (p, rng) => {
+      fillNoise(p, rng, 0x24303a, 3);
+      rect(p, 3, 3, 10, 10, 0x39444e);
+      rect(p, 4, 4, 8, 8, 0x9fe8c8);
+      rect(p, 6, 6, 4, 4, 0xd8f8ea);
+    });
+    // 观星台顶：星图刻盘
+    this.painters.set('astronomy_table_top', (p, rng) => {
+      fillNoise(p, rng, 0x2a2d3d, 3);
+      rect(p, 1, 1, 14, 14, 0x333750);
+      rect(p, 3, 3, 10, 10, 0x272b40);
+      for (const [x, y] of [
+        [4, 4],
+        [7, 5],
+        [10, 4],
+        [5, 8],
+        [9, 8],
+        [11, 9],
+        [6, 11],
+        [10, 11],
+      ] as const)
+        p.set(x, y, 0xcfe8f5);
+      p.set(8, 8, 0xffffff);
+    });
+    // 观星台侧：石基 + 弧形刻线
+    this.painters.set('astronomy_table_side', (p, rng) => {
+      fillNoise(p, rng, 0x4c515b, 4);
+      rect(p, 0, 10, 16, 6, 0x3a3f48);
+      for (let x = 3; x <= 12; x++) p.set(x, 6 - Math.round(Math.sin(((x - 3) / 9) * Math.PI) * 2), 0x9fd0e0);
+      for (const [x, y] of [
+        [2, 12],
+        [13, 12],
+      ] as const)
+        p.set(x, y, 0x8fb4c4);
+    });
+    // 永冻土：灰蓝冻土
+    this.painters.set('permafrost', (p, rng) => {
+      fillNoise(p, rng, 0x8d94a2, 5);
+      blob(p, rng, 0x7c8391, 5, 3);
+      blob(p, rng, 0x9aa2b0, 4, 2);
+    });
+    // 极光冰：青冰底 + 绿紫光带
+    this.painters.set('aurora_ice', (p, rng) => {
+      fillNoise(p, rng, 0xa9e4ef, 4);
+      for (const y of [3, 7, 11])
+        for (let x = 0; x < TILE; x++) if ((x + y) % 3) p.set(x, y, jitter(y % 2 ? 0x8fd8b8 : 0xb9a6ef, rng, 8));
+    });
+    // 极光苔：短苔丛（青绿荧光）
+    this.painters.set('aurora_moss', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 14; i++) p.set(3 + ((rng() * 10) | 0), 11 + ((rng() * 4) | 0), jitter(0x86d9b8, rng, 8));
+      p.set(7, 10, 0xaef2d8);
+    });
+    // 霜地衣：苍白地衣斑
+    this.painters.set('frost_lichen', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 12; i++) p.set(4 + ((rng() * 8) | 0), 10 + ((rng() * 5) | 0), jitter(0xd8e6dc, rng, 6));
+      p.set(8, 11, 0xf2faf4);
+    });
+    // 极光晶簇：青绿 / 紫晶尖
+    this.painters.set('aurora_crystal', (p, rng) => {
+      p.clear();
+      for (const [x, c] of [
+        [4, 0xc9a6ef],
+        [6, 0x9fe8d8],
+        [8, 0xc9a6ef],
+        [10, 0x9fe8d8],
+        [12, 0xb8c8ef],
+      ] as const) {
+        const h = 4 + ((rng() * 4) | 0);
+        for (let y = 15 - h; y <= 15; y++) p.set(x, y, jitter(c, rng, 8));
+      }
+      p.set(7, 6, 0xeafaf4);
+    });
+    // 极地蕨：苍白蕨叶
+    this.painters.set('polar_fern', (p, rng) => {
+      p.clear();
+      stem(p, 7, 9, 15, 0x5f7d6b);
+      for (const [x, y] of [
+        [4, 10],
+        [5, 9],
+        [9, 9],
+        [10, 10],
+        [4, 12],
+        [10, 12],
+        [5, 13],
+        [9, 13],
+      ] as const)
+        p.set(x, y, jitter(0x8fb2a0, rng, 6));
+      leaves(p, 7, 11, 0x6f9884);
+    });
+    // 冰晶丛：直立冰尖
+    this.painters.set('ice_shards', (p, rng) => {
+      p.clear();
+      for (const [cx, h] of [
+        [5, 7],
+        [8, 10],
+        [11, 6],
+      ] as const)
+        for (let i = 0; i < h; i++) p.set(cx + (i > h / 2 ? 1 : 0), 15 - i, jitter(0xcfeef5, rng, 6));
+      p.set(8, 4, 0xffffff);
+    });
+    // 荧光草：柔光草丛
+    this.painters.set('glow_grass', (p, rng) => {
+      p.clear();
+      for (const [x0, h] of [
+        [4, 5],
+        [7, 8],
+        [10, 6],
+        [12, 4],
+      ] as const)
+        for (let i = 0; i < h; i++) p.set(x0 + (i >> 1), 15 - i, jitter(0xbfe8a8, rng, 10));
+    });
+    // 星辰花 / 月见菊：白金花盘
+    this.painters.set('starwort', flowerPainter(0xf5f0d8, 0xffffff, 0x7fd8e8, 'round'));
+    this.painters.set('moon_daisy', flowerPainter(0xeef0f4, 0xffffff, 0xf0c040, 'daisy'));
+    // 星莓丛：暗绿灌丛 + 青莓
+    this.painters.set('starberry_bush', bushPainter(0x2e4a3a, 0x3d5f4c, 0x7fd8e8, 0xaef2f5));
+    // 星辉晶簇：蓝白晶尖
+    this.painters.set('star_crystal', (p, rng) => {
+      p.clear();
+      for (const [cx, h, c] of [
+        [4, 6, 0xbfe0f5],
+        [8, 9, 0xd8ecf8],
+        [12, 5, 0xa8ccdf],
+      ] as const)
+        for (let i = 0; i < h; i++) p.set(cx + (i > h - 3 ? 1 : 0), 15 - i, jitter(c, rng, 6));
+      p.set(8, 5, 0xffffff);
+    });
+    // 月华石 / 磨制月华石 / 月华砖：月白石材三件
+    this.painters.set('moonlit_stone', (p, rng) => {
+      fillNoise(p, rng, 0x9aa6b5, 5);
+      blob(p, rng, 0x8a96a6, 5, 3);
+      blob(p, rng, 0xaab6c4, 4, 2);
+    });
+    this.painters.set('polished_moonlit', (p, rng) => {
+      fillNoise(p, rng, 0x9fb0c0, 4);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x8a9aac);
+        p.set(i, 15, 0x8a9aac);
+        p.set(0, i, 0x8a9aac);
+        p.set(15, i, 0x8a9aac);
+      }
+      rect(p, 3, 3, 10, 10, 0x9fb4c4);
+    });
+    this.painters.set('moonlit_bricks', (p, rng) => {
+      fillNoise(p, rng, 0x9fb0c0, 4);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x8494a6, rng, 4));
+      for (let y = 0; y < 5; y++) p.set(7, y, jitter(0x8494a6, rng, 4));
+      for (let y = 6; y < 11; y++) {
+        p.set(2, y, jitter(0x8494a6, rng, 4));
+        p.set(12, y, jitter(0x8494a6, rng, 4));
+      }
+      for (let y = 12; y < TILE; y++) p.set(7, y, jitter(0x8494a6, rng, 4));
+    });
+    // 星辉珊瑚 / 珊瑚扇：紫珊瑚 + 荧光点
+    this.painters.set('star_coral', (p, rng) => {
+      fillNoise(p, rng, 0x9a6fd0, 6);
+      blob(p, rng, 0x845ab8, 4, 3);
+      for (const [x, y] of [
+        [3, 4],
+        [9, 3],
+        [12, 8],
+        [5, 10],
+        [11, 12],
+        [7, 7],
+      ] as const) {
+        p.set(x, y, 0xe8d8ff);
+        p.set(x, y + 1, jitter(0xb892e0, rng, 6));
+      }
+    });
+    this.painters.set('star_coral_fan', (p, rng) => {
+      p.clear();
+      stem(p, 7, 11, 15, 0x7a55a8);
+      for (const [dx, len] of [
+        [-4, 4],
+        [-2, 6],
+        [0, 7],
+        [2, 6],
+        [4, 4],
+      ] as const)
+        for (let i = 0; i <= len; i++) p.set(7 + Math.round((dx * i) / len), 9 - i, jitter(0xa985dd, rng, 8));
+    });
+    // 荧光海葵：青绿触手
+    this.painters.set('glow_anemone', (p, rng) => {
+      p.clear();
+      stem(p, 7, 11, 15, 0x3a6a68);
+      for (const [dx, h] of [
+        [-3, 3],
+        [-1, 5],
+        [1, 5],
+        [3, 3],
+        [0, 6],
+      ] as const)
+        for (let i = 0; i < h; i++) p.set(7 + dx + (i % 2), 10 - i, jitter(0x7fe8d0, rng, 8));
+      p.set(7, 10, 0xd8fff2);
+    });
+    // 星珠块：贝母底 + 珠光
+    this.painters.set('star_pearl_block', (p, rng) => {
+      fillNoise(p, rng, 0xe2ddd0, 4);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0xcac4b4, rng, 4));
+      for (const [x, y] of [
+        [4, 3],
+        [11, 3],
+        [7, 7],
+        [3, 9],
+        [12, 9],
+        [8, 13],
+      ] as const) {
+        p.set(x, y, 0xf8f4ec);
+        p.set(x + 1, y, 0xd8d2c4);
+      }
+    });
+    // 极光晶砖 / 星辉石砖 / 錾制星辉石：星辉建材三件
+    this.painters.set('aurora_tile', (p, rng) => {
+      fillNoise(p, rng, 0x86d9c8, 4);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x6cb8a8);
+        p.set(i, 15, 0x6cb8a8);
+        p.set(0, i, 0x6cb8a8);
+        p.set(15, i, 0x6cb8a8);
+      }
+      rect(p, 5, 5, 6, 6, 0xaef2dd);
+      p.set(7, 7, 0xd8fff0);
+    });
+    this.painters.set('starstone_bricks', (p, rng) => {
+      fillNoise(p, rng, 0x3d4460, 5);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x2e3448, rng, 4));
+      for (let y = 0; y < 5; y++) p.set(7, y, jitter(0x2e3448, rng, 4));
+      for (let y = 6; y < 11; y++) {
+        p.set(2, y, jitter(0x2e3448, rng, 4));
+        p.set(12, y, jitter(0x2e3448, rng, 4));
+      }
+      for (let y = 12; y < TILE; y++) p.set(7, y, jitter(0x2e3448, rng, 4));
+      for (const [x, y] of [
+        [4, 2],
+        [10, 8],
+        [6, 13],
+      ] as const)
+        p.set(x, y, 0x9fb8e8);
+    });
+    this.painters.set('chiseled_starstone', (p, rng) => {
+      fillNoise(p, rng, 0x465073, 4);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x2e3448);
+        p.set(i, 15, 0x2e3448);
+        p.set(0, i, 0x2e3448);
+        p.set(15, i, 0x2e3448);
+      }
+      rect(p, 4, 4, 8, 8, 0x39415c);
+      for (const [x, y] of [
+        [6, 6],
+        [9, 6],
+        [6, 9],
+        [9, 9],
+        [7, 7],
+        [8, 8],
+      ] as const)
+        p.set(x, y, 0xaec4ef);
+    });
+    // 熔渣堆：渣块堆叠
+    this.painters.set('slag_pile', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 26; i++) p.set(2 + ((rng() * 12) | 0), 8 + ((rng() * 8) | 0), jitter(0x4a4d55, rng, 8));
+      blob(p, rng, 0x3d4048, 3, 2);
+      for (const [x, y] of [
+        [5, 8],
+        [10, 9],
+        [7, 12],
+      ] as const)
+        p.set(x, y, 0x6e6a62);
+    });
+    // ---- 溶洞更新（1.6.13）：溶洞材料 / 掉落物图标 ----
+    this.painters.set('calcite_shard', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 12; i++) p.set(4 + ((rng() * 8) | 0), 5 + ((rng() * 7) | 0), jitter(0xe6e8e2, rng, 10));
+      for (let i = 0; i < 5; i++) p.set(6 + i, 11 - i, jitter(0xb8c0ba, rng, 8));
+      p.set(9, 6, 0xffffff);
+    });
+    this.painters.set('cave_pearl', (p, rng) => {
+      p.clear();
+      ellipse(p, 8, 8, 3.2, 3.2, 0xdce8e4, rng, 5);
+      p.set(6, 6, 0xffffff);
+      p.set(10, 10, 0x9fb8b0);
+      p.set(7, 10, 0xc2d6d0);
+    });
+    this.painters.set('glowcap', (p) => {
+      p.clear();
+      rect(p, 6, 7, 4, 3, 0x7fd8c8);
+      rect(p, 5, 5, 6, 2, 0x9fe8d8);
+      p.set(7, 4, 0xc9f6ea);
+      p.set(8, 4, 0xc9f6ea);
+      p.set(7, 10, 0xd8d0b8);
+      p.set(8, 10, 0xd8d0b8);
+      p.set(8, 11, 0xd8d0b8);
+    });
+    this.painters.set('bat_wing', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 8; i++) {
+        p.set(4 + i, 5 + ((i / 2) | 0), jitter(0x4a3f38, rng, 8));
+        p.set(4 + i, 10 - ((i / 2) | 0), jitter(0x3a312c, rng, 8));
+      }
+      p.set(7, 8, 0x2a221e);
+      p.set(8, 8, 0x2a221e);
+    });
+    this.painters.set('beetle_shell', (p, rng) => {
+      p.clear();
+      ellipse(p, 8, 8, 4, 3.4, 0x5a4a3a, rng, 8);
+      for (let x = 5; x <= 11; x++) p.set(x, 8, 0x332a20);
+      p.set(6, 6, 0x8a745c);
+      p.set(10, 10, 0x3f3428);
+    });
+    // ---- 溶洞更新（1.6.13）：石灰岩 / 钙华 / 滴石 / 暗河 / 溶洞生态方块纹理，全部程序化、确定性 ----
+    // 石灰岩：灰白岩面 + 细纹
+    this.painters.set('limestone', (p, rng) => {
+      fillNoise(p, rng, 0xcfd0c6, 6);
+      for (let y = 3; y < TILE; y += 5) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0xb4b6aa, rng, 5));
+      blob(p, rng, 0xdedfd4, 4, 2);
+    });
+    // 磨制石灰岩：平滑 + 边框
+    this.painters.set('polished_limestone', (p, rng) => {
+      fillNoise(p, rng, 0xd8d9ce, 4);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0xb4b6aa);
+        p.set(i, 15, 0xa8aa9e);
+        p.set(0, i, 0xc2c4b8);
+        p.set(15, i, 0xb4b6aa);
+      }
+    });
+    // 石灰岩砖：错缝砖排
+    this.painters.set('limestone_bricks', (p, rng) => {
+      fillNoise(p, rng, 0xc6c8bc, 5);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x9ea294, rng, 4));
+      for (let y = 0; y < 5; y++) p.set(7, y, 0x9ea294);
+      for (let y = 6; y < 11; y++) {
+        p.set(2, y, 0x9ea294);
+        p.set(12, y, 0x9ea294);
+      }
+      for (let y = 12; y < TILE; y++) p.set(7, y, 0x9ea294);
+    });
+    // 錾制石灰岩：砖底 + 方框刻纹
+    this.painters.set('chiseled_limestone', (p, rng) => {
+      fillNoise(p, rng, 0xc8cabf, 4);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x9ea294);
+        p.set(i, 15, 0x9ea294);
+        p.set(0, i, 0x9ea294);
+        p.set(15, i, 0x9ea294);
+      }
+      rect(p, 4, 4, 8, 8, 0xb0b2a6);
+      rect(p, 6, 6, 4, 4, 0xdee0d4);
+      p.set(7, 7, 0xf0f2e6);
+    });
+    // 石灰岩柱：竖向凹槽
+    this.painters.set('limestone_pillar', (p, rng) => {
+      fillNoise(p, rng, 0xcccec2, 5);
+      for (const x of [2, 5, 8, 11, 14]) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0xa6a89a, rng, 4));
+    });
+    // 钙华：暖米色沉积层
+    this.painters.set('travertine', (p, rng) => {
+      fillNoise(p, rng, 0xe2d6bc, 6);
+      for (let y = 2; y < TILE; y += 4) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0xcab894, rng, 5));
+      blob(p, rng, 0xf0e6d0, 4, 2);
+    });
+    // 磨制钙华
+    this.painters.set('polished_travertine', (p, rng) => {
+      fillNoise(p, rng, 0xe8dcc4, 4);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0xc8b694);
+        p.set(i, 15, 0xbcaa88);
+        p.set(0, i, 0xd6c8a8);
+        p.set(15, i, 0xc8b694);
+      }
+    });
+    // 钙华砖
+    this.painters.set('travertine_bricks', (p, rng) => {
+      fillNoise(p, rng, 0xdcd0b6, 5);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0xb8a684, rng, 4));
+      for (let y = 0; y < 5; y++) p.set(7, y, 0xb8a684);
+      for (let y = 6; y < 11; y++) {
+        p.set(2, y, 0xb8a684);
+        p.set(12, y, 0xb8a684);
+      }
+      for (let y = 12; y < TILE; y++) p.set(7, y, 0xb8a684);
+    });
+    // 滴石岩：深褐滴石纹
+    this.painters.set('dripstone_block', (p, rng) => {
+      fillNoise(p, rng, 0x9a8a74, 6);
+      for (let x = 1; x < TILE; x += 4) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x7a6c58, rng, 5));
+      blob(p, rng, 0xb4a48c, 4, 2);
+    });
+    // 方解石：乳白结晶面
+    this.painters.set('calcite', (p, rng) => {
+      fillNoise(p, rng, 0xeef0ea, 5);
+      for (let i = 0; i < 6; i++) {
+        const x = 2 + ((rng() * 12) | 0);
+        const y = 2 + ((rng() * 12) | 0);
+        p.set(x, y, 0xffffff);
+        p.set(x + 1, y, 0xd2d8d0);
+        p.set(x, y + 1, 0xd2d8d0);
+      }
+    });
+    // 方解石砖
+    this.painters.set('calcite_bricks', (p, rng) => {
+      fillNoise(p, rng, 0xe4e8e0, 4);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0xbcc4ba, rng, 4));
+      for (let y = 0; y < 5; y++) p.set(7, y, 0xbcc4ba);
+      for (let y = 6; y < 11; y++) {
+        p.set(2, y, 0xbcc4ba);
+        p.set(12, y, 0xbcc4ba);
+      }
+      for (let y = 12; y < TILE; y++) p.set(7, y, 0xbcc4ba);
+    });
+    // 暗河石：深青灰水蚀面
+    this.painters.set('river_stone', (p, rng) => {
+      fillNoise(p, rng, 0x5a6e72, 6);
+      blob(p, rng, 0x465a5e, 5, 3);
+      for (let i = 0; i < 6; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, 0x7e9498);
+    });
+    // 方解石矿石：石灰岩底 + 乳白晶斑
+    this.painters.set('calcite_ore', (p, rng) => {
+      fillNoise(p, rng, 0xc6c8bc, 5);
+      for (const [x, y] of [
+        [4, 4],
+        [10, 3],
+        [6, 9],
+        [11, 10],
+        [3, 11],
+        [9, 6],
+      ] as const) {
+        p.set(x, y, 0xf4f6f0);
+        p.set(x + 1, y, jitter(0xd0d8d0, rng, 6));
+        p.set(x, y + 1, jitter(0xb8c2ba, rng, 6));
+      }
+    });
+    // 溶洞晶块：深灰底 + 冷青晶格
+    this.painters.set('cave_crystal_block', (p, rng) => {
+      fillNoise(p, rng, 0x3e4a4e, 4);
+      for (let i = 0; i < 5; i++) {
+        const x = 2 + ((rng() * 10) | 0);
+        const y = 2 + ((rng() * 10) | 0);
+        rect(p, x, y, 2, 2, jitter(0x8fe8d4, rng, 8));
+        p.set(x, y, 0xe0fff4);
+      }
+    });
+    // 溶洞晶簇：透明底 + 三根冷青晶柱
+    this.painters.set('karst_crystal', (p, rng) => {
+      p.clear();
+      for (const [x0, h] of [
+        [5, 7],
+        [8, 10],
+        [11, 6],
+      ] as const) {
+        for (let i = 0; i < h; i++) {
+          const y = 14 - i;
+          p.set(x0, y, jitter(0x8fe8d4, rng, 8));
+          p.set(x0 + 1, y, jitter(0x5fc8b4, rng, 8));
+          if (i > 1) p.set(x0, y, jitter(0xc9fff0, rng, 6));
+        }
+        p.set(x0, 14 - h, 0xe8fff8);
+      }
+    });
+    // 溶洞苔块：暗绿苔被 + 荧光点
+    this.painters.set('cave_moss_block', (p, rng) => {
+      fillNoise(p, rng, 0x3a5a48, 6);
+      for (let i = 0; i < 10; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x7fd8a8, rng, 12));
+      blob(p, rng, 0x2e4838, 4, 2);
+    });
+    // 溶洞苔：贴地薄苔（透明底）
+    this.painters.set('cave_moss', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 20; i++) p.set(2 + ((rng() * 12) | 0), 11 + ((rng() * 4) | 0), jitter(0x5aa87a, rng, 12));
+      for (const [x, y] of [
+        [5, 9],
+        [8, 8],
+        [11, 10],
+      ] as const)
+        p.set(x, y, 0x9fe8c0);
+    });
+    // 洞穴蕨：羽状叶
+    this.painters.set('cave_fern', (p, rng) => {
+      p.clear();
+      for (let i = 0; i < 10; i++) {
+        p.set(8, 14 - i, jitter(0x4a8a5a, rng, 8));
+        if (i > 1) {
+          p.set(8 - (i >> 1), 14 - i, jitter(0x6aa87a, rng, 8));
+          p.set(8 + (i >> 1), 14 - i, jitter(0x6aa87a, rng, 8));
+        }
+      }
+      p.set(8, 4, 0xa8d8b0);
+    });
+    // 洞穴菇：青色菌盖 + 浅色菌柄
+    this.painters.set('cave_mushroom', (p, rng) => {
+      p.clear();
+      rect(p, 7, 8, 2, 6, 0xd0c8b0);
+      ellipse(p, 8, 7, 4, 2.4, 0x6fc8b8, rng, 10);
+      p.set(6, 5, 0xc9fff0);
+      p.set(9, 6, 0x4aa898);
+    });
+    // 菇盖块：青绿菇盖斑块
+    this.painters.set('mushroom_cap_block', (p, rng) => {
+      fillNoise(p, rng, 0x4a8a7a, 5);
+      for (const [x, y] of [
+        [4, 4],
+        [10, 5],
+        [6, 10],
+        [11, 11],
+      ] as const) {
+        p.set(x, y, 0xb4f0e0);
+        p.set(x + 1, y, 0x8fd8c4);
+      }
+    });
+    // 钟乳石：透明底 + 下垂锥形
+    this.painters.set('stalactite', (p, rng) => {
+      p.clear();
+      for (let y = 0; y < 11; y++) {
+        const w = Math.max(1, 3 - ((y / 3) | 0));
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(0xc6c8bc, rng, 8));
+      }
+      p.set(8, 11, 0xa6a89a);
+    });
+    // 石笋：透明底 + 上尖锥形
+    this.painters.set('stalagmite', (p, rng) => {
+      p.clear();
+      for (let y = 4; y < 15; y++) {
+        const w = Math.min(3, ((y - 4) / 3) | 0);
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(0xcaccc0, rng, 8));
+      }
+      p.set(8, 4, 0xe8eade);
+    });
+    // 滴藤：透明底 + 垂藤水珠
+    this.painters.set('drip_vine', (p, rng) => {
+      p.clear();
+      for (let y = 0; y < 12; y++) {
+        p.set(6, y, jitter(0x4a8a6a, rng, 8));
+        p.set(10, y, jitter(0x4a8a6a, rng, 8));
+        if (y % 3 === 0) {
+          p.set(5, y, 0x8fd8c4);
+          p.set(11, y, 0x8fd8c4);
+        }
+      }
+      p.set(6, 12, 0xbfe8e0);
+      p.set(10, 12, 0xbfe8e0);
+    });
+    // 盲苇：透明底 + 暗绿苇叶
+    this.painters.set('blind_reed', (p, rng) => {
+      p.clear();
+      for (const x of [5, 8, 11]) {
+        for (let y = 3; y < 15; y++) p.set(x, y, jitter(0x4a7a5a, rng, 8));
+        p.set(x, 3, 0x8ab890);
+      }
+    });
+    // 溶洞灯：石框 + 青白灯芯
+    this.painters.set('cave_lantern', (p, rng) => {
+      fillNoise(p, rng, 0x6a6e66, 4);
+      rect(p, 3, 3, 10, 10, 0x8fd8c8);
+      rect(p, 5, 5, 6, 6, 0xd8fff4);
+      p.set(7, 7, 0xffffff);
+      p.set(8, 8, 0xffffff);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x4a4e48);
+        p.set(i, 15, 0x4a4e48);
+        p.set(0, i, 0x4a4e48);
+        p.set(15, i, 0x4a4e48);
+      }
+    });
+    // 荧光灯：乳白灯面 + 冷青芯
+    this.painters.set('glow_lamp', (p, rng) => {
+      fillNoise(p, rng, 0xd8f0e8, 4);
+      rect(p, 4, 4, 8, 8, 0x9fe8d8);
+      rect(p, 6, 6, 4, 4, 0xffffff);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0xa8c8c0);
+        p.set(i, 15, 0xa8c8c0);
+        p.set(0, i, 0xb8d8d0);
+        p.set(15, i, 0xa8c8c0);
+      }
+    });
+    // 滴石砖
+    this.painters.set('dripstone_bricks', (p, rng) => {
+      fillNoise(p, rng, 0xa4947e, 5);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x7e7060, rng, 4));
+      for (let y = 0; y < 5; y++) p.set(7, y, 0x7e7060);
+      for (let y = 6; y < 11; y++) {
+        p.set(2, y, 0x7e7060);
+        p.set(12, y, 0x7e7060);
+      }
+      for (let y = 12; y < TILE; y++) p.set(7, y, 0x7e7060);
+    });
+    // 錾制滴石
+    this.painters.set('chiseled_dripstone', (p, rng) => {
+      fillNoise(p, rng, 0xa89882, 4);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x7e7060);
+        p.set(i, 15, 0x7e7060);
+        p.set(0, i, 0x7e7060);
+        p.set(15, i, 0x7e7060);
+      }
+      rect(p, 4, 4, 8, 8, 0x8e7e6a);
+      rect(p, 6, 6, 4, 4, 0xc4b49c);
+    });
+    // 滴石柱
+    this.painters.set('dripstone_pillar', (p, rng) => {
+      fillNoise(p, rng, 0xa89882, 5);
+      for (const x of [2, 5, 8, 11, 14]) for (let y = 0; y < TILE; y++) p.set(x, y, jitter(0x7e7060, rng, 4));
+    });
+    // 磨制暗河石
+    this.painters.set('polished_river_stone', (p, rng) => {
+      fillNoise(p, rng, 0x62787c, 4);
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0x465a5e);
+        p.set(i, 15, 0x3e5054);
+        p.set(0, i, 0x52686c);
+        p.set(15, i, 0x465a5e);
+      }
+      p.set(5, 5, 0x8aa4a8);
+      p.set(6, 5, 0x7e9498);
+    });
+    // 暗河石砖
+    this.painters.set('river_stone_bricks', (p, rng) => {
+      fillNoise(p, rng, 0x5c7276, 5);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x42565a, rng, 4));
+      for (let y = 0; y < 5; y++) p.set(7, y, 0x42565a);
+      for (let y = 6; y < 11; y++) {
+        p.set(2, y, 0x42565a);
+        p.set(12, y, 0x42565a);
+      }
+      for (let y = 12; y < TILE; y++) p.set(7, y, 0x42565a);
+    });
+    // 溶洞珍珠块：暗底 + 珠光点
+    this.painters.set('cave_pearl_block', (p, rng) => {
+      fillNoise(p, rng, 0x6a7a78, 5);
+      for (const [x, y] of [
+        [4, 4],
+        [10, 5],
+        [6, 10],
+        [11, 11],
+        [8, 7],
+      ] as const) {
+        p.set(x, y, 0xf0f8f4);
+        p.set(x + 1, y, 0xc2d6d0);
+      }
+    });
+    // ---- 岩浆湖洞与熔岩喷涌（1.6.14）：8 方块面 + 3 物品图标，末位追加 ----
+    // 岩浆三面分明：顶面亮橙 / 侧面暗流 / 底面深红，液体通道走 transparentPass。
+    this.painters.set('lava_side', (p, rng) => {
+      fillNoise(p, rng, 0xb93a12, 7);
+      for (let i = 0; i < 10; i++) {
+        const x = (rng() * TILE) | 0;
+        const y = 2 + ((rng() * 11) | 0);
+        for (let k = 0; k < 3; k++)
+          p.set(Math.min(TILE - 1, x + ((rng() * 2) | 0) - 1), Math.min(TILE - 1, y + k), jitter(0xf07a2a, rng, 10));
+      }
+      for (let i = 0; i < TILE; i++) {
+        p.set(i, 0, 0xe86a22);
+        p.set(i, 15, 0x7a2410);
+      }
+      shadeEdges(p, 0.9);
+    });
+    this.painters.set('lava_top', (p, rng) => {
+      fillNoise(p, rng, 0xd94f18, 6);
+      for (let i = 0; i < 14; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0xffb066, rng, 12));
+      for (let i = 0; i < 6; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x7a2410, rng, 12));
+    });
+    this.painters.set('lava_bottom', (p, rng) => {
+      fillNoise(p, rng, 0x7a2410, 8);
+      for (let i = 0; i < 6; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0xb93a12, rng, 10));
+    });
+    // 岩浆块：黑色玄武岩底 + 橙红裂纹
+    this.painters.set('magma_block', (p, rng) => {
+      fillNoise(p, rng, 0x2a2024, 9);
+      blob(p, rng, 0x3a2b30, 8, 6);
+      for (let i = 0; i < 12; i++) {
+        const x = 1 + ((rng() * 14) | 0);
+        const y = 1 + ((rng() * 14) | 0);
+        for (let k = 0; k < 3; k++)
+          p.set(Math.min(TILE - 1, x + ((rng() * 2) | 0) - 1), Math.min(TILE - 1, y + k), jitter(0xff7a2a, rng, 12));
+      }
+      shadeEdges(p, 0.92);
+    });
+    // 熔岩石：暗石 + 橙色熔气斑
+    this.painters.set('lava_stone', (p, rng) => {
+      fillNoise(p, rng, 0x3a3238, 8);
+      blob(p, rng, 0x2a2428, 7, 6);
+      for (let i = 0; i < 8; i++) {
+        const x = 2 + ((rng() * 12) | 0);
+        const y = 2 + ((rng() * 12) | 0);
+        p.set(x, y, jitter(0xff8a3a, rng, 14));
+        p.set(x + 1, y, 0xc24a18);
+      }
+      shadeEdges(p, 0.9);
+    });
+    // 熔岩砖：橙红砂浆 + 黑色砖缝
+    this.painters.set('lava_bricks', (p, rng) => {
+      fillNoise(p, rng, 0xb9452a, 7);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x5c2418, rng, 6));
+      for (let y = 0; y < 5; y++) p.set(7, y, 0x5c2418);
+      for (let y = 6; y < 11; y++) {
+        p.set(2, y, 0x5c2418);
+        p.set(12, y, 0x5c2418);
+      }
+      for (let y = 12; y < TILE; y++) p.set(7, y, 0x5c2418);
+      for (let i = 0; i < 8; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0xff9a4a, rng, 10));
+      shadeEdges(p, 0.9);
+    });
+    // 岩浆砖：深色砖 + 暖核发光
+    this.painters.set('magma_bricks', (p, rng) => {
+      fillNoise(p, rng, 0x3a2a30, 8);
+      for (const y of [5, 11]) for (let x = 0; x < TILE; x++) p.set(x, y, jitter(0x241a20, rng, 6));
+      for (let y = 0; y < 5; y++) p.set(7, y, 0x241a20);
+      for (let y = 6; y < 11; y++) {
+        p.set(2, y, 0x241a20);
+        p.set(12, y, 0x241a20);
+      }
+      for (let y = 12; y < TILE; y++) p.set(7, y, 0x241a20);
+      for (let i = 0; i < 7; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0xff7a2a, rng, 12));
+      shadeEdges(p, 0.92);
+    });
+    // 熔岩喷涌口：黑色基座 + 中央发光喷口
+    this.painters.set('lava_fountain', (p, rng) => {
+      fillNoise(p, rng, 0x2a2024, 9);
+      for (let y = 0; y < 10; y++) {
+        const w = y < 3 ? 13 : y < 8 ? 11 : 9;
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(0x3a2b30, rng, 6));
+      }
+      for (let y = 10; y < 16; y++) {
+        const w = 7 - Math.floor((y - 10) / 2);
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(0x2a2024, rng, 6));
+      }
+      for (let y = 5; y <= 13; y++) {
+        const w = y < 9 ? 3 : 2;
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(y < 8 ? 0xffb066 : 0xff6a2a, rng, 12));
+      }
+      p.set(7, 4, 0xffe0b0);
+      p.set(8, 4, 0xffe0b0);
+      shadeEdges(p, 0.92);
+    });
+    // 岩浆晶簇：暗底 + 紫红晶尖
+    this.painters.set('magma_crystal', (p, rng) => {
+      fillNoise(p, rng, 0x2a1a24, 8);
+      for (const [cx, cy, h, w] of [
+        [6, 12, 9, 3],
+        [10, 13, 7, 2],
+        [4, 13, 6, 2],
+      ] as const) {
+        for (let y = cy - h; y <= cy; y++) {
+          for (let x = cx - w; x <= cx + w; x++) {
+            const d = Math.abs(x - cx) + Math.abs(y - (cy - h)) * 1.4;
+            if (d > w + 1) continue;
+            p.set(x, y, jitter(d < w - 1 ? 0xe86a8a : 0x8a3a5a, rng, 10));
+          }
+        }
+      }
+      p.set(6, 2, 0xffd0e0);
+      p.set(10, 6, 0xffb0c8);
+      p.set(4, 8, 0xff8aa8);
+      shadeEdges(p, 0.9);
+    });
+    // 黑石：近黑 + 冷灰斑
+    this.painters.set('blackstone', (p, rng) => {
+      fillNoise(p, rng, 0x1e1c22, 10);
+      blob(p, rng, 0x2a2730, 8, 6);
+      for (let i = 0; i < 10; i++) p.set((rng() * TILE) | 0, (rng() * TILE) | 0, jitter(0x3a3742, rng, 8));
+      shadeEdges(p, 0.94);
+    });
+    // 物品图标
+    this.painters.set('magma_clump', pilePainter(0xc25a2a, 0xffb066, 0x6a2a18));
+    this.painters.set('lava_shard', pilePainter(0xe86a2a, 0xffd0a0, 0x8a3a18));
+    this.painters.set('lava_pearl', (p, rng) => {
+      p.clear();
+      for (let y = 4; y <= 12; y++) {
+        const w = y < 7 ? 3 : y < 11 ? 5 : 3;
+        for (let x = 8 - w; x <= 8 + w; x++) p.set(x, y, jitter(y === 4 ? 0xfff0d8 : 0xffb066, rng, 10));
+      }
+      p.set(7, 5, 0xffffff);
+      p.set(8, 6, 0xffe0b0);
+      shadeEdges(p, 0.95);
+    });
     // 青铜盔甲图标：头盔 / 胸甲 / 护腿 / 靴子
     this.painters.set('bronze_helmet', (p, rng) => {
       p.clear();
@@ -6230,6 +7194,66 @@ export class TextureAtlas {
       // 头
       for (let y = 2; y < 4; y++) {
         for (let x = 6; x < 10; x++) p.set(x, y, wood);
+      }
+    });
+    // P7-2 潮涌核心：深海底 + 青色宝珠 + 四辐条（方块六面同图）
+    this.painters.set('conduit', (p, rng) => {
+      const base = 0x1c4f5e;
+      const rim = 0x12323d;
+      const spoke = 0x2f8f9e;
+      const pearl = 0x8ff0dd;
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          p.set(x, y, jitter(edge ? rim : base, rng, 5));
+        }
+      }
+      // 四向辐条
+      for (let i = 2; i <= 13; i++) {
+        p.set(i, 7, spoke);
+        p.set(i, 8, spoke);
+        p.set(7, i, spoke);
+        p.set(8, i, spoke);
+      }
+      // 中心宝珠（半径 3 圆盘 + 高光）
+      for (let y = 4; y <= 11; y++) {
+        for (let x = 4; x <= 11; x++) {
+          const dx = x - 7.5;
+          const dy = y - 7.5;
+          if (dx * dx + dy * dy > 9.5) continue;
+          const hi = dx * dx + dy * dy < 2.5;
+          p.set(x, y, jitter(hi ? 0xd8fff2 : pearl, rng, 5));
+        }
+      }
+    });
+    // P8-A 信标：玻璃罩壳 + 中央能量柱（深蓝底、青白光芯），六面同图
+    this.painters.set('beacon', (p, rng) => {
+      const shell = 0x245f7a;
+      const shellDark = 0x16394d;
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+          p.set(x, y, jitter(edge ? shellDark : shell, rng, 6));
+        }
+      }
+      // 四向骨架（与潮涌核心同风格的辐条语言）
+      const rib = 0x3b8fb0;
+      for (let i = 2; i <= 13; i++) {
+        p.set(i, 7, rib);
+        p.set(i, 8, rib);
+        p.set(7, i, rib);
+        p.set(8, i, rib);
+      }
+      // 中心光芯（半径 4 圆盘 + 高亮内核）
+      for (let y = 3; y <= 12; y++) {
+        for (let x = 3; x <= 12; x++) {
+          const dx = x - 7.5;
+          const dy = y - 7.5;
+          const d2 = dx * dx + dy * dy;
+          if (d2 > 16) continue;
+          const core = d2 <= 4;
+          p.set(x, y, jitter(core ? 0xeafcff : 0x9fe8ff, rng, 6));
+        }
       }
     });
     // ---- 基础体验还原工程 第二轮（1.6.10-alpha.2）：箱子 2 张 + 钓鱼竿 1 张，末位追加 ----
@@ -6565,6 +7589,122 @@ export class TextureAtlas {
           const core = y >= 6 && y <= 8 && (x === 7 || x === 8);
           p.set(x, y, jitter(core ? 0xe6ebf2 : 0x8b939f, rng, 8));
         }
+      }
+      shadeEdges(p, 0.94);
+    });
+
+    // 铁桶三件套（生存模式更新 v1.6.14）：只末位追加，绝不改动既有 tile 顺序。
+    // 统一 16×16 梯形铁桶身 + 提手 + 顶口液色（空桶深铁内腔 / 水桶蓝 / 奶桶乳白），手持复用物品平面渲染。
+    const paintBucketIcon = (p: Px, rng: () => number, fill: 'empty' | 'water' | 'milk') => {
+      p.clear();
+      // 提手：对称拱形像素
+      const handle: [number, number][] = [
+        [4, 4],
+        [5, 3],
+        [6, 2],
+        [7, 2],
+        [8, 2],
+        [9, 2],
+        [10, 3],
+        [11, 4],
+      ];
+      for (const [hx, hy] of handle) p.set(hx, hy, jitter(0xd2dae4, rng, 6));
+      // 桶身：y=5 顶口宽 12（x=2..13）向下收窄至 y=14 底宽 8（x=4..11）
+      for (let y = 5; y <= 14; y++) {
+        const left = y <= 5 ? 2 : y <= 8 ? 3 : 4;
+        const right = 15 - left;
+        for (let x = left; x <= right; x++) {
+          let base = 0x98a2b0;
+          if (x === left) base = 0xd0d8e2;
+          else if (x === right || x === right - 1) base = 0x68717e;
+          else if (y === 5 || y === 14) base = 0x7e8896;
+          p.set(x, y, jitter(base, rng, 6));
+        }
+        // 顶口内侧：空桶画暗铁内腔，水 / 奶画顶口液面色带（y=6..8）
+        if (y >= 6 && y <= 8) {
+          for (let x = left + 1; x < right; x++) {
+            if (fill === 'empty') {
+              p.set(x, y, jitter(y === 6 ? 0x4a525d : 0x5c6572, rng, 4));
+            } else if (fill === 'water') {
+              p.set(x, y, jitter(x <= left + 3 ? 0x5aa4f2 : 0x2c68c8, rng, 6));
+            } else {
+              p.set(x, y, jitter(x <= left + 3 ? 0xffffff : 0xece8da, rng, 4));
+            }
+          }
+        }
+      }
+      // 底边铁箍加亮一道
+      for (let x = 5; x <= 10; x++) p.set(x, 13, jitter(0xb4beca, rng, 4));
+      shadeEdges(p, 0.95);
+    };
+    this.painters.set('bucket', (p, rng) => paintBucketIcon(p, rng, 'empty'));
+    this.painters.set('water_bucket', (p, rng) => paintBucketIcon(p, rng, 'water'));
+    this.painters.set('milk_bucket', (p, rng) => paintBucketIcon(p, rng, 'milk'));
+
+    // ---- v1.6.14 生存模式更新：纸 / 书 / 附魔书物品图标，追加在末尾保持既有 tile 索引不变 ----
+    // 纸：米白页 + 横向文字行 + 右下角折角
+    this.painters.set('paper', (p, rng) => {
+      p.clear();
+      rect(p, 3, 2, 10, 12, 0xf2ecd8);
+      for (let x = 3; x <= 12; x++) {
+        p.set(x, 2, jitter(0xd8cfae, rng, 5));
+        p.set(x, 13, jitter(0xd8cfae, rng, 5));
+      }
+      for (const y of [4, 6, 8, 10]) {
+        const end = y === 10 ? 10 : 12;
+        for (let x = 4; x <= end; x++) p.set(x, y, jitter(0x9a927a, rng, 6));
+      }
+      // 折角
+      p.set(12, 13, 0xcabf9c);
+      p.set(11, 13, 0xe4dcc2);
+      shadeEdges(p, 0.94);
+    });
+    // 书：红色硬壳封面 + 米色书页带 + 书脊压条（与书架侧面同色系，便于辨认）
+    this.painters.set('book', (p, rng) => {
+      p.clear();
+      rect(p, 3, 2, 10, 12, 0x8a2f2a);
+      // 右侧露出的书页
+      rect(p, 11, 3, 2, 10, 0xf2ecd8);
+      for (let y = 3; y <= 12; y++) p.set(12, y, jitter(0xded4b4, rng, 4));
+      // 左侧书脊
+      for (let y = 2; y <= 13; y++) {
+        p.set(3, y, jitter(0x5e1e1a, rng, 5));
+        p.set(4, y, jitter(0xa8433a, rng, 5));
+      }
+      // 封面中央浅色饰块
+      rect(p, 6, 6, 4, 4, 0xc4a24a);
+      p.set(7, 7, jitter(0xe8d482, rng, 4));
+      shadeEdges(p, 0.94);
+    });
+    // 附魔书：紫晶封面 + 四角镶边 + 中央符文亮纹（与同批附魔台主题色一致）
+    this.painters.set('enchanted_book', (p, rng) => {
+      p.clear();
+      rect(p, 3, 2, 10, 12, 0x4a2a72);
+      rect(p, 11, 3, 2, 10, 0xefe6ff);
+      for (let y = 3; y <= 12; y++) p.set(12, y, jitter(0xcdbbe8, rng, 4));
+      for (let y = 2; y <= 13; y++) {
+        p.set(3, y, jitter(0x2e1748, rng, 5));
+        p.set(4, y, jitter(0x63399a, rng, 5));
+      }
+      // 四角镶边
+      for (const [cx, cy] of [
+        [6, 5],
+        [10, 5],
+        [6, 11],
+        [10, 11],
+      ] as const) {
+        p.set(cx, cy, jitter(0xb98df2, rng, 5));
+      }
+      // 中央竖排符文亮纹（确定性位置，不依赖随机形状）
+      for (const [cx, cy] of [
+        [8, 4],
+        [8, 6],
+        [7, 8],
+        [9, 8],
+        [8, 10],
+        [8, 12],
+      ] as const) {
+        p.set(cx, cy, jitter(0xdcc8ff, rng, 5));
       }
       shadeEdges(p, 0.94);
     });

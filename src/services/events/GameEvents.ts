@@ -134,6 +134,9 @@ export interface GameEvents {
   'enchanting:open': { x: number; y: number; z: number };
   /** 右键铁砧，请求打开修理 / 合并界面 */
   'anvil:open': { x: number; y: number; z: number };
+  // ---- P8-B：信标效果选择 ----
+  /** 右键信标，请求打开效果选择面板 */
+  'beacon:open': { x: number; y: number; z: number };
   'furnace:open': { x: number; y: number; z: number };
   /** 合成完成（配方 id / 产物材料 / 数量） */
   'crafting:crafted': { recipe: string; result: string; count: number };
@@ -179,6 +182,14 @@ export interface GameEvents {
   'planet:sector': { index: number; visited: number };
   /** 首次完成纬线 / 经线环游；completed 为累计完成环线数 */
   'planet:journey': { line: string; completed: number };
+  /** 行星式内容更新：流星雨之夜开始（每场流星雨只广播一次）；aurora 为当前极光强度 0~1（无限世界恒 0） */
+  'sky:starfall': { day: number; intensity: number; aurora: number };
+  /** 溶洞更新：溶洞滴水季开始（每轮只广播一次）；riverLevel 为地下河相对水位 0.35~1 */
+  'cave:karstflow': { day: number; intensity: number; riverLevel: number };
+  /** 1.6.14 岩浆喷涌：单口熔岩喷涌口触发（含本次写入的瞬时岩浆格数） */
+  'lava:vent:eruption': { x: number; y: number; z: number; day: number; intensity: number; blocks: number };
+  /** 1.6.14 岩浆喷涌：全球喷涌窗口开启（HUD toast / 音效） */
+  'lava:eruption': { day: number; intensity: number };
   'game:pause': { paused: boolean };
   'save:done': { bytes: number };
   /** v1.2.0 新增：服务与插件生命周期 */

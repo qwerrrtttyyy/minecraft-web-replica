@@ -12,11 +12,13 @@ import { LoopbackBus, type MessageHandler, type NetTransport } from '../src/serv
 class SinkTransport implements NetTransport {
   readonly selfId: string;
   sent = 0;
+  last: Uint8Array | null = null;
   constructor(selfId: string) {
     this.selfId = selfId;
   }
-  send(_data: Uint8Array): void {
+  send(data: Uint8Array): void {
     this.sent += 1;
+    this.last = data;
   }
   onMessage(_handler: MessageHandler): void {}
   close(): void {}
@@ -228,8 +230,11 @@ describe('位置采样与变化过滤（MultiplayerLink）', () => {
     link.setLocalPositionProvider(() => sample({ x: 7, y: 42, z: 8 }));
     link.joinRoom(stubWorld(), '');
 
+    expect(sink.sent).toBe(1); // joinRoom 的 HELLO
     link.samplePosition();
-    expect(sink.sent).toBe(1);
+    // v10 修复：工厂注入的访客传输也计入 isActive，采样确实发出 CLIENT_POSITION
+    expect(sink.sent).toBe(2);
+    expect(decodeMessage(sink.last!)?.type).toBe(MESSAGE_TYPE.CLIENT_POSITION);
     expect(link.getRemotePositions().size).toBe(0); // 自己不算他端
     link.dispose();
   });

@@ -5,6 +5,7 @@ import { itemDef } from '../player/survival';
 import type { BlockRegistry } from '../world/blocks';
 import type { CraftingHost } from './crafting';
 import { materialIcon, materialLabel } from './materialView';
+import { toggleLayer } from './transitions';
 
 /**
  * 营火「直接烤」界面（PR4 营火部分）。
@@ -44,6 +45,8 @@ interface Slot {
 
 export class CampfirePanel {
   readonly root: HTMLElement;
+  /** 逻辑开合状态：与 DOM 显隐解耦（退场动画期间元素仍在屏幕上，但业务上已经关了） */
+  private openFlag = false;
   private titleEl!: HTMLElement;
   private slotsEl!: HTMLElement;
   private hintEl!: HTMLElement;
@@ -95,7 +98,7 @@ export class CampfirePanel {
   }
 
   get isOpen() {
-    return this.root.style.display !== 'none';
+    return this.openFlag;
   }
 
   show(x: number, y: number, z: number) {
@@ -106,7 +109,8 @@ export class CampfirePanel {
     this.output = null;
     this.hint = '';
     this.buildSlots();
-    this.root.style.display = '';
+    this.openFlag = true;
+    toggleLayer(this.root, true);
     this.refresh();
   }
 
@@ -116,7 +120,8 @@ export class CampfirePanel {
     this.returnSlot(this.output);
     this.input = null;
     this.output = null;
-    this.root.style.display = 'none';
+    this.openFlag = false;
+    toggleLayer(this.root, false);
   }
 
   /** 点击 ✕：先退回槽位，再回调宿主恢复输入 */

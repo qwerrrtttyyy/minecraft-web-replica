@@ -63,11 +63,15 @@ export const ATLAS_MIN_FREE_TILES = 1024;
  * vanilla-max P4-F「草侧 overlay」追加 1 张（grass_side_overlay）涨到 509；
  * vanilla-max P4-G「薄雪层」追加 1 张（snow_layer）涨到 510；
  * vanilla-max P6「展示框」追加 1 张（item_frame）涨到 511；
- * vanilla-max P6「盔甲架」追加 1 张（armor_stand）涨到 512；
- * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 548）；
- * 内容更新「灌木丛与草丛」追加 10 张（7 方块 + 3 灌木果实物品图标）涨到 558。
+ * vanilla-max P6「盔甲架」追加 1 张（armor_stand）、P7-2「潮涌核心」追加 1 张（conduit）、P8-A「信标」追加 1 张（beacon），合计 514；
+ * 插件植物 28 + 飘摇植物 8 按 36 全额计入（合计 550）；
+ * 1.6.12 行星式内容更新追加 47 张（方块 tile 37 + 物品 6 + 星铁工具 4）涨到 597；
+ * 1.6.13 溶洞更新追加 37 张（方块 tile 32 + 物品 5）涨到 634；
+ * 1.6.14 岩浆湖洞与熔岩喷涌追加 13 张（方块 tile 10 + 物品 3）涨到 647；
+ * 「生存模式更新」（v1.6.14）铁桶三件套 3 张（桶 / 水桶 / 奶桶）+ 纸书闭环 3 张（纸 / 书 / 附魔书）涨到 653；
+ * 内容更新「灌木丛与草丛」追加 10 张（7 方块 + 3 灌木果实物品图标）涨到 663。
  */
-export const ATLAS_USED_TILES_BASELINE = 558;
+export const ATLAS_USED_TILES_BASELINE = 663;
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;

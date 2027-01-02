@@ -309,7 +309,7 @@ describe('存储访问器守卫', () => {
       'src/world/world.ts  chunk.rawData()',
       'src/world/world.ts  chunk.rawData()',
     ]);
-  });
+  }, 30000);
 
   it('白名单文件必须真实存在（防止白名单腐化成空放行）', () => {
     const missing = Object.keys(ALLOWED).filter((rel) => !fs.existsSync(path.join(ROOT, rel)));

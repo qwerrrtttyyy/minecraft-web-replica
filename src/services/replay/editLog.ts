@@ -74,6 +74,16 @@ export class EditLog {
   }
 
   /**
+   * v10：断线续传时把回放水位预置到 `have`（宿主已确认本端应用到的位置）。
+   * 新建的回放会话据此只把 seq > have 的补发帧当作新编辑，而不会把缺口误登记成丢包。
+   */
+  seedAppliedThrough(have: number): void {
+    if (!Number.isInteger(have) || have <= this.appliedThrough) return;
+    this.appliedThrough = have;
+    for (const s of [...this.gaps]) if (s <= have) this.gaps.delete(s);
+  }
+
+  /**
    * 回放一个远端批次。保证：
    *  1. 按 `seq` 升序应用（同格后者覆盖前者）；
    *  2. 重复的 `seq` 只应用一次（跨批次与批次内都生效）；

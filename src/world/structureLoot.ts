@@ -20,6 +20,9 @@ export const STRUCTURE_LOOT_KINDS = [
   'tropical_ruin',
   'wasteland_ruin',
   'bronze_ruin',
+  'starlight_ruin',
+  'karst_cavern',
+  'lava_chamber',
 ] as const;
 export type StructureLootKind = (typeof STRUCTURE_LOOT_KINDS)[number];
 
@@ -46,6 +49,12 @@ export const STRUCTURE_CHEST_ANCHORS: Readonly<Record<StructureLootKind, Structu
   wasteland_ruin: { dx: 5, dy: 1, dz: 3 },
   // 青铜遗迹 7×7：东侧空地
   bronze_ruin: { dx: 5, dy: 1, dz: 3 },
+  // 星辉遗迹 7×7：东侧空地（观星台两侧的空地）
+  starlight_ruin: { dx: 5, dy: 1, dz: 3 },
+  // 溶洞厅 9×9：东侧空地
+  karst_cavern: { dx: 5, dy: 1, dz: 3 },
+  // 岩浆湖洞 7×7：东侧空地（与晶簇 / 岩浆块装饰错开）
+  lava_chamber: { dx: 5, dy: 1, dz: 3 },
 };
 
 /** 每座结构至多 1 只箱（防刷上限的第一道闸） */
@@ -119,6 +128,28 @@ export const STRUCTURE_LOOT_POOLS: Readonly<Record<StructureLootKind, readonly S
     { material: 'raw_silver', min: 1, max: 2, weight: 12 },
     { material: 'bronze_ingot', min: 1, max: 2, weight: 12 },
     { material: 'raw_iron', min: 1, max: 2, weight: 10 },
+  ],
+  // 星辉遗迹（行星式）：星尘 / 极光碎片 / 星铁锭 / 星莓 / 星珠
+  starlight_ruin: [
+    { material: 'star_dust', min: 1, max: 3, weight: 20 },
+    { material: 'aurora_shard', min: 1, max: 2, weight: 14 },
+    { material: 'star_ingot', min: 1, max: 1, weight: 10 },
+    { material: 'starberry', min: 1, max: 3, weight: 14 },
+    { material: 'star_pearl', min: 1, max: 1, weight: 8 },
+  ],
+  // 溶洞厅（溶洞）：方解石碎片 / 溶洞珍珠 / 发光菇 / 蝙蝠翼 / 甲虫壳
+  karst_cavern: [
+    { material: 'calcite_shard', min: 1, max: 4, weight: 20 },
+    { material: 'cave_pearl', min: 1, max: 2, weight: 12 },
+    { material: 'glowcap', min: 1, max: 3, weight: 16 },
+    { material: 'bat_wing', min: 1, max: 2, weight: 12 },
+    { material: 'beetle_shell', min: 1, max: 2, weight: 10 },
+  ],
+  // 岩浆湖洞（岩浆）：岩浆碎片 / 岩浆碎块 / 岩浆珠
+  lava_chamber: [
+    { material: 'lava_shard', min: 1, max: 3, weight: 20 },
+    { material: 'magma_clump', min: 1, max: 2, weight: 14 },
+    { material: 'lava_pearl', min: 1, max: 1, weight: 10 },
   ],
 };
 

@@ -29,15 +29,19 @@ import { consoleSink, type NetCapabilities, TOKENS, type UiCapabilities } from '
 import { type ErrorReportBundle, formatErrorReportText } from '../services/logging/ErrorReporter';
 import { PluginSaveBag } from '../services/plugins/saveBag';
 import { ENTITY_KIND } from '../services/replay/entitySync';
-import type { HUD } from '../ui/hud';
+import type { HUD, SaveSummary } from '../ui/hud';
 import { type ArmorStandStore, isArmorStandsSave } from '../world/armorStands';
+import { type BeaconStore, isBeaconsSave } from '../world/beacon';
 import type { ColdWavePhase } from '../world/coldWave';
 import type { GeneratorVersionId } from '../world/generatorVersion';
 import { clearTransientWrites, eruptionWrites, type GeoWrite, quakeWrites, tsunamiWrites } from '../world/geoHazards';
 import type { GeoPhase } from '../world/geology';
 import { type ItemFrameStore, isItemFramesSave } from '../world/itemFrames';
+import { KARST_FLOW_PERIOD_DAYS, karstFlowAt } from '../world/karstflow';
+import { LAVA_PERIOD_DAYS, lavaEruptionAt } from '../world/lavaEruption';
 import { isPaintingsSave, type PaintingStore } from '../world/paintings';
 import { normalizeWorldDescriptor, type WorldDescriptor } from '../world/planet';
+import { auroraIntensityAt, meteorShowerAt, STARFALL_PERIOD_DAYS } from '../world/starfall';
 import { sunShadowStrength } from '../world/sunShadows';
 import type { WeatherKind } from '../world/weather';
 import type { BaseParts } from './base';
@@ -69,6 +73,8 @@ export interface SessionDeps {
   paintings: PaintingStore;
   itemFrames: ItemFrameStore;
   armorStands: ArmorStandStore;
+  /** P8-B 信标仓库：选择持久化（坐标 → 效果选择） */
+  beacons: BeaconStore;
 }
 
 export class GameSession {
@@ -87,6 +93,7 @@ export class GameSession {
   readonly paintings: PaintingStore;
   readonly itemFrames: ItemFrameStore;
   readonly armorStands: ArmorStandStore;
+  readonly beacons: BeaconStore;
   readonly diagnostics: DiagnosticsBundle;
   /** 开发者工具面板（由 boot.ts 在会话创建后附加，可能为 null） */
   devTools: DevToolsPanel | null = null;
@@ -106,6 +113,12 @@ export class GameSession {
   private saveAcc = 0;
   private debugAcc = 0;
   private journeyAcc = 0;
+  /** 已 toast 过的流星雨周期序号（每场流星雨只提示一次；-1 = 从未提示） */
+  private starfallAnnouncedShower = -1;
+  /** 已 toast 过的溶洞滴水周期序号（每轮只提示一次；-1 = 从未提示） */
+  private karstAnnouncedFlow = -1;
+  /** 已 toast 过的全球喷涌周期序号（-1 = 从未提示） */
+  private lavaAnnouncedEruption = -1;
   private wasUnderwater = false;
   private hudStatsAcc = 0;
   /** 太阳阴影高度场的重建节流：累计秒数与上次重建时的玩家位置 */
@@ -144,6 +157,7 @@ export class GameSession {
       paintings,
       itemFrames,
       armorStands,
+      beacons,
     } = deps;
 
     this.base = base;
@@ -161,6 +175,7 @@ export class GameSession {
     this.paintings = paintings;
     this.itemFrames = itemFrames;
     this.armorStands = armorStands;
+    this.beacons = beacons;
     this.saved = launch.saved;
     this.gameMode = launch.gameMode;
     this.loadWarning = launch.loadWarning;
@@ -237,6 +252,7 @@ export class GameSession {
       entities: entityParts.entities,
       falling: entityParts.falling,
       fire: systemParts.fire,
+      lava: systemParts.lava,
       weather: systemParts.weather,
       coldWave: systemParts.coldWave,
       heatWave: systemParts.heatWave,
@@ -280,11 +296,40 @@ export class GameSession {
         state.debugOn = v;
       },
       toast: (msg) => this.hud.toast(msg),
+      saveSummary: () => this.saveSummary(),
+      worldContext: () => this.worldContext(),
     } satisfies HudCommands);
 
     // ---- 事件接线（原 boot 中散落的横切订阅）----
     this.wireEvents();
   }
+
+  /**
+   * 标题屏「世界档案卡」的数据源：没有存档时返回 null。
+   * 只读当前存档，不触发任何写入。
+   */
+  private saveSummary = (): SaveSummary | null => {
+    const saved = this.saved;
+    if (!saved) return null;
+    return {
+      mode: saved.mode,
+      seed: saved.seed,
+      playTime: saved.playTime ?? 0,
+      worldLabel: saved.world?.type === 'planet' ? '行星式世界' : '经典无限',
+    };
+  };
+
+  /** 本次世界的上下文文案：加载页副标题（「生存模式 · 种子 2026 · 经典无限」） */
+  private worldContext = (): string => {
+    const mode = this.survivalParts.survival.mode === 'creative' ? '创造模式' : '生存模式';
+    const shape =
+      this.launch.worldDescriptor.type === 'planet'
+        ? '行星式世界'
+        : this.launch.worldType === 'flat'
+          ? '超平坦'
+          : '经典无限';
+    return `${mode} · 种子 ${this.launch.seed} · ${shape}`;
+  };
 
   // ---------------------------------------------------------------- 状态机
 
@@ -608,6 +653,8 @@ export class GameSession {
     survival.spawn = sp;
     // 不再清场：keepInventory=false 的死亡掉落是真实掉落物，由自身生命周期管理（与原版一致）
     survival.respawn(sp);
+    // 状态效果是场景来源授予的瞬态值：死亡重生后清空，避免死亡界面期间时钟推进 / 冻结带来的残留
+    player.buffs?.clear();
     player.teleport(sp.x, sp.y + 0.2, sp.z);
     player.vel.set(0, 0, 0);
     this.hud.hideDeath();
@@ -770,6 +817,8 @@ export class GameSession {
       // P6 展示框：位置 + 框内物品键 + 旋转，与画同口径随档持久
       itemFrames: this.itemFrames.serialize(),
       armorStands: this.armorStands.serialize(),
+      // P8-B 信标选择（只存与默认值不同的条目；增益本身瞬态不入档）
+      beacons: this.beacons.serialize(),
       // 标题界面尚未进入世界，数据袋未 load：沿用已读入存档的插件数据，避免导出丢失
       plugins: this.mode === 'title' ? this.saved?.plugins : this.collectPluginData(),
       savedAt: Date.now(),
@@ -848,6 +897,12 @@ export class GameSession {
       // 盔甲架字段为可选（P6），旧档缺省仍通过；条目非法即整份存档判坏
       if (!isArmorStandsSave(normalized.armorStands)) {
         console.warn('[save] 导入降级：无效的盔甲架快照');
+      }
+    }
+    if (normalized.beacons) {
+      // P8-B 信标选择：可选字段，旧档缺省即无选择（按等级推导默认值）
+      if (!isBeaconsSave(normalized.beacons)) {
+        console.warn('[save] 导入降级：无效的信标选择快照');
       }
     }
     await this.launch.provider.save(normalized);
@@ -965,20 +1020,30 @@ export class GameSession {
             photo.exit();
             break;
           }
-          if (hud.aboutOpen) {
+          if (hud.createOpen) {
+            // 创建页是盖在标题或游戏之上的模态：Esc 先关它，
+            // 否则玩家会带着一层关不掉的遮罩回到游戏里
+            hud.hideCreateWorld();
+          } else if (hud.aboutOpen) {
             hud.showAbout(false);
           } else if (hud.optionsIOOpen) {
             hud.showOptionsIO(false);
           } else if (hud.optionsOpen) {
             this.closeOptions();
+          } else if (hud.keybindOpen) {
+            // 按键设置与帮助页在标题屏也能打开，Esc 必须收得住：
+            // 之前它们只挂在「暂停中」分支里，标题屏上按 Esc 毫无反应，
+            // 玩家会被一层关不掉的面板卡在标题屏。
+            hud.showKeybinds(false);
+          } else if (hud.helpOpen) {
+            hud.showHelp(false);
           } else if (this.panels.isCampfireOpen()) this.panels.closeCampfire();
+          else if (this.panels.isBeaconOpen()) this.panels.closeBeacon();
           else if (this.panels.isChestOpen()) this.panels.closeChest();
           else if (this.panels.tradePanel.isOpen) this.panels.closeTrade();
           else if (this.mode === 'playing') this.openMenu();
           else if (this.mode === 'paused') {
-            if (hud.keybindOpen) hud.showKeybinds(false);
-            else if (hud.helpOpen) hud.showHelp(false);
-            else if (hud.craftingOpen) this.closeCrafting();
+            if (hud.craftingOpen) this.closeCrafting();
             else if (this.panels.isJeiOpen()) this.panels.closeJei();
             else if (this.panels.panelHost.openId) this.panels.panelHost.close();
             else if (hud.paletteOpen) this.closePalette();
@@ -1131,6 +1196,10 @@ export class GameSession {
       this.hud.toast(`地动预警 · 震级 ${Math.round(magnitude * 100)}%`);
     });
     events.on('geo:tsunami:warning', () => this.hud.toast('海啸预警 · 海水正在退去'));
+    events.on('lava:vent:eruption', ({ intensity }) => {
+      // 粒子由 LavaSystem 直接发射；事件层只保留高强度提示，避免双倍粒子。
+      if (intensity >= 0.85) this.hud.toast('熔岩喷涌！');
+    });
     events.on('geo:eruption:start', ({ center }) => {
       particles.burst(
         center.x,
@@ -1285,6 +1354,8 @@ export class GameSession {
         this.panels.touch?.setVisible(false);
         // 死亡时若营火面板还开着，先关掉（不恢复输入，死亡流程已接管）
         if (this.panels.isCampfireOpen()) this.panels.closeCampfire();
+        // P8-B：死亡时若信标面板开着，先关掉（暂停态，不恢复输入）
+        if (this.panels.isBeaconOpen()) this.panels.closeBeacon();
         if (this.panels.isChestOpen()) this.panels.closeChest();
         // P5-3：死亡时若附魔台 / 铁砧开着，先关掉（内部会把台面物品退回背包）
         if (this.panels.isEnchantingOpen()) this.panels.closeEnchanting();
@@ -1588,6 +1659,10 @@ export class GameSession {
     if (saved?.armorStands) {
       this.armorStands.restore(saved.armorStands);
     }
+    // P8-B 信标选择：先于区块扫描恢复，信标被发现后即按选择生效
+    if (saved?.beacons) {
+      this.beacons.restore(saved.beacons);
+    }
   }
 
   /** 载入告警（存档过旧 / 损坏 / 熔炉降级），启动末尾以 toast 展示 */
@@ -1645,6 +1720,9 @@ export class GameSession {
     const { chunks } = this.worldParts;
     const { player, entities } = this.entityParts;
     const { hud } = this;
+    // 启动期先收起标题屏：加载页独占画面，生成结束后标题再淡入，
+    // 避免「标题被半透明加载层压着 → 加载层消失 → 标题又淡入一次」的两段式抖动。
+    hud.showTitle(false);
     hud.setLoading(0, '生成地形…');
     await chunks.initialLoad(0, 0, this.worldParts.startupRadius, (p) => hud.setLoading(p * 0.92));
     this.startupResidentCount = chunks.residentCount;
@@ -1694,7 +1772,8 @@ export class GameSession {
 
   debugHooks(): Record<string, unknown> {
     const { world, chunks, sky, registry, journey } = this.worldParts;
-    const { player, entities, drops, arrows, falling, tntList, paintings, itemFrames, armorStands } = this.entityParts;
+    const { player, entities, drops, arrows, falling, tntList, paintings, itemFrames, armorStands, beacons } =
+      this.entityParts;
     const { survival, smelting, cooking } = this.survivalParts;
     const { chests } = this.survivalParts;
     const {
@@ -1705,9 +1784,11 @@ export class GameSession {
       geoQueue,
       botany,
       fire,
+      fluids,
       paintingRenderer,
       itemFrameRenderer,
       armorStandRenderer,
+      beaconBeamRenderer,
     } = this.systemParts;
     const { engine, input, atlas, sound, particles, services, weatherParticles } = this.base;
     const { hud } = this;
@@ -1737,9 +1818,12 @@ export class GameSession {
       paintings,
       itemFrames,
       armorStands,
+      /** P8-A 信标：仓库 / 光束渲染器直出，供冒烟脚本断言激活与光柱产物 */
+      beacons,
       paintingRenderer,
       itemFrameRenderer,
       armorStandRenderer,
+      beaconBeamRenderer,
       saveSnapshot: () => self.collectSave(),
       atlas,
       registry,
@@ -1752,6 +1836,7 @@ export class GameSession {
       falling,
       arrows,
       fire,
+      fluids,
       smelting,
       cooking,
       chests,
@@ -1851,7 +1936,9 @@ export class GameSession {
     const { highlight, crack } = this.panels;
 
     // 昼夜强度写进区块 shader；基值由 Sky 按太阳高度给出，天气变暗因子与实体光共用同一函数
-    const daylight = sky.lightBase * weather.darknessFactor();
+    // 区块光与实体光必须乘同一个天气因子（sky.ts 的契约）：
+    // 天气快照每帧写入，但 Sky.update 读的是上一帧那份，两边各取一份会在天气切换帧差出一大截。
+    const daylight = sky.lightBase * sky.weatherFactorUsed;
     chunks.lightUniform.value = daylight;
     chunks.sunTint.value.copy(sky.sunTint);
     // 高度场光线追踪太阳阴影：方向与强度每帧跟随太阳，高度场本身按 1s / 移动 8 格重建。
@@ -1933,6 +2020,46 @@ export class GameSession {
       crack.set(null, 0);
     }
     if (this.mode === 'playing') {
+      // 行星式内容更新：流星雨之夜——窗口首日 toast 一次并广播（含当前极光强度，无限世界恒 0）
+      const shower = meteorShowerAt(this.worldParts.generator.seed, sky.dayCount);
+      const showerId = Math.floor(sky.dayCount / STARFALL_PERIOD_DAYS);
+      if (shower.active && this.starfallAnnouncedShower !== showerId) {
+        this.starfallAnnouncedShower = showerId;
+        const aurora = auroraIntensityAt(
+          world.planet.enabled ? world.planet.latitude(player.pos.z) : null,
+          1 - sky.daylight,
+        );
+        this.base.services.events.emit('sky:starfall', { day: sky.dayCount, intensity: shower.intensity, aurora });
+        hud.toast(shower.intensity >= 0.8 ? '流星雨今夜降临！星空格外明亮' : '流星雨今夜降临');
+        this.markDirty();
+      }
+      // 岩浆喷涌：全球窗口首日 toast 一次并广播（单口喷涌由 LavaSystem 按口相位触发）
+      const lavaEruption = lavaEruptionAt(this.worldParts.generator.seed, sky.dayCount);
+      const lavaEruptionId = Math.floor(sky.dayCount / LAVA_PERIOD_DAYS);
+      if (this.launch.settings.weather && lavaEruption.active && this.lavaAnnouncedEruption !== lavaEruptionId) {
+        this.lavaAnnouncedEruption = lavaEruptionId;
+        this.base.services.events.emit('lava:eruption', {
+          day: sky.dayCount,
+          intensity: lavaEruption.intensity,
+        });
+        hud.toast(
+          lavaEruption.intensity >= 0.85 ? '熔岩喷涌来袭！岩浆湖 / 喷涌口活跃' : '熔岩喷涌季开始，地下岩浆活跃',
+        );
+        this.markDirty();
+      }
+      // 溶洞更新：溶洞滴水季——窗口首日 toast 一次并广播（地下河水位随强度抬升）
+      const flow = karstFlowAt(this.worldParts.generator.seed, sky.dayCount);
+      const flowId = Math.floor(sky.dayCount / KARST_FLOW_PERIOD_DAYS);
+      if (flow.active && this.karstAnnouncedFlow !== flowId) {
+        this.karstAnnouncedFlow = flowId;
+        this.base.services.events.emit('cave:karstflow', {
+          day: sky.dayCount,
+          intensity: flow.intensity,
+          riverLevel: flow.riverLevel,
+        });
+        hud.toast(flow.intensity >= 0.8 ? '溶洞滴水渐密，地下河水位上涨' : '溶洞滴水季来临，石乳渐长');
+        this.markDirty();
+      }
       if (world.planet.enabled) {
         this.journeyAcc += dt;
         if (this.journeyAcc >= 0.25) {
@@ -1986,8 +2113,19 @@ export class GameSession {
     const { player } = this.entityParts;
     const { survival } = this.survivalParts;
     const { entities, falling } = this.entityParts;
-    const { botany, fire, weather, coldWave, heatWave, dustStorm, sandStorm, geology, flowerParticles, leafParticles } =
-      this.systemParts;
+    const {
+      botany,
+      fire,
+      lava,
+      weather,
+      coldWave,
+      heatWave,
+      dustStorm,
+      sandStorm,
+      geology,
+      flowerParticles,
+      leafParticles,
+    } = this.systemParts;
 
     engine.camera.fov = settings.fov;
     engine.camera.updateProjectionMatrix();
@@ -2013,6 +2151,7 @@ export class GameSession {
     sky.setCloudsEnabled(settings.showClouds);
     falling.enabled = settings.blockGravity;
     fire.enabled = settings.fireSpread;
+    lava.enabled = settings.weather;
     weather.enabled = settings.weather;
     coldWave.enabled = settings.weather && settings.coldWave;
     heatWave.enabled = settings.weather && settings.heatWave;

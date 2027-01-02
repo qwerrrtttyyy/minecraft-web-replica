@@ -24,7 +24,7 @@ const CS = CHUNK_SIZE;
 const H = WORLD_HEIGHT;
 const W = CS + 2;
 
-const toMeshDef = (d: {
+export const toMeshDef = (d: {
   id: number;
   name: string;
   shape: BlockShape;
@@ -37,7 +37,9 @@ const toMeshDef = (d: {
   tint?: boolean;
   seasonal?: boolean;
   crossHeight?: number;
+  hanging?: boolean;
   layerLevel?: number;
+  fluidLevel?: number;
 }): MeshBlockDef => ({
   id: d.id,
   name: d.name,
@@ -51,8 +53,10 @@ const toMeshDef = (d: {
   tint: d.tint ?? false,
   seasonal: d.seasonal ?? false,
   crossHeight: d.crossHeight ?? 1,
+  hanging: d.hanging ?? false,
   // P5-13：层级变体几何高度 = layerLevel * heightStep；缺省按基础 1 层处理。
   layerHeight: d.layerLevel ? d.layerLevel * SNOW_LAYER.heightStep : SNOW_LAYER.heightStep,
+  fluidLevel: d.fluidLevel ?? 0,
 });
 
 /** 构建低频配置。revision 由调用方维护，方块/纹理注册变化时必须重建。 */

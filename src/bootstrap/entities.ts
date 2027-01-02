@@ -12,6 +12,7 @@ import {
   alpacaBehavior,
   beeBehavior,
   bisonBehavior,
+  caveBatBehavior,
   chickenBehavior,
   cowBehavior,
   crabBehavior,
@@ -21,6 +22,8 @@ import {
   foxBehavior,
   goldenEagleBehavior,
   horseBehavior,
+  karstBeetleBehavior,
+  meteorWispBehavior,
   parrotBehavior,
   pigBehavior,
   rabbitBehavior,
@@ -31,6 +34,7 @@ import {
   snowLeopardBehavior,
   spiderBehavior,
   squidBehavior,
+  starMothBehavior,
   traderBehavior,
   villagerBehavior,
   vultureBehavior,
@@ -49,11 +53,15 @@ import { buildBasketball } from '../entity/models';
 import { ArrowManager } from '../entity/projectile';
 import type { PrimedTnt } from '../entity/tnt';
 import { SnowTracks } from '../gfx/snowTracks';
+import { clearDeathDrops, takeStashedDurability } from '../player/deathDrops';
+import { equipmentDef } from '../player/equipment';
 import { mobXp } from '../player/experience';
 import { boxIntersectsBlock } from '../player/physics';
 import { Player } from '../player/player';
 import { MAX_HEALTH, parseKey } from '../player/survival';
 import { ArmorStandStore } from '../world/armorStands';
+import { BeaconStore } from '../world/beacon';
+import { Buffs } from '../world/buffs';
 import { ItemFrameStore } from '../world/itemFrames';
 import { PaintingStore } from '../world/paintings';
 import type { BaseParts } from './base';
@@ -75,6 +83,8 @@ export interface EntityParts {
   itemFrames: ItemFrameStore;
   /** P6 盔甲架仓库：地面站立的装饰实体（存档持久） */
   armorStands: ArmorStandStore;
+  /** P8-A 信标仓库：场景中信标的位置 / 激活状态（方块本身在区块数据里，不入存档） */
+  beacons: BeaconStore;
 }
 
 export function buildEntities(
@@ -87,10 +97,14 @@ export function buildEntities(
   const { engine, services } = ctx;
   const { atlas, isMobile, sound, particles } = base;
   const { world, registry } = worldParts;
-  const { survival, hotbar, enchanting, toolEquipment } = survivalParts;
+  const { survival, hotbar, enchanting, toolEquipment, armorEquipment } = survivalParts;
   const { events } = services;
   const { seed, saved, gameMode } = launch;
   const { settings } = ctx;
+
+  // 死亡装备耐久暂存只属于当前这段世界会话：新游戏 / 读档重建实体层时全清，
+  // 避免上一局没被拾取的暂存条目串味（同 deathDrops.ts 的口径说明）。
+  clearDeathDrops();
 
   const entities = new EntityManager(world, engine.scene, events, seed, particles);
   // 感知层的世界视图：补上液体 / 危险方块判定（注册表驱动的语义留在组装根）
@@ -148,6 +162,12 @@ export function buildEntities(
   // 荒芜的大陆：秃鹫盘旋 / 蝎子夜行追击行为树
   aiService.registerType('vulture', vultureBehavior);
   aiService.registerType('scorpion', scorpionBehavior);
+  // 溶洞更新：洞穴蝙蝠夜行游荡 / 溶洞甲虫夜间追击
+  aiService.registerType('cave_bat', caveBatBehavior);
+  aiService.registerType('karst_beetle', karstBeetleBehavior);
+  // 行星式更新：补齐星蛾 / 陨星浮灵行为树注册（此前仅导出未挂到 AIService）
+  aiService.registerType('star_moth', starMothBehavior);
+  aiService.registerType('meteor_wisp', meteorWispBehavior);
   // 动态海洋：海鸥海岸踱步（起飞 / 怕玩家飞离由 Entity.update 同帧接管）
   aiService.registerType('seagull', seagullBehavior);
   // 大陆：雪豹伏击 / 金雕俯冲
@@ -179,6 +199,8 @@ export function buildEntities(
   const itemFrames = new ItemFrameStore();
   // P6 盔甲架仓库：站立装饰实体，同样位置即身份
   const armorStands = new ArmorStandStore();
+  // P8-A 信标仓库：事件驱动 + 区块轮询发现场景中的信标（激活状态实时计算）
+  const beacons = new BeaconStore(world, registry, events);
 
   const player = new Player(
     world,
@@ -198,6 +220,11 @@ export function buildEntities(
   player.paintings = paintings;
   player.itemFrames = itemFrames;
   player.armorStands = armorStands;
+  player.beacons = beacons;
+  // P7-2 状态效果容器（潮涌核心等来源授予）；时钟用 world.time，瞬态不入存档
+  player.buffs = new Buffs(() => world.time);
+  // P8-B：生存层只读查询效果（当前用于信标「抗性」减伤）
+  survival.buffs = player.buffs;
   // P5-13：踩踏留痕贴花渲染层（纯表现，不进存档）
   player.snowTracks = new SnowTracks(engine.scene);
   // P5-5：格挡扣盾牌耐久 / 读「横扫之刃」附魔等级，与 core:tools / 附魔台共用状态实例
@@ -212,7 +239,17 @@ export function buildEntities(
     world,
     particles,
     sound,
-    onPickup: (name, count) => survival.addDrop(name, count),
+    onPickup: (name, count) => {
+      if (!survival.addDrop(name, count)) return;
+      // S5 死亡掉落闭环：仅「item:<id>」可能带暂存耐久；普通方块 / 物品掉落直接返回
+      if (!name.startsWith('item:')) return;
+      const id = name.slice(5);
+      const durability = takeStashedDurability(id);
+      if (durability === undefined) return;
+      const def = equipmentDef(id);
+      if (!def) return;
+      (def.slot ? armorEquipment : toolEquipment).setDurability(`i:${id}`, durability);
+    },
   });
 
   // 弓箭投射物：复用实体射线判定，命中走 Entity.hurt；网格几何共享，命中即回收
@@ -310,5 +347,5 @@ export function buildEntities(
     survival.dead = false;
   }
 
-  return { entities, aiService, drops, arrows, falling, tntList, player, paintings, itemFrames, armorStands };
+  return { entities, aiService, drops, arrows, falling, tntList, player, paintings, itemFrames, armorStands, beacons };
 }

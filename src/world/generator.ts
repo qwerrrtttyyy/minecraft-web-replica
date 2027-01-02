@@ -14,6 +14,8 @@ import {
   DUNGEON_PALETTE,
   ISLAND_STRUCTURE_KINDS,
   islandStructureBaseY,
+  KARST_CAVERN_PALETTE,
+  LAVA_CHAMBER_PALETTE,
   LIGHTHOUSE_PALETTE,
   MINE_PALETTE,
   OCEAN_RUINS_PALETTE,
@@ -21,6 +23,7 @@ import {
   paletteFor,
   rotateStructure,
   SHIPWRECK_PALETTE,
+  STARLIGHT_RUIN_PALETTE,
   STRUCTURE_BIOMES,
   STRUCTURE_BLOCK_NAMES,
   STRUCTURE_CELL,
@@ -308,6 +311,8 @@ export class DefaultGenerator implements IWorldGenerator {
       amethyst: id('amethyst_ore'),
       // 铜矿工艺：孔雀石是铜的伴生矿，绿色条带，直接掉粗铜
       malachite: id('malachite_ore'),
+      // 溶洞更新：方解石矿石（喀斯特群系限定矿脉，掉方解石碎片）
+      calciteOre: id('calcite_ore'),
       clay: id('clay'),
       ice: id('ice'),
       frostIce: id('frost_ice'),
@@ -355,6 +360,7 @@ export class DefaultGenerator implements IWorldGenerator {
       }));
       const flowerBedPlants = (p.flowerBeds?.plants ?? []).map((pl) => ({ id: id(pl.name), weight: pl.weight }));
       const cavePlants = (p.cavePlants ?? []).map((pl) => ({ id: id(pl.name), weight: pl.weight }));
+      const ceilingPlants = (p.ceilingPlants ?? []).map((pl) => ({ id: id(pl.name), weight: pl.weight }));
       resolved[biome] = {
         surface: id(p.surface),
         filler: id(p.filler),
@@ -377,6 +383,8 @@ export class DefaultGenerator implements IWorldGenerator {
         flowerBedTotal: flowerBedPlants.reduce((sum, pl) => sum + pl.weight, 0),
         cavePlants,
         cavePlantTotal: cavePlants.reduce((sum, pl) => sum + pl.weight, 0),
+        ceilingPlants,
+        ceilingPlantTotal: ceilingPlants.reduce((sum, pl) => sum + pl.weight, 0),
         caveChance: p.caveChance ?? 0,
         pumpkinChance: p.pumpkinChance ?? 0,
         strataIds: (p.strata ?? []).map(id),
@@ -718,6 +726,26 @@ export class DefaultGenerator implements IWorldGenerator {
     // 泛化 desert 落格之后，只把 desert 窗口里按列哈希 <0.06 抽出的干燥端改写为沙丘，
     // 其余群系零扰动。desert 仍是 94%，dunes 是 desert 的 6% 子集（旧 11 条谓词文本逐字保留）。
     if (biome === 'desert' && this.hash2i(x, z, 0x0d33) < 0.06) biome = 'desert_dunes';
+
+    // 1.6.12 行星式内容更新：4 个星象群系——与海洋细分 / 沙丘同口径，级联后按列哈希改写，
+    // 既有 39 群系谓词一字不改；hash2i 自带回绕（planet.wrapBlock），行星接缝两侧恒一致。
+    // | aurora_tundra  | snowy_tundra | 高纬变体（12%）：永冻土 + 极光晶簇荧光            |
+    // | starlit_meadow | plains       | 温和带荧光花海（4.5%），落格窗与 flower/birch 不重叠 |
+    // | meteor_wastes  | plains       | 旱地陨击遗迹（1.2%，避开近海低地）                |
+    // | star_reef      | coral_reef   | 暖浅海荧光礁（16%）                              |
+    if (biome === 'snowy_tundra' && this.hash2i(x, z, 0x5f41) < 0.12) biome = 'aurora_tundra';
+    else if (biome === 'plains' && t >= 0.3 && t <= 0.62 && m >= 0.35 && m <= 0.6 && this.hash2i(x, z, 0x5f42) < 0.045)
+      biome = 'starlit_meadow';
+    else if (biome === 'plains' && height > SEA_LEVEL + 2 && t >= 0.3 && m < 0.35 && this.hash2i(x, z, 0x5f43) < 0.012)
+      biome = 'meteor_wastes';
+    else if (biome === 'coral_reef' && this.hash2i(x, z, 0x5f44) < 0.16) biome = 'star_reef';
+
+    // 1.6.13 溶洞更新：2 个喀斯特群系——与行星式 / 海洋细分同口径，级联后按列哈希改写，
+    // 既有 43 群系谓词一字不改；hash2i 自带回绕（planet.wrapBlock），行星接缝两侧恒一致。
+    // | karst_peak   | plains | 高地石灰岩峰丛（3.5%）：石灰岩 / 钙华层理 + 溶洞晶簇 |
+    // | karst_spring | forest | 溶蚀泉谷（4%）：草地覆石灰岩层理，洞穴植物最密    |
+    if (biome === 'plains' && height > SEA_LEVEL + 3 && this.hash2i(x, z, 0x6a41) < 0.035) biome = 'karst_peak';
+    else if (biome === 'forest' && height > SEA_LEVEL + 1 && this.hash2i(x, z, 0x6a42) < 0.04) biome = 'karst_spring';
 
     // 1.7.0 大陆高地：只改写大陆核心内的陆地，海洋细化与旧 30 群系级联均保持原样。
     // 阈值同时看实际高度与构造场，避免普通孤山被误判为大陆，也避免高原被脊线噪声切碎。
@@ -1112,6 +1140,9 @@ export class DefaultGenerator implements IWorldGenerator {
       { id: I.tin, min: 10, max: 46, count: 9, size: 7, salt: 0xccd },
       // 铜矿工艺：孔雀石偏中浅层、与铜脉同层伴生，直接掉粗铜
       { id: I.malachite, min: 8, max: 44, count: 7, size: 6, salt: 0xdde },
+      // 溶洞更新：方解石矿脉只在喀斯特群系，独立序列不改旧矿脉随机数
+      { id: I.calciteOre, min: 8, max: 42, count: 9, size: 6, salt: 0xee1, biome: 'karst_peak' },
+      { id: I.calciteOre, min: 8, max: 42, count: 9, size: 6, salt: 0xee2, biome: 'karst_spring' },
     ];
     for (const v of veins) {
       if (v.id === 0) continue; // 自定义注册表缺少该方块时静默跳过
@@ -1135,9 +1166,15 @@ export class DefaultGenerator implements IWorldGenerator {
           // 限定群系的矿脉逐格校验，避免矿脉跨过群系边界（绿宝石不跑到山脚）
           if (!v.biome || this.biomeAt(ctx.x0 + px, ctx.z0 + pz) === v.biome) {
             const j = ctx.idx(px, py, pz);
-            // 恶地用彩色陶瓦代替石头，允许煤 / 铁等替换底部的陶瓦层（废弃矿井效果）
+            // 恶地用彩色陶瓦代替石头，允许煤 / 铁等替换底部的陶瓦层（废弃矿井效果）；
+            // 喀斯特群系地下被石灰岩 / 钙华 / 滴石 / 暗河石层理占满，同样允许矿脉替换岩层
             const top = data[j];
-            const writable = top === I.stone || (ctx.at(px, pz).biome === 'mesa' && top !== 0 && top !== I.bedrock);
+            const colBiome = ctx.at(px, pz).biome;
+            const karst = colBiome === 'karst_peak' || colBiome === 'karst_spring';
+            const writable =
+              top === I.stone ||
+              (colBiome === 'mesa' && top !== 0 && top !== I.bedrock) ||
+              (karst && top !== 0 && top !== I.bedrock && top !== I.water);
             if (writable) data[j] = v.id;
           }
           px += ((rng() * 3) | 0) - 1;
@@ -1337,6 +1374,29 @@ export class DefaultGenerator implements IWorldGenerator {
               let acc = 0;
               const rc = this.hash2i(wx, wz, 0xcb00);
               for (const pl of profile.cavePlants) {
+                acc += pl.weight;
+                if (rc >= acc) continue;
+                data[j] = pl.id;
+                break;
+              }
+              break;
+            }
+          }
+        }
+
+        // 洞顶悬挂植物（钟乳石 / 滴藤）：空气格上方有实心支撑才落格，独立于地面洞穴植物
+        if (profile.ceilingPlantTotal > 0 && h > SEA_LEVEL + 6 && this.hash2i(wx, wz, 0xce11) < profile.caveChance) {
+          const span = h - 8;
+          if (span > 1) {
+            for (let attempt = 0; attempt < 4; attempt++) {
+              const y = 5 + ((this.hash2i(wx, wz, 0xce21 + attempt) * span) | 0);
+              if (y < 3 || y >= h - 3) continue;
+              const j = idx(lx, y, lz);
+              const above = idx(lx, y + 1, lz);
+              if (data[j] !== 0 || data[above] === 0 || data[above] === I.water) continue;
+              let acc = 0;
+              const rc = this.hash2i(wx, wz, 0xce10);
+              for (const pl of profile.ceilingPlants) {
                 acc += pl.weight;
                 if (rc >= acc) continue;
                 data[j] = pl.id;
@@ -1635,7 +1695,8 @@ export class DefaultGenerator implements IWorldGenerator {
             kind === 'village_house' ||
             kind === 'tropical_ruin' ||
             kind === 'wasteland_ruin' ||
-            kind === 'bronze_ruin'
+            kind === 'bronze_ruin' ||
+            kind === 'starlight_ruin'
           ) {
             if (originHeight <= SEA_LEVEL || this.slopeAt(wx, wz) > 0.35) continue;
           } else if (originHeight - depth < 5) {
@@ -1650,9 +1711,15 @@ export class DefaultGenerator implements IWorldGenerator {
                   ? WASTELAND_RUIN_PALETTE
                   : kind === 'bronze_ruin'
                     ? BRONZE_RUIN_PALETTE
-                    : kind === 'mineshaft'
-                      ? MINE_PALETTE
-                      : DUNGEON_PALETTE;
+                    : kind === 'starlight_ruin'
+                      ? STARLIGHT_RUIN_PALETTE
+                      : kind === 'karst_cavern'
+                        ? KARST_CAVERN_PALETTE
+                        : kind === 'lava_chamber'
+                          ? LAVA_CHAMBER_PALETTE
+                          : kind === 'mineshaft'
+                            ? MINE_PALETTE
+                            : DUNGEON_PALETTE;
           const shape = buildStructure(kind, palette);
           const baseY = originHeight - depth;
           // 群系 / 出生点按整座结构判定一次：逐格跳过会让跨区块结构在群系边界
@@ -1680,7 +1747,8 @@ export class DefaultGenerator implements IWorldGenerator {
             kind === 'village_house' ||
             kind === 'tropical_ruin' ||
             kind === 'wasteland_ruin' ||
-            kind === 'bronze_ruin'
+            kind === 'bronze_ruin' ||
+            kind === 'starlight_ruin'
           ) {
             // 按原点高度整平地基：低处补地板下的实心，高处削到基面 -1
             this.flattenFootprint(ctx, data, shape, wx, wz, baseY, this.ids[palette.floor]);

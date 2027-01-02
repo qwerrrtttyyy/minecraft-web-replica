@@ -61,6 +61,10 @@ export const multiplayerPlugin: PluginDefinition = {
       onDeliver: (code) => (link.isActive ? link.submitCode(code) : link.joinRoom(world, code)),
       onCopy: copyText,
       onPaste: pasteText,
+      // v10：访客断线重连——沿用稳定 clientId 与本地水位重新握手续传
+      onReconnect: () => {
+        link.resumeRoom(world);
+      },
     });
 
     const unregister = panelHost.register({

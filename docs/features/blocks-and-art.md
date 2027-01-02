@@ -1,10 +1,10 @@
 # 特性 · 方块与美术
 
-> 方块 id 只追加（内置 351 种、最大 id 394），纹理全部代码逐像素绘制，不含任何原版资源。
+> 方块 id 只追加（内置 436 种、最大 id 479），纹理全部代码逐像素绘制，不含任何原版资源。
 
 ## 方块与美术
 
-在原有 26 种基础方块之后追加的建材 / 光源 / 植物一批（id 27 起，全部末位追加，旧存档 `edits` 差分保持有效；当前内置方块共 **351** 种，最大 id 394）：
+在原有 26 种基础方块之后追加的建材 / 光源 / 植物一批（id 27 起，全部末位追加，旧存档 `edits` 差分保持有效；当前内置方块共 **436** 种，最大 id 479）：
 
 | 类别 | 方块                                                                                                                                      |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -122,15 +122,76 @@ tile（内置 509→510）。
 | 更新预算 | 每 0.5s 一拍、扫聚焦点半径 2 chunk 内已生成区块（远端暂不融，性能取舍）                                |
 | 踩踏反馈 | 脚步 / 落地触发 cloth 雪声 + 确定性雪雾 + 短时脚印贴花（8s 淡出，纯表现不进存档）                      |
 
-### 内容更新：灌木丛与草丛（id 388~394）
+### 行星式内容更新（id 390~425）
+
+庆祝行星世界本身的一批内容（1.6.12）：陨星链 8（`meteor_slag` / `meteorite_rock` / `meteorite_iron_ore` /
+`meteorite_bricks` / `chiseled_meteorite` / `star_iron_block` / `crater_glass` / `meteorite_pillar`）、
+天象工艺 5（`starry_sand` / `star_glass` / `star_lamp` / `aurora_lantern` / `astronomy_table`）、
+极光冻原 7（`permafrost` / `aurora_ice` / `aurora_moss` / `frost_lichen` / `aurora_crystal` / `polar_fern` /
+`ice_shards`）、星辉草甸 8（`glow_grass` / `starwort` / `moon_daisy` / `starberry_bush` / `star_crystal` /
+`moonlit_stone` / `polished_moonlit` / `moonlit_bricks`）、星辉礁 4（`star_coral` / `star_coral_fan` /
+`glow_anemone` / `star_pearl_block`）与通用星辉建材 4（`aurora_tile` / `starstone_bricks` /
+`chiseled_starstone` / `slag_pile`）。配套星铁工具档（当前最高档）与流星雨 / 极光天象调度，
+详见 CHANGELOG 的「行星式内容更新」条目。
+
+### 潮涌核心与信标（id 388~389）
+
+「本色工程 / vanilla-max」P7-2 / P8-A 追加：`conduit`（潮涌核心，水下方块，激活后范围授予 haste / waterBreathing）与
+`beacon`（信标，矿物块金字塔顶端激活，授予 haste / regeneration）。两者均为 15 级光源，交互见
+[生存与合成](survival-and-crafting.md)。
+
+### 溶洞更新（id 426~457）
+
+喀斯特溶洞一批内容（1.6.13）：石灰岩五件套（`limestone` / `polished_limestone` / `limestone_bricks` /
+`chiseled_limestone` / `limestone_pillar`）、钙华三件套（`travertine` / `polished_travertine` / `travertine_bricks`）、
+滴石岩与滴石建材（`dripstone_block` / `dripstone_bricks` / `chiseled_dripstone` / `dripstone_pillar`）、
+方解石与暗河石（`calcite` / `calcite_bricks` / `river_stone` / `polished_river_stone` / `river_stone_bricks`）、
+溶洞矿脉与晶簇（`calcite_ore` / `cave_crystal_block` / `karst_crystal`）、溶洞生态（`cave_moss_block` /
+`cave_moss` / `cave_fern` / `cave_mushroom` / `mushroom_cap_block` / `stalactite` / `stalagmite` / `drip_vine` /
+`blind_reed`）与光源（`cave_lantern` / `glow_lamp` / `cave_pearl_block`）。配套方解石 / 溶洞珍珠 / 发光菇 /
+蝙蝠翼 / 甲虫壳物品链、洞穴蝙蝠与溶洞甲虫、溶洞厅结构与溶洞水文调度；溶洞灯 = 蝙蝠翼 + 方解石碎片 +
+溶洞苔块（3×3），荧光灯 = 方解石碎片 + 溶洞珍珠 + 甲虫壳（无序），溶洞苔块 / 菇盖块 / 溶洞晶块可合成；
+钟乳石 / 滴藤为倒挂十字面植物（需上方支撑）。详见 CHANGELOG 的「溶洞更新」条目。
+
+### 岩浆湖洞与熔岩喷涌（id 458~465）
+
+1.6.14「岩浆湖洞与熔岩喷涌」追加 8 种建材 / 光源 / 植物，全部末位追加、图集 tile 只增不移
+（基线 634 → 647，新增 13 张：`lava` 3 面 + 7 个单面方块 + 3 个物品图标）：
+
+| 类别        | 方块 / 物品                                                                                                 | 关键语义                                                                     |
+| ----------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 液体        | `lava`（458）                                                                                               | 新增岩浆液体：light 15、非固体 / 非不透明、无掉落；危害与引燃走 `LavaSystem` |
+| 建材        | `magma_block`（459）/ `lava_stone`（460）/ `lava_bricks`（461）/ `magma_bricks`（462）/ `blackstone`（465） | 岩浆块掉 `magma_clump`；熔岩石 / 熔岩砖 / 岩浆砖 / 黑石为可采建材            |
+| 光源 / 植物 | `lava_fountain`（463，light 12）/ `magma_crystal`（464，light 12）                                          | 喷涌口是周期喷涌锚点；晶簇掉 `lava_shard`（1~2）                             |
+| 物品        | `magma_clump` / `lava_shard` / `lava_pearl`                                                                 | 三件新物品，接入物品表、合成配方与结构战利品                                 |
+
+配套：`lava_bricks` / `magma_block` / `magma_bricks` / `magma_crystal` / `lava_fountain` 合成配方；
+`lava_stone` 烧成 `blackstone`；岩浆湖洞 7×5×7 地下结构（熔岩池 + 喷涌口 + 晶簇 / 岩浆块装饰）只在
+`volcano` / `wasteland` 生成，箱内掉 `lava_shard` / `magma_clump` / `lava_pearl`。喷涌口按 13 日周期、
+每口独立相位在第 9~11 日窗口触发，瞬时 lava 到期回落 air。详见 CHANGELOG「岩浆湖洞与熔岩喷涌」条目。
+
+### 生存模式更新：流水家族（id 466~472）
+
+1.6.14「生存模式更新」追加 7 级流水 `water_flow_1..7`（id 466~472，`fluidLevel` 1~7，`hidden: true`），
+全部 `liquid: true`、复用既有水源 `water` 贴图（不新增图集 tile），因此游泳 / 缺氧 / AI 避水 / 火焰遇水熄灭等
+所有按 `def.liquid` 判定的系统天然覆盖流水。同时追加铁桶三件套（`bucket` / `water_bucket` / `milk_bucket`）
+与纸书闭环（`paper` / `book` / 附魔书）共 6 张图集 tile（基线 647 → 653，内置 617 + 插件 36；
+随后「灌木丛与草丛」再 +10 → 663，内置 627 + 插件 36）。
+
+- 流水编码进独立方块 id 而非旁路状态表，直接借既有 `world.edits` 差分（v3 palette 存方块名）持久化，
+  并经 editHook 自动同步联机访客（不升 `PROTOCOL_VERSION`）。
+- 分级水流模拟（`FluidFlowSystem`）与铁桶取水 / 倒水 / 挤奶 / 喝奶细节见
+  [生存与合成](survival-and-crafting.md#铁桶三件套与分级水流v1614-生存模式更新)。
+
+### 内容更新：灌木丛与草丛（id 473~479）
 
 末位追加 7 个十字面植物方块（3 灌木 + 4 草丛），旧存档 `edits` 差分保持有效；
 贴图全部追加在图集末尾（7 方块 + 3 果实物品图标，共 10 张），既有 tile 索引不漂移。
 
-| 类别 | 方块                                                                                          | 机制 / 生成                                                                                           |
-| ---- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| 灌木 | `hazel_bush`（榛子灌木 388）、`currant_bush`（红醋栗灌木 389）、`gooseberry_bush`（醋栗灌木 390） | 破坏 / 采收掉自身与对应果实（`hazelnut` 榛子、`currant` 红醋栗、`gooseberry` 醋栗，50% 概率）；果实为可生食物品（饥饿值 3/2/2），灌木保留果实配色不参与群系染色 |
-| 草丛 | `blue_fescue`（蓝羊茅 391）、`tufted_hairgrass`（丛生发草 392）、`fountain_grass`（狼尾草 393）、`clumping_grass`（丛生草 394） | 灰度贴图参与群系染色（`tint: true`），可由草方块蔓延生长并加入草甸自然生成权重；狼尾草 `crossHeight: 0.9` |
+| 类别 | 方块                                                                                                                            | 机制 / 生成                                                                                                                                                     |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 灌木 | `hazel_bush`（榛子灌木 473）、`currant_bush`（红醋栗灌木 474）、`gooseberry_bush`（醋栗灌木 475）                               | 破坏 / 采收掉自身与对应果实（`hazelnut` 榛子、`currant` 红醋栗、`gooseberry` 醋栗，50% 概率）；果实为可生食物品（饥饿值 3/2/2），灌木保留果实配色不参与群系染色 |
+| 草丛 | `blue_fescue`（蓝羊茅 476）、`tufted_hairgrass`（丛生发草 477）、`fountain_grass`（狼尾草 478）、`clumping_grass`（丛生草 479） | 灰度贴图参与群系染色（`tint: true`），可由草方块蔓延生长并加入草甸自然生成权重；狼尾草 `crossHeight: 0.9`                                                       |
 
 平原群系按低权重自然生成榛子灌木、红醋栗灌木、蓝羊茅、丛生发草、狼尾草与丛生草；森林与针叶林补生醋栗灌木与林下草丛。
 

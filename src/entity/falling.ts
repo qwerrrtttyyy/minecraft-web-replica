@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { type BlockId, WORLD_HEIGHT } from '../core/types';
-import type { TextureAtlas } from '../gfx/atlas';
+import type { AtlasLike } from '../server/view/atlas';
 import type { EventService } from '../services/events';
 import { AIR, type BlockDefinition, type BlockRegistry, needsSupport } from '../world/blocks';
 import type { World } from '../world/world';
@@ -26,7 +26,7 @@ export class FallingBlock {
   constructor(
     private world: World,
     private registry: BlockRegistry,
-    atlas: TextureAtlas,
+    atlas: AtlasLike,
     private scene: THREE.Scene,
     private events: EventService,
     private x: number,
@@ -128,7 +128,7 @@ export class FallingSystem {
   constructor(
     private world: World,
     private registry: BlockRegistry,
-    private atlas: TextureAtlas,
+    private atlas: AtlasLike,
     private scene: THREE.Scene,
     private events: EventService,
   ) {}
@@ -147,8 +147,9 @@ export class FallingSystem {
       const id = this.world.getBlock(x, yy, z);
       if (id === AIR) continue;
       const def = this.registry.get(id);
-      const supported = yy > 0 && this.world.isSolidAt(x, yy - 1, z);
-      if (def.falling && !supported) {
+      const supportedBelow = yy > 0 && this.world.isSolidAt(x, yy - 1, z);
+      const supported = def.hanging ? yy + 1 < WORLD_HEIGHT && this.world.isSolidAt(x, yy + 1, z) : supportedBelow;
+      if (def.falling && !supportedBelow) {
         if (started) return; // 上面的沙块等先落地的级联
         started = true;
         this.world.setBlock(x, yy, z, AIR);

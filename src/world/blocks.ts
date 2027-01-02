@@ -44,6 +44,8 @@ export interface BlockDefinition {
    * 只影响渲染几何：矮花草不再顶满整格，花海层次更自然。
    */
   crossHeight?: number;
+  /** 倒挂十字面植物（钟乳石 / 滴藤）：几何从格顶向下悬垂，支撑要求来自上方 */
+  hanging?: boolean;
   /** 是否参与碰撞 */
   solid: boolean;
   /** 是否完全遮光（用于面剔除与环境光遮蔽） */
@@ -91,6 +93,12 @@ export interface BlockDefinition {
   layerLevel?: number;
   /** 内部变体：从创造面板 / 选择器隐藏（层级变体不直接发给玩家） */
   hidden?: boolean;
+  /**
+   * 流水等级（1..7，仅 water_flow_1..7 家族；「生存模式更新」v1.6.14）。
+   * 缺省 / 0 表示水源（name = water）或非流水方块：水源顶面下沉恒为 0.12，
+   * 流水液面随等级递减（等级越小液面越高，水平流幅上限 7 格）。
+   */
+  fluidLevel?: number;
 }
 
 /**
@@ -122,17 +130,41 @@ export const AIR: BlockId = 0;
  * 377 为「基础体验还原工程」的箱子 `chest`，378~379 为「附魔台与铁砧」的
  * `enchanting_table` / `anvil` ——「id 只追加」是硬规则，内置段不能后移，
  * 因此 mod 起点顺延到 380（容量 65156）；P4-G 薄雪层占 380、P5-13 雪层家族变体占
- * 381~387（层级编码进 id，见 src/world/snowLayer.ts），内容更新「灌木丛与草丛」占
- * 388~394（3 灌木 + 4 草丛），最终顺延到 395（容量 65141）。
+ * 381~387（层级编码进 id，见 src/world/snowLayer.ts），顺延到 388（容量 65148）；
+ * P7-2 潮涌核心占 388（内置末位追加），P8-A 信标占 389（内置末位追加），mod 起点顺延到 390（容量 65146）；
+ * 1.6.12「行星式内容更新」占 390~425（36 块），mod 起点顺延到 426（容量 65110）；
+ * 1.6.13「溶洞更新」占 426~457（32 块）；
+ * 1.6.14「岩浆湖洞与熔岩喷涌」占 458~465（8 块）；
+ * 「生存模式更新」（v1.6.14）流水家族 `water_flow_1..7` 末位追加占 466~472；
+ * 「灌木丛与草丛」（v1.6.14）占 473~479（3 灌木 + 4 草丛），
+ * mod 起点顺延到 480（容量 65056）。
  */
-export const MOD_BLOCK_ID_START = 395;
+export const MOD_BLOCK_ID_START = 480;
+
+/** 流水最大水平扩散等级（1..7；水源 fluidLevel=0 保持原 water id） */
+export const FLOW_MAX_LEVEL = 7;
+/** 流水等级 1 的显式方块 id（L 对应 id = FLOW_WATER_BASE_ID + L - 1 = 466..472） */
+export const FLOW_WATER_BASE_ID = 466;
+
+/** 流水等级 L（1..7）的程序名 */
+export function flowWaterName(level: number): string {
+  return `water_flow_${level}`;
+}
+
+/** 流水等级 L（1..7）的方块 id */
+export function flowWaterId(level: number): BlockId {
+  return (FLOW_WATER_BASE_ID + level - 1) as BlockId;
+}
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
-/** mod 方块槽位总数（395~65535，共 65141 个） */
+
+/**
+ * mod 方块槽位总数（480~65535，共 65056 个）
+ */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
 /** `<modid>:<name>` 单段字符白名单：小写字母 / 数字 / `_` `.` `-` */
@@ -240,13 +272,13 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START 起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 465）起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
-   * 16 位 id 把槽位扩到 MOD_BLOCK_ID_CAPACITY 个（MOD_BLOCK_ID_START~65535）；
-   * 若每次都从 mod 起点重扫就是 O(n²)（批量注册上万方块会卡住）。注册表没有反注册，
-   * id 只增不减，因此用游标记住扫描位置即可，结果与「每次从 mod 起点重扫第一个空位」完全一致。
+   * 16 位 id 把槽位扩到 65158 个（378~65535）；若每次都从 mod 起点重扫就是 O(n²)（批量注册
+   * 上万方块会卡住）。注册表没有反注册，id 只增不减，因此用游标记住扫描位置即可，
+   * 结果与「每次从 mod 起点重扫第一个空位」完全一致。
    */
   private allocateModId(name: string): BlockId {
     for (let id = this.nextModId; id <= MAX_BLOCK_ID; id++) {
@@ -620,7 +652,8 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     'bookshelf',
     '书架',
     { top: 'oak_planks', bottom: 'oak_planks', side: 'bookshelf_side' },
-    { sound: 'wood', hardness: 1.5 },
+    // 「生存模式更新」（v1.6.14）纸书闭环：破坏书架掉 3 本书（原版口径，燃料表保持 1.5）
+    { sound: 'wood', hardness: 1.5, drops: [{ name: 'item:book', count: 3 }] },
   );
 
   // ---- v1.4.1 植物大扩充（id 57 起，仍为末位追加，旧存档差分保持有效） ----
@@ -1779,11 +1812,11 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     },
   );
 
-  // ---- 薄雪层（P4-G，id 380 末位追加；P5-13 变体占 381..387）----
+  // ---- 薄雪层（P4-G，id 380 末位追加；P5-13 变体占 381..387，mod 起点顺延到 388）----
   // 原版雪片层的地表薄覆盖：几何是贴在地表上的 1/8 高开口薄壳（LAYER_BOUNDS），
   // 非实心、不参与碰撞（避免整格抬升玩家），不遮光；失支撑随 FallingSystem 连带掉落。
   // P5-13 多层堆叠：2..8 层的变体由 src/world/snowLayer.ts 的 registerSnowLayerVariants
-  // 在启动时末位追加（显式 id 381..387，层级编码进 id）。
+  // 在启动时末位追加（显式 id 381..387，层级编码进 id），随后 mod 起点顺延到 388。
   reg.register({
     id: 380,
     name: 'snow_layer',
@@ -1803,15 +1836,268 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     drops: [{ name: 'self' }],
   });
 
-  // ---- 内容更新「灌木丛与草丛」（id 388~394 末位追加，旧存档 edits 差分保持有效）----
+  // ---- 潮涌核心（P7-2，id 388 末位追加）----
+  // 水下方块：放进水体且正下方实心即「激活」，半径 CONDUIT_RANGE 格内玩家获得
+  // haste（挖掘加速）与 waterBreathing（延缓溺水）；自发光（lightEmission 15）。
+  // 交互与增益逻辑见 src/world/conduit.ts 与 player/player.ts。
+  cube(
+    'conduit',
+    '潮涌核心',
+    {},
+    { id: 388, lightEmission: 15, sound: 'stone', hardness: 1.5, drops: [{ name: 'self' }] },
+  );
+
+  // ---- 信标（P8-A，id 389 末位追加）----
+  // 放在矿物块金字塔顶端且头顶无实体遮挡即「激活」：作用半径内玩家获得 haste，
+  // 四级金字塔额外授予 regeneration；扫描 / 增益 / 光束见 src/world/beacon.ts 与 gfx/beaconBeam.ts。
+  cube('beacon', '信标', {}, { id: 389, lightEmission: 15, sound: 'stone', hardness: 3, drops: [{ name: 'self' }] });
+
+  // ---- 行星式内容更新（1.6.12，id 390~425 末位追加；mod 起点随后顺延到 426）----
+  // 主题：庆祝行星世界本身——陨星材料链、星辉生态、极光冻原与观星天象。
+  // 陨星链（8）：陨渣地表、陨星岩 / 陨铁矿（掉落粗星铁）、陨星砖、錾制、星铁块、陨击玻璃、陨星柱
+  cube('meteor_slag', '陨渣块', {}, { id: 390, hardness: 1.8 });
+  cube('meteorite_rock', '陨星岩', {}, { id: 391, hardness: 2.2 });
+  cube('meteorite_iron_ore', '陨铁矿石', {}, { id: 392, hardness: 3, drops: [{ name: 'item:raw_star_iron' }] });
+  cube('meteorite_bricks', '陨星砖', {}, { id: 393, hardness: 2.4 });
+  cube('chiseled_meteorite', '錾制陨星岩', {}, { id: 394, hardness: 2.4 });
+  cube('star_iron_block', '星铁块', {}, { id: 395, hardness: 4, sound: 'stone' });
+  cube(
+    'crater_glass',
+    '陨击玻璃',
+    {},
+    {
+      id: 396,
+      opaque: false,
+      transparentPass: true,
+      lightEmission: 3,
+      sound: 'glass',
+      hardness: 0.4,
+    },
+  );
+  cube('meteorite_pillar', '陨星柱', {}, { id: 397, hardness: 2.6 });
+  // 天象工艺（5）：星砂（熔成星璃）、星璃、星灯、极光灯、观星台（星辉遗迹的中央台座）
+  cube('starry_sand', '星砂', {}, { id: 398, sound: 'sand', hardness: 0.5, falling: true });
+  cube(
+    'star_glass',
+    '星璃',
+    {},
+    { id: 399, opaque: false, transparentPass: true, lightEmission: 4, sound: 'glass', hardness: 0.35, drops: [] },
+  );
+  cube('star_lamp', '星灯', {}, { id: 400, lightEmission: 15, sound: 'glass', hardness: 0.4 });
+  cube('aurora_lantern', '极光灯', {}, { id: 401, lightEmission: 14, sound: 'glass', hardness: 0.4 });
+  cube(
+    'astronomy_table',
+    '观星台',
+    { top: 'astronomy_table_top', bottom: 'astronomy_table_side', side: 'astronomy_table_side' },
+    { id: 402, hardness: 5 },
+  );
+  // 极光冻原（7）：永冻土、极光冰、极光苔、霜地衣、极光晶簇（掉极光碎片）、极地蕨、冰晶丛
+  cube('permafrost', '永冻土', {}, { id: 403, sound: 'dirt', hardness: 0.7 });
+  cube('aurora_ice', '极光冰', {}, { id: 404, lightEmission: 6, sound: 'glass', hardness: 0.6 });
+  plant('aurora_moss', '极光苔', undefined, { id: 405, lightEmission: 4, crossHeight: 0.34 });
+  plant('frost_lichen', '霜地衣', undefined, { id: 406, crossHeight: 0.5 });
+  plant('aurora_crystal', '极光晶簇', [{ name: 'item:aurora_shard', min: 1, max: 2 }], {
+    id: 407,
+    lightEmission: 11,
+    crossHeight: 0.7,
+  });
+  plant('polar_fern', '极地蕨', undefined, { id: 408, crossHeight: 0.7 });
+  plant('ice_shards', '冰晶丛', undefined, { id: 409, lightEmission: 7, crossHeight: 0.6 });
+  // 星辉草甸（8）：荧光草、星辰花、月见菊、星莓丛（掉星莓）、星辉晶簇（掉星尘）、月华石三件
+  plant('glow_grass', '荧光草', undefined, { id: 410, lightEmission: 2 });
+  plant('starwort', '星辰花', undefined, { id: 411 });
+  plant('moon_daisy', '月见菊', undefined, { id: 412 });
+  plant('starberry_bush', '星莓丛', [{ name: 'self' }, { name: 'item:starberry', count: 2 }], {
+    id: 413,
+    crossHeight: 0.7,
+  });
+  plant('star_crystal', '星辉晶簇', [{ name: 'item:star_dust', min: 1, max: 2 }], {
+    id: 414,
+    lightEmission: 10,
+    crossHeight: 0.7,
+  });
+  cube('moonlit_stone', '月华石', {}, { id: 415, hardness: 1.8 });
+  cube('polished_moonlit', '磨制月华石', {}, { id: 416, hardness: 2 });
+  cube('moonlit_bricks', '月华砖', {}, { id: 417, hardness: 2 });
+  // 星辉礁（4）：星辉珊瑚、珊瑚扇（水生）、荧光海葵（概率掉星珠）、星珠块
+  cube('star_coral', '星辉珊瑚', {}, { id: 418, hardness: 1.5 });
+  reg.register({
+    id: 419,
+    name: 'star_coral_fan',
+    label: '星辉珊瑚扇',
+    shape: 'cross',
+    solid: false,
+    opaque: false,
+    liquid: false,
+    transparentPass: false,
+    lightEmission: 0,
+    hardness: 0,
+    sound: 'plant',
+    waterPlant: true,
+    tiles: { top: 'star_coral_fan', bottom: 'star_coral_fan', side: 'star_coral_fan' },
+    crossHeight: 0.7,
+    drops: [{ name: 'star_coral_fan' }],
+  });
+  plant('glow_anemone', '荧光海葵', [{ name: 'item:star_pearl', chance: 0.35 }], {
+    id: 420,
+    waterPlant: true,
+    crossHeight: 1,
+    lightEmission: 6,
+  });
+  cube('star_pearl_block', '星珠块', {}, { id: 421, hardness: 1.2, sound: 'stone' });
+  // 通用星辉建材（4）：极光晶砖、星辉石砖、錾制星辉石、熔渣堆
+  cube('aurora_tile', '极光晶砖', {}, { id: 422, hardness: 1.8 });
+  cube('starstone_bricks', '星辉石砖', {}, { id: 423, hardness: 2 });
+  cube('chiseled_starstone', '錾制星辉石', {}, { id: 424, hardness: 2 });
+  cube('slag_pile', '熔渣堆', {}, { id: 425, hardness: 1.4 });
+
+  // ---- 溶洞更新（1.6.13，id 426~457 末位追加；mod 起点随后顺延到 458）----
+  // 主题：喀斯特溶洞——石灰岩 / 钙华 / 滴石建材，溶洞晶簇与荧光生态，地下暗河与溶洞厅。
+  // 溶洞石材（12）：石灰岩五件套 + 钙华三件套 + 滴石岩 + 方解石 + 方解石砖 + 暗河石
+  cube('limestone', '石灰岩', {}, { id: 426, hardness: 1.5 });
+  cube('polished_limestone', '磨制石灰岩', {}, { id: 427, hardness: 1.8 });
+  cube('limestone_bricks', '石灰岩砖', {}, { id: 428, hardness: 1.8 });
+  cube('chiseled_limestone', '錾制石灰岩', {}, { id: 429, hardness: 1.8 });
+  cube('limestone_pillar', '石灰岩柱', {}, { id: 430, hardness: 1.8 });
+  cube('travertine', '钙华', {}, { id: 431, hardness: 1.6 });
+  cube('polished_travertine', '磨制钙华', {}, { id: 432, hardness: 1.8 });
+  cube('travertine_bricks', '钙华砖', {}, { id: 433, hardness: 1.8 });
+  cube('dripstone_block', '滴石岩', {}, { id: 434, hardness: 1.4 });
+  cube('calcite', '方解石', {}, { id: 435, hardness: 1.8 });
+  cube('calcite_bricks', '方解石砖', {}, { id: 436, hardness: 1.8 });
+  cube('river_stone', '暗河石', {}, { id: 437, hardness: 1.6 });
+  // 溶洞矿脉与晶簇（4）：方解石矿石掉方解石碎片；溶洞晶块 / 晶簇自发光
+  cube(
+    'calcite_ore',
+    '方解石矿石',
+    {},
+    { id: 438, hardness: 3, drops: [{ name: 'item:calcite_shard', min: 1, max: 2 }] },
+  );
+  cube(
+    'cave_crystal_block',
+    '溶洞晶块',
+    {},
+    {
+      id: 439,
+      lightEmission: 7,
+      sound: 'glass',
+      hardness: 1.5,
+      drops: [{ name: 'item:calcite_shard', min: 1, max: 2 }],
+    },
+  );
+  plant(
+    'karst_crystal',
+    '溶洞晶簇',
+    [
+      { name: 'item:calcite_shard', min: 1, max: 2 },
+      { name: 'item:cave_pearl', chance: 0.2 },
+    ],
+    { id: 440, lightEmission: 12, crossHeight: 0.7 },
+  );
+  cube('cave_moss_block', '溶洞苔块', {}, { id: 441, lightEmission: 9, sound: 'plant', hardness: 0.5 });
+  // 溶洞生态（8）：溶洞苔 / 洞穴蕨 / 洞穴菇 / 菇盖块 / 钟乳石 / 石笋 / 滴藤 / 盲苇
+  plant('cave_moss', '溶洞苔', undefined, { id: 442, lightEmission: 5, crossHeight: 0.34 });
+  plant('cave_fern', '洞穴蕨', undefined, { id: 443, crossHeight: 0.7 });
+  plant('cave_mushroom', '洞穴菇', [{ name: 'self' }, { name: 'item:glowcap', count: 1 }], {
+    id: 444,
+    lightEmission: 6,
+    crossHeight: 0.6,
+  });
+  cube('mushroom_cap_block', '菇盖块', {}, { id: 445, lightEmission: 4, sound: 'plant', hardness: 0.4 });
+  plant('stalactite', '钟乳石', undefined, {
+    id: 446,
+    crossHeight: 0.9,
+    hanging: true,
+    sound: 'stone',
+    hardness: 0.5,
+  });
+  plant('stalagmite', '石笋', undefined, { id: 447, crossHeight: 0.85, sound: 'stone', hardness: 0.5 });
+  plant('drip_vine', '滴藤', undefined, { id: 448, crossHeight: 0.9, hanging: true });
+  plant('blind_reed', '盲苇', undefined, { id: 449, crossHeight: 1 });
+  // 溶洞建材与光源（8）：溶洞灯 / 荧光灯 / 滴石砖三件 / 磨制暗河石 / 暗河石砖 / 溶洞珍珠块
+  cube('cave_lantern', '溶洞灯', {}, { id: 450, lightEmission: 14, sound: 'glass', hardness: 0.4 });
+  cube('glow_lamp', '荧光灯', {}, { id: 451, lightEmission: 15, sound: 'glass', hardness: 0.4 });
+  cube('dripstone_bricks', '滴石砖', {}, { id: 452, hardness: 1.8 });
+  cube('chiseled_dripstone', '錾制滴石', {}, { id: 453, hardness: 1.8 });
+  cube('dripstone_pillar', '滴石柱', {}, { id: 454, hardness: 1.8 });
+  cube('polished_river_stone', '磨制暗河石', {}, { id: 455, hardness: 1.8 });
+  cube('river_stone_bricks', '暗河石砖', {}, { id: 456, hardness: 1.8 });
+  cube('cave_pearl_block', '溶洞珍珠块', {}, { id: 457, hardness: 1.2, sound: 'stone' });
+  // ---- 岩浆湖洞与熔岩喷涌（1.6.14，id 458~465 末位追加）----
+  // 主题：岩浆湖 / 岩浆洞建材与晶簇、岩浆块与喷涌口、黑石。lava 是新增的岩浆液体，
+  // 复用既有 liquid / transparentPass / 光照管线渲染与游泳，危害与引燃走 LavaSystem。
+  cube(
+    'lava',
+    '岩浆',
+    { top: 'lava_top', bottom: 'lava_bottom', side: 'lava_side' },
+    {
+      id: 458,
+      solid: false,
+      opaque: false,
+      liquid: true,
+      transparentPass: true,
+      lightEmission: 15,
+      hardness: 100,
+      drops: [],
+    },
+  );
+  cube(
+    'magma_block',
+    '岩浆块',
+    {},
+    {
+      id: 459,
+      hardness: 0.5,
+      lightEmission: 4,
+      drops: [{ name: 'item:magma_clump' }],
+    },
+  );
+  cube('lava_stone', '熔岩石', {}, { id: 460, hardness: 2, lightEmission: 1 });
+  cube('lava_bricks', '熔岩砖', {}, { id: 461, hardness: 2 });
+  cube('magma_bricks', '岩浆砖', {}, { id: 462, hardness: 2, lightEmission: 2 });
+  cube('lava_fountain', '熔岩喷涌口', {}, { id: 463, hardness: 3, lightEmission: 12 });
+  plant('magma_crystal', '岩浆晶簇', [{ name: 'item:lava_shard', min: 1, max: 2 }], {
+    id: 464,
+    lightEmission: 12,
+    crossHeight: 0.7,
+  });
+  cube('blackstone', '黑石', {}, { id: 465, hardness: 1.5 });
+
+  // ---- 流水家族（「生存模式更新」v1.6.14，id 466~472 末位追加）----
+  // 381~387 由 registerSnowLayerVariants 在启动时装填雪层变体，此处显式跳过该段。
+  // 全部 liquid=true、复用水源 water 贴图（不新增水体 tile、不改水体 shader 通道）：
+  // 因此游泳 / 缺氧 / AI 避水 / 火焰遇水熄灭等所有按 def.liquid 判定的系统天然覆盖流水。
+  // 编码进独立方块 id 而非旁路状态表：直接借既有 world.edits 差分（v3 palette 存方块名）
+  // 持久化，并经 editHook 自动同步联机访客（不升 PROTOCOL_VERSION）。
+  for (let level = 1; level <= FLOW_MAX_LEVEL; level++) {
+    reg.register({
+      id: FLOW_WATER_BASE_ID + (level - 1),
+      name: flowWaterName(level),
+      label: `流水 ${level}`,
+      shape: 'cube',
+      solid: false,
+      opaque: false,
+      liquid: true,
+      transparentPass: true,
+      lightEmission: 0,
+      hardness: 100,
+      sound: 'liquid',
+      tiles: { top: 'water', bottom: 'water', side: 'water' },
+      drops: [],
+      fluidLevel: level,
+      hidden: true,
+    });
+  }
+
+  // ---- 内容更新「灌木丛与草丛」（id 473~479 末位追加，旧存档 edits 差分保持有效）----
   // 灌木丛：可采集坚果 / 浆果的灌木植物，生长于草地与林地，群系自然生成。
   // 与 rose_bush / sweet_berry_bush 同口径：果实有自己的颜色，不参与群系染色。
-  plant('hazel_bush', '榛子灌木', [{ name: 'self' }, { name: 'item:hazelnut', chance: 0.5 }], { id: 388 });
-  plant('currant_bush', '红醋栗灌木', [{ name: 'self' }, { name: 'item:currant', chance: 0.5 }], { id: 389 });
-  plant('gooseberry_bush', '醋栗灌木', [{ name: 'self' }, { name: 'item:gooseberry', chance: 0.5 }], { id: 390 });
+  plant('hazel_bush', '榛子灌木', [{ name: 'self' }, { name: 'item:hazelnut', chance: 0.5 }], { id: 473 });
+  plant('currant_bush', '红醋栗灌木', [{ name: 'self' }, { name: 'item:currant', chance: 0.5 }], { id: 474 });
+  plant('gooseberry_bush', '醋栗灌木', [{ name: 'self' }, { name: 'item:gooseberry', chance: 0.5 }], { id: 475 });
   // 草丛：低矮丛生观赏草，装饰草地与草甸，可由草方块蔓延生长。
-  plant('blue_fescue', '蓝羊茅', undefined, { id: 391, tint: true });
-  plant('tufted_hairgrass', '丛生发草', undefined, { id: 392, tint: true });
-  plant('fountain_grass', '狼尾草', undefined, { id: 393, tint: true, crossHeight: 0.9 });
-  plant('clumping_grass', '丛生草', undefined, { id: 394, tint: true });
+  plant('blue_fescue', '蓝羊茅', undefined, { id: 476, tint: true });
+  plant('tufted_hairgrass', '丛生发草', undefined, { id: 477, tint: true });
+  plant('fountain_grass', '狼尾草', undefined, { id: 478, tint: true, crossHeight: 0.9 });
+  plant('clumping_grass', '丛生草', undefined, { id: 479, tint: true });
 }

@@ -81,6 +81,7 @@ const EQUIP_MATERIAL: Record<EquipMaterial, string> = {
   leather: 'item:leather',
   copper: 'item:copper_ingot',
   bronze: 'item:bronze_ingot',
+  star_iron: 'item:star_ingot',
 };
 
 interface EquipTier {
@@ -99,6 +100,8 @@ const TOOL_TIERS: EquipTier[] = [
   { material: 'copper', prefix: 'copper', label: '铜' },
   // 青铜时代：铜锡合金档位，数值落在铁与钻石之间
   { material: 'bronze', prefix: 'bronze', label: '青铜' },
+  // 星铁：陨星金属档位（1.6.12 行星式内容更新），当前最高档
+  { material: 'star_iron', prefix: 'star', label: '星铁' },
 ];
 
 const ARMOR_TIERS: EquipTier[] = [
@@ -589,6 +592,22 @@ export const CRAFTING_RECIPES: Recipe[] = [
     shapeless: ['item:stick', 'item:stick', 'item:stick', 'item:stick', 'item:stick', 'item:stick', 'stone'],
     result: { material: 'item:armor_stand', count: 1 },
   },
+  // P7-2 潮涌核心：原版 8 鹦鹉螺壳 + 海洋之心；本工程近似为 4 海玻璃 + 1 贝壳堆 + 1 钻石
+  {
+    id: 'conduit',
+    label: '潮涌核心',
+    shapeless: ['sea_glass', 'sea_glass', 'sea_glass', 'sea_glass', 'seashell', 'item:diamond'],
+    result: { material: 'item:conduit', count: 1 },
+  },
+  // P8-A 信标：原版 5 玻璃 + 3 黑曜石 + 1 下界之星；本工程以「海螺」作海洋之心替代。
+  // 产物用裸方块名（解析为 b:389 方块栈）：信标是普通放置方块，不能用 item: 前缀，
+  // 否则产出的物品栈没有放置处理器（详见 survival.ts ITEMS 处的说明）。
+  {
+    id: 'beacon',
+    label: '信标',
+    shapeless: ['glass', 'glass', 'glass', 'glass', 'glass', 'obsidian', 'obsidian', 'obsidian', 'conch'],
+    result: { material: 'beacon', count: 1 },
+  },
   // —— 村民职业与工作站（1.6.9-alpha.3）：6 个工作站方块均可自制 ——
   {
     id: 'farmer_station',
@@ -627,12 +646,25 @@ export const CRAFTING_RECIPES: Recipe[] = [
     shapeless: ['#planks', '#planks', 'item:leather', 'item:ink_sac', 'item:feather'],
     result: { material: 'cartographer_station', count: 1 },
   },
+  // —— 「生存模式更新」（v1.6.14）纸书闭环：纸 ← 甘蔗，书 ← 纸 + 皮革 ——
+  {
+    id: 'paper',
+    label: '纸',
+    shapeless: ['sugar_cane', 'sugar_cane', 'sugar_cane'],
+    result: { material: 'item:paper', count: 3 },
+  },
+  {
+    id: 'book',
+    label: '书',
+    shapeless: ['item:paper', 'item:paper', 'item:paper', 'item:leather'],
+    result: { material: 'item:book', count: 1 },
+  },
   // —— 附魔台与铁砧（1.6.11-alpha.1 P5-3）——
-  // 附魔台：项目无「书」物品，用青金石替代（概念锚点仍是原版「书 + 钻石 + 黑曜石」）。
+  // 附魔台：纸书闭环补上后恢复原版概念「书 + 钻石 + 黑曜石」，青金石改为附魔消耗品。
   {
     id: 'enchanting_table',
     label: '附魔台',
-    shapeless: ['obsidian', 'obsidian', 'obsidian', 'obsidian', 'item:diamond', 'item:diamond', 'item:lapis'],
+    shapeless: ['obsidian', 'obsidian', 'obsidian', 'obsidian', 'item:diamond', 'item:diamond', 'item:book'],
     result: { material: 'enchanting_table', count: 1 },
   },
   // 铁砧：原版是 3 铁块 + 4 铁锭；项目无铁块，简化为 7 铁锭（保留“铁为主”的取向）。
@@ -650,6 +682,289 @@ export const CRAFTING_RECIPES: Recipe[] = [
     pattern: ['PPP', 'PIP', ' P '],
     key: { P: '#planks', I: 'item:iron_ingot' },
     result: { material: 'item:shield', count: 1 },
+  },
+  // ---- 1.6.12 行星式内容更新：星辉建材 / 星铁块 / 观星台（星铁工具配方由 TOOL_TIERS 生成）----
+  {
+    id: 'meteorite_bricks',
+    label: '陨星砖',
+    pattern: ['MM', 'MM'],
+    key: { M: 'meteorite_rock' },
+    result: { material: 'meteorite_bricks', count: 4 },
+  },
+  {
+    id: 'meteorite_pillar',
+    label: '陨星柱',
+    pattern: ['M', 'M'],
+    key: { M: 'meteorite_rock' },
+    result: { material: 'meteorite_pillar', count: 2 },
+  },
+  {
+    id: 'chiseled_meteorite',
+    label: '錾制陨星岩',
+    shapeless: ['meteorite_bricks', 'meteorite_bricks'],
+    result: { material: 'chiseled_meteorite', count: 2 },
+  },
+  {
+    id: 'star_iron_block',
+    label: '星铁块',
+    pattern: ['III', 'III', 'III'],
+    key: { I: 'item:star_ingot' },
+    result: { material: 'star_iron_block', count: 1 },
+  },
+  {
+    id: 'star_ingot',
+    label: '星铁锭（星铁块拆解）',
+    shapeless: ['star_iron_block'],
+    result: { material: 'item:star_ingot', count: 9 },
+  },
+  {
+    id: 'star_lamp',
+    label: '星灯',
+    pattern: [' D ', 'DGD', ' D '],
+    key: { D: 'item:star_dust', G: 'star_glass' },
+    result: { material: 'star_lamp', count: 1 },
+  },
+  {
+    id: 'aurora_lantern',
+    label: '极光灯',
+    shapeless: ['item:aurora_shard', 'glass', 'torch'],
+    result: { material: 'aurora_lantern', count: 1 },
+  },
+  {
+    id: 'aurora_tile',
+    label: '极光晶砖',
+    pattern: ['AA', 'AA'],
+    key: { A: 'item:aurora_shard' },
+    result: { material: 'aurora_tile', count: 4 },
+  },
+  {
+    id: 'starstone_bricks',
+    label: '星辉石砖',
+    shapeless: ['stone', 'stone', 'stone', 'stone', 'item:star_dust'],
+    result: { material: 'starstone_bricks', count: 4 },
+  },
+  {
+    id: 'chiseled_starstone',
+    label: '錾制星辉石',
+    shapeless: ['starstone_bricks', 'starstone_bricks'],
+    result: { material: 'chiseled_starstone', count: 2 },
+  },
+  {
+    id: 'polished_moonlit',
+    label: '磨制月华石',
+    pattern: ['MM', 'MM'],
+    key: { M: 'moonlit_stone' },
+    result: { material: 'polished_moonlit', count: 4 },
+  },
+  {
+    id: 'moonlit_bricks',
+    label: '月华砖',
+    pattern: ['MM', 'MM'],
+    key: { M: 'polished_moonlit' },
+    result: { material: 'moonlit_bricks', count: 4 },
+  },
+  {
+    id: 'star_pearl_block',
+    label: '星珠块',
+    shapeless: ['item:star_pearl', 'item:star_pearl', 'item:star_pearl', 'item:star_pearl'],
+    result: { material: 'star_pearl_block', count: 1 },
+  },
+  {
+    id: 'star_pearl',
+    label: '星珠（星珠块拆解）',
+    shapeless: ['star_pearl_block'],
+    result: { material: 'item:star_pearl', count: 4 },
+  },
+  {
+    id: 'slag_pile',
+    label: '熔渣堆',
+    shapeless: ['meteor_slag', 'meteor_slag'],
+    result: { material: 'slag_pile', count: 1 },
+  },
+  {
+    id: 'astronomy_table',
+    label: '观星台',
+    pattern: ['MMM', 'MGD', 'MMM'],
+    key: { M: 'meteorite_bricks', G: 'star_glass', D: 'item:star_dust' },
+    result: { material: 'astronomy_table', count: 1 },
+  },
+  // ---- 1.6.13 溶洞更新：石灰岩 / 钙华 / 滴石 / 暗河石建材、溶洞灯与珍珠块 ----
+  {
+    id: 'polished_limestone',
+    label: '磨制石灰岩',
+    pattern: ['LL', 'LL'],
+    key: { L: 'limestone' },
+    result: { material: 'polished_limestone', count: 4 },
+  },
+  {
+    id: 'limestone_bricks',
+    label: '石灰岩砖',
+    pattern: ['PP', 'PP'],
+    key: { P: 'polished_limestone' },
+    result: { material: 'limestone_bricks', count: 4 },
+  },
+  {
+    id: 'chiseled_limestone',
+    label: '錾制石灰岩',
+    shapeless: ['limestone_bricks', 'limestone_bricks'],
+    result: { material: 'chiseled_limestone', count: 2 },
+  },
+  {
+    id: 'limestone_pillar',
+    label: '石灰岩柱',
+    pattern: ['P', 'P'],
+    key: { P: 'polished_limestone' },
+    result: { material: 'limestone_pillar', count: 2 },
+  },
+  {
+    id: 'polished_travertine',
+    label: '磨制钙华',
+    pattern: ['TT', 'TT'],
+    key: { T: 'travertine' },
+    result: { material: 'polished_travertine', count: 4 },
+  },
+  {
+    id: 'travertine_bricks',
+    label: '钙华砖',
+    pattern: ['TT', 'TT'],
+    key: { T: 'polished_travertine' },
+    result: { material: 'travertine_bricks', count: 4 },
+  },
+  {
+    id: 'calcite',
+    label: '方解石',
+    shapeless: ['item:calcite_shard', 'item:calcite_shard', 'item:calcite_shard', 'item:calcite_shard'],
+    result: { material: 'calcite', count: 1 },
+  },
+  {
+    id: 'calcite_bricks',
+    label: '方解石砖',
+    pattern: ['CC', 'CC'],
+    key: { C: 'calcite' },
+    result: { material: 'calcite_bricks', count: 4 },
+  },
+  {
+    id: 'dripstone_bricks',
+    label: '滴石砖',
+    pattern: ['DD', 'DD'],
+    key: { D: 'dripstone_block' },
+    result: { material: 'dripstone_bricks', count: 4 },
+  },
+  {
+    id: 'chiseled_dripstone',
+    label: '錾制滴石',
+    shapeless: ['dripstone_bricks', 'dripstone_bricks'],
+    result: { material: 'chiseled_dripstone', count: 2 },
+  },
+  {
+    id: 'dripstone_pillar',
+    label: '滴石柱',
+    pattern: ['D', 'D'],
+    key: { D: 'dripstone_block' },
+    result: { material: 'dripstone_pillar', count: 2 },
+  },
+  {
+    id: 'polished_river_stone',
+    label: '磨制暗河石',
+    pattern: ['RR', 'RR'],
+    key: { R: 'river_stone' },
+    result: { material: 'polished_river_stone', count: 4 },
+  },
+  {
+    id: 'river_stone_bricks',
+    label: '暗河石砖',
+    pattern: ['RR', 'RR'],
+    key: { R: 'polished_river_stone' },
+    result: { material: 'river_stone_bricks', count: 4 },
+  },
+  {
+    id: 'cave_lantern',
+    label: '溶洞灯',
+    pattern: [' B ', 'CGC', ' B '],
+    key: { B: 'item:bat_wing', C: 'item:calcite_shard', G: 'cave_moss_block' },
+    result: { material: 'cave_lantern', count: 1 },
+  },
+  {
+    id: 'glow_lamp',
+    label: '荧光灯',
+    shapeless: ['item:calcite_shard', 'item:cave_pearl', 'item:beetle_shell'],
+    result: { material: 'glow_lamp', count: 1 },
+  },
+  {
+    id: 'cave_moss_block',
+    label: '溶洞苔块',
+    shapeless: ['cave_moss', 'cave_moss', 'cave_moss', 'cave_moss'],
+    result: { material: 'cave_moss_block', count: 1 },
+  },
+  {
+    id: 'mushroom_cap_block',
+    label: '菇盖块',
+    shapeless: ['cave_mushroom', 'cave_mushroom', 'cave_mushroom', 'cave_mushroom'],
+    result: { material: 'mushroom_cap_block', count: 1 },
+  },
+  {
+    id: 'cave_crystal_block',
+    label: '溶洞晶块',
+    shapeless: [
+      'item:calcite_shard',
+      'item:calcite_shard',
+      'item:calcite_shard',
+      'item:calcite_shard',
+      'item:cave_pearl',
+    ],
+    result: { material: 'cave_crystal_block', count: 1 },
+  },
+  {
+    id: 'cave_pearl_block',
+    label: '溶洞珍珠块',
+    shapeless: ['item:cave_pearl', 'item:cave_pearl', 'item:cave_pearl', 'item:cave_pearl'],
+    result: { material: 'cave_pearl_block', count: 1 },
+  },
+  {
+    id: 'cave_pearl',
+    label: '溶洞珍珠（珍珠块拆解）',
+    shapeless: ['cave_pearl_block'],
+    result: { material: 'item:cave_pearl', count: 4 },
+  },
+  // 铁桶（生存模式更新 v1.6.14）：原版 V 形 3 铁锭（3×3 工作台；与汤锅 'I I'/'III' 不撞车）
+  {
+    id: 'bucket',
+    label: '铁桶',
+    pattern: ['I I', ' I '],
+    key: { I: 'item:iron_ingot' },
+    result: { material: 'item:bucket', count: 1 },
+  },
+  // ---- 1.6.14 岩浆湖洞与熔岩喷涌：熔岩 / 岩浆材料链 ----
+  {
+    id: 'lava_bricks',
+    label: '熔岩砖（熔岩石 2×2）',
+    pattern: ['LL', 'LL'],
+    key: { L: 'lava_stone' },
+    result: { material: 'lava_bricks', count: 4 },
+  },
+  {
+    id: 'magma_block',
+    label: '岩浆块（岩浆碎块 + 圆石）',
+    shapeless: ['item:magma_clump', 'cobblestone'],
+    result: { material: 'magma_block', count: 1 },
+  },
+  {
+    id: 'magma_bricks',
+    label: '岩浆砖（岩浆碎块 4×4 砌成）',
+    shapeless: ['item:magma_clump', 'item:magma_clump', 'item:magma_clump', 'item:magma_clump'],
+    result: { material: 'magma_bricks', count: 4 },
+  },
+  {
+    id: 'magma_crystal',
+    label: '岩浆晶簇（岩浆碎片 + 岩浆碎块 + 岩浆珠）',
+    shapeless: ['item:lava_shard', 'item:magma_clump', 'item:lava_pearl'],
+    result: { material: 'magma_crystal', count: 1 },
+  },
+  {
+    id: 'lava_fountain',
+    label: '熔岩喷涌口（熔岩砖 + 岩浆珠）',
+    shapeless: ['lava_bricks', 'lava_bricks', 'lava_bricks', 'lava_bricks', 'item:lava_pearl'],
+    result: { material: 'lava_fountain', count: 1 },
   },
 ]; /** 合成格里的一个材料：方块名或 'item:xxx' */
 export type GridMaterial = MaterialId;

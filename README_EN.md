@@ -36,7 +36,7 @@ A lightweight, cleanly-architected Minecraft foundation replica for the web. Run
 streaming, mesh generation with ambient occlusion, procedural pixel textures, day/night sky,
 physics & collision, entity AI, touch support, save system and an extension API.
 
-> Current release: **v1** ｜ Current pre-release: **1.6.10-beta.2**
+> Current release: **v1** ｜ Current pre-release: **1.6.14**
 > (dual-track versioning — see § Versioning).
 
 > Unofficial learning project, not affiliated with Mojang / Microsoft. Every texture is drawn
@@ -44,17 +44,17 @@ physics & collision, entity AI, touch support, save system and an extension API.
 
 ## Current capabilities
 
-| Area                | Status                                                                                                                     | Details                                                           |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| World & terrain     | 39 biomes, default / flat world types, classic heightfield / 3D density-field generation, 5-stage pipeline                 | [terrain](docs/features/terrain-and-biomes.md)                    |
-| Blocks & art        | 343 built-in blocks (max id 379), every texture procedurally drawn                                                         | [blocks](docs/features/blocks-and-art.md)                         |
-| Survival & crafting | health / hunger / breath / mining / drops / inventory, enchanting & anvil, shield & blocking, 3×3 crafting grid + smelting | [survival](docs/features/survival-and-crafting.md)                |
-| Lighting            | dual-channel sky + block light (0–15), baked into vertex colour, no extra draw calls                                       | [lighting](docs/features/lighting-and-sky.md)                     |
-| Ecology             | 28 built-in plants (ids 92~119) + 28 flowers (ids 120~147); 22 plugin plants and 16 rules                                  | [ecology](docs/features/ecosystem-and-content.md)                 |
-| Entity AI           | perception v2 / memory / A* pathfinding / goal utility / combat, four difficulty tiers                                     | [extension API](docs/features/extension-api.md)                   |
-| Multiplayer         | multi-guest rooms, host-authoritative sync of edits, positions, entities, player state                                     | [multiplayer](docs/features/multiplayer.md)                       |
-| Extension           | CraftAPI facade, plugin & event services, WASM carriers                                                                    | [extension API](docs/features/extension-api.md)                   |
-| Mobile              | frame-budget scheduling, touch controls, on-device benchmark                                                               | [experimental & mobile](docs/features/experimental-and-mobile.md) |
+| Area                | Status                                                                                                                                                                                                                                                      | Details                                                           |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| World & terrain     | 45 biomes, underground lava chambers under volcano / wasteland, default / flat worlds, heightfield / 3D density generation, 5-stage pipeline                                                                                                                | [terrain](docs/features/terrain-and-biomes.md)                    |
+| Blocks & art        | 436 built-in blocks (max id 479), including lava, magma building blocks, vents and crystals, buckets, tiered water flow, sponge and books, plus bushes and grasses; every texture is procedural                                                             | [blocks](docs/features/blocks-and-art.md)                         |
+| Survival & crafting | health / hunger / breath / mining / drops / inventory, enchanting & anvil (incl. enchanted books), shield & blocking, buckets & tiered water flow (sponge, decor wash, entity drift), death gear drops, lava hazards and eruptions, 3×3 crafting + smelting | [survival](docs/features/survival-and-crafting.md)                |
+| Lighting            | dual-channel sky + block light (0–15), baked into vertex colour, no extra draw calls                                                                                                                                                                        | [lighting](docs/features/lighting-and-sky.md)                     |
+| Ecology             | 28 built-in plants (ids 92~119) + 28 flowers (ids 120~147); 22 plugin plants and 16 rules                                                                                                                                                                   | [ecology](docs/features/ecosystem-and-content.md)                 |
+| Entity AI           | perception v2 / memory / A* pathfinding / goal utility / combat, four difficulty tiers                                                                                                                                                                      | [extension API](docs/features/extension-api.md)                   |
+| Multiplayer         | multi-guest rooms, host-authoritative sync of edits, positions, entities, player state                                                                                                                                                                      | [multiplayer](docs/features/multiplayer.md)                       |
+| Extension           | CraftAPI facade, plugin & event services, WASM carriers                                                                                                                                                                                                     | [extension API](docs/features/extension-api.md)                   |
+| Mobile              | frame-budget scheduling, touch controls, on-device benchmark                                                                                                                                                                                                | [experimental & mobile](docs/features/experimental-and-mobile.md) |
 
 > The linked feature chapters are written in Chinese; the README pair is kept in sync.
 > Version history lives in [CHANGELOG.md](CHANGELOG.md).

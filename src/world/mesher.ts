@@ -19,6 +19,7 @@ import {
   type MutableChunkMeshData,
   type MutableGeoArrays,
   type UVRect,
+  waterSurfaceY,
   ZERO_UV,
 } from './meshTypes';
 
@@ -495,6 +496,9 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     precomputedSky?: Int32Array,
     precomputedBlock?: Int32Array,
     bounds?: BoxBounds,
+    /** 液液阶梯补面专用：显式顶 / 底局部高度（缺省走常规面路径，水源几何与旧版逐位一致） */
+    liquidTopLocal?: number,
+    liquidBottomLocal?: number,
   ) => {
     const g = passFor(def);
     const tile = src.uv(tileFor(def, face));
@@ -514,7 +518,12 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       const c = face.corners[i];
       qx[i] = bx + b[0] + (b[3] - b[0]) * c[0];
       let yy = b[1] + (b[4] - b[1]) * c[1];
-      if (lowerWaterTop && c[1] === 1) yy -= 0.12;
+      if (liquidTopLocal !== undefined) {
+        yy = c[1] === 1 ? liquidTopLocal : (liquidBottomLocal ?? 0);
+      } else if (lowerWaterTop && c[1] === 1) {
+        if ((def.fluidLevel ?? 0) > 0) yy = waterSurfaceY(def);
+        else yy -= 0.12;
+      }
       qy[i] = by + yy;
       qz[i] = bz + b[2] + (b[5] - b[2]) * c[2];
       qu[i] = cu(c[3]);
@@ -572,12 +581,15 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     const climate = isFoliageFlag(flags) ? packedClimateAt(src, bx, by, bz) : NEUTRAL_PACKED_CLIMATE;
     // 植物高度：贴图仍是 16px，几何按群系高度压缩/拉伸，矮花不再顶满整格
     const height = Math.max(0.1, Math.min(1, def.crossHeight ?? 1));
+    const hanging = def.hanging === true;
     const x0 = bx + 0.15,
       x1 = bx + 0.85;
     const z0 = bz + 0.15,
       z1 = bz + 0.85;
-    const y0 = by,
-      y1 = by + height;
+    const y0 = hanging ? by + 1 - height : by,
+      y1 = hanging ? by + 1 : by + height;
+    const swayBottom = hanging ? height : 0;
+    const swayTop = hanging ? 0 : height;
 
     // 面 A（正面）
     qx[0] = x0;
@@ -595,10 +607,10 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     qu.set(CROSS_U);
     qv.set(CROSS_V);
     qb.set(CROSS_B);
-    qs[0] = 0;
-    qs[1] = 0;
-    qs[2] = height;
-    qs[3] = height;
+    qs[0] = swayBottom;
+    qs[1] = swayBottom;
+    qs[2] = swayTop;
+    qs[3] = swayTop;
     pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
     // 面 A（反面：顶点反序 + UV 反序，亮度保持原顺序）
     qx[0] = x0;
@@ -621,10 +633,10 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     qv[1] = cu(1);
     qv[2] = 0;
     qv[3] = 0;
-    qs[0] = height;
-    qs[1] = height;
-    qs[2] = 0;
-    qs[3] = 0;
+    qs[0] = swayTop;
+    qs[1] = swayTop;
+    qs[2] = swayBottom;
+    qs[3] = swayBottom;
     pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
 
     // 面 B（正面）
@@ -643,10 +655,10 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     qu.set(CROSS_U);
     qv.set(CROSS_V);
     qb.set(CROSS_B);
-    qs[0] = 0;
-    qs[1] = 0;
-    qs[2] = height;
-    qs[3] = height;
+    qs[0] = swayBottom;
+    qs[1] = swayBottom;
+    qs[2] = swayTop;
+    qs[3] = swayTop;
     pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
     // 面 B（反面）
     qx[0] = x1;
@@ -669,10 +681,10 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     qv[1] = cu(1);
     qv[2] = 0;
     qv[3] = 0;
-    qs[0] = height;
-    qs[1] = height;
-    qs[2] = 0;
-    qs[3] = 0;
+    qs[0] = swayTop;
+    qs[1] = swayTop;
+    qs[2] = swayBottom;
+    qs[3] = swayBottom;
     pushQuad(g, tile, false, quadSky, quadBlock, flags, climate);
   };
 
@@ -695,7 +707,18 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
         const fg = FACE_GEOMS[fi];
         const face = fg.face;
         const nid = src.getId(bx + fg.nx, by + fg.ny, bz + fg.nz);
-        if (!faceVisible(def, src.def(nid), isKnown(bx + fg.nx, by + fg.ny, bz + fg.nz))) continue;
+        const ndef = src.def(nid);
+        const known = isKnown(bx + fg.nx, by + fg.ny, bz + fg.nz);
+        if (def.liquid && ndef.liquid) {
+          // 液液侧面：仅在侧向（ny=0）且本格液面高于邻格时补一条阶梯竖面，避免水台阶侧面露缝。
+          // 顶底严格对齐两格各自液面，不与低水面共面重叠，水源-水源（等高）仍不生成。
+          const ourY = waterSurfaceY(def);
+          const nbY = waterSurfaceY(ndef);
+          if (fg.ny !== 0 || known === false || nbY >= ourY) continue;
+          emitFace(bx, by, bz, def, face, undefined, undefined, undefined, undefined, ourY, nbY);
+          continue;
+        }
+        if (!faceVisible(def, ndef, known)) continue;
         emitFace(bx, by, bz, def, face);
       }
     }

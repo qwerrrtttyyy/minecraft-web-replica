@@ -394,6 +394,16 @@
     min-width: 44px;
     min-height: 44px;
   }
+  /*
+   * 设置页的分类标签（全部 / 常用 / 玩法 / 实验 / 开发者）原本只有 29px 高，
+   * 手指点不准——它们是设置页唯一的分类入口，必须和其它可点击行一样达 44px。
+   */
+  .opt-tab {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 
 /* ============================================================================

@@ -28,8 +28,10 @@ import {
   type AnvilPlan,
   anvilPlan,
   EnchantState,
+  enchantedBookName,
   enchantmentDef,
   enchantOptions,
+  isEnchantedBookItem,
   isRepairMaterial,
 } from '../player/enchanting';
 import { equipmentDef } from '../player/equipment';
@@ -40,6 +42,7 @@ import { itemDef, type Stack, type SurvivalState } from '../player/survival';
 import type { EventService } from '../services/events';
 import { PanelHost } from '../services/ui/PanelHost';
 import { AnvilPanel } from '../ui/anvil';
+import { BeaconPanel } from '../ui/beacon';
 import { ChestPanel } from '../ui/chest';
 import type { CraftingHost } from '../ui/crafting';
 import { EnchantingPanel, type PanelItem } from '../ui/enchanting';
@@ -49,6 +52,7 @@ import { JeiPanel } from '../ui/jei';
 import { PaintingTablePanel } from '../ui/paintingTable';
 import { TradePanel } from '../ui/trade';
 import { type ArmorStandStore, parseArmorStandItem } from '../world/armorStands';
+import { type BeaconStore, defaultBeaconSelection } from '../world/beacon';
 import type { BlockRegistry } from '../world/blocks';
 import type { ChunkManager } from '../world/chunkManager';
 import { type ItemFrameStore, parseFrameItem } from '../world/itemFrames';
@@ -99,6 +103,8 @@ export interface PanelDeps {
   itemFrameRenderer: ItemFrameRenderer;
   armorStands: ArmorStandStore;
   armorStandRenderer: ArmorStandRenderer;
+  /** P8-B 信标仓库：面板读取层数 / 激活状态与选择，写入选择 */
+  beacons: BeaconStore;
   sound: SoundEngine;
   events: EventService;
   hud: HUD;
@@ -138,6 +144,9 @@ export interface PanelParts {
   openAnvil: (p: { x: number; y: number; z: number }) => void;
   closeAnvil: () => void;
   isAnvilOpen: () => boolean;
+  openBeacon: (p: { x: number; y: number; z: number }) => void;
+  closeBeacon: () => void;
+  isBeaconOpen: () => boolean;
   openJei: () => void;
   closeJei: () => void;
   toggleJei: () => void;
@@ -173,6 +182,7 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     itemFrameRenderer,
     armorStands,
     armorStandRenderer,
+    beacons,
     sound,
     events,
     hud,
@@ -528,8 +538,14 @@ export function buildPanels(deps: PanelDeps): PanelParts {
   const PLAYER_KEY = 'local';
   const itemOfKey = (key: string): PanelItem | null => {
     const id = key.startsWith('i:') ? key.slice(2) : '';
+    // 非装备物品（附魔书编码键等）走动态物品定义：台面要显示名字与图标，
+    // 且右侧材料位允许放附魔书（v1.6.14 纸书闭环）。
     const def = equipmentDef(id);
-    if (!def) return null;
+    if (!def) {
+      const generic = itemDef(id);
+      if (!generic) return null;
+      return { key, id, label: generic.label, tile: generic.tile, durability: 0, maxDurability: 0, enchants: {} };
+    }
     const durability = (def.slot ? armorEquipment : toolEquipment).durabilityOf(key) ?? def.durability;
     return {
       key,
@@ -627,10 +643,12 @@ export function buildPanels(deps: PanelDeps): PanelParts {
           return 'no-level';
         }
         enchanting.applyEnchant(tableHeld, opt.enchant, opt.level);
+        // v1.6.14 纸书闭环：附魔台额外凝结一本同附魔 / 等级的附魔书，供铁砧转移到其他装备
+        survival.addItem(enchantedBookName(opt.enchant, opt.level), 1);
         enchanting.bumpAttempt(enchantTableKey()); // 附魔后选项必变（计数递增）
         hooks.markDirty();
         sound.click(880);
-        hooks.toast(`附魔完成：${enchantmentDef(opt.enchant)?.label ?? opt.enchant} ${opt.level}`);
+        hooks.toast(`附魔完成：${enchantmentDef(opt.enchant)?.label ?? opt.enchant} ${opt.level}（凝结附魔书 ×1）`);
         return 'ok';
       },
       onClose: () => closeEnchanting(),
@@ -689,7 +707,10 @@ export function buildPanels(deps: PanelDeps): PanelParts {
           if (count <= 0 || !key.startsWith('i:')) continue;
           const id = key.slice(2);
           if (!itemDef(id)) continue;
-          if (equipmentDef(id) || isRepairMaterial(id)) out.push({ material: id, count });
+          // 右侧材料位：同名装备 / 修理材料 / 附魔书编码键（v1.6.14 纸书闭环）
+          if (equipmentDef(id) || isRepairMaterial(id) || isEnchantedBookItem(id)) {
+            out.push({ material: id, count });
+          }
         }
         return out;
       },
@@ -723,7 +744,7 @@ export function buildPanels(deps: PanelDeps): PanelParts {
       apply: () => {
         const plan = anvilPlanNow();
         if (!plan || plan.kind === 'none') {
-          hooks.toast('材料不匹配：需要同名装备或修理材料');
+          hooks.toast('材料不匹配：需要同名装备、修理材料或适用的附魔书');
           return 'none';
         }
         if (plan.tooExpensive) return 'too-expensive';
@@ -747,7 +768,7 @@ export function buildPanels(deps: PanelDeps): PanelParts {
         anvilSacKey = null;
         hooks.markDirty();
         sound.click(660);
-        hooks.toast(plan.kind === 'repair' ? '修理完成' : '合并完成');
+        hooks.toast(plan.kind === 'repair' ? '修理完成' : plan.kind === 'enchant' ? '附魔完成' : '合并完成');
         return 'ok';
       },
       onClose: () => closeAnvil(),
@@ -776,6 +797,42 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     anvilSacKey = null;
     anvilPos = null;
     anvilPanel.hide();
+    hooks.resume();
+    hooks.markDirty();
+  }
+
+  // ---- P8-B 信标：右键打开效果选择（暂停态与箱子 / 附魔台同款）----
+  let beaconPos: { x: number; y: number; z: number } | null = null;
+  const beaconPanel = new BeaconPanel({
+    level: () => (beaconPos ? (beacons.at(beaconPos.x, beaconPos.y, beaconPos.z)?.level ?? 0) : 0),
+    active: () => (beaconPos ? (beacons.at(beaconPos.x, beaconPos.y, beaconPos.z)?.active ?? false) : false),
+    selection: () =>
+      beaconPos ? beacons.selectionAt(beaconPos.x, beaconPos.y, beaconPos.z) : defaultBeaconSelection(0),
+    apply: (sel) => {
+      if (!beaconPos) return;
+      beacons.setSelection(beaconPos.x, beaconPos.y, beaconPos.z, sel);
+      sound.click(760);
+      hooks.markDirty();
+    },
+    close: () => closeBeacon(),
+  });
+  uiRoot.appendChild(beaconPanel.root);
+
+  function openBeacon(p: { x: number; y: number; z: number }) {
+    if (beaconPanel.isOpen) return;
+    // 尚未被仓库发现（区块刚加载等）时不开，避免面板读到空状态
+    if (!beacons.at(p.x, p.y, p.z)) return;
+    beaconPos = p;
+    hooks.pauseForPanel();
+    hud.showMenu(false);
+    beaconPanel.show();
+    hooks.markDirty();
+  }
+
+  function closeBeacon() {
+    if (!beaconPanel.isOpen) return;
+    beaconPos = null;
+    beaconPanel.hide();
     hooks.resume();
     hooks.markDirty();
   }
@@ -840,6 +897,7 @@ export function buildPanels(deps: PanelDeps): PanelParts {
   // P5-3：附魔台 / 铁砧（暂停态与熔炉同款）
   events.on('enchanting:open', (p) => openEnchanting(p as { x: number; y: number; z: number }));
   events.on('anvil:open', (p) => openAnvil(p as { x: number; y: number; z: number }));
+  events.on('beacon:open', (p) => openBeacon(p as { x: number; y: number; z: number }));
 
   // 画的支撑方块被破坏（挖掘 / 爆炸统一走 block:break）→ 画从墙上掉下来
   events.on('block:break', ({ x, y, z }) => {
@@ -1014,6 +1072,9 @@ export function buildPanels(deps: PanelDeps): PanelParts {
     openAnvil,
     closeAnvil,
     isAnvilOpen: () => anvilPanel.isOpen,
+    openBeacon,
+    closeBeacon,
+    isBeaconOpen: () => beaconPanel.isOpen,
     openJei,
     closeJei,
     toggleJei,

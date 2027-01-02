@@ -3,6 +3,8 @@ node_modules/
 
 # 构建产物（npm run build 重新生成单文件 dist/index.html）
 dist/
+# Headless CLI 产物（npm run build:server 重新生成 dist-server/cli.js）
+dist-server/
 
 # 测试产物（均由脚本现场再生，不进源码交付）
 test/artifacts/

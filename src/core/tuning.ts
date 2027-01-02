@@ -325,6 +325,10 @@ export const FOOD_VALUES: Record<string, { food: number; saturation: number }> =
   melon_slice: { food: 2, saturation: 1.2 },
   // PR-5：土豆烤熟后接近主食档
   baked_potato: { food: 5, saturation: 3.6 },
+  // 1.6.12 行星式内容更新：星莓——星辉草甸浆果，甜度对齐甜浆果
+  starberry: { food: 2, saturation: 1.2 },
+  // 1.6.13 溶洞更新：发光菇——溶洞洞穴菇，清淡菌香
+  glowcap: { food: 2, saturation: 1.2 },
   // 内容更新「灌木丛与草丛」：灌木果实（生食小食物档，量级对齐甜浆果 / 葡萄）
   hazelnut: { food: 3, saturation: 1.8 },
   currant: { food: 2, saturation: 1.2 },
@@ -395,6 +399,23 @@ export const NEW_ITEMS: Record<string, { food?: number }> = {
   fur: {},
   horn: {},
   eagle_talon: {},
+  // ---- 1.6.12 行星式内容更新：星铁材料链与星礁掉落物（星莓可食，其余作材料）----
+  raw_star_iron: {},
+  star_ingot: {},
+  star_dust: {},
+  aurora_shard: {},
+  starberry: { food: FOOD_VALUES.starberry.food },
+  star_pearl: {},
+  // ---- 1.6.13 溶洞更新：方解石碎片 / 溶洞珍珠 / 发光菇 / 蝙蝠翼 / 甲虫壳 ----
+  calcite_shard: {},
+  cave_pearl: {},
+  glowcap: { food: FOOD_VALUES.glowcap.food },
+  bat_wing: {},
+  beetle_shell: {},
+  // ---- 1.6.14 岩浆湖洞与熔岩喷涌：岩浆碎块 / 岩浆碎片 / 岩浆珠 ----
+  magma_clump: {},
+  lava_shard: {},
+  lava_pearl: {},
 };
 
 /**
@@ -514,6 +535,50 @@ export const BEES = {
   pollinateTime: 1.6,
   /** 寻花半径（格） */
   forageRadius: 9,
+} as const;
+
+/** 星蛾数值（1.6.12 行星式内容更新）：夜行飞行生物，星象群系夜里绕晶簇飞舞 */
+export const STAR_MOTH = {
+  /** 同屏星蛾上限 */
+  cap: 3,
+  width: 0.4,
+  height: 0.35,
+  speed: 1.5,
+  health: 3,
+} as const;
+
+/** 陨星浮灵数值（1.6.12 行星式内容更新）：陨星荒原夜间的敌对浮游残响 */
+export const METEOR_WISP = {
+  /** 同屏浮灵上限 */
+  cap: 3,
+  width: 0.6,
+  height: 0.55,
+  speed: 1.15,
+  health: 8,
+  damage: 3,
+  attackRange: 1.7,
+} as const;
+
+/** 洞穴蝙蝠数值（1.6.13 溶洞更新）：夜行飞行生物，喀斯特群系夜里出现 */
+export const CAVE_BAT = {
+  /** 同屏洞穴蝙蝠上限 */
+  cap: 3,
+  width: 0.45,
+  height: 0.35,
+  speed: 1.8,
+  health: 3,
+} as const;
+
+/** 溶洞甲虫数值（1.6.13 溶洞更新）：喀斯特群系夜间敌对，硬壳慢行 */
+export const KARST_BEETLE = {
+  /** 同屏甲虫上限 */
+  cap: 3,
+  width: 0.6,
+  height: 0.4,
+  speed: 0.95,
+  health: 7,
+  damage: 2,
+  attackRange: 1.5,
 } as const;
 
 /** 蟹数值（热带风光）：沙滩被动生物，低矮小体；只在热带群系地表少量刷新 */
@@ -786,6 +851,24 @@ export const FIRE = {
   particleBudget: 24,
   sparkChance: 0.3,
   smokeChance: 0.5,
+} as const;
+
+/**
+ * 岩浆 / 熔岩喷涌数值中心（1.6.14 岩浆湖洞与熔岩喷涌）：
+ * 伤害与引燃走 LavaSystem，喷涌周期与窗口见 world/lavaEruption.ts（纯逻辑单真源）。
+ */
+export const LAVA = {
+  scanRadius: 6,
+  scanVertical: 4,
+  scanTick: 0.25,
+  damageInterval: 0.5,
+  damage: 4,
+  magmaDamage: 1,
+  particleBudget: 24,
+  sparkChance: 0.4,
+  igniteChance: 0.5,
+  igniteRadius: 2,
+  maxIgnitePerTick: 16,
 } as const;
 
 /**

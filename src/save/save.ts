@@ -4,6 +4,7 @@ import { isKnownMaterial } from '../player/smelting';
 import { MAX_BREATH, MAX_HEALTH, MAX_HUNGER, type Stack, type SurvivalSave } from '../player/survival';
 import { isPlainRecord } from '../services/plugins/saveBag';
 import { type ArmorStandsSave, isArmorStandsSave } from '../world/armorStands';
+import { type BeaconsSave, isBeaconsSave, sanitizeBeaconsSave } from '../world/beacon';
 import { MAX_BLOCK_ID } from '../world/blocks';
 import type { PlantSaveV1, PlantSaveV2 } from '../world/botany';
 import { type GeneratorVersionId, isGeneratorVersionId, resolveGeneratorVersion } from '../world/generatorVersion';
@@ -81,6 +82,8 @@ export interface SaveData {
   itemFrames?: ItemFramesSave;
   /** P6 盔甲架快照（摆放位置 + 朝向 + 架上物品键；旧档缺省即无架） */
   armorStands?: ArmorStandsSave;
+  /** P8-B 信标选择快照（坐标 → 第一 / 第二效果；旧档缺省即按等级推导默认值） */
+  beacons?: BeaconsSave;
   /** 插件数据袋：键为插件 id，内容由插件自理（旧档缺省即无插件数据） */
   plugins?: Record<string, unknown>;
   savedAt: number;
@@ -448,6 +451,8 @@ export function validateSave(data: unknown): data is SaveData {
   if (d.itemFrames !== undefined && !isItemFramesSave(d.itemFrames)) return false;
   // 盔甲架字段为可选（P6），旧档缺省仍通过；条目非法即整份存档判坏
   if (d.armorStands !== undefined && !isArmorStandsSave(d.armorStands)) return false;
+  // 信标选择字段为可选（P8-B），旧档缺省仍通过；条目非法即整份存档判坏
+  if (d.beacons !== undefined && !isBeaconsSave(d.beacons)) return false;
   if (d.plugins !== undefined && !isPlainRecord(d.plugins)) return false;
   return finite(d.savedAt);
 }
@@ -521,6 +526,13 @@ export function normalizeSave(raw: unknown): SaveData | null {
   const parsed = raw as Partial<SaveData>;
   if (typeof parsed.seed !== 'number') return null;
   if (parsed.version !== 3) return null;
+  // 信标选择是可选的增量字段：混入坏 cell 时按条目丢弃并保留整份存档，
+  // 而不是让一个坏坐标 / 坏效果把整档拖成 corrupt（与 BeaconStore.restore 同口径）。
+  if (parsed.beacons !== undefined) {
+    const cleaned = sanitizeBeaconsSave(parsed.beacons);
+    if (cleaned) parsed.beacons = cleaned;
+    else delete parsed.beacons;
+  }
   // 全量 schema 校验：坏档一律当作无存档，避免启动中途抛错卡死。
   // 这里只校验结构，不校验「材料是否已注册」——载档时 mod 还没注册，
   // 材料合法性由组装根在注册完成后调用 Smelting.degradeUnknownSlots 处理。

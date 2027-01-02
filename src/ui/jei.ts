@@ -2,6 +2,7 @@ import type { TextureAtlas } from '../gfx/atlas';
 import { expandMaterial, JEIIndex, type JEIRecipeView, jeiKindLabel, type MaterialId, searchJEI } from '../player/jei';
 import type { BlockRegistry } from '../world/blocks';
 import { materialIcon, materialLabel } from './materialView';
+import { toggleLayer } from './transitions';
 
 /**
  * JEI 物品管理器面板（实验性玩法）。
@@ -40,6 +41,8 @@ const PANEL_CSS = `
 
 export class JeiPanel {
   readonly root: HTMLElement;
+  /** 逻辑开合状态：与 DOM 显隐解耦（退场动画期间元素仍在屏幕上，但业务上已经关了） */
+  private openFlag = false;
   private searchEl!: HTMLInputElement;
   private listEl!: HTMLElement;
   private detailEl!: HTMLElement;
@@ -98,18 +101,20 @@ export class JeiPanel {
   }
 
   get isOpen() {
-    return this.root.style.display !== 'none';
+    return this.openFlag;
   }
 
   show() {
     this.selected = null;
     this.searchEl.value = '';
+    this.openFlag = true;
+    toggleLayer(this.root, true);
     this.refresh();
-    this.root.style.display = '';
   }
 
   hide() {
-    this.root.style.display = 'none';
+    this.openFlag = false;
+    toggleLayer(this.root, false);
   }
 
   /** 内容注册后重建索引（新配方 / 熔炼 / 燃料立刻可搜）；面板开着时同步刷新列表 */

@@ -16,7 +16,7 @@ import type { TextureAtlas } from '../gfx/atlas';
 import type { EventService } from '../services/events';
 import { GRASS_OVERLAY_TILE } from './adjacency';
 import { installBorderAdjacency } from './borderAdjacency';
-import { resolveResidencyPolicy, selectEvictions } from './chunkRetention';
+import { inChunkGenRadius, resolveResidencyPolicy, selectEvictions } from './chunkRetention';
 import { foliageTintGlsl } from './foliageColormap';
 import type { IWorldGenerator, TerrainOptions } from './generator';
 import { installGrassOverlay } from './grassOverlay';
@@ -839,6 +839,10 @@ export class ChunkManager implements System {
         console.warn('[mesher] Worker 运行失败，回退主线程同步网格化：', e.message);
         this.fallbackToMain();
       };
+      w.onmessageerror = () => {
+        console.warn('[mesher] Worker 回传反序列化失败，回退主线程同步网格化');
+        this.fallbackToMain();
+      };
       this.workers.push(w);
       this.busy.push(0);
       this.workerConfig.push(-1);
@@ -868,6 +872,10 @@ export class ChunkManager implements System {
       };
       w.onerror = (e) => {
         console.warn('[worldgen] 生成 Worker 运行失败，回退主线程同步生成：', e.message);
+        this.fallbackGenToMain();
+      };
+      w.onmessageerror = () => {
+        console.warn('[worldgen] 生成 Worker 回传反序列化失败，回退主线程同步生成');
         this.fallbackGenToMain();
       };
       this.genWorkers.push(w);
@@ -934,13 +942,18 @@ export class ChunkManager implements System {
     this.workers = [];
     this.busy = [];
     this.workerConfig = [];
-    // 旧池的回传消息不能再计入新池的 busy / config，直接丢弃
-    this.pendingResults.length = 0;
+    // 旧网格池的回传不能再计入新池 busy；生成通道共用 pendingResults 且由独立 gen 池负责，
+    // 必须保留，否则对应 pendingGen 永不被删除，区块永远停在未生成态、脏标记也随之钉死。
+    this.pendingResults = this.pendingResults.filter((m) => 'channel' in m && m.channel === 'gen');
     const pending = [...this.inFlight.entries()];
     this.inFlight.clear();
     for (const [key, rec] of pending) {
       const [cx, sy, cz] = parseSectionKey(key);
-      this.applySync(cx, sy, cz);
+      try {
+        this.applySync(cx, sy, cz);
+      } catch (e) {
+        console.error(`[mesher] 池重建补算失败 (${cx},${sy},${cz})，跳过该分段：`, e);
+      }
       rec.resolve();
     }
     // 重建池后必须让 getConfig() 重新下发配置：新 Worker 的 config 初始为 null，
@@ -1076,6 +1089,33 @@ export class ChunkManager implements System {
       if (this.inFlight.has(sectionKey(cx, sy, cz))) return true;
     }
     return false;
+  }
+
+  /** 冒烟 / 诊断现场：world.dirty 残留键按阻塞原因分类，避免只剩一个 size 数字猜根因 */
+  dirtyDiagnostics(): {
+    total: number;
+    ungenerated: number;
+    inFlight: number;
+    queued: number;
+    outOfGenRadius: number;
+    sample: string[];
+  } {
+    const R = this.renderDistance;
+    let ungenerated = 0;
+    let inFlight = 0;
+    let queued = 0;
+    let outOfGenRadius = 0;
+    const sample: string[] = [];
+    for (const key of this.world.dirty) {
+      const [x, , z] = parseSectionKey(key);
+      if (!this.world.getChunk(x, z)?.generated) ungenerated++;
+      if (this.inFlight.has(key)) inFlight++;
+      if (this.applyQueue.has(key)) queued++;
+      const d = this.chunkDist(x, z);
+      if (!inChunkGenRadius(d.dx, d.dz, R)) outOfGenRadius++;
+      if (sample.length < 8) sample.push(key);
+    }
+    return { total: this.world.dirty.size, ungenerated, inFlight, queued, outOfGenRadius, sample };
   }
   /** 透明/水通道的当前排序结果（按几何中心到相机距离远→近），用于调试与自动化断言 */
   get transparentOrder() {
@@ -1245,7 +1285,7 @@ export class ChunkManager implements System {
     const list: [number, number][] = [];
     for (let dx = -radius; dx <= radius; dx++) {
       for (let dz = -radius; dz <= radius; dz++) {
-        if (dx * dx + dz * dz <= radius * radius + 1) list.push([dx, dz]);
+        if (inChunkGenRadius(dx, dz, radius)) list.push([dx, dz]);
       }
     }
     list.sort((a, b) => a[0] * a[0] + a[1] * a[1] - (b[0] * b[0] + b[1] * b[1]));
@@ -1815,7 +1855,8 @@ export class ChunkManager implements System {
       const z = this.wrapChunkZ(rawZ);
       const key = sectionKey(x, sy, z);
       const d = this.chunkDist(x, z);
-      if (d.dx <= margin && d.dz <= margin) {
+      const generated = this.world.getChunk(x, z)?.generated;
+      if (generated ? d.dx <= margin && d.dz <= margin : inChunkGenRadius(d.dx, d.dz, R)) {
         this.deferredDirty.delete(rawKey);
         this.world.dirty.add(key);
       }
@@ -1912,7 +1953,10 @@ export class ChunkManager implements System {
         const x = this.dirtyKeyTmp[0];
         const sy = this.dirtyKeyTmp[1];
         const z = this.dirtyKeyTmp[2];
-        if (Math.abs(x - cx) > margin || Math.abs(z - cz) > margin) {
+        const cd = this.chunkDist(x, z);
+        const generated = this.world.getChunk(x, z)?.generated;
+        const outOfRange = generated ? cd.dx > margin || cd.dz > margin : !inChunkGenRadius(cd.dx, cd.dz, R);
+        if (outOfRange) {
           // 远处脏标记暂存而非丢弃：invalidateConfig / 光照 flush 会标记缓冲区里的驻留
           // 网格，直接丢弃会让它们一直用旧几何，走近也不会修复（已有网格不触发自愈）。
           this.world.dirty.delete(key);

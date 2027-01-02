@@ -3,7 +3,7 @@
  *
  * 覆盖：
  * 1. 层级家族纯函数：1↔8 边界、升级 / 降级 / 满层钳制；
- * 2. 变体注册账本：id 381..387 末位追加、hidden、仅满层实心、后续 mod 从 395 起；
+ * 2. 变体注册账本：id 381..387 末位追加、hidden、仅满层实心、后续 mod 从 390 起；
  * 3. 网格化：几何高度 = level × 1/8，8 层与整格等价，Greedy 顶面合并；
  * 4. 生成衔接：地形仍只写基础 snow_layer，不产生任何变体；
  * 5. 融化逐层退降：高温 / 热源下一拍退一层直至清空，单调不跳层；
@@ -98,10 +98,10 @@ describe('雪层层级 · 登记账本', () => {
     expect(reg.byNameGet('snow_layer')!.solid).toBe(false);
   });
 
-  it('内置段输出不变（351），变体之后的 mod 分配从 395 起（末位追加语义）', () => {
+  it('内置段输出不变（436），变体之后的 mod 分配从 480 起（末位追加语义）', () => {
     const bare = new BlockRegistry();
     registerBuiltinBlocks(bare);
-    expect(bare.all().length).toBe(351);
+    expect(bare.all().length).toBe(436);
     const modBare = bare.register({
       name: 'my_mod:first',
       label: '首个',
@@ -115,9 +115,9 @@ describe('雪层层级 · 登记账本', () => {
       sound: 'stone',
       tiles: { top: 'stone', bottom: 'stone', side: 'stone' },
     });
-    // 分配器常量起点已顺延到 395（雪层家族 380~387 由 registerSnowLayerVariants 占用、
-    // 灌木丛与草丛 388~394 由 registerBuiltinBlocks 占用）；此处裸表（仅内置）首个 mod 同样落在 395。
-    expect(modBare.id).toBe(395);
+    // 分配器常量起点已顺延到 480（雪层家族 380~387、潮涌核心 388、信标 389、行星式 390~425 与溶洞 426~457 由历次内容更新占用）；
+    // 此处裸表（仅内置）首个 mod 同样落在 480。
+    expect(modBare.id).toBe(480);
 
     const reg = makeRegistry();
     const mod = reg.register({
@@ -133,7 +133,7 @@ describe('雪层层级 · 登记账本', () => {
       sound: 'stone',
       tiles: { top: 'stone', bottom: 'stone', side: 'stone' },
     });
-    expect(mod.id).toBe(395);
+    expect(mod.id).toBe(480);
   });
 
   it('重复注册幂等（同注册表二次调用不抛错、不新增）', () => {
@@ -249,7 +249,9 @@ describe('雪层层级 · 生成与融化衔接', () => {
       const data = new Uint16Array(CS * CS * WORLD_HEIGHT);
       gen.generateChunk(cx, cz, data);
       for (let i = 0; i < data.length; i++) {
-        if (data[i] > SNOW_LAYER_BASE_ID) throw new Error(`生成出现了变体 id ${data[i]}`);
+        // 只禁雪层变体（381~387）；1.6.12 起行星式内容更新（388+）也会合法生成
+        if (data[i] > SNOW_LAYER_BASE_ID && data[i] <= SNOW_LAYER_BASE_ID + 7)
+          throw new Error(`生成出现了变体 id ${data[i]}`);
       }
     }
   });

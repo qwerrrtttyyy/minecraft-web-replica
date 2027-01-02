@@ -39,7 +39,7 @@ import type { SurvivalState } from '../player/survival';
 import type { SaveData } from '../save/save';
 import { downloadSave, pickSaveFile } from '../save/save';
 import type { CraftingHost } from '../ui/crafting';
-import { HUD } from '../ui/hud';
+import { HUD, type SaveSummary } from '../ui/hud';
 import type { WasmRuntime } from '../wasm/runtime';
 import type { BlockRegistry } from '../world/blocks';
 import type { Botany } from '../world/botany';
@@ -50,6 +50,7 @@ import type { FireSystem } from '../world/fire';
 import type { GeneratorVersionId } from '../world/generatorVersion';
 import type { GeologySystem } from '../world/geology';
 import type { HeatWaveSystem } from '../world/heatWave';
+import type { LavaSystem } from '../world/lava';
 import type { WorldDescriptor } from '../world/planet';
 import type { SandStormSystem } from '../world/sandStorm';
 import type { WeatherSystem } from '../world/weatherSystem';
@@ -92,6 +93,10 @@ export interface HudCommands {
   markDirty: () => void;
   setDebugOn: (v: boolean) => void;
   toast: (msg: string) => void;
+  /** 标题屏「世界档案卡」：当前存档摘要，无存档时返回 null */
+  saveSummary: () => SaveSummary | null;
+  /** 本次世界的上下文文案（模式 · 种子 · 形态）：加载页副标题用 */
+  worldContext: () => string;
 }
 
 export interface UiMutableState {
@@ -126,6 +131,7 @@ export interface HudDeps {
   aiService: AIService;
   falling: FallingSystem;
   fire: FireSystem;
+  lava: LavaSystem;
   weather: WeatherSystem;
   coldWave: ColdWaveSystem;
   heatWave: HeatWaveSystem;
@@ -245,6 +251,7 @@ export function buildHud(deps: HudDeps): HudBundle {
     aiService,
     falling,
     fire,
+    lava,
     weather,
     coldWave,
     heatWave,
@@ -317,6 +324,8 @@ export function buildHud(deps: HudDeps): HudBundle {
     isMobile,
     generatorVersionText,
     craftingHost,
+    getSaveSummary: () => cmd.saveSummary(),
+    getWorldContext: () => cmd.worldContext(),
     onCampfireClose: () => cmd.closeCampfire(),
     onStart: (cont, chosen, descriptor) => {
       if (cont) {
@@ -544,6 +553,7 @@ export function buildHud(deps: HudDeps): HudBundle {
     onWeather: (v) => {
       settings.weather = v;
       weather.enabled = v;
+      lava.enabled = v;
       coldWave.enabled = settings.weather && settings.coldWave;
       heatWave.enabled = settings.weather && settings.heatWave;
       dustStorm.enabled = settings.weather && settings.dustStorm;
@@ -725,6 +735,7 @@ export function createApplyAllSettings(deps: {
   entities: EntityManager;
   falling: FallingSystem;
   fire: FireSystem;
+  lava: LavaSystem;
   weather: WeatherSystem;
   coldWave: ColdWaveSystem;
   heatWave: HeatWaveSystem;
@@ -772,6 +783,7 @@ export function createApplyAllSettings(deps: {
     d.sky.setCloudsEnabled(settings.showClouds);
     d.falling.enabled = settings.blockGravity;
     d.fire.enabled = settings.fireSpread;
+    d.lava.enabled = settings.weather;
     d.weather.enabled = settings.weather;
     d.coldWave.enabled = settings.weather && settings.coldWave;
     d.heatWave.enabled = settings.weather && settings.heatWave;

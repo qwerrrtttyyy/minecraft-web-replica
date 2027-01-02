@@ -7,6 +7,7 @@ import {
   ANIMALS,
   BEES,
   BREED,
+  CAVE_BAT,
   COMBAT,
   CONTINENT_MOBS,
   CRAB,
@@ -14,11 +15,14 @@ import {
   FISH,
   GRASSLAND,
   HOSTILE_SPAWN,
+  KARST_BEETLE,
+  METEOR_WISP,
   NEW_MOBS,
   PARROT,
   POPULATION,
   SCORPION,
   SNOW_LAYER,
+  STAR_MOTH,
   TRADER,
   VILLAGER,
   VILLAGES,
@@ -26,12 +30,13 @@ import {
 } from '../core/tuning';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../core/types';
 import { villageHash, villagerProfession } from '../core/village';
-import type { Particles } from '../gfx/particles';
 import { moveBody, type PhysicsBody } from '../player/physics';
+import type { ParticlesLike } from '../server/view/particles';
 import type { EventService } from '../services/events';
 import type { DropSpec } from '../world/blocks';
 import { dropHash, rollDrops } from '../world/drops';
 import { isFireNear } from '../world/fire';
+import { FLUID_ENTITY_DRIFT_MAX, sampleEntityDrift } from '../world/fluidFlow';
 import { trampleSnowAt } from '../world/snowTrample';
 import { VILLAGE } from '../world/structures';
 import type { World } from '../world/world';
@@ -41,6 +46,7 @@ import {
   buildAlpaca,
   buildBee,
   buildBison,
+  buildCaveBat,
   buildChicken,
   buildCod,
   buildCow,
@@ -50,6 +56,8 @@ import {
   buildFox,
   buildGoldenEagle,
   buildHorse,
+  buildKarstBeetle,
+  buildMeteorWisp,
   buildParrot,
   buildPig,
   buildPufferfish,
@@ -62,6 +70,7 @@ import {
   buildSnowLeopard,
   buildSpider,
   buildSquid,
+  buildStarMoth,
   buildTrader,
   buildTropicalFish,
   buildVillager,
@@ -131,6 +140,8 @@ export interface EntityType {
   flying?: boolean;
   /** 只在白天活动（蜜蜂）：夜晚 / 雨天由种群维护逻辑清退 */
   dayOnly?: boolean;
+  /** 只在夜晚活动（星蛾）：白天 / 雨天由种群维护逻辑清退（dayOnly 的对偶） */
+  nightOnly?: boolean;
   /** 攻击时自爆（苦力怕）：数值为破坏 / 伤害半径 */
   explodeRadius?: number;
   /**
@@ -191,6 +202,13 @@ const TROPIC_BIOMES: readonly string[] = ['palm_beach', 'mangrove', 'volcano'];
 
 /** 荒芜的大陆：专属生物只在荒芜群系刷新（秃鹫 / 蝎子与热带侧同款 biomeAt 注入） */
 const WASTELAND_BIOMES: readonly string[] = ['wasteland', 'dead_forest', 'salt_flat'];
+
+/** 行星式内容更新：星蛾只在星象群系（星辉草甸 / 极光冻原）夜间刷新 */
+const STAR_MOTH_BIOMES: readonly string[] = ['starlit_meadow', 'aurora_tundra'];
+/** 行星式内容更新：陨星浮灵只在陨星荒原夜间刷新 */
+const WISP_BIOMES: readonly string[] = ['meteor_wastes'];
+/** 溶洞更新：洞穴蝙蝠与溶洞甲虫只在喀斯特群系（峰林 / 泉谷）夜间刷新 */
+const KARST_BIOMES: readonly string[] = ['karst_peak', 'karst_spring'];
 
 /** 海鸥：海岸 / 岛屿群系地面刷新（atoll 为 S2 新增群系，按契约签名引用即可） */
 const SEAGULL_BIOMES: readonly string[] = ['beach', 'palm_beach', 'volcano', 'skerry', 'mangrove', 'atoll'];
@@ -297,6 +315,8 @@ export class Entity implements PhysicsBody {
     netId?: string,
     private world?: World,
     variant?: string,
+    /** 模型工厂：headless 注入占位模型；缺省走真实 builder */
+    private modelFactory?: (type: EntityType, variant?: string) => MobModel,
   ) {
     this.netId = netId ?? `m:${type.id}:${NEXT_NET_ID++}`;
     this.width = type.width;
@@ -304,7 +324,7 @@ export class Entity implements PhysicsBody {
     this.pos.set(x, y, z);
     this.maxHp = type.health ?? 10;
     this.hp = this.maxHp;
-    this.model = type.build(variant);
+    this.model = this.modelFactory ? this.modelFactory(type, variant) : type.build(variant);
   }
 
   get dead() {
@@ -678,13 +698,25 @@ export class Entity implements PhysicsBody {
       }
     }
 
-    const k = 1 - Math.exp(-8 * dt);
-    this.vel.x += (fx * speed - this.vel.x) * k;
-    this.vel.z += (fz * speed - this.vel.z) * k;
-
     const inWater = world.registry.get(
       world.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y + 0.2), Math.floor(this.pos.z)),
     ).liquid;
+    // 顺流推动（生存模式更新）：站在流水里的非飞行生物在 AI 目标速度上叠加上下游漂移；
+    // 静水源满度差为 0 不推，实体物理只在宿主侧推进，联机权威口径与玩家推力一致
+    const drift =
+      inWater && !flyingNow
+        ? sampleEntityDrift(
+            world.registry,
+            (x, y, z) => world.getBlock(x, y, z),
+            Math.floor(this.pos.x),
+            Math.floor(this.pos.y + 0.2),
+            Math.floor(this.pos.z),
+            FLUID_ENTITY_DRIFT_MAX,
+          )
+        : { x: 0, z: 0 };
+    const k = 1 - Math.exp(-8 * dt);
+    this.vel.x += (fx * speed + drift.x - this.vel.x) * k;
+    this.vel.z += (fz * speed + drift.z - this.vel.z) * k;
     if (flyingNow) {
       // 飞行生物：无重力，垂直速度朝 AI 给出的目标高度做一阶趋近；
       // 没有目标高度时在当前高度悬停（蜜蜂 / 海鸥起飞盘旋都由此驱动）。
@@ -915,7 +947,9 @@ export class EntityManager {
     private scene: THREE.Scene,
     private events: EventService,
     seed = 0,
-    private particles?: Particles,
+    private particles?: ParticlesLike,
+    /** 模型工厂：headless 注入占位模型（无贴图 / 无几何）；浏览器缺省走真实 builder */
+    private modelFactory?: (type: EntityType, variant?: string) => MobModel,
   ) {
     this.seed = seed;
     this.registerType({
@@ -1196,6 +1230,64 @@ export class EntityManager {
       drops: [{ name: 'item:bone_meal', min: 1, max: 2 }],
     });
 
+    // ---- 行星式内容更新（1.6.12）：星蛾（夜行飞行，星象群系）与陨星浮灵（敌对，陨星荒原）----
+    this.registerType({
+      id: 'star_moth',
+      label: '星蛾',
+      width: STAR_MOTH.width,
+      height: STAR_MOTH.height,
+      speed: STAR_MOTH.speed,
+      build: buildStarMoth,
+      health: STAR_MOTH.health,
+      flying: true,
+      nightOnly: true,
+      weight: 1,
+      drops: [{ name: 'item:star_dust', min: 1, max: 1 }],
+    });
+    this.registerType({
+      id: 'meteor_wisp',
+      label: '陨星浮灵',
+      width: METEOR_WISP.width,
+      height: METEOR_WISP.height,
+      speed: METEOR_WISP.speed,
+      build: buildMeteorWisp,
+      health: METEOR_WISP.health,
+      hostile: true,
+      damage: METEOR_WISP.damage,
+      attackRange: METEOR_WISP.attackRange,
+      weight: 1,
+      drops: [{ name: 'item:raw_star_iron', min: 1, max: 1 }],
+    });
+
+    // ---- 溶洞更新（1.6.13）：洞穴蝙蝠（夜行飞行）与溶洞甲虫（敌对，喀斯特群系）----
+    this.registerType({
+      id: 'cave_bat',
+      label: '洞穴蝙蝠',
+      width: CAVE_BAT.width,
+      height: CAVE_BAT.height,
+      speed: CAVE_BAT.speed,
+      build: buildCaveBat,
+      health: CAVE_BAT.health,
+      flying: true,
+      nightOnly: true,
+      weight: 1,
+      drops: [{ name: 'item:bat_wing', min: 1, max: 1 }],
+    });
+    this.registerType({
+      id: 'karst_beetle',
+      label: '溶洞甲虫',
+      width: KARST_BEETLE.width,
+      height: KARST_BEETLE.height,
+      speed: KARST_BEETLE.speed,
+      build: buildKarstBeetle,
+      health: KARST_BEETLE.health,
+      hostile: true,
+      damage: KARST_BEETLE.damage,
+      attackRange: KARST_BEETLE.attackRange,
+      weight: 1,
+      drops: [{ name: 'item:beetle_shell', min: 1, max: 1 }],
+    });
+
     // ---- 草原生态：大草甸 / 热带草原专属动物（按群系刷新，不占全局配额） ----
     // 本批统一在白天刷新；狐狸的夜行性与畜牧玩法（骑乘 / 剪毛等）留下一批。
     this.registerType({
@@ -1343,7 +1435,7 @@ export class EntityManager {
   spawn(typeId: string, x: number, y: number, z: number, netId?: string, variant?: string): Entity | null {
     const type = this.types.get(typeId);
     if (!type) return null;
-    const e = new Entity(type, x, y, z, this.events, netId, this.world, variant);
+    const e = new Entity(type, x, y, z, this.events, netId, this.world, variant, this.modelFactory);
     this.entities.push(e);
     this.scene.add(e.model.group);
     this.aiService?.attach(e, typeId);
@@ -1834,6 +1926,98 @@ export class EntityManager {
   }
 
   /**
+   * 夜里在星象群系（starlit_meadow / aurora_tundra）上空刷新星蛾（1.6.12 行星式内容更新）。
+   * 镜像秃鹫的飞行刷新框架，落点取地表上方 1~3 格；白天 / 雨天由 nightOnly 清退。
+   */
+  private trySpawnStarMoth(playerPos: THREE.Vector3, biomeAt: (x: number, z: number) => string): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.filter((e) => e.type.id === 'star_moth').length >= STAR_MOTH.cap) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 8 + Math.random() * 16;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      if (!STAR_MOTH_BIOMES.includes(biomeAt(x, z))) continue;
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= 1) continue;
+      this.spawn('star_moth', x + 0.5, h + 1.2 + Math.random() * 1.8, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 夜里在陨星荒原地表刷新陨星浮灵（1.6.12 行星式内容更新）。
+   * 镜像蝎子的敌对刷新框架（敌对配额 / 地表支撑 / 非液体落点），仅生存模式调用。
+   */
+  private trySpawnMeteorWisp(playerPos: THREE.Vector3, biomeAt: (x: number, z: number) => string): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.length >= POPULATION.cap) return false;
+    if (this.entities.filter((e) => e.type.hostile).length >= 4) return false;
+    if (this.entities.filter((e) => e.type.id === 'meteor_wisp').length >= METEOR_WISP.cap) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 10 + Math.random() * 14;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      if (!WISP_BIOMES.includes(biomeAt(x, z))) continue;
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= 1) continue;
+      if (!this.world.isSolidAt(x, h, z)) continue;
+      if (this.world.registry.get(this.world.getBlock(x, h + 1, z)).liquid) continue;
+      this.spawn('meteor_wisp', x + 0.5, h + 1, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 夜里在喀斯特群系上空刷新洞穴蝙蝠（1.6.13 溶洞更新）。
+   * 镜像星蛾的飞行刷新框架，落点取地表上方 1~3 格；白天 / 雨天由 nightOnly 清退。
+   */
+  private trySpawnCaveBat(playerPos: THREE.Vector3, biomeAt: (x: number, z: number) => string): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.filter((e) => e.type.id === 'cave_bat').length >= CAVE_BAT.cap) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 8 + Math.random() * 16;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      if (!KARST_BIOMES.includes(biomeAt(x, z))) continue;
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= 1) continue;
+      this.spawn('cave_bat', x + 0.5, h + 1.2 + Math.random() * 1.8, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 夜里在喀斯特群系地表刷新溶洞甲虫（1.6.13 溶洞更新）。
+   * 镜像陨星浮灵的敌对刷新框架（敌对配额 / 地表支撑 / 非液体落点），仅生存模式调用。
+   */
+  private trySpawnKarstBeetle(playerPos: THREE.Vector3, biomeAt: (x: number, z: number) => string): boolean {
+    if (!this.allowSpawn) return false;
+    if (this.entities.length >= POPULATION.cap) return false;
+    if (this.entities.filter((e) => e.type.hostile).length >= 4) return false;
+    if (this.entities.filter((e) => e.type.id === 'karst_beetle').length >= KARST_BEETLE.cap) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 10 + Math.random() * 14;
+      const x = Math.floor(playerPos.x + Math.cos(ang) * dist);
+      const z = Math.floor(playerPos.z + Math.sin(ang) * dist);
+      if (!KARST_BIOMES.includes(biomeAt(x, z))) continue;
+      const h = this.world.surfaceHeight(x, z);
+      if (h <= 1) continue;
+      if (!this.world.isSolidAt(x, h, z)) continue;
+      if (this.world.registry.get(this.world.getBlock(x, h + 1, z)).liquid) continue;
+      this.spawn('karst_beetle', x + 0.5, h + 1, z + 0.5);
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * 草原生态：在大草甸 / 热带草原地表刷新草原动物（马 / 野牛 / 羊蓦 / 狐狸）。
    * 只在白天调用；四种共享 GRASSLAND.cap 上限。落点接受草方块与干草方块两种地表。
    */
@@ -2016,6 +2200,8 @@ export class EntityManager {
       else if (e.type.hostile && opts.daylight > 0.7 && d > HOSTILE_SPAWN.dayDespawnDist) this.despawn(e);
       // 日行性飞行生物：夜晚 / 雨天回巢（直接清退，下次白天再刷新）
       else if (e.type.dayOnly && (opts.daylight < 0.45 || opts.wet === true)) this.despawn(e);
+      // 夜行性生物（星蛾）：白天 / 雨天消散（直接清退，下次夜晚再刷新）
+      else if (e.type.nightOnly && (opts.daylight > 0.55 || opts.wet === true)) this.despawn(e);
     }
 
     // 白天在花朵附近补蜜蜂；蜜蜂不计入被动动物目标数，避免挤占猪羊配额
@@ -2034,6 +2220,16 @@ export class EntityManager {
     if (opts.biomeAt) {
       if (opts.daylight > 0.6 && !opts.wet) this.trySpawnVulture(playerPos, opts.biomeAt);
       else if (opts.daylight < 0.35 && opts.survival) this.trySpawnScorpion(playerPos, opts.biomeAt);
+      // 行星式内容更新：夜里在星象群系补星蛾（被动飞行）与陨星浮灵（敌对，仅生存）
+      if (opts.daylight < 0.45 && !opts.wet) {
+        this.trySpawnStarMoth(playerPos, opts.biomeAt);
+        if (opts.survival) this.trySpawnMeteorWisp(playerPos, opts.biomeAt);
+      }
+      // 溶洞更新：夜里在喀斯特群系补洞穴蝙蝠（被动飞行）与溶洞甲虫（敌对，仅生存）
+      if (opts.daylight < 0.45 && !opts.wet) {
+        this.trySpawnCaveBat(playerPos, opts.biomeAt);
+        if (opts.survival) this.trySpawnKarstBeetle(playerPos, opts.biomeAt);
+      }
       // 大陆生物与昼夜无关的地面种群；金雕只在晴日白天出现，夜晚由 dayOnly 清退。
       this.trySpawnContinentMobs(playerPos, opts.biomeAt, opts.daylight, opts.wet === true);
     }

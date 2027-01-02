@@ -35,6 +35,7 @@ describe('structure', () => {
       TROPIC_RUIN_PALETTE,
       WASTELAND_RUIN_PALETTE,
       BRONZE_RUIN_PALETTE,
+      LAVA_CHAMBER_PALETTE,
       paletteFor,
       buildStructure,
       STRUCTURE_BLOCK_NAMES,
@@ -105,7 +106,7 @@ describe('structure', () => {
 
     // 1) 模板种类与常量
     ok(
-      '十三种结构种类顺序固定（深邃之海追加沉船 / 海底遗迹，热带风光追加火山遗迹，荒芜的大陆追加荒芜遗迹，草原生态追加草垛 / 谷仓 / 牧场围栏，青铜时代追加青铜遗迹，动态海洋追加灯塔 / 栈桥）',
+      '十六种结构种类顺序固定（深邃之海追加沉船 / 海底遗迹，热带风光追加火山遗迹，荒芜的大陆追加荒芜遗迹，草原生态追加草垛 / 谷仓 / 牧场围栏，青铜时代追加青铜遗迹，行星式内容更新追加星辉遗迹，溶洞更新追加溶洞厅，动态海洋追加灯塔 / 栈桥，岩浆湖洞更新末位追加岩浆湖洞）',
       assert.deepStrictEqual(STRUCTURE_KINDS, [
         'village_house',
         'mineshaft',
@@ -118,8 +119,11 @@ describe('structure', () => {
         'abandoned_barn',
         'ranch_paddock',
         'bronze_ruin',
+        'starlight_ruin',
+        'karst_cavern',
         'lighthouse',
         'pier',
+        'lava_chamber',
       ]) === undefined,
     );
     ok(
@@ -143,7 +147,11 @@ describe('structure', () => {
         STRUCTURE_DEPTH.mineshaft === 12 &&
         STRUCTURE_DEPTH.dungeon === 9 &&
         STRUCTURE_DEPTH.shipwreck === 0 &&
-        STRUCTURE_DEPTH.ocean_ruins === 0,
+        STRUCTURE_DEPTH.ocean_ruins === 0 &&
+        STRUCTURE_CELL.lava_chamber === 112 &&
+        STRUCTURE_CHANCE.lava_chamber === 0.18 &&
+        STRUCTURE_SALT.lava_chamber === 0x1d10 &&
+        STRUCTURE_DEPTH.lava_chamber === 14,
     );
 
     // 2) 群系配色覆盖与回退
@@ -199,6 +207,33 @@ describe('structure', () => {
           ruin.blocks.every((b) => STRUCTURE_BLOCK_NAMES.has(b.block)),
       );
     }
+    {
+      const lava = buildStructure('lava_chamber', LAVA_CHAMBER_PALETTE);
+      const count = (name: string) => lava.blocks.filter((b) => b.block === name).length;
+      ok(
+        '岩浆湖洞模板 7×5×7 与熔岩喷涌口 / 晶簇',
+        lava.width === 7 &&
+          lava.height === 5 &&
+          lava.depth === 7 &&
+          count('lava_fountain') > 0 &&
+          count('lava') === 16 &&
+          count('magma_crystal') === 4 &&
+          count('magma_block') > 0 &&
+          lava.blocks.every((b) => STRUCTURE_BLOCK_NAMES.has(b.block)),
+        `size=${lava.width}x${lava.height}x${lava.depth} fountain=${count('lava_fountain')} lava=${count('lava')} crystal=${count('magma_crystal')} magmaBlock=${count('magma_block')} unknown=${lava.blocks
+          .filter((b) => !STRUCTURE_BLOCK_NAMES.has(b.block))
+          .map((b) => b.block)
+          .join(',')}`,
+      );
+      ok(
+        '岩浆湖洞配色：熔岩砖墙 / 熔岩石地 / 岩浆砖穹顶 / 岩浆块点缀 / 喷涌口灯',
+        LAVA_CHAMBER_PALETTE.wall === 'lava_bricks' &&
+          LAVA_CHAMBER_PALETTE.floor === 'lava_stone' &&
+          LAVA_CHAMBER_PALETTE.roof === 'magma_bricks' &&
+          LAVA_CHAMBER_PALETTE.accent === 'magma_block' &&
+          LAVA_CHAMBER_PALETTE.light === 'lava_fountain',
+      );
+    }
 
     // 3) 模板边界、确定性与名称集合一致
     {
@@ -212,6 +247,7 @@ describe('structure', () => {
           TROPIC_RUIN_PALETTE,
           WASTELAND_RUIN_PALETTE,
           BRONZE_RUIN_PALETTE,
+          LAVA_CHAMBER_PALETTE,
         ]),
       ];
       for (const kind of STRUCTURE_KINDS) {

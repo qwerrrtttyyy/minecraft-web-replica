@@ -336,6 +336,20 @@ describe('light', () => {
       ok('预计算路径与主线程路径逐格等价', diff === 0, `差异格=${diff}`);
     }
 
+    // 机制守卫（源码级）：区块光与实体光必须乘同一个天气因子。
+    // 两侧各取一份天气快照会差一帧（天气切换那一帧「地块暗、实体亮」），
+    // 运行时诊断 weather.channels 正是盯这条不变量——这里把它钉在源码上，
+    // 避免以后有人把区块光改回 weather.darknessFactor()。
+    const sessionSrc = (await import('node:fs')).readFileSync(
+      path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/bootstrap/session.ts'),
+      'utf8',
+    );
+    ok(
+      '区块光与实体光乘同一个天气因子',
+      sessionSrc.includes('sky.lightBase * sky.weatherFactorUsed'),
+      '区块光应乘 sky.weatherFactorUsed，而不是各自取一份天气快照',
+    );
+
     console.log(`PASS 光照回归：${passed} 组断言全部通过`);
 
     if (typeof failures !== 'undefined' && failures > 0) throw new Error(`${failures} assertions failed`);
