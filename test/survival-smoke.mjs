@@ -434,6 +434,11 @@ try {
     JSON.stringify({ paletteFromMenu, afterPaletteClose }),
   );
   await page.evaluate(() => window.__mc.resumeGame());
+  // 恢复游玩是「调用 → 下一帧状态机消费」；慢速软件 WebGL 下固定 sleep(200) 可能仍停在暂停菜单
+  // （菜单面板居中，会挡住画面中心命中）。轮询到「playing 且菜单已关」，后续 HUD / 命中断言才成立。
+  await page
+    .waitForFunction(() => window.__mc?.mode === 'playing' && !window.__mc.hud.menuOpen, { timeout: 5000 })
+    .catch(() => {});
 
   await sleep(200);
 
@@ -460,7 +465,18 @@ try {
       hud: getComputedStyle(document.querySelector('.game-hud')).pointerEvents,
       hotbar: getComputedStyle(document.querySelector('.hotbar')).pointerEvents,
       hit: !!hit && (hit === slot || slot.contains(hit)),
-      center: document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.tagName ?? null,
+      center: (() => {
+        const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+        return el
+          ? {
+              tag: el.tagName,
+              cls: el.className,
+              id: el.id,
+              text: (el.textContent ?? '').trim().slice(0, 30),
+              parentCls: el.parentElement?.className ?? '',
+            }
+          : null;
+      })(),
     };
   });
   ok(
@@ -468,7 +484,7 @@ try {
     slotHit.pointer === 'auto' && slotHit.hit && slotHit.hud === 'none' && slotHit.hotbar === 'none',
     JSON.stringify(slotHit),
   );
-  ok('游戏画面中心仍命中 canvas（HUD 未吞掉点击）', slotHit.center === 'CANVAS', String(slotHit.center));
+  ok('游戏画面中心仍命中 canvas（HUD 未吞掉点击）', slotHit.center?.tag === 'CANVAS', JSON.stringify(slotHit.center));
 
   const slotBefore = await page.evaluate(() => window.__mc.player.hotbar.index);
   await page.evaluate(() => {
@@ -1205,8 +1221,10 @@ try {
       return { x, y, z, ox: p.x, oy: p.y, oz: p.z, warmth: mc.survival.warmth };
     });
     const riseTo = Math.max(20, warmSetup.warmth + 10);
+    // 温暖按游戏时间累积；软件 WebGL 下单帧可达数百毫秒且 dt 有钳制，
+    // 15s 墙钟换到的游戏时间可能不够 +10。放宽到 60s，判据仍是「靠近营火必定上升」。
     const rose = await page
-      .waitForFunction((t) => window.__mc.survival.warmth > t, { timeout: 15000, polling: 100 }, riseTo)
+      .waitForFunction((t) => window.__mc.survival.warmth > t, { timeout: 60000, polling: 200 }, riseTo)
       .then(() => true)
       .catch(() => false);
     const peak = await page.evaluate(() => window.__mc.survival.warmth);
@@ -1342,10 +1360,15 @@ try {
     await sleep(150);
     ok('合成格真实点击可退回背包', (await page.$$eval('.crafting-cell img', (e) => e.length)) === 0);
 
-    // 关闭界面，剩余材料应退回背包
+    // 关闭界面，剩余材料应退回背包。
+    // 关闭链路是「点击边 → 下一帧状态机消费」；慢速软件 WebGL 下单帧可超过固定 sleep(200)
+    // （同 JEI 用例的注释口径），这里改为轮询到关闭，判据仍是「关闭按钮能把界面关掉」。
     await page.click('.crafting-close');
-    await sleep(200);
-    ok('合成界面可关闭', await page.$eval('.crafting-overlay', (el) => el.style.display === 'none'));
+    const craftClosed = await page
+      .waitForFunction(() => document.querySelector('.crafting-overlay')?.style.display === 'none', { timeout: 5000 })
+      .then(() => true)
+      .catch(() => false);
+    ok('合成界面可关闭', craftClosed);
     ok('关闭后游戏恢复', await page.evaluate(() => window.__mc.mode === 'playing'));
   }
 
@@ -1527,10 +1550,21 @@ try {
   ok('移动端快捷栏槽位可命中', touchSlot.pointer === 'auto' && touchSlot.hit, JSON.stringify(touchSlot));
   await mpage.touchscreen.touchStart(touchSlot.x, touchSlot.y);
   await mpage.touchscreen.touchEnd();
-  await sleep(150);
+  // 触摸事件 → 状态机消费在下一帧；慢速软件 WebGL 下固定 sleep(150) 可能读到旧槽位，
+  // 改为轮询到「切到目标槽」，判据不变。
+  const touchSwitched = await mpage
+    .waitForFunction(
+      (before) => window.__mc?.player.hotbar.index === 2 && before !== 2,
+      { timeout: 5000 },
+      touchSlot.before,
+    )
+    .then(() => true)
+    .catch(() => false);
+  const touchAfter = touchSwitched ? -1 : await mpage.evaluate(() => window.__mc.player.hotbar.index);
   ok(
     '移动端轻点快捷栏可切换手持物',
-    await mpage.evaluate((before) => window.__mc.player.hotbar.index === 2 && before !== 2, touchSlot.before),
+    touchSwitched,
+    touchSwitched ? '' : `before=${touchSlot.before} after=${touchAfter}`,
   );
 
   // 摇杆推动

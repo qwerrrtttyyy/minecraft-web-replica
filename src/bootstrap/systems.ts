@@ -14,6 +14,7 @@ import { ItemFrameRenderer } from '../gfx/itemFrameRenderer';
 import { LeafParticles } from '../gfx/leafParticles';
 import { PaintingIcons } from '../gfx/paintingIcons';
 import { PaintingRenderer } from '../gfx/paintingRenderer';
+import type { FluidFlowSystem } from '../world/fluidFlow';
 import type { BaseParts } from './base';
 import { buildCoreSystems, type CoreSystemParts } from './coreSystems';
 import type { BootstrapCtx } from './ctx';
@@ -26,6 +27,8 @@ import type { WorldParts } from './world';
 export { resetGeoTransient, WASTELAND_ARID_BIOMES } from './coreSystems';
 
 export interface SystemParts extends CoreSystemParts {
+  /** 分级水流模拟（生存模式更新 v1.6.14）：队列/预算有界，仅单人或主机权威推进 */
+  fluids: FluidFlowSystem;
   flowerParticles: FlowerParticles;
   /** 秋风落叶粒子（只在秋相权重 > 0.05 时活跃） */
   leafParticles: LeafParticles;

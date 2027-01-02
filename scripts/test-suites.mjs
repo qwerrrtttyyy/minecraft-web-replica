@@ -416,6 +416,12 @@ export const SUITES = [
   },
   { id: 'smelting', group: 'gameplay', cmd: 'npm run test:smelting', label: '熔炉烧炼' },
   {
+    id: 'survival-buckets',
+    group: 'gameplay',
+    cmd: 'npm run test:survival-buckets',
+    label: '生存模式更新：铁桶三件套 / 海绵吸水 / 水流冲刷 / 奶桶清 buff / 纸书与附魔书闭环 / 死亡掉落装备',
+  },
+  {
     id: 'painting',
     group: 'gameplay',
     cmd: 'npm run test:painting',
@@ -469,6 +475,12 @@ export const SUITES = [
     group: 'browser-ui',
     cmd: 'npm run test:decor-entities',
     label: '装饰实体（画 / 展示框 / 盔甲架）运行时冒烟',
+  },
+  {
+    id: 'fluid-buckets',
+    group: 'browser',
+    cmd: 'npm run test:fluid-buckets',
+    label: '生存模式更新：铁桶三件套与分级水流运行时冒烟',
   },
 ];
 

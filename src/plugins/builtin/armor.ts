@@ -1,3 +1,4 @@
+import { stashGearDurability } from '../../player/deathDrops';
 import { enchantMapKeyOf, unbreakingSkip } from '../../player/enchanting';
 import { equipmentDef } from '../../player/equipment';
 import { EquipmentState } from '../../player/equipmentState';
@@ -121,9 +122,18 @@ export const armorPlugin: PluginDefinition = {
       if (source === 'armor') equipment.setDurability(`i:${id}`, 0);
     });
 
-    // ---- keepInventory=false 死亡清空甲槽（与背包清空同口径） ----
+    // ---- keepInventory=false 死亡：甲槽装备带耐久实体化掉落，再清空（S5 死亡掉落闭环） ----
     ctx.events.on('survival:death', ({ keepInventory }) => {
-      if (!keepInventory) equipment.clear();
+      if (keepInventory || !d.survival.isSurvival) return;
+      // 无实体层（纯逻辑单测 / 无掉落管理器）时只暂存与清槽，不抛错
+      const p = d.player?.pos;
+      for (const slot of ['head', 'chest', 'legs', 'feet'] as const) {
+        const eq = equipment.slots[slot];
+        if (!eq) continue;
+        stashGearDurability(eq.id, eq.durability);
+        if (p) d.drops.spawn(`item:${eq.id}`, 1, p.x, p.y + 0.4, p.z, 'death');
+      }
+      equipment.clear();
     });
 
     // ---- UI：甲槽面板 + HUD 护甲条（Node 无 DOM 时跳过，纯逻辑仍可单测） ----

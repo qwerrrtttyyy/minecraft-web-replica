@@ -28,8 +28,10 @@ import {
   type AnvilPlan,
   anvilPlan,
   EnchantState,
+  enchantedBookName,
   enchantmentDef,
   enchantOptions,
+  isEnchantedBookItem,
   isRepairMaterial,
 } from '../player/enchanting';
 import { equipmentDef } from '../player/equipment';
@@ -536,8 +538,14 @@ export function buildPanels(deps: PanelDeps): PanelParts {
   const PLAYER_KEY = 'local';
   const itemOfKey = (key: string): PanelItem | null => {
     const id = key.startsWith('i:') ? key.slice(2) : '';
+    // 非装备物品（附魔书编码键等）走动态物品定义：台面要显示名字与图标，
+    // 且右侧材料位允许放附魔书（v1.6.14 纸书闭环）。
     const def = equipmentDef(id);
-    if (!def) return null;
+    if (!def) {
+      const generic = itemDef(id);
+      if (!generic) return null;
+      return { key, id, label: generic.label, tile: generic.tile, durability: 0, maxDurability: 0, enchants: {} };
+    }
     const durability = (def.slot ? armorEquipment : toolEquipment).durabilityOf(key) ?? def.durability;
     return {
       key,
@@ -635,10 +643,12 @@ export function buildPanels(deps: PanelDeps): PanelParts {
           return 'no-level';
         }
         enchanting.applyEnchant(tableHeld, opt.enchant, opt.level);
+        // v1.6.14 纸书闭环：附魔台额外凝结一本同附魔 / 等级的附魔书，供铁砧转移到其他装备
+        survival.addItem(enchantedBookName(opt.enchant, opt.level), 1);
         enchanting.bumpAttempt(enchantTableKey()); // 附魔后选项必变（计数递增）
         hooks.markDirty();
         sound.click(880);
-        hooks.toast(`附魔完成：${enchantmentDef(opt.enchant)?.label ?? opt.enchant} ${opt.level}`);
+        hooks.toast(`附魔完成：${enchantmentDef(opt.enchant)?.label ?? opt.enchant} ${opt.level}（凝结附魔书 ×1）`);
         return 'ok';
       },
       onClose: () => closeEnchanting(),
@@ -697,7 +707,10 @@ export function buildPanels(deps: PanelDeps): PanelParts {
           if (count <= 0 || !key.startsWith('i:')) continue;
           const id = key.slice(2);
           if (!itemDef(id)) continue;
-          if (equipmentDef(id) || isRepairMaterial(id)) out.push({ material: id, count });
+          // 右侧材料位：同名装备 / 修理材料 / 附魔书编码键（v1.6.14 纸书闭环）
+          if (equipmentDef(id) || isRepairMaterial(id) || isEnchantedBookItem(id)) {
+            out.push({ material: id, count });
+          }
         }
         return out;
       },
@@ -731,7 +744,7 @@ export function buildPanels(deps: PanelDeps): PanelParts {
       apply: () => {
         const plan = anvilPlanNow();
         if (!plan || plan.kind === 'none') {
-          hooks.toast('材料不匹配：需要同名装备或修理材料');
+          hooks.toast('材料不匹配：需要同名装备、修理材料或适用的附魔书');
           return 'none';
         }
         if (plan.tooExpensive) return 'too-expensive';
@@ -755,7 +768,7 @@ export function buildPanels(deps: PanelDeps): PanelParts {
         anvilSacKey = null;
         hooks.markDirty();
         sound.click(660);
-        hooks.toast(plan.kind === 'repair' ? '修理完成' : '合并完成');
+        hooks.toast(plan.kind === 'repair' ? '修理完成' : plan.kind === 'enchant' ? '附魔完成' : '合并完成');
         return 'ok';
       },
       onClose: () => closeAnvil(),

@@ -98,10 +98,10 @@ describe('雪层层级 · 登记账本', () => {
     expect(reg.byNameGet('snow_layer')!.solid).toBe(false);
   });
 
-  it('内置段输出不变（422），变体之后的 mod 分配从 466 起（末位追加语义）', () => {
+  it('内置段输出不变（429），变体之后的 mod 分配从 473 起（末位追加语义）', () => {
     const bare = new BlockRegistry();
     registerBuiltinBlocks(bare);
-    expect(bare.all().length).toBe(422);
+    expect(bare.all().length).toBe(429);
     const modBare = bare.register({
       name: 'my_mod:first',
       label: '首个',
@@ -115,9 +115,9 @@ describe('雪层层级 · 登记账本', () => {
       sound: 'stone',
       tiles: { top: 'stone', bottom: 'stone', side: 'stone' },
     });
-    // 分配器常量起点已顺延到 466（雪层家族 380~387、潮涌核心 388、信标 389、行星式 390~425 与溶洞 426~457 由历次内容更新占用）；
-    // 此处裸表（仅内置）首个 mod 同样落在 466。
-    expect(modBare.id).toBe(466);
+    // 分配器常量起点已顺延到 473（雪层家族 380~387、潮涌核心 388、信标 389、行星式 390~425 与溶洞 426~457 由历次内容更新占用）；
+    // 此处裸表（仅内置）首个 mod 同样落在 473。
+    expect(modBare.id).toBe(473);
 
     const reg = makeRegistry();
     const mod = reg.register({
@@ -133,7 +133,7 @@ describe('雪层层级 · 登记账本', () => {
       sound: 'stone',
       tiles: { top: 'stone', bottom: 'stone', side: 'stone' },
     });
-    expect(mod.id).toBe(466);
+    expect(mod.id).toBe(473);
   });
 
   it('重复注册幂等（同注册表二次调用不抛错、不新增）', () => {

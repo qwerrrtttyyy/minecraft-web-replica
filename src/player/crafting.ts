@@ -646,12 +646,25 @@ export const CRAFTING_RECIPES: Recipe[] = [
     shapeless: ['#planks', '#planks', 'item:leather', 'item:ink_sac', 'item:feather'],
     result: { material: 'cartographer_station', count: 1 },
   },
+  // —— 「生存模式更新」（v1.6.14）纸书闭环：纸 ← 甘蔗，书 ← 纸 + 皮革 ——
+  {
+    id: 'paper',
+    label: '纸',
+    shapeless: ['sugar_cane', 'sugar_cane', 'sugar_cane'],
+    result: { material: 'item:paper', count: 3 },
+  },
+  {
+    id: 'book',
+    label: '书',
+    shapeless: ['item:paper', 'item:paper', 'item:paper', 'item:leather'],
+    result: { material: 'item:book', count: 1 },
+  },
   // —— 附魔台与铁砧（1.6.11-alpha.1 P5-3）——
-  // 附魔台：项目无「书」物品，用青金石替代（概念锚点仍是原版「书 + 钻石 + 黑曜石」）。
+  // 附魔台：纸书闭环补上后恢复原版概念「书 + 钻石 + 黑曜石」，青金石改为附魔消耗品。
   {
     id: 'enchanting_table',
     label: '附魔台',
-    shapeless: ['obsidian', 'obsidian', 'obsidian', 'obsidian', 'item:diamond', 'item:diamond', 'item:lapis'],
+    shapeless: ['obsidian', 'obsidian', 'obsidian', 'obsidian', 'item:diamond', 'item:diamond', 'item:book'],
     result: { material: 'enchanting_table', count: 1 },
   },
   // 铁砧：原版是 3 铁块 + 4 铁锭；项目无铁块，简化为 7 铁锭（保留“铁为主”的取向）。
@@ -912,6 +925,14 @@ export const CRAFTING_RECIPES: Recipe[] = [
     label: '溶洞珍珠（珍珠块拆解）',
     shapeless: ['cave_pearl_block'],
     result: { material: 'item:cave_pearl', count: 4 },
+  },
+  // 铁桶（生存模式更新 v1.6.14）：原版 V 形 3 铁锭（3×3 工作台；与汤锅 'I I'/'III' 不撞车）
+  {
+    id: 'bucket',
+    label: '铁桶',
+    pattern: ['I I', ' I '],
+    key: { I: 'item:iron_ingot' },
+    result: { material: 'item:bucket', count: 1 },
   },
   // ---- 1.6.14 岩浆湖洞与熔岩喷涌：熔岩 / 岩浆材料链 ----
   {

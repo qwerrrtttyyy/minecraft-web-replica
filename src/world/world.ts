@@ -244,6 +244,11 @@ export class World {
    * 因此远端回放在本机不会被二次广播（防回环）。
    */
   editHook?: ((k: string, id: BlockId, source: EditSource) => void) | undefined;
+  /**
+   * 本机单格/批量方块变更回调（v1.6.14 流体邻域唤醒用）：与 `editHook` 同条件触发，
+   * `applyRemoteEdit` 与 `loadEdits` 不触发，避免联机回放引发二次模拟。只传递数值坐标，调用方自行轻量入队。
+   */
+  blockChangedHook?: ((x: number, y: number, z: number, oldId: BlockId, newId: BlockId) => void) | undefined;
   /** 生成期正在 emit worldgen:column 时的活跃载荷；WASM/JS 插件在此窗口内的 mc_world_set 会被路由到这里，不记存档差分、不标脏、不触发光照。 */
   private _genPayload: WorldgenColumnPayload | null = null;
   private bedrockId: BlockId;
@@ -584,6 +589,19 @@ export class World {
     return chunk.getBlockId(x - cx * CS, y, z - cz * CS);
   }
 
+  /**
+   * 查询坐标所在区块是否已生成（未加载时 `getBlock` 会返回 AIR，流体等系统须先查此谓词，
+   * 禁止向未生成区块写入或据其排空已加载区块的水）。坐标口径与 `getBlock` 一致。
+   */
+  isChunkLoadedAt(x: number, z: number): boolean {
+    if (this.planet.enabled) {
+      x = this.planet.wrapBlock(x);
+      z = this.planet.wrapBlock(z);
+    }
+    const chunk = this.chunkAtCanonical(Math.floor(x / CS), Math.floor(z / CS));
+    return !!chunk && chunk.generated;
+  }
+
   /** 渲染用天空光（未加载 / 未初始化区块按露天处理，避免边界发黑） */
   getSkyLight(x: number, y: number, z: number): number {
     if (y >= H) return 15;
@@ -689,7 +707,10 @@ export class World {
     if (old === id) return false;
     chunk.setBlockId(lx, y, lz, id);
     if (record) this.recordEditAt(k, x, y, z, cx, cz, id);
-    if (notify) this.editHook?.(k, id, record ? 'persist' : 'system');
+    if (notify) {
+      this.editHook?.(k, id, record ? 'persist' : 'system');
+      this.blockChangedHook?.(x, y, z, old, id);
+    }
     // 光照增量更新（会把受影响的区块标脏）
     this.light.updateBlock(x, y, z, old, id);
     this.markBlockChange(cx, cz, lx, lz, y);
@@ -738,6 +759,7 @@ export class World {
       this.unresolved.delete(k);
       this.recordEditAt(k, x, y, z, cx, cz, id);
       this.editHook?.(k, id, 'persist');
+      this.blockChangedHook?.(x, y, z, old, id);
       this.markBlockChange(cx, cz, lx, lz, y);
       // 光照延迟到末尾统一刷新（M04 deferred flush，配合 M03 预算帧）
       this.light.queueBlockUpdate(x, y, z, old, id);

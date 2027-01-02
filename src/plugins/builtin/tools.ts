@@ -1,4 +1,5 @@
 import { loadOptions } from '../../core/options';
+import { stashGearDurability } from '../../player/deathDrops';
 import { equipmentDef, toolKindOf } from '../../player/equipment';
 import { EquipmentState } from '../../player/equipmentState';
 import { blockToolRule, toolTierOf } from '../../player/toolRules';
@@ -102,9 +103,17 @@ export const toolsPlugin: PluginDefinition = {
       }
     });
 
-    // ---- keepInventory=false 死亡清空（手持耐久表与背包同口径） ----
+    // ---- keepInventory=false 死亡：先把工具 / 武器耐久入暂存，再清空（S5 死亡掉落闭环） ----
+    // 手持工具本身在背包里，已由生存状态死亡事件变成掉落物；这里只负责把它的当前耐久
+    // 挂到死亡暂存队列，拾取时由组装根写回装备耐久表。
     ctx.events.on('survival:death', ({ keepInventory }) => {
-      if (!keepInventory) equipment.clear();
+      if (keepInventory || !d.survival.isSurvival) return;
+      for (const [key, value] of equipment.durability) {
+        const id = key.startsWith('i:') ? key.slice(2) : '';
+        const def = id ? equipmentDef(id) : undefined;
+        if (def && !def.slot) stashGearDurability(id, value);
+      }
+      equipment.clear();
     });
 
     // ---- 快捷栏耐久条（Node 无 DOM 时跳过，纯逻辑可单测） ----

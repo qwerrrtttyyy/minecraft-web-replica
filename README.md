@@ -34,22 +34,22 @@
 物理碰撞、实体 AI、触控适配、存档与扩展 API。构建产物是**单个自包含 HTML**，
 离线、无外部资源、`file://` 双击即可运行；所有纹理均为代码逐像素绘制，不含任何原版资源。
 
-> 当前正式版：v1 ｜ 当前非正式版：1.6.11（双轨版本号，规则见 [版本轨道](#版本轨道)）
+> 当前正式版：v1 ｜ 当前非正式版：1.6.14（双轨版本号，规则见 [版本轨道](#版本轨道)）
 
 ## 当前能力速览
 
-| 能力       | 现状                                                                                                                                                                      | 详见                                                           |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| 世界与地形 | 45 个群系（含环礁、动态海洋岛屿、行星式星象群系、溶洞喀斯特群系与火山 / 荒原地底岩浆湖洞），默认 / 超平坦两种世界类型，经典高度场 / 3D 密度场两种生成方式，五阶段生成管线 | [地形与群系](docs/features/terrain-and-biomes.md)              |
-| 方块与美术 | 内置方块 422 种、最大 id 465，含岩浆 / 岩浆建材 / 喷涌口 / 岩浆晶簇，全部程序化像素纹理                                                                                   | [方块与美术](docs/features/blocks-and-art.md)                  |
-| 生存与合成 | 生命 / 饥饿 / 呼吸 / 挖掘 / 掉落 / 背包 / 经验与等级 / 附魔台与铁砧 / 盾牌与格挡 / 箱子储物 / 钓鱼 / 岩浆危害与喷涌 + 3×3 合成与熔炉烧炼                                  | [生存与合成](docs/features/survival-and-crafting.md)           |
-| 光照       | 天空光 / 方块光双通道，烘焙进顶点色，昼夜与火把不增加 draw call                                                                                                           | [光照与天空](docs/features/lighting-and-sky.md)                |
-| 生态       | 内置 28 种植物（id 92~119）、28 种花卉（id 120~147）；插件 22 种植物、16 条规则                                                                                           | [生态扩展点](docs/features/ecosystem-and-content.md)           |
-| 实体 AI    | 感知 v2 / 记忆 / A* 寻路 / 目标效用 / 战斗五层 + 四档难度                                                                                                                 | [扩展 API](docs/features/extension-api.md)                     |
-| 联机       | 多访客房间，宿主权威同步编辑、位置、实体与玩家状态                                                                                                                        | [多人联机](docs/features/multiplayer.md)                       |
-| 扩展       | CraftAPI 门面 + 插件 / 事件服务 + WASM 载体                                                                                                                               | [扩展 API](docs/features/extension-api.md)                     |
-| 移动端     | 帧预算调度、触控适配、真机基准                                                                                                                                            | [实验性内容与移动端](docs/features/experimental-and-mobile.md) |
-| 无头服务端 | Node CLI 跑完整模拟（同一份逻辑内核），固定步长驱动，JSON Lines 状态输出；前端可自由选择                                                                                  | [架构文档](docs/ARCHITECTURE.md)                               |
+| 能力       | 现状                                                                                                                                                                                                                                          | 详见                                                           |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 世界与地形 | 45 个群系（含环礁、动态海洋岛屿、行星式星象群系、溶洞喀斯特群系与火山 / 荒原地底岩浆湖洞），默认 / 超平坦两种世界类型，经典高度场 / 3D 密度场两种生成方式，五阶段生成管线                                                                     | [地形与群系](docs/features/terrain-and-biomes.md)              |
+| 方块与美术 | 内置方块 **429** 种（含雪层变体共 436）、最大 id 472，含岩浆 / 岩浆建材 / 喷涌口 / 岩浆晶簇，全部程序化像素纹理                                                                                                                               | [方块与美术](docs/features/blocks-and-art.md)                  |
+| 生存与合成 | 生命 / 饥饿 / 呼吸 / 挖掘 / 掉落 / 背包 / 经验与等级 / 附魔台与铁砧（含附魔书）/ 盾牌与格挡 / 箱子储物 / 钓鱼 / 铁桶取水倒水与挤奶 / 分级水流（海绵吸水、冲刷装饰、生物与掉落物顺流漂移）/ 死亡掉落装备 / 岩浆危害与喷涌 + 3×3 合成与熔炉烧炼 | [生存与合成](docs/features/survival-and-crafting.md)           |
+| 光照       | 天空光 / 方块光双通道，烘焙进顶点色，昼夜与火把不增加 draw call                                                                                                                                                                               | [光照与天空](docs/features/lighting-and-sky.md)                |
+| 生态       | 内置 28 种植物（id 92~119）、28 种花卉（id 120~147）；插件 22 种植物、16 条规则                                                                                                                                                               | [生态扩展点](docs/features/ecosystem-and-content.md)           |
+| 实体 AI    | 感知 v2 / 记忆 / A* 寻路 / 目标效用 / 战斗五层 + 四档难度                                                                                                                                                                                     | [扩展 API](docs/features/extension-api.md)                     |
+| 联机       | 多访客房间，宿主权威同步编辑、位置、实体与玩家状态                                                                                                                                                                                            | [多人联机](docs/features/multiplayer.md)                       |
+| 扩展       | CraftAPI 门面 + 插件 / 事件服务 + WASM 载体                                                                                                                                                                                                   | [扩展 API](docs/features/extension-api.md)                     |
+| 移动端     | 帧预算调度、触控适配、真机基准                                                                                                                                                                                                                | [实验性内容与移动端](docs/features/experimental-and-mobile.md) |
+| 无头服务端 | Node CLI 跑完整模拟（同一份逻辑内核），固定步长驱动，JSON Lines 状态输出；前端可自由选择                                                                                                                                                      | [架构文档](docs/ARCHITECTURE.md)                               |
 > 完整的特性清单见 [docs/features/](docs/features/)；版本沿革见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 快速开始
@@ -127,7 +127,7 @@ npm run verify:list   # 打印当前清单（唯一权威顺序）
 `test:wind` / `test:bee` / `test:ocean` / `test:tide` / `test:current` / `test:islands` /
 `test:wasteland` / `test:desert` / `test:desert-perf` / `test:farmers-delight` /
 `test:painting` / `test:profession` / `test:experience` / `test:enchanting` / `test:chest` /
-`test:structure-loot` / `test:lava-update` / `test:fishing` / `test:atmosphere`（天空 / 雾 / 光比纯模型）/
+`test:structure-loot` / `test:survival-buckets` / `test:lava-update` / `test:fishing` / `test:atmosphere`（天空 / 雾 / 光比纯模型）/
 `test:sun-shadows`（高度场光线追踪太阳阴影）。
 
 完整测试矩阵、各测试组职责与断言数见 [docs/TESTING.md](docs/TESTING.md)。
@@ -184,7 +184,7 @@ npm run verify:list   # 打印当前清单（唯一权威顺序）
 
 - **激进改进阶段**：接口、存档格式与玩法仍在快速演进，破坏性变更是常态，
   请勿将本项目作为依赖或用于生产。
-- **已知限制**：方块 id 是 16 位（`Uint16Array`，上限 65535），mod 分配器起点 466；真正的天花板是纹理图集（4096 格）；
+- **已知限制**：方块 id 是 16 位（`Uint16Array`，上限 65535），mod 分配器起点 473；真正的天花板是纹理图集（4096 格）；
   JS 插件只做能力裁剪、没有沙箱（真正的隔离只在 WASM 载体）；浏览器软渲染（llvmpipe）
   帧率有限，真实 GPU 未做 profiling；部分子系统仅有 AI 编写的测试覆盖。
 - **最好的验证方式不是相信本文件，而是亲手跑 `npm run verify` 或打开

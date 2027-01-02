@@ -7494,6 +7494,122 @@ export class TextureAtlas {
       shadeEdges(p, 0.94);
     });
 
+    // 铁桶三件套（生存模式更新 v1.6.14）：只末位追加，绝不改动既有 tile 顺序。
+    // 统一 16×16 梯形铁桶身 + 提手 + 顶口液色（空桶深铁内腔 / 水桶蓝 / 奶桶乳白），手持复用物品平面渲染。
+    const paintBucketIcon = (p: Px, rng: () => number, fill: 'empty' | 'water' | 'milk') => {
+      p.clear();
+      // 提手：对称拱形像素
+      const handle: [number, number][] = [
+        [4, 4],
+        [5, 3],
+        [6, 2],
+        [7, 2],
+        [8, 2],
+        [9, 2],
+        [10, 3],
+        [11, 4],
+      ];
+      for (const [hx, hy] of handle) p.set(hx, hy, jitter(0xd2dae4, rng, 6));
+      // 桶身：y=5 顶口宽 12（x=2..13）向下收窄至 y=14 底宽 8（x=4..11）
+      for (let y = 5; y <= 14; y++) {
+        const left = y <= 5 ? 2 : y <= 8 ? 3 : 4;
+        const right = 15 - left;
+        for (let x = left; x <= right; x++) {
+          let base = 0x98a2b0;
+          if (x === left) base = 0xd0d8e2;
+          else if (x === right || x === right - 1) base = 0x68717e;
+          else if (y === 5 || y === 14) base = 0x7e8896;
+          p.set(x, y, jitter(base, rng, 6));
+        }
+        // 顶口内侧：空桶画暗铁内腔，水 / 奶画顶口液面色带（y=6..8）
+        if (y >= 6 && y <= 8) {
+          for (let x = left + 1; x < right; x++) {
+            if (fill === 'empty') {
+              p.set(x, y, jitter(y === 6 ? 0x4a525d : 0x5c6572, rng, 4));
+            } else if (fill === 'water') {
+              p.set(x, y, jitter(x <= left + 3 ? 0x5aa4f2 : 0x2c68c8, rng, 6));
+            } else {
+              p.set(x, y, jitter(x <= left + 3 ? 0xffffff : 0xece8da, rng, 4));
+            }
+          }
+        }
+      }
+      // 底边铁箍加亮一道
+      for (let x = 5; x <= 10; x++) p.set(x, 13, jitter(0xb4beca, rng, 4));
+      shadeEdges(p, 0.95);
+    };
+    this.painters.set('bucket', (p, rng) => paintBucketIcon(p, rng, 'empty'));
+    this.painters.set('water_bucket', (p, rng) => paintBucketIcon(p, rng, 'water'));
+    this.painters.set('milk_bucket', (p, rng) => paintBucketIcon(p, rng, 'milk'));
+
+    // ---- v1.6.14 生存模式更新：纸 / 书 / 附魔书物品图标，追加在末尾保持既有 tile 索引不变 ----
+    // 纸：米白页 + 横向文字行 + 右下角折角
+    this.painters.set('paper', (p, rng) => {
+      p.clear();
+      rect(p, 3, 2, 10, 12, 0xf2ecd8);
+      for (let x = 3; x <= 12; x++) {
+        p.set(x, 2, jitter(0xd8cfae, rng, 5));
+        p.set(x, 13, jitter(0xd8cfae, rng, 5));
+      }
+      for (const y of [4, 6, 8, 10]) {
+        const end = y === 10 ? 10 : 12;
+        for (let x = 4; x <= end; x++) p.set(x, y, jitter(0x9a927a, rng, 6));
+      }
+      // 折角
+      p.set(12, 13, 0xcabf9c);
+      p.set(11, 13, 0xe4dcc2);
+      shadeEdges(p, 0.94);
+    });
+    // 书：红色硬壳封面 + 米色书页带 + 书脊压条（与书架侧面同色系，便于辨认）
+    this.painters.set('book', (p, rng) => {
+      p.clear();
+      rect(p, 3, 2, 10, 12, 0x8a2f2a);
+      // 右侧露出的书页
+      rect(p, 11, 3, 2, 10, 0xf2ecd8);
+      for (let y = 3; y <= 12; y++) p.set(12, y, jitter(0xded4b4, rng, 4));
+      // 左侧书脊
+      for (let y = 2; y <= 13; y++) {
+        p.set(3, y, jitter(0x5e1e1a, rng, 5));
+        p.set(4, y, jitter(0xa8433a, rng, 5));
+      }
+      // 封面中央浅色饰块
+      rect(p, 6, 6, 4, 4, 0xc4a24a);
+      p.set(7, 7, jitter(0xe8d482, rng, 4));
+      shadeEdges(p, 0.94);
+    });
+    // 附魔书：紫晶封面 + 四角镶边 + 中央符文亮纹（与同批附魔台主题色一致）
+    this.painters.set('enchanted_book', (p, rng) => {
+      p.clear();
+      rect(p, 3, 2, 10, 12, 0x4a2a72);
+      rect(p, 11, 3, 2, 10, 0xefe6ff);
+      for (let y = 3; y <= 12; y++) p.set(12, y, jitter(0xcdbbe8, rng, 4));
+      for (let y = 2; y <= 13; y++) {
+        p.set(3, y, jitter(0x2e1748, rng, 5));
+        p.set(4, y, jitter(0x63399a, rng, 5));
+      }
+      // 四角镶边
+      for (const [cx, cy] of [
+        [6, 5],
+        [10, 5],
+        [6, 11],
+        [10, 11],
+      ] as const) {
+        p.set(cx, cy, jitter(0xb98df2, rng, 5));
+      }
+      // 中央竖排符文亮纹（确定性位置，不依赖随机形状）
+      for (const [cx, cy] of [
+        [8, 4],
+        [8, 6],
+        [7, 8],
+        [9, 8],
+        [8, 10],
+        [8, 12],
+      ] as const) {
+        p.set(cx, cy, jitter(0xdcc8ff, rng, 5));
+      }
+      shadeEdges(p, 0.94);
+    });
+
     let i = 0;
     for (const name of this.painters.keys()) this.indices.set(name, i++);
 

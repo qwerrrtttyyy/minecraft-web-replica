@@ -19,6 +19,7 @@ import {
   type MutableChunkMeshData,
   type MutableGeoArrays,
   type UVRect,
+  waterSurfaceY,
   ZERO_UV,
 } from './meshTypes';
 
@@ -495,6 +496,9 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
     precomputedSky?: Int32Array,
     precomputedBlock?: Int32Array,
     bounds?: BoxBounds,
+    /** 液液阶梯补面专用：显式顶 / 底局部高度（缺省走常规面路径，水源几何与旧版逐位一致） */
+    liquidTopLocal?: number,
+    liquidBottomLocal?: number,
   ) => {
     const g = passFor(def);
     const tile = src.uv(tileFor(def, face));
@@ -514,7 +518,12 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
       const c = face.corners[i];
       qx[i] = bx + b[0] + (b[3] - b[0]) * c[0];
       let yy = b[1] + (b[4] - b[1]) * c[1];
-      if (lowerWaterTop && c[1] === 1) yy -= 0.12;
+      if (liquidTopLocal !== undefined) {
+        yy = c[1] === 1 ? liquidTopLocal : (liquidBottomLocal ?? 0);
+      } else if (lowerWaterTop && c[1] === 1) {
+        if ((def.fluidLevel ?? 0) > 0) yy = waterSurfaceY(def);
+        else yy -= 0.12;
+      }
       qy[i] = by + yy;
       qz[i] = bz + b[2] + (b[5] - b[2]) * c[2];
       qu[i] = cu(c[3]);
@@ -698,7 +707,18 @@ export function meshChunk(src: MeshSource, yBase = 0, yCount = H): MeshOutput {
         const fg = FACE_GEOMS[fi];
         const face = fg.face;
         const nid = src.getId(bx + fg.nx, by + fg.ny, bz + fg.nz);
-        if (!faceVisible(def, src.def(nid), isKnown(bx + fg.nx, by + fg.ny, bz + fg.nz))) continue;
+        const ndef = src.def(nid);
+        const known = isKnown(bx + fg.nx, by + fg.ny, bz + fg.nz);
+        if (def.liquid && ndef.liquid) {
+          // 液液侧面：仅在侧向（ny=0）且本格液面高于邻格时补一条阶梯竖面，避免水台阶侧面露缝。
+          // 顶底严格对齐两格各自液面，不与低水面共面重叠，水源-水源（等高）仍不生成。
+          const ourY = waterSurfaceY(def);
+          const nbY = waterSurfaceY(ndef);
+          if (fg.ny !== 0 || known === false || nbY >= ourY) continue;
+          emitFace(bx, by, bz, def, face, undefined, undefined, undefined, undefined, ourY, nbY);
+          continue;
+        }
+        if (!faceVisible(def, ndef, known)) continue;
         emitFace(bx, by, bz, def, face);
       }
     }

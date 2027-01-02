@@ -93,6 +93,12 @@ export interface BlockDefinition {
   layerLevel?: number;
   /** 内部变体：从创造面板 / 选择器隐藏（层级变体不直接发给玩家） */
   hidden?: boolean;
+  /**
+   * 流水等级（1..7，仅 water_flow_1..7 家族；「生存模式更新」v1.6.14）。
+   * 缺省 / 0 表示水源（name = water）或非流水方块：水源顶面下沉恒为 0.12，
+   * 流水液面随等级递减（等级越小液面越高，水平流幅上限 7 格）。
+   */
+  fluidLevel?: number;
 }
 
 /**
@@ -128,17 +134,35 @@ export const AIR: BlockId = 0;
  * P7-2 潮涌核心占 388（内置末位追加），P8-A 信标占 389（内置末位追加），mod 起点顺延到 390（容量 65146）；
  * 1.6.12「行星式内容更新」占 390~425（36 块），mod 起点顺延到 426（容量 65110）；
  * 1.6.13「溶洞更新」占 426~457（32 块）；
- * 1.6.14「岩浆湖洞与熔岩喷涌」占 458~465（8 块），mod 起点顺延到 466（容量 65070）。
+ * 1.6.14「岩浆湖洞与熔岩喷涌」占 458~465（8 块）；
+ * 「生存模式更新」（v1.6.14）流水家族 `water_flow_1..7` 末位追加占 466~472，
+ * mod 起点顺延到 473（容量 65063）。
  */
-export const MOD_BLOCK_ID_START = 466;
+export const MOD_BLOCK_ID_START = 473;
+
+/** 流水最大水平扩散等级（1..7；水源 fluidLevel=0 保持原 water id） */
+export const FLOW_MAX_LEVEL = 7;
+/** 流水等级 1 的显式方块 id（L 对应 id = FLOW_WATER_BASE_ID + L - 1 = 466..472） */
+export const FLOW_WATER_BASE_ID = 466;
+
+/** 流水等级 L（1..7）的程序名 */
+export function flowWaterName(level: number): string {
+  return `water_flow_${level}`;
+}
+
+/** 流水等级 L（1..7）的方块 id */
+export function flowWaterId(level: number): BlockId {
+  return (FLOW_WATER_BASE_ID + level - 1) as BlockId;
+}
 /**
  * 方块 id 上限：区块数据用 `Uint16Array` 存储，全表 0..65535。
  * 真正的扩容天花板是图集（64×64 = 4096 tile，按每方块 3 面算约 1365 种方块），
  * 不是 id 空间。
  */
 export const MAX_BLOCK_ID = 65535;
+
 /**
- * mod 方块槽位总数（466~65535，共 65070 个）
+ * mod 方块槽位总数（473~65535，共 65063 个）
  */
 export const MOD_BLOCK_ID_CAPACITY = MAX_BLOCK_ID - MOD_BLOCK_ID_START + 1;
 
@@ -247,7 +271,7 @@ export class BlockRegistry {
   }
 
   /**
-   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 458）起按注册顺序分配。
+   * mod 方块 id 分配器：从 MOD_BLOCK_ID_START（当前 465）起按注册顺序分配。
    * 确定性由「按注册调用顺序线性扫描」保证——多人联机的 edit log 用 `id|0x10000`
    * 位打包（id 占低 16 位，system 标志在 bit16），两端分配结果必须一致。
    *
@@ -627,7 +651,8 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     'bookshelf',
     '书架',
     { top: 'oak_planks', bottom: 'oak_planks', side: 'bookshelf_side' },
-    { sound: 'wood', hardness: 1.5 },
+    // 「生存模式更新」（v1.6.14）纸书闭环：破坏书架掉 3 本书（原版口径，燃料表保持 1.5）
+    { sound: 'wood', hardness: 1.5, drops: [{ name: 'item:book', count: 3 }] },
   );
 
   // ---- v1.4.1 植物大扩充（id 57 起，仍为末位追加，旧存档差分保持有效） ----
@@ -1810,7 +1835,7 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     drops: [{ name: 'self' }],
   });
 
-  // ---- 潮涌核心（P7-2，id 388 末位追加；mod 起点随后顺延到 389）----
+  // ---- 潮涌核心（P7-2，id 388 末位追加）----
   // 水下方块：放进水体且正下方实心即「激活」，半径 CONDUIT_RANGE 格内玩家获得
   // haste（挖掘加速）与 waterBreathing（延缓溺水）；自发光（lightEmission 15）。
   // 交互与增益逻辑见 src/world/conduit.ts 与 player/player.ts。
@@ -1821,7 +1846,7 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     { id: 388, lightEmission: 15, sound: 'stone', hardness: 1.5, drops: [{ name: 'self' }] },
   );
 
-  // ---- 信标（P8-A，id 389 末位追加；mod 起点随后顺延到 390）----
+  // ---- 信标（P8-A，id 389 末位追加）----
   // 放在矿物块金字塔顶端且头顶无实体遮挡即「激活」：作用半径内玩家获得 haste，
   // 四级金字塔额外授予 regeneration；扫描 / 增益 / 光束见 src/world/beacon.ts 与 gfx/beaconBeam.ts。
   cube('beacon', '信标', {}, { id: 389, lightEmission: 15, sound: 'stone', hardness: 3, drops: [{ name: 'self' }] });
@@ -1997,8 +2022,7 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
   cube('polished_river_stone', '磨制暗河石', {}, { id: 455, hardness: 1.8 });
   cube('river_stone_bricks', '暗河石砖', {}, { id: 456, hardness: 1.8 });
   cube('cave_pearl_block', '溶洞珍珠块', {}, { id: 457, hardness: 1.2, sound: 'stone' });
-
-  // ---- 岩浆湖洞与熔岩喷涌（1.6.14，id 458~465 末位追加；mod 起点顺延到 466）----
+  // ---- 岩浆湖洞与熔岩喷涌（1.6.14，id 458~465 末位追加）----
   // 主题：岩浆湖 / 岩浆洞建材与晶簇、岩浆块与喷涌口、黑石。lava 是新增的岩浆液体，
   // 复用既有 liquid / transparentPass / 光照管线渲染与游泳，危害与引燃走 LavaSystem。
   cube(
@@ -2037,4 +2061,30 @@ export function registerBuiltinBlocks(reg: BlockRegistry) {
     crossHeight: 0.7,
   });
   cube('blackstone', '黑石', {}, { id: 465, hardness: 1.5 });
+
+  // ---- 流水家族（「生存模式更新」v1.6.14，id 466~472 末位追加）----
+  // 381~387 由 registerSnowLayerVariants 在启动时装填雪层变体，此处显式跳过该段。
+  // 全部 liquid=true、复用水源 water 贴图（不新增水体 tile、不改水体 shader 通道）：
+  // 因此游泳 / 缺氧 / AI 避水 / 火焰遇水熄灭等所有按 def.liquid 判定的系统天然覆盖流水。
+  // 编码进独立方块 id 而非旁路状态表：直接借既有 world.edits 差分（v3 palette 存方块名）
+  // 持久化，并经 editHook 自动同步联机访客（不升 PROTOCOL_VERSION）。
+  for (let level = 1; level <= FLOW_MAX_LEVEL; level++) {
+    reg.register({
+      id: FLOW_WATER_BASE_ID + (level - 1),
+      name: flowWaterName(level),
+      label: `流水 ${level}`,
+      shape: 'cube',
+      solid: false,
+      opaque: false,
+      liquid: true,
+      transparentPass: true,
+      lightEmission: 0,
+      hardness: 100,
+      sound: 'liquid',
+      tiles: { top: 'water', bottom: 'water', side: 'water' },
+      drops: [],
+      fluidLevel: level,
+      hidden: true,
+    });
+  }
 }

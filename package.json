@@ -1,7 +1,7 @@
 {
   "name": "minecraft-ts",
   "private": true,
-  "version": "1.6.11",
+  "version": "1.6.14",
   "type": "module",
   "description": "TypeScript + three.js 的 Minecraft 基础复刻（体素引擎）· 服务化架构",
   "scripts": {
@@ -87,6 +87,7 @@
     "test:glass-adjacency": "node test/glass-adjacency-smoke.mjs",
     "test:grass-overlay": "node test/grass-overlay-smoke.mjs",
     "test:decor-entities": "node test/decor-entities-smoke.mjs",
+    "test:fluid-buckets": "node test/fluid-buckets-smoke.mjs",
     "test:mirror-flash": "vitest run test/remote-entity-flash.test.ts",
     "test:mobile": "vitest run test/mesher.test.ts test/orientation-gate.test.ts test/feel.test.ts test/crack-overlay.test.ts test/host-detection.test.ts test/audio-background.test.ts",
     "test:mods": "vitest run test/mods.test.ts",
@@ -139,6 +140,7 @@
     "test:smoke": "node test/survival-smoke.mjs",
     "test:smoke:xvfb": "xvfb-run -a -s \"-screen 0 1280x760x24\" env MC_HEADLESS=0 MC_GL=desktop node test/survival-smoke.mjs",
     "test:snapshot-retired": "node test/snapshot-retired-check.cjs",
+    "test:survival-buckets": "vitest run test/buckets.test.ts test/survival-deep.test.ts test/books-enchanting.test.ts test/death-drops.test.ts",
     "test:snowpeak": "vitest run test/snowpeak.test.ts",
     "test:soundscape": "vitest run test/soundscape.test.ts",
     "test:sun-shadows": "vitest run test/sun-shadows.test.ts",

@@ -28,6 +28,7 @@ import { DESERT_PLANT_RULES } from '../world/desertPlantRules';
 import { DustStormSystem } from '../world/dustStorm';
 import { seasonAt } from '../world/ecology';
 import { type FireEntityLike, FireSystem } from '../world/fire';
+import { FluidFlowSystem } from '../world/fluidFlow';
 import type { DefaultGenerator } from '../world/generator';
 import { classifyZone, clearTransientWrites, type GeoWrite, GeoWriteQueue } from '../world/geoHazards';
 import { GeologySystem } from '../world/geology';
@@ -104,6 +105,11 @@ export interface CoreSystemParts {
   botany: Botany;
   /** 薄雪层融化（P5-12b）：环境行为，只扫玩家周围已生成区块 */
   snowMelt: SnowMeltSystem;
+  /**
+   * 分级水流模拟（生存模式更新 v1.6.14）：队列 / 预算有界，仅单人或主机权威推进；
+   * 本机写库经 blockChangedHook 唤醒邻格，远端回放不触发（避免联机回环）。
+   */
+  fluids: FluidFlowSystem;
   /** 岩浆 / 熔岩喷涌（1.6.14）：灼伤 / 引燃 / 喷涌口触发 */
   lava: LavaSystem;
   geoQueue: GeoWriteQueue;
@@ -351,6 +357,29 @@ export function buildCoreSystems(deps: CoreSystemDeps): CoreSystemParts {
     isEnabled: () => settings.weather,
   });
 
+  // 分级水流模拟：读档回放不触发 hook 的水体由 listChunks 低强度轮询唤醒；主从推进闸在 frame.ts。
+  const fluids = new FluidFlowSystem({
+    registry,
+    access: {
+      getBlock: (x, y, z) => world.getBlock(x, y, z),
+      setBlock: (x, y, z, id) => world.setBlock(x, y, z, id),
+      isChunkLoaded: (x, z) => world.isChunkLoadedAt(x, z),
+    },
+    listChunks: () => Array.from(world.chunks.values()),
+    // 水流冲走的十字面装饰按方块自身掉落表结算（确定性取第一条满概率掉落，'self' 归一为方块名）
+    onWash: (_x, _y, _z, def) => {
+      if (!survival.isSurvival) return;
+      const drop = def.drops.find((d) => (d.chance ?? 1) >= 1 && !d.nightOnly);
+      if (!drop) return;
+      survival.addDrop(drop.name === 'self' ? def.name : drop.name, drop.count ?? 1);
+    },
+  });
+  const prevBlockChangedHook = world.blockChangedHook;
+  world.blockChangedHook = (x, y, z, oldId, newId) => {
+    prevBlockChangedHook?.(x, y, z, oldId, newId);
+    fluids.onBlockChanged(x, y, z, oldId, newId);
+  };
+
   const fire = new FireSystem({
     world,
     registry,
@@ -393,6 +422,7 @@ export function buildCoreSystems(deps: CoreSystemDeps): CoreSystemParts {
     atmosphere,
     botany,
     snowMelt,
+    fluids,
     geoQueue,
     geoTransient,
     geoDamageAcc,

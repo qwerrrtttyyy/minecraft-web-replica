@@ -53,6 +53,8 @@ import { buildBasketball } from '../entity/models';
 import { ArrowManager } from '../entity/projectile';
 import type { PrimedTnt } from '../entity/tnt';
 import { SnowTracks } from '../gfx/snowTracks';
+import { clearDeathDrops, takeStashedDurability } from '../player/deathDrops';
+import { equipmentDef } from '../player/equipment';
 import { mobXp } from '../player/experience';
 import { boxIntersectsBlock } from '../player/physics';
 import { Player } from '../player/player';
@@ -95,10 +97,14 @@ export function buildEntities(
   const { engine, services } = ctx;
   const { atlas, isMobile, sound, particles } = base;
   const { world, registry } = worldParts;
-  const { survival, hotbar, enchanting, toolEquipment } = survivalParts;
+  const { survival, hotbar, enchanting, toolEquipment, armorEquipment } = survivalParts;
   const { events } = services;
   const { seed, saved, gameMode } = launch;
   const { settings } = ctx;
+
+  // 死亡装备耐久暂存只属于当前这段世界会话：新游戏 / 读档重建实体层时全清，
+  // 避免上一局没被拾取的暂存条目串味（同 deathDrops.ts 的口径说明）。
+  clearDeathDrops();
 
   const entities = new EntityManager(world, engine.scene, events, seed, particles);
   // 感知层的世界视图：补上液体 / 危险方块判定（注册表驱动的语义留在组装根）
@@ -233,7 +239,17 @@ export function buildEntities(
     world,
     particles,
     sound,
-    onPickup: (name, count) => survival.addDrop(name, count),
+    onPickup: (name, count) => {
+      if (!survival.addDrop(name, count)) return;
+      // S5 死亡掉落闭环：仅「item:<id>」可能带暂存耐久；普通方块 / 物品掉落直接返回
+      if (!name.startsWith('item:')) return;
+      const id = name.slice(5);
+      const durability = takeStashedDurability(id);
+      if (durability === undefined) return;
+      const def = equipmentDef(id);
+      if (!def) return;
+      (def.slot ? armorEquipment : toolEquipment).setDurability(`i:${id}`, durability);
+    },
   });
 
   // 弓箭投射物：复用实体射线判定，命中走 Entity.hurt；网格几何共享，命中即回收

@@ -24,6 +24,14 @@ import type { BuffId, Buffs } from '../world/buffs';
 import { COMPOST_VALUES, COMPOSTER_ID, harvestOf as composterHarvest, nextId as composterNext } from '../world/compost';
 import { CONDUIT_RANGE, canPlaceConduitAt } from '../world/conduit';
 import { rollDrops } from '../world/drops';
+import {
+  canPourWaterAt,
+  FLUID_CURRENT_MAX_DRIFT,
+  type FluidAccess,
+  resolveFluidIds,
+  sampleWaterCurrent,
+  scoopWaterBlock,
+} from '../world/fluidFlow';
 import { type FrameItem, type ItemFrameStore, parseFrameItem, raycastItemFrames } from '../world/itemFrames';
 import {
   type PaintingFace,
@@ -37,6 +45,14 @@ import { trampleSnowAt } from '../world/snowTrample';
 import type { RayHit, World } from '../world/world';
 import { BED_BLOCK } from './bedRules';
 import { BlockGuard } from './blockRules';
+import {
+  BUCKET_ITEMS,
+  canMilkCow,
+  convertHeldBucket,
+  MILK_COOLDOWN_SECONDS,
+  pourCellFromHit,
+  raycastWaterSource,
+} from './buckets';
 import {
   attackTimeOf,
   isCritical,
@@ -241,6 +257,8 @@ export class Player implements System, PhysicsBody {
   private lastEmitY = 0;
   private lastEmitZ = 0;
   private eatTimer = 0;
+  /** 牛 id → 可再次挤奶的 world.time 截止值（生存模式更新：奶桶 30 秒冷却） */
+  private readonly milkCooldownUntil = new Map<string, number>();
   private botany: Botany | null = null;
   /** 农夫乐事：厨房宿主（砧板 / 汤锅交互）由组装根注入；未注入时右键厨房方块走原流程 */
   kitchen: import('./cooking').KitchenHost | null = null;
@@ -593,8 +611,22 @@ export class Player implements System, PhysicsBody {
 
     const accel = this.fly ? 10 : this.onGround ? 14 : 3.2;
     const k = 1 - Math.exp(-accel * dt);
-    this.vel.x = lerp(this.vel.x, wx * speed, k);
-    this.vel.z = lerp(this.vel.z, wz * speed, k);
+    // 顺流推力（生存模式更新）：水流有满度差时给水平目标速度叠加顺流漂移，静水源差值为 0；创造飞行不受推
+    let currentDriftX = 0;
+    let currentDriftZ = 0;
+    if (this.inWater && !this.fly) {
+      const cur = sampleWaterCurrent(
+        this.registry,
+        (x, y, z) => this.world.getBlock(x, y, z),
+        Math.floor(this.pos.x),
+        Math.floor(this.pos.y + 0.2),
+        Math.floor(this.pos.z),
+      );
+      currentDriftX = cur.x * FLUID_CURRENT_MAX_DRIFT;
+      currentDriftZ = cur.z * FLUID_CURRENT_MAX_DRIFT;
+    }
+    this.vel.x = lerp(this.vel.x, wx * speed + currentDriftX, k);
+    this.vel.z = lerp(this.vel.z, wz * speed + currentDriftZ, k);
 
     if (this.fly) {
       const vy = ((input.jump ? 1 : 0) - (input.sneak ? 1 : 0)) * speed * 0.75;
@@ -1210,6 +1242,7 @@ export class Player implements System, PhysicsBody {
     if (this.tryPlaceItemFrame()) return;
     // P6 手持盔甲架右实心块顶面：落地为架
     if (this.tryPlaceArmorStand()) return;
+    if (this.tryBucketUse()) return;
     const stack = this.selectedStack();
     // 钓鱼竿的抛竿 / 收竿由按下边沿驱动（见 fishingPress），这里不重复处理
     if (stack && stack.kind === 'item' && stack.id === FISHING_ROD) return;
@@ -1725,6 +1758,94 @@ export class Player implements System, PhysicsBody {
   ): void {
     if (!this.survival.isSurvival) return;
     this.dropManager?.spawn(this.standDropName(item), 1, x + 0.5, y + 0.9, z + 0.5, 'armor_stand');
+  }
+
+  /**
+   * 铁桶三件套右键交互（生存模式更新 v1.6.14），接在方块面板 / 床 / 展示框 / 盔甲架等交互之后。
+   * - 铁桶：优先对瞄准的成年活牛挤奶（30 秒冷却，冷却中拦截本次点击）；否则对水源取水
+   *   （走 scoopWaterBlock：无限水源保留原地水源，普通水源置空气并由 blockChangedHook 唤醒流水）。
+   * - 水桶：对实心命中面外侧空格倒水（canPourWaterAt 校验），写入水源方块；创造模式保留水桶。
+   * - 奶桶：满饥饿也可饮用（回血 MILK_HEAL、暖身有上限），喝后铁桶回到原快捷栏槽位。
+   * 返回 true 表示本次右键已被桶消费。
+   */
+  private tryBucketUse(): boolean {
+    const stack = this.selectedStack();
+    if (!stack || stack.kind !== 'item') return false;
+    const id = stack.id;
+    if (id !== BUCKET_ITEMS.empty && id !== BUCKET_ITEMS.water && id !== BUCKET_ITEMS.milk) return false;
+
+    if (id === BUCKET_ITEMS.milk) {
+      if (!this.survival.drinkMilk()) return true;
+      convertHeldBucket(this.survival, this.hotbar, this.events, BUCKET_ITEMS.milk, BUCKET_ITEMS.empty);
+      this.eatTimer = 0.7;
+      this.swing();
+      this.sound.eat();
+      this.particles.burst(this.pos.x, this.pos.y + 1.2, this.pos.z, [0.98, 0.97, 0.92], 8, 1.6, 0.6);
+      return true;
+    }
+
+    this.eyePosition(this.tmpEye);
+    this.viewDirection(this.tmpDir);
+
+    if (id === BUCKET_ITEMS.empty) {
+      const ent = this.entityTarget?.entity ?? null;
+      if (ent && ent.type.id === 'cow' && !ent.baby && !ent.dead) {
+        const now = this.world.time;
+        if (!canMilkCow(this.milkCooldownUntil.get(String(ent.id)), now)) {
+          // 冷却中吞掉这次右键：避免拿桶点牛无事发生却去放方块 / 误触其他交互
+          this.sound.click(240);
+          return true;
+        }
+        if (!convertHeldBucket(this.survival, this.hotbar, this.events, BUCKET_ITEMS.empty, BUCKET_ITEMS.milk))
+          return true;
+        this.milkCooldownUntil.set(String(ent.id), now + MILK_COOLDOWN_SECONDS);
+        this.swing();
+        this.sound.click(520);
+        return true;
+      }
+
+      const src = raycastWaterSource(
+        (x, y, z) => this.world.getBlock(x, y, z),
+        this.registry,
+        this.tmpEye.x,
+        this.tmpEye.y,
+        this.tmpEye.z,
+        this.tmpDir.x,
+        this.tmpDir.y,
+        this.tmpDir.z,
+        REACH,
+      );
+      if (!src) return false;
+      const ids = resolveFluidIds(this.registry);
+      const access: FluidAccess = {
+        getBlock: (x, y, z) => this.world.getBlock(x, y, z),
+        setBlock: (x, y, z, b) => this.world.setBlock(x, y, z, b),
+        isChunkLoaded: (x, z) => this.world.isChunkLoadedAt(x, z),
+      };
+      const res = scoopWaterBlock(this.registry, access, ids, src.x, src.y, src.z);
+      if (!res.ok) return false;
+      convertHeldBucket(this.survival, this.hotbar, this.events, BUCKET_ITEMS.empty, BUCKET_ITEMS.water);
+      this.swing();
+      this.sound.dig('liquid', 1);
+      return true;
+    }
+
+    // water_bucket：world.raycast 本身跳过液体，命中实心面后向法线外侧落水源
+    const hit = this.world.raycast(this.tmpEye, this.tmpDir, REACH);
+    const cell = pourCellFromHit(hit);
+    if (!cell) return false;
+    const ids = resolveFluidIds(this.registry);
+    const access: FluidAccess = {
+      getBlock: (x, y, z) => this.world.getBlock(x, y, z),
+      setBlock: (x, y, z, b) => this.world.setBlock(x, y, z, b),
+      isChunkLoaded: (x, z) => this.world.isChunkLoadedAt(x, z),
+    };
+    if (!canPourWaterAt(this.registry, access, ids, cell.x, cell.y, cell.z)) return false;
+    this.world.setBlock(cell.x, cell.y, cell.z, ids.waterId);
+    convertHeldBucket(this.survival, this.hotbar, this.events, BUCKET_ITEMS.water, BUCKET_ITEMS.empty);
+    this.swing();
+    this.sound.dig('liquid', 1);
+    return true;
   }
 
   /**
