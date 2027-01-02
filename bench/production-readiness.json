@@ -1,0 +1,212 @@
+{
+  "generatedAt": "2027-01-02T09:22:45.424Z",
+  "summary": {
+    "L0": {
+      "total": 9,
+      "pass": 9,
+      "pending": 0
+    },
+    "L1": {
+      "total": 13,
+      "pass": 13,
+      "pending": 0
+    },
+    "L2": {
+      "total": 3,
+      "pass": 1,
+      "pending": 2
+    },
+    "L3": {
+      "total": 4,
+      "pass": 1,
+      "pending": 3
+    }
+  },
+  "currentLevel": "L1",
+  "highestValueNext": {
+    "level": "L2",
+    "name": "相对改造前原版 CPU：多数档端到端更快",
+    "gap": "缺：单轮数字会被宿主负载带偏，需同页多轮证明「每档每轮都更快」；容器 SwiftShader 下渲染读回主导，真实 GPU 环境复测前不认定。旧含读回形状（bench/compute-ab-report.json）不作为生产路径判定依据"
+  },
+  "items": [
+    {
+      "level": "L0",
+      "name": "默认构建把 three/webgpu 与 tsl-compute 别名到 stub",
+      "status": "pass",
+      "evidence": "vite.config.ts resolve.alias"
+    },
+    {
+      "level": "L0",
+      "name": "__WEBGPU_BUILD__ 编译期标志与默认构建能力屏蔽",
+      "status": "pass",
+      "evidence": "vite/vitest define + currentRendererEnvironment"
+    },
+    {
+      "level": "L0",
+      "name": "实验性语义：auto 恒 WebGL / 显式启用 / 总闸关闭回退",
+      "status": "pass",
+      "evidence": "renderBackend + rendererFactory + boot/base 接线"
+    },
+    {
+      "level": "L0",
+      "name": "Engine 结构接口与异步 init 门闩（WebGL 首帧时序不变）",
+      "status": "pass",
+      "evidence": "src/core/engine.ts"
+    },
+    {
+      "level": "L0",
+      "name": "compute 批量三档逐字节等价（CPU 真源 oracle）",
+      "status": "pass",
+      "evidence": "bench/compute-report.json（3 档）"
+    },
+    {
+      "level": "L0",
+      "name": "免读回 storage 直连渲染闭环（单区块）",
+      "status": "pass",
+      "evidence": "bench/compute-render-report.json"
+    },
+    {
+      "level": "L0",
+      "name": "批量 4 区块 storage 直连渲染闭环",
+      "status": "pass",
+      "evidence": "bench/compute-render-batch-report.json"
+    },
+    {
+      "level": "L0",
+      "name": "上传量优化：单区块 768→512 KiB 且不改变语义",
+      "status": "pass",
+      "evidence": "tslCompute.ts 引用相等跳过 + bench/upload-ab-report.json 三路等价"
+    },
+    {
+      "level": "L0",
+      "name": "契约自检、真机入口与文档索引登记",
+      "status": "pass",
+      "evidence": "scripts/test-suites.mjs + docs/README.md + CHANGELOG.md"
+    },
+    {
+      "level": "L1",
+      "name": "两处 TSL 节点材质等价切片（雪迹贴花 / 天穹 dome）落地并接线",
+      "status": "pass",
+      "evidence": "tslMaterials.ts / tslDome.ts + materialBackend + 两处主链消费者 + 29 项契约自检"
+    },
+    {
+      "level": "L1",
+      "name": "区块核心光照链 TSL 节点化并真机出画面",
+      "status": "pass",
+      "evidence": "tslChunkLight.ts + ChunkManager 四通道切换 + 32 项契约 + 真机视觉回归 + bench/chunk-light-report.json"
+    },
+    {
+      "level": "L1",
+      "name": "图集平铺（installTiledAtlas）完成 TSL 节点材质等价重写",
+      "status": "pass",
+      "evidence": "tslChunkLight.ts 的 tiledUv + ChunkManager 同源传参 + 32 项契约 + 真机视觉回归"
+    },
+    {
+      "level": "L1",
+      "name": "邻接边框剔除（installBorderAdjacency / 族 0）完成 TSL 等价重写",
+      "status": "pass",
+      "evidence": "tslChunkLight.ts 的 aAdj 族 0 分支 + ChunkManager 透明通道分发 + 32 项契约"
+    },
+    {
+      "level": "L1",
+      "name": "草侧 overlay（installGrassOverlay / 族 1）完成 TSL 等价重写",
+      "status": "pass",
+      "evidence": "tslChunkLight.ts 的 overlay 混合（光照前）+ ChunkManager 同源 UV + 32 项契约"
+    },
+    {
+      "level": "L1",
+      "name": "植物风摆（injectSway）完成 TSL 顶点位移等价重写",
+      "status": "pass",
+      "evidence": "tslChunkMotion.ts positionNode + ChunkManager 两通道分发 + check:chunk-motion 18 项"
+    },
+    {
+      "level": "L1",
+      "name": "水面浪形（injectWaterWave）完成 TSL 顶点位移等价重写",
+      "status": "pass",
+      "evidence": "tslChunkMotion.ts 5 频展开 + 潮汐 + ChunkManager 水面通道分发 + 真机视觉回归"
+    },
+    {
+      "level": "L1",
+      "name": "其余 GLSL 注入点完成 TSL 节点材质等价重写",
+      "status": "pass",
+      "evidence": "tslChunkFoliage.ts + colorNode 全链 + check:chunk-foliage 20 项 + 真机视觉回归"
+    },
+    {
+      "level": "L1",
+      "name": "compute 结果作为生产光照真源接入 ChunkManager 主渲染链",
+      "status": "pass",
+      "evidence": "tslSkyBridge.ts + ChunkManager.update 节流派发 + 真实坐标索引 + 门控回退 + check:sky-bridge 19 项 + bench/sky-bridge-report.json 真机 dispatch=4 / fallback=false"
+    },
+    {
+      "level": "L1",
+      "name": "GPU device lost 检测与自动恢复",
+      "status": "pass",
+      "evidence": "Engine 重建后端闭环 + test:device-lost 真机报告 + 15 项契约自检"
+    },
+    {
+      "level": "L1",
+      "name": "默认产物不含 WebGPU 渲染器代码（产物内容级扫描）",
+      "status": "pass",
+      "evidence": "dist/index.html 中 WebGPURenderer 缺席 + vite.config.ts 双轨别名"
+    },
+    {
+      "level": "L1",
+      "name": "实验产物内联 compute 内核（注册处存在主链消费者）",
+      "status": "pass",
+      "evidence": "dist-webgpu/index.html 内容级扫描（[tsl-compute] 与 skyStorage 均在产物中）"
+    },
+    {
+      "level": "L1",
+      "name": "显式 WebGPU 下零 NodeMaterial 兼容提示",
+      "status": "pass",
+      "evidence": "test/webgpu-visual-check.mjs 不再需要已知边界计数"
+    },
+    {
+      "level": "L2",
+      "name": "相对改造前原版 CPU：多数档端到端更快",
+      "status": "pending",
+      "evidence": "bench/path-ab-stability-report.json（3 轮，1/3 档全轮更快） + bench/path-ab-report.json（交错 6 轮，全档逐像素等价） + 旧含读回形状 bench/compute-ab-report.json 留作历史证据（已淘汰：遮光表跳过上传：同场收益 0~1.4ms 抖动、不稳定，已回退） + check:path-ab 口径契约",
+      "gap": "缺：单轮数字会被宿主负载带偏，需同页多轮证明「每档每轮都更快」；容器 SwiftShader 下渲染读回主导，真实 GPU 环境复测前不认定。旧含读回形状（bench/compute-ab-report.json）不作为生产路径判定依据"
+    },
+    {
+      "level": "L2",
+      "name": "上传量优化计时收益跨轮次稳定",
+      "status": "pending",
+      "evidence": "bench/upload-stability-report.json（3 轮，0/3 档跨轮达标） + bench/upload-ab-report.json（单轮 0/3 档）",
+      "gap": "缺：容器 SwiftShader 的 getArrayBufferAsync 抖动淹没 0.1ms 级收益；跨轮次测量框架已就位（test:upload:stability 同页 3 轮 + check:sky-bridge 指纹去重契约），但需真实 GPU 环境复测才能认定计时收益稳定"
+    },
+    {
+      "level": "L2",
+      "name": "主场景帧预算与稳态多轮基准",
+      "status": "pass",
+      "evidence": "bench/frame-budget-report.json（3×90 帧 p50=361.1ms 漂移=39.44ms，drawCalls=566，storage=786432B）+ test:frame-budget 手动入口"
+    },
+    {
+      "level": "L3",
+      "name": "auto 决策升格为 WebGPU（带能力探测回退）",
+      "status": "pending",
+      "evidence": "src/gfx/renderBackend.ts",
+      "gap": "缺：auto 恒 WebGL 是实验性红线，升格前需 L1/L2 全部达成"
+    },
+    {
+      "level": "L3",
+      "name": "生成 Worker 与 GPU compute 协同（含种子扫描 / 边界 BFS）",
+      "status": "pending",
+      "evidence": "src/world/lightColumn.ts",
+      "gap": "缺：initColumnLight 仍在 Worker 内跑 CPU 全流程，GPU 只在主线程渲染器可用"
+    },
+    {
+      "level": "L3",
+      "name": "跨浏览器 / 平台验证矩阵",
+      "status": "pending",
+      "evidence": "bench/platform-matrix.json",
+      "gap": "缺：Chrome / Edge / Safari / 移动端 WebGPU 能力与降级路径验证"
+    },
+    {
+      "level": "L3",
+      "name": "灰度开关与一键回滚",
+      "status": "pass",
+      "evidence": "renderBackend.ts 能力探测 / 灰度闸门 / 持久化回滚 + rendererFactory 升格闸门 + options.ts 灰度档位（默认 off）+ Engine 运行期回滚与诊断 + base 运维清除通道 + check:rollout 契约 + test/renderer-factory.test.ts 数值化真值表"
+    }
+  ]
+}

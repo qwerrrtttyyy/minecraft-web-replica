@@ -13,8 +13,10 @@
  * 6. 帧系统必须在 initialLoad 之前注册（标题屏全景就要跑天气 / 风 / 生物）。
  */
 
+import { loadOptions } from '../core/options';
 import { createBench } from '../diagnostics/bench';
 import { clearModelResourceCache } from '../entity/modelResources';
+import { probeRendererCapability } from '../gfx/rendererFactory';
 import { TouchControls } from '../input/touch';
 import { inventoryKeyToMaterial, type MaterialId, materialToStack } from '../player/crafting';
 import type { CraftingHost, CraftingMaterial } from '../ui/crafting';
@@ -35,7 +37,12 @@ export async function boot(): Promise<void> {
   const app = document.getElementById('app');
   if (!app) throw new Error('缺少 #app 挂载点');
 
-  const base = buildBase(app);
+  // 后端决策发生在 Engine 构造期，早于 resolveLaunch；实验开关只来自 localStorage，
+  // 用 loadOptions() 预读与 launch 的 settings.experimental 同源，不会引入第二份真源。
+  const opts = loadOptions();
+  // 真实适配器探测在 Engine 构造之前完成；boot 本就是 async，不引入第二份真源
+  const probedCapability = await probeRendererCapability();
+  const base = buildBase(app, opts.experimental, opts.webgpuRollout, probedCapability);
   if (!base) return; // WebGL 不可用，降级文案已写入 uiRoot
 
   const query = new URLSearchParams(location.search);

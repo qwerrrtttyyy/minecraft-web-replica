@@ -1,0 +1,44 @@
+{
+  "ok": false,
+  "note": "同页连续 3 轮交错配对；单轮数字会被宿主负载带偏，只有每档每轮都更快且全档逐像素等价才认定稳定。容器 SwiftShader 下渲染读回主导。",
+  "roundCount": 3,
+  "perScale": [
+    {
+      "chunks": 1,
+      "passedRounds": 1,
+      "roundCount": 3
+    },
+    {
+      "chunks": 4,
+      "passedRounds": 1,
+      "roundCount": 3
+    },
+    {
+      "chunks": 8,
+      "passedRounds": 3,
+      "roundCount": 3
+    }
+  ],
+  "rounds": [
+    {
+      "round": 0,
+      "fasterCount": 2,
+      "scaleCount": 3,
+      "equivalent": true
+    },
+    {
+      "round": 1,
+      "fasterCount": 1,
+      "scaleCount": 3,
+      "equivalent": true
+    },
+    {
+      "round": 2,
+      "fasterCount": 2,
+      "scaleCount": 3,
+      "equivalent": true
+    }
+  ],
+  "equivalent": true,
+  "verdict": "不成立：3 轮仅 1/3 档全轮更快，容器渲染读回 / 宿主抖动主导，需真实 GPU 环境复测"
+}

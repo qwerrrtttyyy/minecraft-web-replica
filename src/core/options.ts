@@ -49,6 +49,12 @@ export interface Options {
   mesherThreads: MesherThreads;
   /** 开发者：自动保存间隔（秒），0 = 关闭自动保存 */
   autosaveInterval: number;
+  /**
+   * WebGPU 灰度档位（生产化 L3 · 默认 off）。
+   * 仅作为升格准备：当前 L2 未全达成，`WEBGPU_L2_COMPLETE` 闸门恒 false，
+   * 任何档位都不改变 auto 恒 WebGL 的默认行为。
+   */
+  webgpuRollout: 'off' | 'canary' | 'full';
   /** 实验性内容：WASM 内核 / 插件三载体（默认关闭，即时生效） */
   experimental: boolean;
   /** 实验性内容：横屏模式（锁定设备横屏并启用宽屏 HUD 布局，即时生效） */
@@ -137,6 +143,7 @@ export const DEFAULT_OPTIONS: Options = {
   mesherThreads: 'auto',
   autosaveInterval: 8,
   experimental: false,
+  webgpuRollout: 'off',
   landscapeMode: false,
   randomTickSpeed: 2,
   doDaylightCycle: true,
@@ -212,6 +219,7 @@ export function loadOptions(fallback: Partial<Options> = {}): Options {
       mesherThreads: pick(o.mesherThreads, MESHER_THREAD_OPTIONS, base.mesherThreads),
       autosaveInterval: Math.round(num(o.autosaveInterval, base.autosaveInterval, 0, 120)),
       experimental: bool(o.experimental, base.experimental),
+      webgpuRollout: pick(o.webgpuRollout, ['off', 'canary', 'full'] as const, base.webgpuRollout),
       landscapeMode: bool(o.landscapeMode, base.landscapeMode),
       randomTickSpeed: pick(o.randomTickSpeed, RANDOM_TICK_SPEEDS, base.randomTickSpeed),
       doDaylightCycle: bool(o.doDaylightCycle, base.doDaylightCycle),
@@ -272,6 +280,7 @@ export function normalizeOptions(o: Partial<Options>, fallback: Partial<Options>
     mesherThreads: pick(base.mesherThreads, MESHER_THREAD_OPTIONS, merged.mesherThreads),
     autosaveInterval: Math.round(num(base.autosaveInterval, merged.autosaveInterval, 0, 120)),
     experimental: bool(base.experimental, merged.experimental),
+    webgpuRollout: pick(base.webgpuRollout, ['off', 'canary', 'full'] as const, merged.webgpuRollout),
     landscapeMode: bool(base.landscapeMode, merged.landscapeMode),
     randomTickSpeed: pick(base.randomTickSpeed, RANDOM_TICK_SPEEDS, merged.randomTickSpeed),
     doDaylightCycle: bool(base.doDaylightCycle, merged.doDaylightCycle),

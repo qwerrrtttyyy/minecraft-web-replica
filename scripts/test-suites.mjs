@@ -60,12 +60,76 @@ export const SUITES = [
   { id: 'lint', group: 'gate', cmd: 'npm run lint', label: 'Biome lint' },
   { id: 'check', group: 'gate', cmd: 'npm run check', label: 'Biome lint + format + import' },
   { id: 'typecheck', group: 'gate', cmd: 'npm run typecheck', label: 'TypeScript strict' },
+  {
+    id: 'device-lost-contract',
+    group: 'gate',
+    cmd: 'npm run check:device-lost',
+    label: 'WebGPU 设备丢失恢复契约',
+  },
+  {
+    id: 'rollout-contract',
+    group: 'gate',
+    cmd: 'npm run check:rollout',
+    label: '灰度 / 能力探测 / 一键回滚契约',
+  },
+  {
+    id: 'path-ab-contract',
+    group: 'gate',
+    cmd: 'npm run check:path-ab',
+    label: '生产路径同场对照口径契约',
+  },
+  {
+    id: 'sky-bridge-contract',
+    group: 'gate',
+    cmd: 'npm run check:sky-bridge',
+    label: '天空光列同步桥契约',
+  },
+  {
+    id: 'chunk-foliage-contract',
+    group: 'gate',
+    cmd: 'npm run check:chunk-foliage',
+    label: '区块片元细节 TSL 等价契约',
+  },
+  {
+    id: 'chunk-motion-contract',
+    group: 'gate',
+    cmd: 'npm run check:chunk-motion',
+    label: '区块顶点位移 TSL 等价契约',
+  },
+  {
+    id: 'chunk-light-contract',
+    group: 'gate',
+    cmd: 'npm run check:chunk-light',
+    label: '区块核心光照链 TSL 等价契约',
+  },
+  {
+    id: 'tsl-materials',
+    group: 'gate',
+    cmd: 'npm run test:tsl-materials',
+    label: 'TSL 节点材质契约（生产化 L1 切片）',
+  },
+  {
+    id: 'production-readiness',
+    group: 'gate',
+    cmd: 'npm run test:production-readiness',
+    label: 'WebGPU 轨道生产化就绪度分级门禁',
+  },
+  { id: 'tsl-compute', group: 'gate', cmd: 'npm run test:tsl-compute', label: 'TSL compute 内核契约' },
+  {
+    id: 'tsl-compute-render',
+    group: 'gate',
+    cmd: 'npm run test:tsl-compute-render',
+    label: 'compute storage 直连渲染契约',
+  },
 
   // ---- 2. 构建与快照（必须先于所有 require 快照的纯逻辑用例）----
   { id: 'build', group: 'build', cmd: 'npm run build', label: '类型检查 + 单文件 dist/index.html' },
   { id: 'gen-hash', group: 'build', cmd: 'npm run test:gen-hash', label: 'gen 池同 seed 逐位哈希等价' },
+  { id: 'build-webgpu', group: 'build', cmd: 'npm run build:webgpu', label: 'WebGPU 实验构建轨道（dist-webgpu）' },
 
   // ---- 3. WASM / 插件 / 性能 ----
+  { id: 'webgpu-backend', group: 'kernel', cmd: 'npm run test:webgpu', label: '渲染后端决策纯函数' },
+  { id: 'renderer-factory', group: 'kernel', cmd: 'npm run test:renderer-factory', label: '后端工厂与启动接线契约' },
   { id: 'perf', group: 'kernel', cmd: 'npm run test:perf', label: '火焰系统每拍成本守卫' },
   { id: 'drop', group: 'kernel', cmd: 'npm run test:drop', label: '掉落物纯逻辑' },
   { id: 'ai-vitest', group: 'kernel', cmd: 'npm run test:ai:vitest', label: '实体 AI Vitest' },
@@ -508,6 +572,22 @@ export const MANUAL = {
   'test:glass-adjacency': '浏览器冒烟（需先构建），P4-E 玻璃邻接 aAdj 运行时验证，未挂 verify',
   'test:grass-overlay': '浏览器冒烟（需先构建），P4-F 草侧 overlay 运行时验证，未挂 verify',
   'test:smoke:xvfb': 'Xvfb 变体；CI 由 browser 组外层 xvfb-run 提供',
+  'test:upload:ab': '上传量优化同场 A/B（full vs optimized，需 WebGPU 适配器）',
+  'test:upload:stability': '上传量优化跨轮次稳定性归档（同页 3 轮，需 WebGPU 适配器）',
+  'test:path-ab': '生产路径形状同场端到端对照（CPU 形状 vs 免读回直连，需 WebGPU 适配器）',
+  'test:path-ab:stability': '生产路径同场对照跨轮次稳定性归档（同页 3 轮，需 WebGPU 适配器）',
+  'test:rollback': '灰度 / 一键回滚真机验证（需先 build:webgpu + Xvfb）',
+  'check:path-ab': '生产路径同场对照口径契约（公平性 / 交错配对 / 等价性 / 诚实字段）',
+  'check:rollout': '灰度 / 能力探测 / 一键回滚契约（升格闸门 / 持久化回滚 / 红线不越级）',
+  'test:frame-budget': '主场景帧预算与稳态多轮基准（需先 build:webgpu + Xvfb，实验轨道按需本地跑）',
+  'test:device-lost': 'WebGPU 设备丢失恢复真机（主动 destroy → 重建 → 再出画面，需 Xvfb）',
+  'test:compute:webgpu': 'WebGPU compute 真机逐字节等价（需 WebGPU 适配器，实验轨道按需本地跑）',
+  'test:compute:ab': 'compute 同场 A/B 真机（原版 / 优化前 / 当前 / 免读回四路，实验轨道按需本地跑）',
+  'test:compute:render:batch': '批量 4 区块 storage 直连渲染真机（需 Xvfb + WebGPU 适配器）',
+  'test:compute:render': 'compute storage 直连渲染同场 A/B 真机（需 Xvfb + WebGPU 适配器）',
+  'test:visual:webgpu': 'dist-webgpu 出画面像素回归（需先 build:webgpu + Xvfb）',
+  'test:visual:webgpu:atmos': 'dist-webgpu atmos=legacy 天穹对照视觉回归（需先 build:webgpu + Xvfb）',
+  'test:webgpu:experimental': '实验性语义真机（auto 恒 WebGL / 显式启用 / 总闸关闭回退）',
 };
 
 /** 非测试入口：fixture / 探针 / 基准 / 数据文件（不参与孤儿检查）。 */
@@ -522,6 +602,18 @@ export const TOOLS = [
 
   'test/experiment-post.mjs',
   'test/experiment-atmosphere.mjs',
+
+  // WebGPU 实验轨道真机脚本：由上面的 MANUAL 入口驱动，不参与孤儿检查
+  'test/webgpu-compute-ab.mjs',
+  'test/webgpu-upload-ab.mjs',
+  'test/webgpu-device-lost-check.mjs',
+  'test/webgpu-compute-check.mjs',
+  'test/webgpu-compute-render-check.mjs',
+  'test/webgpu-experimental-check.mjs',
+  'test/webgpu-visual-check.mjs',
+  'test/webgpu-frame-budget.mjs',
+  'test/webgpu-path-ab.mjs',
+  'test/webgpu-rollback.mjs',
 ];
 
 export const RESULTS_FILE = 'test/artifacts/verify-results.json';

@@ -132,6 +132,13 @@ npm run verify:list   # 打印当前清单（唯一权威顺序）
 
 完整测试矩阵、各测试组职责与断言数见 [docs/TESTING.md](docs/TESTING.md)。
 
+## WebGPU 实验轨道（可选）
+
+默认构建恒走 WebGL。只有 `WEBGPU=1` 的实验构建（`npm run build:webgpu`）才内联
+`three/webgpu` 与 TSL compute 内核；显式 `?renderer=webgpu` 且实验开关开启时才启用。
+阶段 3 的「compute storage 直连渲染」真机对照见 `npm run test:compute:render` 与
+[基准口径](docs/BENCHMARKS.md)；该轨道是单区块实验面板，不接主渲染链、不替换生成 Worker。
+
 ## 版本轨道
 
 - `vN`（如 `v1`、`v2`）是**正式里程碑**标签，只在里程碑发布时推进；

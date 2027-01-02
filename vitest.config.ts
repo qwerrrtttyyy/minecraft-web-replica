@@ -1,6 +1,21 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
+const root = path.dirname(fileURLToPath(import.meta.url));
+
 export default defineConfig({
+  // 决策纯函数测试按实验轨道语义覆盖（能力齐备 → 显式请求可选 WebGPU）
+  define: { __WEBGPU_BUILD__: 'true' },
+  // 与 vite.config.ts 的默认构建同构：Node 侧把 three/webgpu 指向 stub。
+  // three 0.170 的 webgpu 构建在模块顶层读 `self`，Node 下会直接抛 ReferenceError。
+  resolve: {
+    alias: [
+      { find: 'three/webgpu', replacement: path.resolve(root, 'src/gfx/webgpu/stub.ts') },
+      { find: 'tsl-compute', replacement: path.resolve(root, 'src/gfx/webgpu/tslComputeStub.ts') },
+      { find: 'tsl-materials', replacement: path.resolve(root, 'src/gfx/webgpu/tslMaterialsStub.ts') },
+    ],
+  },
   test: {
     // 只收 test/**/*.test.ts；其余 CJS 断言脚本由 scripts/test-suites.mjs 统一编排
     include: ['test/**/*.test.ts'],

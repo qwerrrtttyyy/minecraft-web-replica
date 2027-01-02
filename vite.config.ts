@@ -26,9 +26,36 @@ const htmlRevision = () => {
  *   首屏可并行加载、命中长缓存；Pages / 静态托管用这一份更划算。
  */
 const multiFile = process.env.WEB_MULTI === '1';
+/**
+ * WebGPU 实验构建轨道（基于现行 main 重做）。
+ * 默认构建把 'three/webgpu'、'tsl-compute'、'tsl-materials' 别名到极小的 stub：
+ * WebGPU 渲染器 / TSL 节点图都不进入单文件产物，默认行为逐位不变。
+ * WEBGPU=1 时不设别名，走 three 0.170 自带的 WebGPU 构建、真 compute 内核与节点材质。
+ */
+const webgpuBuild = process.env.WEBGPU === '1';
+const webgpuStub = fileURLToPath(new URL('./src/gfx/webgpu/stub.ts', import.meta.url));
+const tslComputeStub = fileURLToPath(new URL('./src/gfx/webgpu/tslComputeStub.ts', import.meta.url));
+const tslComputeReal = fileURLToPath(new URL('./src/gfx/webgpu/tslCompute.ts', import.meta.url));
+const tslMaterialsStub = fileURLToPath(new URL('./src/gfx/webgpu/tslMaterialsStub.ts', import.meta.url));
+const tslMaterialsReal = fileURLToPath(new URL('./src/gfx/webgpu/tslMaterials.ts', import.meta.url));
 
 export default defineConfig({
   base: './',
+  // 编译期轨道标志：默认构建（含 build:web）让决策层看不见 WebGPU 能力，恒走同步 WebGL
+  define: { __WEBGPU_BUILD__: JSON.stringify(webgpuBuild) },
+  // 'tsl-compute' / 'tsl-materials' 是虚拟 id：主链只依赖契约，具体解析由构建轨道决定。
+  resolve: {
+    alias: webgpuBuild
+      ? [
+          { find: 'tsl-compute', replacement: tslComputeReal },
+          { find: 'tsl-materials', replacement: tslMaterialsReal },
+        ]
+      : [
+          { find: 'three/webgpu', replacement: webgpuStub },
+          { find: 'tsl-compute', replacement: tslComputeStub },
+          { find: 'tsl-materials', replacement: tslMaterialsStub },
+        ],
+  },
   plugins: [
     ...(multiFile ? [] : [viteSingleFile()]),
     VitePWA({

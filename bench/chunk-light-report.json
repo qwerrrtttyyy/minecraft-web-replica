@@ -1,0 +1,147 @@
+{
+  "ok": true,
+  "generatedAt": "2027-01-01",
+  "scope": "区块 TSL 全链节点化 + GPU 天空光列同步桥（compute → ChunkManager 主渲染链）+ WebGPU 顶点格式兼容",
+  "visual": {
+    "before": {
+      "distinct": 6961,
+      "lum": 179.79,
+      "shotBytes": 678873
+    },
+    "after": {
+      "distinct": 11552,
+      "lum": 174.92,
+      "shotBytes": 703109
+    },
+    "compatNotices": 0,
+    "note": "distinct 提升来自区块烘焙光照首次在 WebGPU 轨道生效，非贴图变化",
+    "tiledAtlasAfter": {
+      "distinct": 2496,
+      "lum": 156.18,
+      "shotBytes": 424786,
+      "compatNotices": 0,
+      "note": "图集平铺修复后，采样不再跨 tile；色彩数/亮度下降是杂色消失，非画质倒退，不宣称逐像素等价"
+    },
+    "adjacencyAfter": {
+      "distinct": 3441,
+      "lum": 152.47,
+      "shotBytes": 458596,
+      "compatNotices": 0,
+      "note": "新节点图（select / Vector4 uniform / aAdj）在 WGSL 下编译通过并出画面；统计变化来自邻接族开始生效，不宣称逐像素等价"
+    },
+    "motionAfter": {
+      "distinct": 3669,
+      "lum": 152.5,
+      "shotBytes": 451344,
+      "compatNotices": 0,
+      "note": "positionNode 在 WGSL 下编译通过并出画面；统计变化来自风摆 / 浪形开始生效，不宣称逐像素等价"
+    },
+    "foliageAfter": {
+      "distinct": 2269,
+      "lum": 156.52,
+      "shotBytes": 421463,
+      "compatNotices": 0,
+      "note": "最终修复后重建产物的 refined 档真机数据；容器 SwiftShader 下各轮色彩数在 2.2k~3.9k 抖动，统计变化来自片元细节生效，不宣称逐像素等价"
+    }
+  },
+  "gpuAttributeFix": {
+    "cause": "WebGPUAttributeUtils 的 itemSize=1 格式表不支持 Uint8Array",
+    "affected": ["aLight(packed8)", "aAdj"],
+    "fix": "节点轨道提升为 Float32Array（数值逐位不变），默认 WebGL 轨道保持紧凑 8 位"
+  },
+  "storageOverlay": {
+    "flag": "?gwlight=storage",
+    "default": false,
+    "containerStatus": "SwiftShader 下偶发 device lost / 回退 WebGL2，不稳定，仅作链接性诊断",
+    "note": "不冒充 CPU initColumnLight 真源"
+  },
+  "limits": [
+    "节点轨道 aLight 解包固定 packed8，运行期 float2 切换仅 GLSL 轨道支持",
+    "片元细节只做公式逐式对照 + WGSL 编译 + 出画面，未做两后端逐像素视觉等价对照",
+    "compute 只产出 initColumnLight 第 1 步天空光列；BFS 扩散 / 方块光 / aLight 打包仍 CPU，storage 只覆盖 vLight.x，不替换 aLight 真源",
+    "活跃实例是单区块档：同步玩家中心区块的列，所有区块共用该列；真机 refined 档亮度 152→108 即该覆盖生效的副作用，不宣称视觉等价",
+    "多区块每块独立 storage / 替换生成 Worker 属 L3",
+    "不宣称帧率收益",
+    "派发去重只认结构性上传量收益，不宣称计时收益；跨轮稳定性报告 ok=false，不冒充 L2 达标"
+  ],
+  "contractChecks": 32,
+  "tiledAtlas": {
+    "glsl": "vTileOrigin + fract(vMapUv) * uTileSize",
+    "tsl": "attribute('aTileOrigin', 'vec2') + fract(uv()) * uniform(Vector2)",
+    "sizeSource": "ChunkManager 传 atlas.tileUvSize，与 GLSL installTiledAtlas 同源",
+    "before": "texture(map, uv()) 让合并大 quad 采样到相邻 tile（贴图错乱）",
+    "srgb": "texture() 节点自带 colorSpaceToWorking，与 GLSL sRGB 内部格式解码同口径"
+  },
+  "adjacency": {
+    "attribute": "aAdj（高 4 位族选择子 + 低 4 位四边邻接位）",
+    "family0": "installBorderAdjacency 等价：fract(uv())*16 局部坐标，1px 边框 alpha 清零",
+    "family1": "installGrassOverlay 等价：uGrassOverlayUv 采样 + 边缘 2px smoothstep 淡出",
+    "order": "在 color_fragment 之后、光照之前消费 diffuseColor，与 GLSL 注入顺序一致",
+    "source": "ChunkManager 按通道分发；overlay UV 由 atlas.uv(GRASS_OVERLAY_TILE) 同源计算"
+  },
+  "motion": {
+    "file": "src/gfx/webgpu/tslChunkMotion.ts",
+    "positionNode": "positionGeometry + delta，与 GLSL begin_vertex 注入 transformed 同坐标系 / 时机",
+    "worldPos": "modelWorldMatrix.mul(vec4(positionGeometry, 1.0)).xyz",
+    "sway": "injectSway 等价：相位 / 每株哈希 / 阵风 / 弯曲 / 抖动 / 无风呼吸，aSway>0 门控",
+    "wave": "injectWaterWave 等价：5 频构图期展开 + 潮汐，clamp(-0.12,0.5)，只改 y",
+    "frameSync": "number 型 uniform 用 onFrameUpdate 回读主链；windDir 用 Vector2 引用",
+    "dispatch": "ChunkManager 按通道分发 motion: 'sway' ×2 / 'wave' ×1",
+    "contract": "check:chunk-motion 18 项"
+  },
+  "foliage": {
+    "file": "src/gfx/webgpu/tslChunkFoliage.ts",
+    "foliageGlsl": "foliageHash / foliageNoise / foliageTint 逐式，锚点与 FOLIAGE_ANCHORS 同源",
+    "injectLightFragment": "花抖动 / folMask / 群系染色 / 季相 / 雪顶（dFdx/dFdy 面法线）",
+    "sunShadow": "6 步几何步进构图期展开，occ 单调 max 故可省 break；只压暗 skyPart + 褪太阳染色",
+    "order": "邻接族 → 花抖动 → folMask → 光照 → 染色 → 雪顶，与 GLSL 串联注入顺序一致",
+    "contract": "check:chunk-foliage 20 项",
+    "nodeContext": "sunShadowAt 内 toVar 需 Fn 构图期栈，由 createChunkDetailNodes 用 Fn 包裹"
+  },
+  "skyBridge": {
+    "file": "src/gfx/webgpu/tslSkyBridge.ts",
+    "coords": "idx = y*256 + lz*16 + lx，与 cpuSkyColumns / initColumnLight 第 1 步逐点一致",
+    "input": "chunk.blockColumn() + buildLightTables(world.registry.all()).opacity（与 CPU 同源）",
+    "timing": "ChunkManager.update 每 0.5s 节流派发中心区块，只 dispatch 不读回",
+    "default": "实验轨道默认开启；?gwlight=cpu 全 CPU 对照；dispatch 失败门控置 0 回退 CPU aLight",
+    "active": "WebGPU 后端创建时由工厂实例化并登记活跃 compute，设备丢失重建自动更新",
+    "contract": "check:sky-bridge 19 项（含 256×层数索引逐点数值对照）",
+    "real": "bench/sky-bridge-report.json：dispatches=4 / failures=0 / fallback=false / center=[0,0]"
+  },
+  "frameBudget": {
+    "script": "test/webgpu-frame-budget.mjs",
+    "report": "bench/frame-budget-report.json",
+    "shape": "3 轮 × 90 帧 rAF 间隔（min/p50/p95/max/mean）+ 引擎快照 + storage 显存口径",
+    "real": "p50=358.3ms p95=540.5ms fps≈2.8 漂移=37.59ms drawCalls=566 triangles=374180 meshes=89 bridge.dispatch=25 fallback=false",
+    "note": "容器 SwiftShader 软件适配器，远未达 16.67ms 帧预算；只建立基准，不宣称帧率达标或相对原版更快（claimsFpsGain=false）"
+  },
+  "dedup": {
+    "fingerprint": "FNV-1a 32 位扫 65536 个 uint16 + 中心坐标 + 遮光表版本",
+    "gate": "指纹相同 + 同一活跃 compute 实例 + 门控为 1 + 非回退态",
+    "structural": "跳过时少传 512KiB、少一次 compute dispatch，不依赖计时环境",
+    "contract": "check:sky-bridge 23 项（含指纹数值化对照）",
+    "diagnostic": "__mcSkyBridge.diagnostics().skipped",
+    "real": "新产物 refined 档：dispatches=2 / skipped=3 / failures=0 / fallback=false，对比去重前同场景 dispatches=4；5 次同步机会跳过 3 次、少传约 1.5MiB，画面正常、兼容提示 0"
+  },
+  "stability": {
+    "script": "test:upload:stability（同页 3 轮同场 A/B）",
+    "report": "bench/upload-stability-report.json",
+    "real": "3 轮三档逐字节等价；savedMin -0.1~0.7ms 漂移；0/3 档跨轮稳定达标；ok=false",
+    "note": "框架与证据齐备，容器 SwiftShader 抖动下不成立，需真实 GPU 复测"
+  },
+  "pathAB": {
+    "script": "test:path-ab（生产路径形状同场端到端对照，交错 6 轮）",
+    "report": "bench/path-ab-report.json",
+    "shape": "A = cpuSkyColumns + DataTexture 上传；B = dispatch + storage 直连；两路共用同一 RT / readPixels / renderAsync",
+    "repeats": 3,
+    "real": "三轮均 3/3 档更快、三档逐像素等价、非零全对应；8 档省 2.1~3.8ms",
+    "contract": "check:path-ab 11 项口径契约",
+    "note": "容器渲染读回 / 宿主抖动主导，需真实 GPU 复测；不宣称帧率收益或主场景视觉等价",
+    "stability": {
+      "script": "test:path-ab:stability（同页 3 轮交错配对）",
+      "report": "bench/path-ab-stability-report.json",
+      "real": "ok=false；3 轮仅 1/3 档全轮更快；单轮复测曾出现 1/3 档更快",
+      "note": "单轮数字不算达成，门禁基于跨轮判定；容器下不认定稳定更快"
+    }
+  }
+}

@@ -13,6 +13,8 @@ import {
   sectionKey,
 } from '../core/types';
 import type { TextureAtlas } from '../gfx/atlas';
+import { SKY_BRIDGE_SYNC_INTERVAL, type SkyColumnBridgeHandle } from '../gfx/computeBackend';
+import { getMaterialFactories } from '../gfx/materialBackend';
 import type { EventService } from '../services/events';
 import { GRASS_OVERLAY_TILE } from './adjacency';
 import { installBorderAdjacency } from './borderAdjacency';
@@ -177,14 +179,23 @@ const SECTION_BOUND_RADIUS = Math.hypot(CHUNK_SIZE / 2, SECTION_HEIGHT / 2, CHUN
 
 const buildGeo = (p: PackedGeo, packedLighting: boolean): THREE.BufferGeometry => {
   const g = new THREE.BufferGeometry();
+  // WebGPU 后端的 itemSize=1 顶点格式只认 Int32 / Uint32 / Float32（见 WebGPUAttributeUtils），
+  // 不认 packVertexLights 的 Uint8Array / aAdj 的 Uint8Array。节点轨道把这两项提升为
+  // Float32Array（数值逐位不变，解包公式 floor(lp/16) / mod(lp,16) 仍成立）；
+  // 默认 WebGL 轨道注册处为 null，保持原来的紧凑 8 位格式，逐位不变。
+  const gpuAttrs = !!getMaterialFactories()?.createChunkLightMaterial;
   g.setAttribute('position', new THREE.BufferAttribute(p.positions, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(p.uvs, 2));
   // 每顶点明暗（面定向 × AO）：RGB 三通道同值，单分量即可
   g.setAttribute('aShade', new THREE.BufferAttribute(p.shade, 1));
   // 每顶点天空光 / 方块光，shader 与昼夜系数、太阳色一起决定最终亮度
+  const lightAttr = packedLighting ? packVertexLights(p.lights) : p.lights;
   g.setAttribute(
     'aLight',
-    packedLighting ? new THREE.BufferAttribute(packVertexLights(p.lights), 1) : new THREE.BufferAttribute(p.lights, 2),
+    new THREE.BufferAttribute(
+      gpuAttrs && packedLighting ? Float32Array.from(lightAttr) : lightAttr,
+      packedLighting ? 1 : 2,
+    ),
   );
   // 每个顶点的图集 tile 起点，shader 用 fract(局部UV) × uTileSize 平铺
   g.setAttribute('aTileOrigin', new THREE.BufferAttribute(p.tile, 2));
@@ -197,7 +208,7 @@ const buildGeo = (p: PackedGeo, packedLighting: boolean): THREE.BufferGeometry =
   // 每顶点 1 字节邻接掩码：长度必须与顶点数一致（packMesh 已逐顶点展开），
   // 老几何 / 缺通道时跳过声明，shader 侧按默认属性值 0 处理。
   if (p.adj.length === p.positions.length / 3) {
-    g.setAttribute('aAdj', new THREE.BufferAttribute(p.adj, 1));
+    g.setAttribute('aAdj', new THREE.BufferAttribute(gpuAttrs ? Float32Array.from(p.adj) : p.adj, 1));
   }
   g.setIndex(new THREE.BufferAttribute(p.indices, 1));
   // 解析包围球（局部坐标）：替代逐顶点 computeBoundingSphere，移动场景每次重网格都省一次 O(顶点数) 扫描
@@ -659,6 +670,12 @@ export class ChunkManager implements System {
   /** 当前驻留几何的 quad / 顶点数：替换与卸载时加减，供诊断使用 */
   private residentQuads = 0;
   private residentVertices = 0;
+  /**
+   * 生产化 L1 · GPU 天空光列同步桥（仅实验轨道；默认 WebGL 恒 null）。
+   * 由注册处工厂给出纯形状句柄，本文件不 import 任何 three/webgpu 代码。
+   */
+  private skyBridge: SkyColumnBridgeHandle | null = null;
+  private skySyncAcc = 0;
   /** 实验性玩法「透明排序」：false 时不做距离排序，透明网格用固定 renderOrder=2 */
   transparentSortEnabled = true;
   private sortWasEnabled = true;
@@ -719,9 +736,96 @@ export class ChunkManager implements System {
         side: THREE.DoubleSide,
       }),
     };
+    // ---- 生产化 L1：实验轨道把四个通道整体切到 TSL 节点材质 ----
+    // GLSL onBeforeCompile 注入在 WebGPURenderer 下被忽略（区块只剩贴图、没有烘焙光照）；
+    // 注册处提供 TSL 核心光照链后，实验轨道改走节点材质并跳过整段 GLSL 注入链。
+    // 默认轨道注册处为 null，下面原逻辑逐位不变。
+    const factories = getMaterialFactories();
+    const nodeTrack = !!factories?.createChunkLightMaterial && this.packedLightingOption;
+    if (factories?.createChunkLightMaterial) {
+      const gwlight = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('gwlight') : null;
+      const storageOverlay = gwlight === 'storage'; // 兼容旧诊断档
+      // 生产化 L1 最后一项：compute 结果默认接入主渲染链（坐标 / 派发时机 / 默认开启
+      // + 失败回退 CPU aLight）；?gwlight=cpu 走全 CPU 对照。
+      // 活跃实例由 WebGPU 后端创建时登记，设备丢失重建后本桥每次 sync 重读注册处。
+      this.skyBridge = factories.createSkyColumnBridge?.({ enabled: gwlight !== 'cpu' }) ?? null;
+      // 与 GLSL 注入的每帧 uniform 集合同一份对象：节点 uniform 靠 onFrameUpdate 回读，
+      // 主链 refresh / update 照旧写这一处，不需要为节点轨道另开同步路径
+      const motionUniforms = {
+        waterTime: this.waterTime,
+        windDir: this.windDir,
+        windStrength: this.windStrength,
+        windGust: this.windGust,
+        tide: this.waterUniforms.uTide,
+        waveAmp: this.waterUniforms.uWaveAmp,
+      };
+      const baseOpts = {
+        map: atlas.texture,
+        daylight: this.lightUniform,
+        sunTint: this.sunTint,
+        storageOverlay,
+        storageNode: this.skyBridge?.storageNode() ?? null,
+        storageEnabled: this.skyBridge?.enabledNode() ?? null,
+        // 与 GLSL 通道 installTiledAtlas(this.atlas.tileUvSize) 同源，图集扩容自动跟随
+        tileUvSize: this.atlas.tileUvSize,
+        motionUniforms,
+        // 与 injectLight 的 uSeasonMix / shadows 同源：季相 / 雪顶 / 太阳阴影节点化
+        seasonMix: this.seasonMix,
+        sunShadowUniforms: this.sunShadowUniforms,
+      };
+      // 草侧 overlay 与 GLSL 通道同条件、同源 UV（图集换档自动跟随）
+      const grassUv = this.atlas.hasTile?.(GRASS_OVERLAY_TILE) ? this.atlas.uv(GRASS_OVERLAY_TILE) : null;
+      const grassOverlayUv: readonly [number, number, number, number] | undefined = grassUv
+        ? [grassUv[0], grassUv[1], grassUv[2] - grassUv[0], grassUv[3] - grassUv[1]]
+        : undefined;
+      this.materials.opaque = factories.createChunkLightMaterial({
+        ...baseOpts,
+        alphaTest: 0.5,
+        grassOverlayUv,
+        motion: 'sway',
+      }) as THREE.MeshBasicMaterial;
+      this.materials.emissive = factories.createChunkLightMaterial({
+        ...baseOpts,
+        alphaTest: 0.5,
+      }) as THREE.MeshBasicMaterial;
+      this.materials.transparent = factories.createChunkLightMaterial({
+        ...baseOpts,
+        transparent: true,
+        opacity: 0.8,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        borderAdjacency: true,
+        motion: 'sway',
+      }) as THREE.MeshBasicMaterial;
+      this.materials.water = factories.createChunkLightMaterial({
+        ...baseOpts,
+        transparent: true,
+        opacity: 0.78,
+        depthTest: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        motion: 'wave',
+      }) as THREE.MeshBasicMaterial;
+    }
     // 不透明 / 半透明通道：烘焙光照 + 昼夜天空光
-    for (const mat of [this.materials.opaque, this.materials.transparent]) {
-      mat.onBeforeCompile = (shader) =>
+    if (!nodeTrack) {
+      for (const mat of [this.materials.opaque, this.materials.transparent]) {
+        mat.onBeforeCompile = (shader) =>
+          injectLight(
+            shader,
+            this.lightUniform,
+            this.sunTint,
+            this.packedLightingOption,
+            this.sunShadowUniforms,
+            this.seasonMix,
+          );
+        mat.customProgramCacheKey = () =>
+          `light-${this.packedLightingOption ? 'packed8' : 'float2'}${this.sunShadowUniforms ? '-sunshadow' : ''}`;
+      }
+      // 水面：先注入光照；多频浪 / 潮汐由 injectWaterWave 顶点注入（见下方串联）
+      this.materials.water.customProgramCacheKey = () =>
+        `light-${this.packedLightingOption ? 'packed8' : 'float2'}-wave${this.sunShadowUniforms ? '-sunshadow' : ''}`;
+      this.materials.water.onBeforeCompile = (shader) => {
         injectLight(
           shader,
           this.lightUniform,
@@ -730,59 +834,45 @@ export class ChunkManager implements System {
           this.sunShadowUniforms,
           this.seasonMix,
         );
-      mat.customProgramCacheKey = () =>
-        `light-${this.packedLightingOption ? 'packed8' : 'float2'}${this.sunShadowUniforms ? '-sunshadow' : ''}`;
-    }
-    // 水面：先注入光照；多频浪 / 潮汐由 injectWaterWave 顶点注入（见下方串联）
-    this.materials.water.customProgramCacheKey = () =>
-      `light-${this.packedLightingOption ? 'packed8' : 'float2'}-wave${this.sunShadowUniforms ? '-sunshadow' : ''}`;
-    this.materials.water.onBeforeCompile = (shader) => {
-      injectLight(
-        shader,
-        this.lightUniform,
-        this.sunTint,
-        this.packedLightingOption,
-        this.sunShadowUniforms,
-        this.seasonMix,
-      );
-    };
-    // 对照路径的旧 emissive 通道：只乘面明暗，不参与光照
-    if (!this.mergeEmissiveOption) {
-      this.materials.emissive.onBeforeCompile = (shader) => injectLegacyEmissive(shader);
-    }
-    // 植物风摆：不透明 / 半透明通道（v1.5.1 起自发光已并入不透明，无需单独注入）；
-    // 水面另有波动，不叠加
-    for (const ch of ['opaque', 'transparent'] as const) {
-      const prev = this.materials[ch].onBeforeCompile;
-      this.materials[ch].onBeforeCompile = (shader, renderer) => {
-        prev?.call(this.materials[ch], shader, renderer);
-        injectSway(shader, this.waterTime, this.windDir, this.windStrength, this.windGust);
       };
-    }
-    // 各通道统一安装图集平铺（会串联 water 已有的 onBeforeCompile）
-    // tile UV 尺寸取自本张图集实例：GRID 换档后 shader 必须跟着换，不能写死常量
-    for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch], this.atlas.tileUvSize);
-    // 草侧 overlay（P4-F）：只装不透明通道。tile UV 走 uniform，顶点布局不扩；
-    // 缺 tile 时 shader 的族 1 分支永不触发（mesher 也不写该族）。
-    if (this.atlas.hasTile?.(GRASS_OVERLAY_TILE)) {
-      const [u0, v0, u1, v1] = this.atlas.uv(GRASS_OVERLAY_TILE);
-      installGrassOverlay(this.materials.opaque, [u0, v0, u1 - u0, v1 - v0]);
-    }
-    // 玻璃边框条：只装在透明通道。aAdj 在所有几何里都有（非玻璃为 0），
-    // 草侧 overlay 接入时在对应通道另装族语义，不复用这里的像素规则。
-    installBorderAdjacency(this.materials.transparent);
-    // 水面波浪顶点注入：在图集注入之后再串一层
-    {
-      const prev = this.materials.water.onBeforeCompile;
-      this.materials.water.onBeforeCompile = (shader, renderer) => {
-        prev?.call(this.materials.water, shader, renderer);
-        injectWaterWave(shader, {
-          time: this.waterTime,
-          tide: this.waterUniforms.uTide,
-          waveAmp: this.waterUniforms.uWaveAmp,
-          windDir: this.windDir,
-        });
-      };
+      // 对照路径的旧 emissive 通道：只乘面明暗，不参与光照
+      if (!this.mergeEmissiveOption) {
+        this.materials.emissive.onBeforeCompile = (shader) => injectLegacyEmissive(shader);
+      }
+      // 植物风摆：不透明 / 半透明通道（v1.5.1 起自发光已并入不透明，无需单独注入）；
+      // 水面另有波动，不叠加
+      for (const ch of ['opaque', 'transparent'] as const) {
+        const prev = this.materials[ch].onBeforeCompile;
+        this.materials[ch].onBeforeCompile = (shader, renderer) => {
+          prev?.call(this.materials[ch], shader, renderer);
+          injectSway(shader, this.waterTime, this.windDir, this.windStrength, this.windGust);
+        };
+      }
+      // 各通道统一安装图集平铺（会串联 water 已有的 onBeforeCompile）
+      // tile UV 尺寸取自本张图集实例：GRID 换档后 shader 必须跟着换，不能写死常量
+      for (const ch of MESH_CHANNELS) installTiledAtlas(this.materials[ch], this.atlas.tileUvSize);
+      // 草侧 overlay（P4-F）：只装不透明通道。tile UV 走 uniform，顶点布局不扩；
+      // 缺 tile 时 shader 的族 1 分支永不触发（mesher 也不写该族）。
+      if (this.atlas.hasTile?.(GRASS_OVERLAY_TILE)) {
+        const [u0, v0, u1, v1] = this.atlas.uv(GRASS_OVERLAY_TILE);
+        installGrassOverlay(this.materials.opaque, [u0, v0, u1 - u0, v1 - v0]);
+      }
+      // 玻璃边框条：只装在透明通道。aAdj 在所有几何里都有（非玻璃为 0），
+      // 草侧 overlay 接入时在对应通道另装族语义，不复用这里的像素规则。
+      installBorderAdjacency(this.materials.transparent);
+      // 水面波浪顶点注入：在图集注入之后再串一层
+      {
+        const prev = this.materials.water.onBeforeCompile;
+        this.materials.water.onBeforeCompile = (shader, renderer) => {
+          prev?.call(this.materials.water, shader, renderer);
+          injectWaterWave(shader, {
+            time: this.waterTime,
+            tide: this.waterUniforms.uTide,
+            waveAmp: this.waterUniforms.uWaveAmp,
+            windDir: this.windDir,
+          });
+        };
+      }
     }
 
     if (options.forceMainThread) {
@@ -1000,6 +1090,8 @@ export class ChunkManager implements System {
   }
 
   setPackedLighting(v: boolean): void {
+    // 节点轨道的 aLight 解包固定 packed8（默认档）；float2 切换只在 GLSL 轨道支持
+    if (getMaterialFactories()?.createChunkLightMaterial) return;
     if (this.packedLightingOption === v) return;
     this.packedLightingOption = v;
     for (const entry of this.meshes.values()) {
@@ -1822,6 +1914,14 @@ export class ChunkManager implements System {
     this.drainResults();
     if (this.loading) return;
     this.flushApply();
+    // GPU 天空光列：与 CPU initColumnLight 同源的中心区块列数据，节流派发（免读回）；
+    // dispatch 失败时桥把门控置 0，节点材质自动退回 CPU aLight 的天空光分量。
+    // 默认 WebGL 轨道 skyBridge 恒 null，本段为无副作用的加法。
+    this.skySyncAcc += dt;
+    if (this.skySyncAcc >= SKY_BRIDGE_SYNC_INTERVAL) {
+      this.skySyncAcc = 0;
+      this.skyBridge?.sync(this.world, this.centerX, this.centerZ);
+    }
     // 透明排序开关：关闭瞬间把透明/水网格复位到默认 renderOrder（对照未排序效果），
     // 只复位一次；重新开启后由 sortTransparent() 恢复按距离排序。
     if (!this.transparentSortEnabled && this.sortWasEnabled) {
@@ -2101,6 +2201,7 @@ export class ChunkManager implements System {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.skyBridge?.disable();
     for (const rec of this.inFlight.values()) rec.resolve();
     this.inFlight.clear();
     this.deferredDirty.clear();

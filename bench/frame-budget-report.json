@@ -1,0 +1,69 @@
+{
+  "ok": true,
+  "note": "主场景稳态多轮基准建立；rAF 间隔是主循环帧节奏，不是 GPU 耗时分解。容器 SwiftShader 抖动显著，不宣称帧率达标或相对原版更快。",
+  "generatedAt": "2027-01-02T04:06:29.832Z",
+  "backend": "webgpu",
+  "rounds": [
+    {
+      "frames": 90,
+      "minMs": 316.7,
+      "p50Ms": 383.3,
+      "p95Ms": 500,
+      "maxMs": 549.9,
+      "meanMs": 389.61,
+      "fps": 2.6
+    },
+    {
+      "frames": 90,
+      "minMs": 99.9,
+      "p50Ms": 366.6,
+      "p95Ms": 442.43,
+      "maxMs": 500,
+      "meanMs": 350.17,
+      "fps": 2.9
+    },
+    {
+      "frames": 90,
+      "minMs": 300.1,
+      "p50Ms": 333.4,
+      "p95Ms": 433.3,
+      "maxMs": 483.4,
+      "meanMs": 351.28,
+      "fps": 2.8
+    }
+  ],
+  "aggregate": {
+    "p50Ms": 361.1,
+    "p95Ms": 458.58,
+    "meanMs": 363.69,
+    "fps": 2.8,
+    "driftMs": 39.44
+  },
+  "snapshot": {
+    "backend": "webgpu",
+    "engineFps": 3,
+    "drawCalls": 566,
+    "triangles": 373316,
+    "meshCount": 89,
+    "worldChunks": 89,
+    "bridge": {
+      "present": true,
+      "dispatches": 5,
+      "skipped": 20,
+      "failures": 0,
+      "fallback": false,
+      "lastChunk": "0,0",
+      "center": [0, 0]
+    }
+  },
+  "budget": {
+    "frameBudgetMs": 16.67,
+    "framesPerRound": 90,
+    "roundCount": 3,
+    "dispatchIntervalSec": 0.5,
+    "storageBytes": 786432,
+    "verifiedBatchUpperBound": 8
+  },
+  "claimsFpsGain": false,
+  "claimsBudgetMet": false
+}

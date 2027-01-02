@@ -1,0 +1,217 @@
+{
+  "ok": false,
+  "equivalent": true,
+  "meaningfulCount": 0,
+  "savedFloorMs": 0.3,
+  "scales": [
+    {
+      "chunks": 1,
+      "size": 65536,
+      "mismatches": {
+        "full": 0,
+        "cached": 0,
+        "kernelZero": 0
+      },
+      "uploadKiB": {
+        "full": 768,
+        "cached": 512,
+        "kernelZero": 256
+      },
+      "dispatch": {
+        "full": {
+          "min": 0,
+          "median": 0,
+          "mean": 0.15
+        },
+        "cached": {
+          "min": 0,
+          "median": 0.09999999997671694,
+          "mean": 0.05
+        },
+        "kernelZero": {
+          "min": 0,
+          "median": 0,
+          "mean": 0.01999999999534339
+        },
+        "savedMs": -0.09999999997671694,
+        "savedMin": 0,
+        "ratio": 0
+      },
+      "run": {
+        "full": {
+          "min": 0.8000000000465661,
+          "median": 3.800000000046566,
+          "mean": 6.100000000020373
+        },
+        "cached": {
+          "min": 0.8999999999068677,
+          "median": 3.599999999976717,
+          "mean": 2.6749999999738066
+        },
+        "kernelZero": {
+          "min": 0.7999999999301508,
+          "median": 3.1000000000931323,
+          "mean": 2.7875000000203727
+        },
+        "savedMs": 0.2000000000698492,
+        "savedMin": -0.09999999986030161,
+        "ratio": 1.0555555555753173
+      }
+    },
+    {
+      "chunks": 4,
+      "size": 262144,
+      "mismatches": {
+        "full": 0,
+        "cached": 0,
+        "kernelZero": 0
+      },
+      "uploadKiB": {
+        "full": 2304,
+        "cached": 1280,
+        "kernelZero": 1024
+      },
+      "dispatch": {
+        "full": {
+          "min": 0.09999999997671694,
+          "median": 0.10000000009313226,
+          "mean": 0.14000000000232832
+        },
+        "cached": {
+          "min": 0,
+          "median": 0.09999999997671694,
+          "mean": 0.1
+        },
+        "kernelZero": {
+          "min": 0,
+          "median": 0.09999999997671694,
+          "mean": 0.2199999999953434
+        },
+        "savedMs": 1.1641532182693481e-10,
+        "savedMin": 0.09999999997671694,
+        "ratio": 1.0000000011641532
+      },
+      "run": {
+        "full": {
+          "min": 5,
+          "median": 9,
+          "mean": 19.55000000000291
+        },
+        "cached": {
+          "min": 4.700000000069849,
+          "median": 7.399999999906868,
+          "mean": 7.087499999994179
+        },
+        "kernelZero": {
+          "min": 4.699999999953434,
+          "median": 7.299999999930151,
+          "mean": 10.94999999999709
+        },
+        "savedMs": 1.6000000000931323,
+        "savedMin": 0.2999999999301508,
+        "ratio": 1.2162162162315229
+      }
+    },
+    {
+      "chunks": 8,
+      "size": 524288,
+      "mismatches": {
+        "full": 0,
+        "cached": 0,
+        "kernelZero": 0
+      },
+      "uploadKiB": {
+        "full": 4352,
+        "cached": 2304,
+        "kernelZero": 2048
+      },
+      "dispatch": {
+        "full": {
+          "min": 0,
+          "median": 0.19999999995343387,
+          "mean": 0.17999999998137356
+        },
+        "cached": {
+          "min": 0,
+          "median": 0.2000000000698492,
+          "mean": 0.21000000003259628
+        },
+        "kernelZero": {
+          "min": 0.09999999997671694,
+          "median": 0.10000000009313226,
+          "mean": 0.16999999998370185
+        },
+        "savedMs": -1.1641532182693481e-10,
+        "savedMin": 0,
+        "ratio": 0.9999999994179234
+      },
+      "run": {
+        "full": {
+          "min": 8.899999999906868,
+          "median": 13.5,
+          "mean": 24.387499999982538
+        },
+        "cached": {
+          "min": 9.400000000023283,
+          "median": 11.5,
+          "mean": 11.225000000020373
+        },
+        "kernelZero": {
+          "min": 7.5,
+          "median": 11.5,
+          "mean": 10.58749999999418
+        },
+        "savedMs": 2,
+        "savedMin": -0.5000000001164153,
+        "ratio": 1.173913043478261
+      }
+    }
+  ],
+  "backend": "WebGPUBackend",
+  "verdict": "不成立：仅 0/3 档端到端省 ≥0.3ms，抖动内不认定计时收益；结构性上传量下降仍成立",
+  "stability": {
+    "ok": false,
+    "roundCount": 3,
+    "perScale": [
+      {
+        "chunks": 1,
+        "passedRounds": 0,
+        "roundCount": 3
+      },
+      {
+        "chunks": 4,
+        "passedRounds": 0,
+        "roundCount": 3
+      },
+      {
+        "chunks": 8,
+        "passedRounds": 1,
+        "roundCount": 3
+      }
+    ],
+    "rounds": [
+      {
+        "round": 0,
+        "equivalent": true,
+        "meaningfulCount": 1,
+        "scaleCount": 3,
+        "savedMin": [0.09999999997671694, -0.10000000009313226, 0.5000000001164153]
+      },
+      {
+        "round": 1,
+        "equivalent": true,
+        "meaningfulCount": 0,
+        "scaleCount": 3,
+        "savedMin": [0.19999999995343387, -0.09999999997671694, -0.19999999995343387]
+      },
+      {
+        "round": 2,
+        "equivalent": true,
+        "meaningfulCount": 0,
+        "scaleCount": 3,
+        "savedMin": [-0.09999999986030161, 0.2999999999301508, -0.5000000001164153]
+      }
+    ],
+    "verdict": "不成立：容器 SwiftShader 抖动淹没 0.1ms 级收益；3 轮仅 0/3 档跨轮稳定达标，需真实 GPU 环境复测"
+  }
+}

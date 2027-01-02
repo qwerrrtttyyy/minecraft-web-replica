@@ -17,6 +17,7 @@ import {
   sunTintHex,
   weatherMist,
 } from './atmosphere';
+import { getMaterialFactories } from './materialBackend';
 
 /** 水下环境色：天穹整体压向这一色相，与 HUD 的水下叠层共同构成水下氛围 */
 const UNDERWATER_SKY = 0x0e2f5e;
@@ -24,6 +25,19 @@ const UNDERWATER_SKY = 0x0e2f5e;
 const UNDERWATER_FOG = 0x124079;
 /** 深水雾色：仅随深度渐变使用，越深越暗越蓝；近观察者处仍保持可读（历史调过的水下可读性） */
 const UNDERWATER_FOG_DEEP = 0x071f45;
+
+/** 天穹 dome 的 uniform 形状：GLSL 与 TSL 两条轨道共用同一份对象 */
+interface SkyDomeUniforms {
+  [uniform: string]: THREE.IUniform<unknown>;
+  uTop: { value: THREE.Color };
+  uHorizon: { value: THREE.Color };
+  uSunDir: { value: THREE.Vector3 };
+  uSunColor: { value: THREE.Color };
+  uDaylight: { value: number };
+  uWater: { value: THREE.Color };
+  uSub: { value: number };
+  uRainbow: { value: number };
+}
 
 /**
  * 天空系统：渐变天穹 + 方形太阳/月亮 + 星空 + 体素云层 + 昼夜循环。
@@ -109,7 +123,9 @@ export class Sky implements System {
   }
 
   private dome: THREE.Mesh;
-  private domeMat: THREE.ShaderMaterial;
+  private domeMat: THREE.Material;
+  /** GLSL 与 TSL 两条轨道共用同一份 uniform 对象，update() 只写这一处 */
+  private readonly domeUniforms: SkyDomeUniforms;
   private sun: THREE.Mesh;
   private moon: THREE.Mesh;
   private stars: THREE.Points;
@@ -171,28 +187,34 @@ export class Sky implements System {
     isMobile: boolean,
   ) {
     // 天穹
-    this.domeMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        uTop: { value: new THREE.Color() },
-        uHorizon: { value: new THREE.Color() },
-        uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-        uSunColor: { value: new THREE.Color(0xfff2c0) },
-        uDaylight: { value: 1 },
-        uWater: { value: new THREE.Color(UNDERWATER_SKY) },
-        uSub: { value: 0 },
-        uRainbow: { value: 0 },
-      },
-      vertexShader: `
+    const domeUniforms: SkyDomeUniforms = {
+      uTop: { value: new THREE.Color() },
+      uHorizon: { value: new THREE.Color() },
+      uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+      uSunColor: { value: new THREE.Color(0xfff2c0) },
+      uDaylight: { value: 1 },
+      uWater: { value: new THREE.Color(UNDERWATER_SKY) },
+      uSub: { value: 0 },
+      uRainbow: { value: 0 },
+    };
+    this.domeUniforms = domeUniforms;
+    // 实验轨道（WEBGPU=1）：注册处提供 TSL 节点材质；默认轨道恒为原 GLSL ShaderMaterial
+    const domeNode = getMaterialFactories()?.createDomeMaterial(domeUniforms) as THREE.Material | undefined;
+    this.domeMat =
+      domeNode ??
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        uniforms: domeUniforms,
+        vertexShader: `
         varying vec3 vDir;
         void main() {
           vDir = normalize(position);
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
         }`,
-      fragmentShader: `
+        fragmentShader: `
         varying vec3 vDir;
         uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uSunDir;
         uniform vec3 uSunColor; uniform float uDaylight;
@@ -244,7 +266,7 @@ export class Sky implements System {
           float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
           gl_FragColor = vec4(encodeSRGB(col) + (n - 0.5) / 255.0, 1.0);
         }`,
-    });
+      });
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(460, 32, 16), this.domeMat);
     this.dome.renderOrder = -10;
     this.group.add(this.dome);
@@ -469,7 +491,7 @@ export class Sky implements System {
       weatherKind: this.weather?.kind ?? 'clear',
       weatherDarkness: this.weather ? weatherFactor(this.weather.kind, this.weather.flash) : 1,
       weatherFlash: this.weather?.flash ?? 0,
-      rainbow: this.domeMat.uniforms.uRainbow.value as number,
+      rainbow: this.domeUniforms.uRainbow.value as number,
     };
   }
 
@@ -508,7 +530,7 @@ export class Sky implements System {
       this.tmpSun.set(0xfff2c0).lerp(this.cSunset, dusk);
     }
 
-    const u = this.domeMat.uniforms;
+    const u = this.domeUniforms;
     (u.uTop.value as THREE.Color).copy(this.tmpTop);
     (u.uHorizon.value as THREE.Color).copy(this.tmpHorizon);
     (u.uSunDir.value as THREE.Vector3).copy(sunDir);
