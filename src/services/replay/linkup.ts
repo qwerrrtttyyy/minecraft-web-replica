@@ -40,6 +40,7 @@ import { acquireWorldSimulation } from './policy';
 import type { NetPosition } from './position';
 import type {
   AttackIntentBody,
+  ChatBody,
   DamageBody,
   EntityHurtBody,
   PickupGrantedBody,
@@ -73,8 +74,8 @@ export interface LinkStatus {
   /** 被丢弃的坏帧计数（两端协议版本不符时会持续增长） */
   readonly rejected: number;
   readonly roleName: string;
-  /** 在线成员（多访客；不含宿主） */
-  readonly members: readonly { id: string; name: string }[];
+  /** 在线成员（多访客；不含宿主）；v10 起可带 connected / muted 标记 */
+  readonly members: readonly { id: string; name: string; connected?: boolean; muted?: boolean }[];
   /** 已建立的 peer 通道（含默认 peer），用于面板区分信令槽位 */
   readonly peers: readonly string[];
   /** 人数上限（未开房为 0） */
@@ -83,6 +84,12 @@ export interface LinkStatus {
   readonly outbound: OutboundStats | null;
   /** 被判定为「慢」的 peer（只收关键帧） */
   readonly slowPeers: readonly string[];
+  /** v10：断线保留座位、等待重连的 peerId（宽限期内） */
+  readonly reconnecting: readonly string[];
+  /** v10：访客最近一次 RESUME_OK 是否沿用旧座位（未续传为 false） */
+  readonly resumed: boolean;
+  /** v10：访客本端是否被房主禁言 */
+  readonly selfMuted: boolean;
   readonly logs: readonly string[];
 }
 
@@ -176,6 +183,18 @@ export interface MultiplayerLinkOptions {
    * 默认 64（约 4 区块）；传 Infinity 可退回全房间广播。
    */
   readonly aoiRadius?: number;
+  /** v10：宿主自身昵称（聊天 / 成员展示）；默认 `宿主` */
+  readonly hostName?: string;
+  /** v10：断线保留座位的宽限期（毫秒）；默认 30s */
+  readonly resumeGraceMs?: number;
+  /** v10：对端失联判定超时（毫秒）；默认 15s；0 关闭 */
+  readonly peerTimeoutMs?: number;
+  /** v10：单个访客聊天防刷屏最小间隔（毫秒）；默认 150ms */
+  readonly chatMinIntervalMs?: number;
+  /** v10：注入时钟（毫秒）；单测可传假时钟验证宽限期与限流 */
+  readonly now?: () => number;
+  /** v10：本地聊天史保留条数；默认 50 */
+  readonly chatHistoryLimit?: number;
 }
 
 /**
@@ -286,6 +305,23 @@ export class MultiplayerLink {
   private entityBatchTimer = 0;
   /** 兴趣域半径（M2）：超出该水平距离的成员不收实体位移 / 对端位置 */
   private readonly aoiRadius: number;
+  /** v10：会话治理与聊天配置 */
+  private readonly hostName: string;
+  /** 当前房间的宿主昵称（hostRoom 可覆盖构造默认值） */
+  private roomHostName: string;
+  private readonly resumeGraceMs: number;
+  private readonly peerTimeoutMs: number;
+  private readonly chatMinIntervalMs: number;
+  private readonly clock: () => number;
+  private readonly chatHistoryLimit: number;
+  /** v10：访客稳定标识（跨重连复用；dispose 后清空） */
+  private guestClientId: string | null = null;
+  private guestName: string | undefined;
+  /** v10：本地聊天史（最近 N 条）与订阅者；按 mid 去重（乐观回显 + 宿主回声） */
+  private chatLog: ChatBody[] = [];
+  private readonly chatListeners = new Set<(msg: ChatBody) => void>();
+  private readonly seenChatMids = new Set<string>();
+  private readonly chatMidOrder: string[] = [];
   /** M2：实体位移定时器；由编排手动驱动，便于按收件人裁剪 */
   private entityMoveTimer = 0;
   /** 时延探测间隔（v7）：0 表示关闭定时器 */
@@ -338,6 +374,13 @@ export class MultiplayerLink {
     this.aoiRadius = opts.aoiRadius ?? DEFAULT_AOI_RADIUS;
     this.roomOptions = opts.room;
     this.outboundBudget = new OutboundBudget(opts.outbound ?? {});
+    this.hostName = opts.hostName ?? '宿主';
+    this.roomHostName = this.hostName;
+    this.resumeGraceMs = opts.resumeGraceMs ?? 30_000;
+    this.peerTimeoutMs = opts.peerTimeoutMs ?? 15_000;
+    this.chatMinIntervalMs = opts.chatMinIntervalMs ?? 150;
+    this.clock = opts.now ?? (() => performance.now());
+    this.chatHistoryLimit = opts.chatHistoryLimit ?? 50;
   }
 
   get role(): LinkRole {
@@ -360,6 +403,8 @@ export class MultiplayerLink {
     if (this.isActive) return;
     this.selfPeerId = 'host';
     this.world = world;
+    const hostName = opts?.name ?? this.roomOptions?.name ?? this.hostName;
+    this.roomHostName = hostName;
     const capacity = opts?.capacity ?? this.roomOptions?.capacity;
     this.capacity = capacity ?? DEFAULT_ROOM_CAPACITY;
     const factory = this.transportFactory;
@@ -419,6 +464,14 @@ export class MultiplayerLink {
       onPickupIntent: (from, body) => this.emitGuestPickup(from, body),
       onDeathNotice: (from) => this.emitGuestDeathNotice(from),
       onPong: (from, nonce) => this.acceptPong(from, nonce),
+      hostName,
+      resumeGraceMs: this.resumeGraceMs,
+      peerTimeoutMs: this.peerTimeoutMs,
+      chatMinIntervalMs: this.chatMinIntervalMs,
+      chatHistoryLimit: this.chatHistoryLimit,
+      now: this.clock,
+      onChat: (msg) => this.recordChat(msg),
+      onPeerMigrated: (oldId, newId) => this.migratePeerTables(oldId, newId),
     });
     host.onNotice = (line) => this.log(line);
     this.host = host;
@@ -442,18 +495,46 @@ export class MultiplayerLink {
     if (this.isActive) return 0;
     this.world = world;
     // 先建传输（注册信令回调），再投递对方消息，顺序不能反
-    const tag = newGuestTag();
+    const tag = this.guestClientId ?? newGuestTag();
+    this.guestClientId = tag;
+    this.guestName = opts?.name;
     this.selfPeerId = tag;
     const transport = this.createTransport('guest', true, tag);
     // 举手：告诉宿主「我是这个信标」，宿主据此为本端建一条独立 PC + offer。
     // 没有这一步就形成死锁——宿主不知道该给谁发 offer，而本端又在等 offer。
     // 空占位消息不携带 SDP / ICE，宿主只用它建链，不计入投递条数。
     this.guestSignaling.produce({ peer: tag });
-    const session = new GuestSession({
+    const session = this.createGuestSession(transport, world, opts?.name, tag);
+    this.guest = session;
+    this.priorHook = world.editHook;
+    this.publisher = (k, id, source) => session.publish(k, id, source);
+    world.editHook = this.publisher;
+    const count = this.submitCode(codeText);
+    session.start();
+    this.bindCustomSender();
+    // 访客不再本地推进火焰 / 作物 / 下落 / TNT：这些一律由宿主结算后同步过来
+    this.releaseSimulation = acquireWorldSimulation(false);
+    this.log('已加入：本机只接收世界的权威变化');
+    this.startPump();
+    this.syncPositionPump();
+    this.syncPlayerStatePump();
+    this.syncPingPump();
+    return count;
+  }
+
+  /** v10：构造访客会话（首次加入与重连续传共用同一套回调接线） */
+  private createGuestSession(
+    transport: NetTransport,
+    world: LinkWorld,
+    name: string | undefined,
+    tag: string,
+  ): GuestSession {
+    return new GuestSession({
       transport,
       world,
-      name: opts?.name,
+      name,
       peerId: tag,
+      clientId: tag,
       onRemotePosition: (peerId, pos) => {
         this.remotePositions.set(peerId, pos);
       },
@@ -475,21 +556,52 @@ export class MultiplayerLink {
         this.kickedReason = reason;
         this.onKickedCb?.(reason);
       },
+      onChat: (msg) => this.recordChat(msg),
+      onResumed: (body) => {
+        this.log(
+          body.resumed
+            ? `已恢复会话（沿用原座位，续传水位 #${body.hostSeq}）`
+            : `已重新接入房间（新座位，续传水位 #${body.hostSeq}）`,
+        );
+      },
     });
+  }
+
+  /**
+   * v10：访客断线重连。保留稳定 clientId / peerId 与本地已应用水位，重建传输与
+   * 会话后发送 RESUME（而不是 HELLO），由宿主按缺口续传。手工信令形态下需要重新
+   * 交换一轮信令：本方法会重新举手并产出新的待搬运信令（`code()` 可读）。
+   * @param codeText 可选：直接投递对方新一轮信令
+   * @returns 投递的信令条数
+   */
+  resumeRoom(world?: LinkWorld, codeText = ''): number {
+    if (!this.isActive || !this.guest || this.role !== 'guest') return 0;
+    const old = this.guest;
+    const have = old.resumePoint;
+    const tag = this.selfPeerId;
+    const targetWorld = world ?? this.world;
+    if (!targetWorld) return 0;
+    this.world = targetWorld;
+    try {
+      old.close();
+    } catch {
+      /* 旧传输可能已断开：关闭失败不影响重建 */
+    }
+    this.guestSignaling.clear();
+    this.produced.clear();
+    const transport = this.createTransport('guest', true, tag);
+    this.guestSignaling.produce({ peer: tag });
+    const session = this.createGuestSession(transport, targetWorld, this.guestName, tag);
     this.guest = session;
-    this.priorHook = world.editHook;
     this.publisher = (k, id, source) => session.publish(k, id, source);
-    world.editHook = this.publisher;
+    targetWorld.editHook = this.publisher;
     const count = this.submitCode(codeText);
-    session.start();
+    session.resume(have);
     this.bindCustomSender();
-    // 访客不再本地推进火焰 / 作物 / 下落 / TNT：这些一律由宿主结算后同步过来
-    this.releaseSimulation = acquireWorldSimulation(false);
-    this.log('已加入：本机只接收世界的权威变化');
-    this.startPump();
-    this.syncPositionPump();
-    this.syncPlayerStatePump();
-    this.syncPingPump();
+    // 重连后重新推送一次位置与状态（新宿主 / 新座位可能没有旧值）
+    this.lastSent = null;
+    this.lastSentState = null;
+    this.log(`已发起重连：从水位 #${have} 续传`);
     return count;
   }
 
@@ -579,6 +691,79 @@ export class MultiplayerLink {
     const body: PlayerStateBody = { ...state, id: this.selfPeerId };
     if (this.host) this.host.publishState(body);
     else this.guest?.publishState(body);
+  }
+
+  // ---------- v10 房间聊天 ----------
+
+  /**
+   * 发送一条房间聊天（宿主 / 访客通用）。未开房或空白文本返回 null。
+   * 返回本地权威 / 乐观消息（宿主自己的消息 id='host'，访客消息由宿主回写 id/name）。
+   */
+  sendChat(text: string): ChatBody | null {
+    if (!this.isActive) return null;
+    if (this.host) {
+      const msg = this.host.publishChatText(text, this.roomHostName);
+      if (msg) this.recordChat(msg);
+      return msg;
+    }
+    if (this.guest) {
+      const msg = this.guest.sendChat(text);
+      if (msg) this.recordChat(msg);
+      return msg;
+    }
+    return null;
+  }
+
+  /** 本地聊天史（最近 `chatHistoryLimit` 条，按时间顺序） */
+  getChatLog(): readonly ChatBody[] {
+    return this.chatLog;
+  }
+
+  /** 订阅新聊天消息；返回退订函数 */
+  onChat(listener: (msg: ChatBody) => void): () => void {
+    this.chatListeners.add(listener);
+    return () => {
+      this.chatListeners.delete(listener);
+    };
+  }
+
+  private recordChat(msg: ChatBody): void {
+    const mid = msg.mid;
+    if (mid) {
+      if (this.seenChatMids.has(mid)) return;
+      this.seenChatMids.add(mid);
+      this.chatMidOrder.push(mid);
+      // 只保留最近 256 个 mid 做去重，防止长会话无界增长
+      if (this.chatMidOrder.length > 256) {
+        const old = this.chatMidOrder.shift();
+        if (old) this.seenChatMids.delete(old);
+      }
+    }
+    this.chatLog.push(msg);
+    if (this.chatLog.length > this.chatHistoryLimit) {
+      this.chatLog.splice(0, this.chatLog.length - this.chatHistoryLimit);
+    }
+    for (const listener of [...this.chatListeners]) listener(msg);
+  }
+
+  /** v10：同一 clientId 迁移座位键时，把表现层表一起改名（位置 / 状态 / RTT / 信令桶） */
+  private migratePeerTables(oldId: string, newId: string): void {
+    if (oldId === newId) return;
+    const move = <T>(map: Map<string, T>): void => {
+      const v = map.get(oldId);
+      if (v === undefined) return;
+      map.delete(oldId);
+      map.set(newId, v);
+    };
+    move(this.remotePositions);
+    move(this.remotePlayerStates);
+    move(this.pings);
+    const bucket = this.produced.get(oldId);
+    if (bucket) {
+      this.produced.delete(oldId);
+      this.bucket(newId).push(...bucket);
+    }
+    this.log(`成员标识迁移：${oldId} → ${newId}`);
   }
 
   // ---------- v7 时延探测 ----------
@@ -681,6 +866,25 @@ export class MultiplayerLink {
     this.pings.delete(peerId);
     this.log(`已移出 ${peerId}：${reason}`);
     return true;
+  }
+
+  /**
+   * v10：房主禁言 / 解除禁言指定访客（权威边界同 kickPeer：仅宿主可调用）。
+   * 被禁言访客的聊天帧由宿主丢弃并计数；成员快照会带 muted 标记广播全房间。
+   */
+  mutePeer(peerId: string, muted = true): boolean {
+    if (!this.isActive || !this.host) {
+      this.log('只有房主可以禁言成员');
+      return false;
+    }
+    const ok = this.host.setMuted(peerId, muted);
+    if (ok) this.log(`${muted ? '已禁言' : '已解除禁言'} ${peerId}`);
+    return ok;
+  }
+
+  /** v10：指定成员是否被禁言（宿主侧查询权威状态；访客侧返回 false） */
+  isPeerMuted(peerId: string): boolean {
+    return this.host?.isMuted(peerId) ?? false;
   }
 
   // ---------- v6 联机拾取 ----------
@@ -1018,18 +1222,37 @@ export class MultiplayerLink {
   private pumpOnce(): void {
     this.tick(); // 收拢本地新产生的信令
     this.guest?.tick(); // 向宿主上报已应用水位（丢了就补）
-    // 宿主：清理已断开的 peer（不影响其他在线访客）
+    // 宿主：清理已断开的 peer（不影响其他在线访客）。
+    // v10：断线先保留座位（宽限期内可续传），到期才真正除名并清表现层表。
     if (this.hostTransport) {
+      const now = this.clock();
       for (const peerId of this.hostTransport.pollDeadPeers()) {
         this.hostTransport.removePeer(peerId);
         this.produced.delete(peerId); // 同 kickPeer：桶随通道一起消失
-        this.host?.dropPeer(peerId);
-        // 远端表现由渲染层按「源表消失」剔除，这里同步清掉位置表与玩家状态表
-        // （否则 HUD 会继续显示已离开的访客——状态表没有「源表消失」之外的其他出口）
+        if (this.host?.suspendPeer(peerId)) {
+          this.log(`成员断线（保留座位等待重连）：${peerId}`);
+        } else {
+          this.remotePositions.delete(peerId);
+          this.remotePlayerStates.delete(peerId);
+          this.pings.delete(peerId);
+          this.log(`成员已离开：${peerId}`);
+        }
+      }
+      // v10：心跳失联判定——超过 peerTimeoutMs 没收到任何帧的在线成员同样进入重连宽限
+      for (const peerId of this.host?.pollTimeouts(now) ?? []) {
+        this.hostTransport.removePeer(peerId);
+        this.produced.delete(peerId);
+        if (this.host?.suspendPeer(peerId)) {
+          this.log(`成员心跳超时（保留座位等待重连）：${peerId}`);
+        }
+      }
+      // v10：宽限期到期的断线座位真正移除
+      for (const peerId of this.host?.expireSeats(now) ?? []) {
         this.remotePositions.delete(peerId);
         this.remotePlayerStates.delete(peerId);
         this.pings.delete(peerId);
-        this.log(`成员已离开：${peerId}`);
+        this.produced.delete(peerId);
+        this.log(`成员座位已过期：${peerId}`);
       }
     }
     // 通道已建立后，offer/answer/ICE 都成了历史：清空累积串，避免面板里的 base64 越拉越长。
@@ -1158,11 +1381,14 @@ export class MultiplayerLink {
       buffered: this.host?.bufferedEdits ?? 0,
       rejected: (this.host?.rejected ?? 0) + (this.guest?.rejected ?? 0),
       roleName: role === 'host' ? '宿主' : role === 'guest' ? '访客' : '未连接',
-      members: this.host?.memberList ?? [],
+      members: this.host ? this.host.memberList : (this.guest?.memberList ?? []),
       peers: this.hostTransport?.peerIds ?? [],
       capacity,
       outbound: this.hostTransport?.outboundStats() ?? null,
       slowPeers: this.host ? [...this.host.slowPeers()] : [],
+      reconnecting: this.host ? this.host.reconnectingPeers : [],
+      resumed: this.guest?.resumedInfo?.resumed ?? false,
+      selfMuted: this.guest?.muted ?? false,
       logs: [...this.logs],
     };
   }
@@ -1192,6 +1418,12 @@ export class MultiplayerLink {
     this.releaseSimulation?.();
     this.releaseSimulation = null;
     this.stopPlayerStatePump();
+    this.chatLog = [];
+    this.chatListeners.clear();
+    this.seenChatMids.clear();
+    this.chatMidOrder.length = 0;
+    this.guestClientId = null;
+    this.guestName = undefined;
     if (this.pingTimer !== 0) {
       clearInterval(this.pingTimer);
       this.pingTimer = 0;
@@ -1229,8 +1461,17 @@ export class MultiplayerLink {
    * 编排层因此不再 import 任何具体传输实现。
    */
   private createTransport(selfId: string, polite: boolean, tag?: string): NetTransport {
-    if (this.transportFactory) return this.transportFactory(selfId, polite);
     const isGuest = selfId === 'guest';
+    if (this.transportFactory) {
+      const transport = this.transportFactory(
+        selfId,
+        polite,
+        isGuest ? 'host' : DEFAULT_PEER,
+        isGuest ? this.guestSignaling : undefined,
+      );
+      this.transport = transport;
+      return transport;
+    }
     const transport = this.registry.createTransport(this.transportId, {
       selfId,
       polite,

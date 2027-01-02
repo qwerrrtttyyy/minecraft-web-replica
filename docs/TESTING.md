@@ -242,6 +242,9 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   `survival-saturation` / `ai` / `logic` / `terrain` / `crafting`），不依赖 CJS 快照，
   已挂入 `verify`。
 - **multiplayer（v1.7.1「独乐不如众乐」PR-1~5，Vitest 全量内联）**：联机协议帧编解码 /
+  v10 升级（`test/multiplayer-upgrade.test.ts`：CHAT / RESUME / RESUME_OK 编解码、成员在线态与禁言标记、
+  断线保留座位与水位续传、座位迁移与宽限期到期、聊天权威身份与限流、聊天史回放、成员禁言与权限边界、
+  失联判定热路径不逐帧读时钟、链路泵断线 / 心跳超时 / 访客 `resumeRoom` 重连、面板聊天 / 禁言 / 重连） /
   多访客房间（满房拒收、成员快照、水位补发）/ 位置与实体帧 / 出站预算
   （critical 豁免、窗口滚动、per-peer 计量、慢 peer 只收关键帧）/ 内存核对
   （编辑史单份、预算跟踪随 removePeer 收缩）/ 房间短码指纹与局域网面板
@@ -252,6 +255,13 @@ coverage-report 产物。第二阶段将按目录（src/core / src/world 优先�
   带宽对照为确定性合成基准（`test/multiplayer-experiment.test.ts`：1 宿主 + N 访客
   回环星型，四档 arm），数据见 [EXPERIMENTS.md](EXPERIMENTS.md) §14；真实帧率 /
   内存与扫码识别仍需真机复测。
+- **test:server:session:v10**（`npm run test:server:session:v10`，已挂入 `engine` 组）：CLI 服务端会话 v10
+  专项回归。裸 WebSocket 客户端直连 CLI 服务端，覆盖 `HELLO` 报名（昵称 + 稳定 `clientId` 生效、
+  成员表带 `connected`）、`CHAT` 权威改写身份（客户端自报 `id`/`name` 作废）、聊天限流丢弃计数、
+  禁言丢弃与 `muted` 标记、`RESUME` 宽限期内沿用旧座位 id 并按水位补发缺口、座位过期后按新成员接入
+  （`resumed=false`）、`PROGRESS` 水位落后补发缺口、世界身份不符的连接被定向拒绝。
+  座位宽限期与聊天限流走服务端**虚拟时钟**（按 `flush` 累计的 dt），因此断线重连与限流行为
+  可离线复现，不引入墙钟断言。
 - **test:mesher-hotspot**（`npm run test:mesher-hotspot`，已挂入 `verify`）：生产路径输出护栏。
   脚本用 seed 2026 的 24 区块（`SnapshotMeshSource` + Greedy 默认配置）打包四通道几何，
   硬断言是**逐通道顶点总数**（`opaque 134812 / emissive 0 / transparent 552 / water 7832`）——

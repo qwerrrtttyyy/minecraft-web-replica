@@ -9,6 +9,7 @@
  * - **确定性**：快照字段全部来自模拟态，不含时间戳 / 随机数，可直接做 A/B 对照。
  */
 
+import type { RoomMember } from '../services/replay/protocol';
 import type { GameHost } from './host';
 
 export interface ServerSnapshot {
@@ -80,13 +81,13 @@ export interface FullSnapshotPayload {
   time: ServerSnapshot['time'];
   entities: { netId: string; kind: 'mob' | 'drop'; typeId: string; x: number; y: number; z: number; yaw: number }[];
   weather: ServerSnapshot['weather'];
-  members: { id: string; name: string }[];
+  /**
+   * v10：成员表带在线态与禁言标记（`connected` 缺省按在线处理，与浏览器宿主同口径）。
+   */
+  members: RoomMember[];
 }
 
-export function collectFullSnapshot(
-  host: GameHost,
-  members: readonly { id: string; name: string }[],
-): FullSnapshotPayload {
+export function collectFullSnapshot(host: GameHost, members: readonly RoomMember[]): FullSnapshotPayload {
   const base = collectSnapshot(host, 0);
   const { palette, entries } = host.world.serializeEdits();
   return {
